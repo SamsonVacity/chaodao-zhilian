@@ -8,7 +8,7 @@
       <div class="header-left">
         <h1 class="app-title">
           <el-icon class="title-icon"><Connection /></el-icon>
-          个人超级管理系统「超导智联」
+          个人超级系统
         </h1>
       </div>
       
