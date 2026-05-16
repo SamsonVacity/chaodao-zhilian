@@ -7,6 +7,7 @@ import { AppModule } from './app.module';
 import { ProductsService } from './products/products.service';
 import { CategoriesService } from './categories/categories.service';
 import { UsersService } from './users/users.service';
+import { UserRole } from './users/entities/user.entity';
 import * as bcrypt from 'bcryptjs';
 
 async function seed() {
@@ -25,6 +26,7 @@ async function seed() {
       email: 'admin@superlink.dev',
       password: hashedPassword,
       nickname: '管理员',
+      role: UserRole.ADMIN,
     });
     console.log('✅ Admin user created');
   } else {
