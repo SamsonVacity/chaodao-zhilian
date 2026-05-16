@@ -1,0 +1,784 @@
+<template>
+  <div class="starfield-universe">
+    <!-- 高清黑洞背景图 -->
+    <img src="/blackhole-bg.jpg" class="bg-image" alt="" />
+    
+    <!-- Canvas: 银河离子/粒子效果 -->
+    <canvas ref="effectsCanvasRef" class="effects-canvas"></canvas>
+    
+    <!-- Canvas: 星辰和轨道 -->
+    <canvas ref="canvasRef" class="stars-canvas" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave" @click="handleClick"></canvas>
+    
+    <!-- 中心标题 -->
+    <div class="center-title">
+      <h1>超导智联</h1>
+      <div class="sub">CHOUDAO ZHILIAN</div>
+    </div>
+    
+    <!-- 底部提示 -->
+    <div class="hint">— 点击星辰，探索产品 —</div>
+    
+    <!-- 产品弹窗 -->
+    <Transition name="modal">
+      <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
+        <div class="modal" :style="{ '--glow': currentProduct?.color }">
+          <button class="close-btn" @click="closeModal">×</button>
+          <div class="star-icon" :style="{ background: `linear-gradient(135deg, ${currentProduct?.color}, ${currentProduct?.color2})` }">
+            {{ currentProduct?.icon }}
+          </div>
+          <h2>{{ currentProduct?.name }}</h2>
+          <div class="subtitle">{{ currentProduct?.subtitle }}</div>
+          <div class="desc">{{ currentProduct?.description }}</div>
+          <div class="tags">
+            <span v-for="tag in currentProduct?.tags" :key="tag" class="tag">{{ tag }}</span>
+          </div>
+          <button 
+            class="action-btn" 
+            :style="{ background: `linear-gradient(135deg, ${currentProduct?.color}, ${currentProduct?.color2})` }"
+            @click="handleProductAction"
+          >
+            {{ isLoggedIn ? '探 索 此 星' : '请 先 登 录' }}
+          </button>
+        </div>
+      </div>
+    </Transition>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+interface Product {
+  id: string
+  name: string
+  subtitle: string
+  icon: string
+  color: string
+  color2: string
+  size: number
+  description: string
+  tags: string[]
+}
+
+const products: Product[] = [
+  { id: 'quantum-core', name: '量子内核', subtitle: 'Quantum Core Engine', icon: '⚛️', color: '#60a5fa', color2: '#3b82f6', size: 3.5, description: '下一代分布式计算引擎，基于量子启发算法实现毫秒级任务调度。支持百万级并发，智能负载均衡，故障自愈。', tags: ['分布式', '高并发', '自愈', '量子算法'] },
+  { id: 'neural-mesh', name: '神经网格', subtitle: 'Neural Mesh Network', icon: '🧠', color: '#a78bfa', color2: '#7c3aed', size: 3.2, description: '去中心化 AI 推理网络，将模型拆分到边缘节点协同计算。降低 80% 推理延迟，隐私数据永不离开本地。', tags: ['边缘计算', '隐私计算', 'AI推理', '去中心化'] },
+  { id: 'data-river', name: '数据长河', subtitle: 'Data River Pipeline', icon: '🌊', color: '#2dd4bf', color2: '#14b8a6', size: 2.8, description: '实时数据流处理平台，支持 TB/s 级吞吐。内置 200+ 数据连接器，从源头到洞察全程自动化。', tags: ['实时流', 'TB/s', '自动化', '数据连接器'] },
+  { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', size: 2.5, description: '企业级零信任安全架构，基于区块链的可验证凭证系统。每次访问、每次调用，全程可审计。', tags: ['零信任', '区块链', '可审计', '安全'] },
+  { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', size: 3.0, description: '一键部署全球基础设施。从代码到上线只需 90 秒。自动扩缩容、多云编排，成本优化一站搞定。', tags: ['一键部署', '90秒上线', '多云', '自动扩缩'] },
+  { id: 'mirror-world', name: '镜像世界', subtitle: 'Mirror World Digital Twin', icon: '🪞', color: '#818cf8', color2: '#6366f1', size: 2.7, description: '企业数字孪生平台，1:1 映射物理世界。实时监控、模拟预测、智能决策，让每个选择都有据可依。', tags: ['数字孪生', '实时监控', '模拟预测', '智能决策'] },
+  { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', size: 2.3, description: '超高拟真语音合成与识别引擎。支持 50+ 语言、情感表达、方言适配。让机器开口说话，让声音变为指令。', tags: ['TTS', 'STT', '50+语言', '情感语音'] },
+  { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', size: 2.6, description: '计算机视觉全流程平台。从标注、训练到部署，一站式搞定。支持目标检测、语义分割、姿态估计。', tags: ['计算机视觉', '目标检测', '端到端', '自动标注'] },
+  { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', size: 3.3, description: 'AI 原生开发助手。理解需求、生成代码、自动测试、持续优化。不是补全，是真正的编程伙伴。', tags: ['AI编程', '代码生成', '自动测试', '需求理解'] },
+  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] }
+]
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+const effectsCanvasRef = ref<HTMLCanvasElement | null>(null)
+const showModal = ref(false)
+const currentProduct = ref<Product | null>(null)
+const isLoggedIn = computed(() => authStore.isLoggedIn)
+
+let ctx: CanvasRenderingContext2D | null = null
+let effectsCtx: CanvasRenderingContext2D | null = null
+let W = 0
+let H = 0
+let animFrame: number | null = null
+let effectsAnimFrame: number | null = null
+let mouseX = -999
+let mouseY = -999
+
+// 银河效果参数
+const cx = 0 // 中心 x，会在 init 中设置
+const cy = 0 // 中心 y，会在 init 中设置
+const accretionRadius = 200
+
+interface BgStar {
+  x: number
+  y: number
+  r: number
+  alpha: number
+  speed: number
+  phase: number
+  inBand: boolean
+}
+
+interface ProductStar {
+  product: Product
+  index: number
+  orbitRadius: number
+  orbitSpeed: number
+  orbitOffset: number
+  tilt: number
+  size: number
+  glowSize: number
+  x: number
+  y: number
+  hovered: boolean
+  orbitPausedAt: number | null
+  pulsePhase: number
+}
+
+interface AccretionParticle {
+  angle: number
+  dist: number
+  size: number
+  alpha: number
+  hue: number
+  speed: number
+}
+
+interface Stardust {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  alpha: number
+  life: number
+  maxLife: number
+}
+
+interface ShootingStar {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  length: number
+  alpha: number
+  life: number
+}
+
+const bgStars: BgStar[] = []
+const productStars: ProductStar[] = []
+const accetionParticles: AccretionParticle[] = []
+const stardusts: Stardust[] = []
+const shootingStars: ShootingStar[] = []
+
+const initCanvas = () => {
+  const canvas = canvasRef.value
+  if (!canvas) return
+  ctx = canvas.getContext('2d')
+  if (!ctx) return
+  
+  W = canvas.width = window.innerWidth
+  H = canvas.height = window.innerHeight
+  
+  // 背景星
+  bgStars.length = 0
+  for (let i = 0; i < 150; i++) {
+    bgStars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: Math.random() * 1.2 + 0.3,
+      alpha: Math.random() * 0.4 + 0.2,
+      speed: Math.random() * 0.0003 + 0.0001,
+      phase: Math.random() * Math.PI * 2,
+      inBand: false
+    })
+  }
+  
+  // 产品星辰
+  productStars.length = 0
+  products.forEach((product, index) => {
+    const orbitRadius = Math.min(W, H) * 0.32 + (index % 3) * 30
+    const orbitSpeed = 0.00015 + (index % 3) * 0.00003
+    const tilt = index % 2 === 0 ? 1 : 0.85
+    
+    productStars.push({
+      product,
+      index,
+      orbitRadius,
+      orbitSpeed,
+      orbitOffset: (index / products.length) * Math.PI * 2,
+      tilt,
+      size: product.size * 4 + 8,
+      glowSize: product.size * 4 * 3,
+      x: 0,
+      y: 0,
+      hovered: false,
+      orbitPausedAt: null,
+      pulsePhase: Math.random() * Math.PI * 2
+    })
+  })
+}
+
+const initEffectsCanvas = () => {
+  const canvas = effectsCanvasRef.value
+  if (!canvas) return
+  effectsCtx = canvas.getContext('2d')
+  if (!effectsCtx) return
+  
+  canvas.width = window.innerWidth
+  canvas.height = window.innerHeight
+  
+  // 吸积盘粒子
+  accetionParticles.length = 0
+  for (let i = 0; i < 60; i++) {
+    accetionParticles.push({
+      angle: Math.random() * Math.PI * 2,
+      dist: 0.3 + Math.random() * 0.7,
+      size: Math.random() * 2 + 1,
+      alpha: Math.random() * 0.5 + 0.3,
+      hue: 20 + Math.random() * 30,
+      speed: 0.0001 + Math.random() * 0.0002
+    })
+  }
+  
+  // 星尘
+  stardusts.length = 0
+  for (let i = 0; i < 30; i++) {
+    stardusts.push(createStardust())
+  }
+}
+
+const createStardust = (): Stardust => {
+  return {
+    x: Math.random() * W,
+    y: Math.random() * H,
+    vx: (Math.random() - 0.5) * 0.3,
+    vy: (Math.random() - 0.5) * 0.3,
+    size: Math.random() * 2 + 0.5,
+    alpha: Math.random() * 0.3 + 0.1,
+    life: 0,
+    maxLife: 100 + Math.random() * 200
+  }
+}
+
+const drawEffects = (t: number) => {
+  if (!effectsCtx) return
+  const c = effectsCtx
+  const centerX = W / 2
+  const centerY = H / 2
+  const accR = Math.min(W, H) * 0.25
+  
+  c.clearRect(0, 0, W, H)
+  
+  // 黑洞中心光晕呼吸效果
+  const glowPulse = 1 + 0.15 * Math.sin(t * 0.001)
+  const glowRadius = Math.min(W, H) * 0.15 * glowPulse
+  const centerGlow = c.createRadialGradient(centerX, centerY, 0, centerX, centerY, glowRadius)
+  centerGlow.addColorStop(0, 'rgba(60, 40, 80, 0.15)')
+  centerGlow.addColorStop(0.4, 'rgba(40, 20, 60, 0.08)')
+  centerGlow.addColorStop(0.7, 'rgba(20, 10, 40, 0.04)')
+  centerGlow.addColorStop(1, 'transparent')
+  c.beginPath()
+  c.arc(centerX, centerY, glowRadius, 0, Math.PI * 2)
+  c.fillStyle = centerGlow
+  c.fill()
+  
+  // 吸积盘粒子旋转
+  accetionParticles.forEach(p => {
+    p.angle += p.speed * 16.67
+    
+    const px = centerX + Math.cos(p.angle) * accR * p.dist
+    const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
+    
+    const gradient = c.createRadialGradient(px, py, 0, px, py, p.size * 2)
+    gradient.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.alpha})`)
+    gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`)
+    
+    c.beginPath()
+    c.arc(px, py, p.size * 2, 0, Math.PI * 2)
+    c.fillStyle = gradient
+    c.fill()
+  })
+  
+  // 星尘漂浮
+  for (let i = stardusts.length - 1; i >= 0; i--) {
+    const s = stardusts[i]
+    s.x += s.vx
+    s.y += s.vy
+    s.life++
+    
+    if (s.life > s.maxLife || s.x < 0 || s.x > W || s.y < 0 || s.y > H) {
+      stardusts[i] = createStardust()
+      continue
+    }
+    
+    const fadeIn = Math.min(s.life / 30, 1)
+    const fadeOut = Math.max((s.maxLife - s.life) / 30, 0)
+    const alpha = s.alpha * Math.min(fadeIn, fadeOut)
+    
+    c.beginPath()
+    c.arc(s.x, s.y, s.size, 0, Math.PI * 2)
+    c.fillStyle = `rgba(255, 255, 255, ${alpha})`
+    c.fill()
+  }
+  
+  // 流星（偶尔出现）
+  if (Math.random() < 0.002 && shootingStars.length < 2) {
+    shootingStars.push({
+      x: Math.random() * W,
+      y: 0,
+      vx: 2 + Math.random() * 3,
+      vy: 4 + Math.random() * 4,
+      length: 50 + Math.random() * 100,
+      alpha: 0.8,
+      life: 0
+    })
+  }
+  
+  // 更新和绘制流星
+  for (let i = shootingStars.length - 1; i >= 0; i--) {
+    const s = shootingStars[i]
+    s.x += s.vx
+    s.y += s.vy
+    s.life++
+    s.alpha = Math.max(0, 0.8 - s.life * 0.02)
+    
+    if (s.y > H || s.alpha <= 0) {
+      shootingStars.splice(i, 1)
+      continue
+    }
+    
+    const gradient = c.createLinearGradient(s.x, s.y, s.x - s.vx * 3, s.y - s.vy * 3)
+    gradient.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`)
+    gradient.addColorStop(1, 'transparent')
+    
+    c.beginPath()
+    c.moveTo(s.x, s.y)
+    c.lineTo(s.x - s.vx * 3, s.y - s.vy * 3)
+    c.strokeStyle = gradient
+    c.lineWidth = 2
+    c.stroke()
+  }
+}
+
+const drawBgStar = (star: BgStar, t: number) => {
+  if (!ctx) return
+  const a = star.alpha * (0.5 + 0.5 * Math.sin(t * star.speed + star.phase))
+  ctx.beginPath()
+  ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2)
+  ctx.fillStyle = `rgba(255,255,255,${a})`
+  ctx.fill()
+}
+
+const drawOrbitRings = (t: number) => {
+  if (!ctx) return
+  const c = ctx
+  const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
+  radii.forEach((r, i) => {
+    const alpha = 0.04 + 0.02 * Math.sin(t * 0.0005 + i)
+    c.beginPath()
+    c.ellipse(W / 2, H / 2, r, r * 0.85, 0, 0, Math.PI * 2)
+    c.strokeStyle = `rgba(255,255,255,${alpha})`
+    c.lineWidth = 0.5
+    c.stroke()
+  })
+}
+
+const drawProductStar = (star: ProductStar, t: number) => {
+  if (!ctx) return
+  const c = ctx
+  const p = star.product
+  const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
+  const s = star.size * (star.hovered ? 1.3 : 1) * pulse
+  
+  // 外层光晕
+  const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
+  const glow = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR)
+  glow.addColorStop(0, p.color + '40')
+  glow.addColorStop(0.4, p.color + '15')
+  glow.addColorStop(1, 'transparent')
+  c.beginPath()
+  c.arc(star.x, star.y, glowR, 0, Math.PI * 2)
+  c.fillStyle = glow
+  c.fill()
+  
+  // 内核光球
+  const core = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, s)
+  core.addColorStop(0, '#fff')
+  core.addColorStop(0.2, p.color)
+  core.addColorStop(0.7, p.color2 + 'cc')
+  core.addColorStop(1, p.color2 + '00')
+  c.beginPath()
+  c.arc(star.x, star.y, s, 0, Math.PI * 2)
+  c.fillStyle = core
+  c.fill()
+  
+  // 图标
+  c.font = `${s * 0.9}px serif`
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.fillText(p.icon, star.x, star.y)
+  
+  // 名称（hover 时显示）
+  if (star.hovered) {
+    c.font = '600 14px -apple-system, PingFang SC, sans-serif'
+    c.fillStyle = '#fff'
+    c.fillText(p.name, star.x, star.y + s + 20)
+    c.font = '11px -apple-system, PingFang SC, sans-serif'
+    c.fillStyle = 'rgba(255,255,255,0.5)'
+    c.fillText(p.subtitle, star.x, star.y + s + 38)
+    
+    c.beginPath()
+    c.arc(star.x, star.y, s + 12, 0, Math.PI * 2)
+    c.strokeStyle = p.color + '60'
+    c.lineWidth = 1
+    c.stroke()
+  }
+}
+
+const animate = (t: number) => {
+  if (!ctx) return
+  const c = ctx
+  
+  c.clearRect(0, 0, W, H)
+  
+  // 背景星
+  bgStars.forEach(star => drawBgStar(star, t))
+  
+  // 轨道环
+  drawOrbitRings(t)
+  
+  // 产品星辰
+  productStars.forEach(star => {
+    if (star.hovered) {
+      if (star.orbitPausedAt === null) {
+        star.orbitPausedAt = t * star.orbitSpeed + star.orbitOffset
+      }
+      drawProductStar(star, t)
+      return
+    }
+    
+    if (star.orbitPausedAt !== null) {
+      star.orbitOffset = star.orbitPausedAt - t * star.orbitSpeed
+      star.orbitPausedAt = null
+    }
+    
+    const angle = t * star.orbitSpeed + star.orbitOffset
+    star.x = W / 2 + Math.cos(angle) * star.orbitRadius
+    star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
+    
+    drawProductStar(star, t)
+  })
+  
+  animFrame = requestAnimationFrame(animate)
+}
+
+const animateEffects = (t: number) => {
+  drawEffects(t)
+  effectsAnimFrame = requestAnimationFrame(animateEffects)
+}
+
+const handleMouseMove = (e: MouseEvent) => {
+  mouseX = e.clientX
+  mouseY = e.clientY
+  
+  const canvas = canvasRef.value
+  if (!canvas) return
+  
+  // 先重置所有星辰的 hover 状态
+  for (const star of productStars) {
+    star.hovered = false
+  }
+  
+  let found = false
+  for (const star of productStars) {
+    const dx = e.clientX - star.x
+    const dy = e.clientY - star.y
+    if (Math.sqrt(dx * dx + dy * dy) < star.size * 1.5) {
+      star.hovered = true
+      found = true
+      break
+    }
+  }
+  canvas.style.cursor = found ? 'pointer' : 'default'
+}
+
+const handleMouseLeave = () => {
+  for (const star of productStars) {
+    star.hovered = false
+  }
+  const canvas = canvasRef.value
+  if (canvas) canvas.style.cursor = 'default'
+}
+
+const handleClick = (e: MouseEvent) => {
+  for (let i = 0; i < productStars.length; i++) {
+    const star = productStars[i]
+    const dx = e.clientX - star.x
+    const dy = e.clientY - star.y
+    if (Math.sqrt(dx * dx + dy * dy) < star.size * 1.5) {
+      openModal(i)
+      break
+    }
+  }
+}
+
+const openModal = (index: number) => {
+  currentProduct.value = products[index]
+  showModal.value = true
+}
+
+const closeModal = () => {
+  showModal.value = false
+}
+
+const handleProductAction = () => {
+  if (isLoggedIn.value) {
+    console.log('探索产品:', currentProduct.value?.name, currentProduct.value?.id)
+  } else {
+    router.push('/login')
+  }
+}
+
+const handleResize = () => {
+  initCanvas()
+  initEffectsCanvas()
+}
+
+onMounted(() => {
+  initCanvas()
+  initEffectsCanvas()
+  animate(0)
+  animateEffects(0)
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  if (animFrame) cancelAnimationFrame(animFrame)
+  if (effectsAnimFrame) cancelAnimationFrame(effectsAnimFrame)
+  window.removeEventListener('resize', handleResize)
+})
+</script>
+
+<style lang="scss" scoped>
+.starfield-universe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.bg-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+}
+
+.effects-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.stars-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.center-title {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  text-align: center;
+  pointer-events: none;
+  
+  h1 {
+    font-size: 72px;
+    font-weight: 200;
+    letter-spacing: 20px;
+    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 40%, #f472b6 70%, #fbbf24 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 0 60px rgba(96,165,250,0.4));
+    animation: titlePulse 4s ease-in-out infinite;
+  }
+  
+  .sub {
+    margin-top: 16px;
+    font-size: 14px;
+    font-weight: 300;
+    letter-spacing: 12px;
+    color: rgba(255,255,255,0.35);
+  }
+}
+
+@keyframes titlePulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 60px rgba(96,165,250,0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 100px rgba(167,139,250,0.6));
+  }
+}
+
+.hint {
+  position: fixed;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  font-size: 12px;
+  color: rgba(255,255,255,0.25);
+  letter-spacing: 6px;
+  animation: hintPulse 3s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes hintPulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.6; }
+}
+
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  background: rgba(0,0,0,0.85);
+  backdrop-filter: blur(20px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal {
+  background: rgba(20,20,40,0.9);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px;
+  padding: 48px;
+  max-width: 520px;
+  width: 90%;
+  position: relative;
+  box-shadow: 0 0 80px rgba(96,165,250,0.15);
+  
+  .close-btn {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    background: none;
+    border: none;
+    color: rgba(255,255,255,0.4);
+    font-size: 24px;
+    cursor: pointer;
+    transition: color 0.2s;
+    
+    &:hover {
+      color: #fff;
+    }
+  }
+  
+  .star-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    margin: 0 auto 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+  }
+  
+  h2 {
+    font-size: 24px;
+    font-weight: 500;
+    text-align: center;
+    margin-bottom: 8px;
+    letter-spacing: 2px;
+  }
+  
+  .subtitle {
+    text-align: center;
+    color: rgba(255,255,255,0.5);
+    font-size: 13px;
+    margin-bottom: 24px;
+    letter-spacing: 1px;
+  }
+  
+  .desc {
+    font-size: 15px;
+    line-height: 1.8;
+    color: rgba(255,255,255,0.7);
+    margin-bottom: 24px;
+  }
+  
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+    
+    .tag {
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.6);
+    }
+  }
+  
+  .action-btn {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    letter-spacing: 2px;
+    color: #fff;
+    transition: transform 0.2s;
+    
+    &:hover {
+      transform: translateY(-2px);
+    }
+  }
+}
+
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity 0.4s ease;
+  
+  .modal {
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+  
+  .modal {
+    transform: scale(0.9) translateY(20px);
+  }
+}
+
+.modal-enter-to,
+.modal-leave-from {
+  opacity: 1;
+  
+  .modal {
+    transform: scale(1) translateY(0);
+  }
+}
+</style>

@@ -19,7 +19,7 @@ import { MetricsModule } from './metrics/metrics.module';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const dbType = config.get<string>('DB_TYPE', 'sqlite');
+        const dbType = config.get<string>('DB_TYPE', 'mysql');
 
         if (dbType === 'sqlite') {
           return {
