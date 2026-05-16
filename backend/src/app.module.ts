@@ -1,0 +1,57 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
+import { ProductsModule } from './products/products.module';
+import { CategoriesModule } from './categories/categories.module';
+import { MetricsModule } from './metrics/metrics.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: ['.env.dev', '.env'],
+    }),
+
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const dbType = config.get<string>('DB_TYPE', 'mysql');
+
+        if (dbType === 'sqlite') {
+          return {
+            type: 'better-sqlite3',
+            database: config.get<string>('DB_PATH', './data/superlink.db'),
+            autoLoadEntities: true,
+            synchronize: true,
+            logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
+          } as TypeOrmModuleOptions;
+        }
+
+        return {
+          type: 'mysql',
+          host: config.get<string>('DB_HOST', 'localhost'),
+          port: config.get<number>('DB_PORT', 3306),
+          username: config.get<string>('DB_USERNAME', 'superlink'),
+          password: config.get<string>('DB_PASSWORD', 'superlink_secret'),
+          database: config.get<string>('DB_DATABASE', 'superlink'),
+          autoLoadEntities: true,
+          synchronize: true,
+          logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
+          charset: 'utf8mb4',
+          timezone: '+00:00',
+        } as TypeOrmModuleOptions;
+      },
+    }),
+
+    AuthModule,
+    UsersModule,
+    ProductsModule,
+    CategoriesModule,
+    MetricsModule,
+  ],
+})
+export class AppModule {}
