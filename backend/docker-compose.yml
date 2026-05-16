@@ -12,55 +12,15 @@ services:
     volumes:
       - .:/app
       - /app/node_modules
+      - ./data:/app/data
     environment:
       - APP_PORT=3000
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - DB_USERNAME=superlink
-      - DB_PASSWORD=REDACTED
-      - DB_DATABASE=superlink
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - DB_TYPE=sqlite
+      - DB_PATH=/app/data/superlink.db
       - JWT_SECRET=REDACTED
       - JWT_EXPIRES_IN=7d
       - JWT_REFRESH_EXPIRES_IN=30d
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_started
     command: npm run start:dev
 
-  mysql:
-    image: mysql:8.0
-    container_name: superlink-mysql
-    restart: unless-stopped
-    ports:
-      - "3306:3306"
-    environment:
-      MYSQL_ROOT_PASSWORD: REDACTED
-      MYSQL_DATABASE: superlink
-      MYSQL_USER: superlink
-      MYSQL_PASSWORD: REDACTED
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "superlink", "-pREDACTED"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  redis:
-    image: redis:7-alpine
-    container_name: superlink-redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-
 volumes:
-  mysql_data:
-  redis_data:
+  data:
