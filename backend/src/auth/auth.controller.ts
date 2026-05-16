@@ -22,12 +22,13 @@ import { Public } from '../common/decorators/public.decorator';
 export class AuthController {
   constructor(private authService: AuthService) {}
 
-  @Post('register')
-  @Public()
-  @ApiOperation({ summary: '用户注册' })
-  async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
-  }
+  // 注册接口已关闭，如需开放请取消注释
+  // @Post('register')
+  // @Public()
+  // @ApiOperation({ summary: '用户注册' })
+  // async register(@Body() dto: RegisterDto) {
+  //   return this.authService.register(dto);
+  // }
 
   @Post('login')
   @Public()
