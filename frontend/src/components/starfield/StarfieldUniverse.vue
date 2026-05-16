@@ -16,7 +16,7 @@
     </div>
     
     <!-- 底部提示 -->
-    <div class="hint">— 点击星辰，探索产品 —</div>
+    <div class="hint">— 点击星辰探索产品 —</div>
     
     <!-- 产品弹窗 -->
     <Transition name="modal">
@@ -634,11 +634,13 @@ onUnmounted(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
-  font-size: 12px;
-  color: rgba(255,255,255,0.25);
-  letter-spacing: 6px;
+  font-size: 18px;
+  font-weight: 500;
+  color: rgba(255,255,255,0.85);
+  letter-spacing: 4px;
   animation: hintPulse 3s ease-in-out infinite;
   pointer-events: none;
+  text-shadow: 0 0 30px rgba(167,139,250,0.7), 0 0 60px rgba(96,165,250,0.4);
 }
 
 @keyframes hintPulse {
