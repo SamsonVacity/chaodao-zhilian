@@ -1,0 +1,502 @@
+<template>
+  <div class="login-view">
+    <!-- 高清黑洞背景图 -->
+    <img src="/blackhole-bg.jpg" class="bg-image" alt="" />
+    
+    <!-- Canvas: 银河效果 -->
+    <canvas ref="effectsCanvasRef" class="effects-canvas"></canvas>
+    
+    <!-- Canvas: 背景星星 -->
+    <canvas ref="starsCanvasRef" class="stars-canvas"></canvas>
+    
+    <!-- 登录卡片 -->
+    <div class="login-card">
+      <div class="card-header">
+        <h1>超导智联</h1>
+        <p>开启智慧管理新时代</p>
+      </div>
+      
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        class="login-form"
+        @submit.prevent="handleLogin"
+      >
+        <el-form-item prop="username">
+          <el-input
+            v-model="form.username"
+            placeholder="请输入用户名"
+            size="large"
+            :prefix-icon="User"
+            class="custom-input"
+          />
+        </el-form-item>
+        
+        <el-form-item prop="password">
+          <el-input
+            v-model="form.password"
+            type="password"
+            placeholder="请输入密码"
+            size="large"
+            :prefix-icon="Lock"
+            show-password
+            class="custom-input"
+          />
+        </el-form-item>
+        
+        <div class="form-options">
+          <el-checkbox v-model="form.remember">记住我</el-checkbox>
+          <el-link type="primary" @click="$router.push('/forgot-password')">
+            忘记密码？
+          </el-link>
+        </div>
+        
+        <el-form-item>
+          <el-button
+            type="primary"
+            size="large"
+            :loading="loading"
+            native-type="submit"
+            class="submit-btn"
+            @click="handleLogin"
+          >
+            登 录
+          </el-button>
+        </el-form-item>
+      </el-form>
+      
+    </div>
+    
+    <!-- 过渡效果层 -->
+    <Transition name="fade-out">
+      <div v-if="isLoggingIn" class="login-overlay"></div>
+    </Transition>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { User, Lock } from '@element-plus/icons-vue'
+import { useAuthStore } from '@/stores/auth'
+import type { FormInstance, FormRules } from 'element-plus'
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+const formRef = ref<FormInstance>()
+const loading = ref(false)
+const isLoggingIn = ref(false)
+const effectsCanvasRef = ref<HTMLCanvasElement | null>(null)
+const starsCanvasRef = ref<HTMLCanvasElement | null>(null)
+
+let effectsCtx: CanvasRenderingContext2D | null = null
+let starsCtx: CanvasRenderingContext2D | null = null
+let effectsAnimFrame: number | null = null
+let starsAnimFrame: number | null = null
+let W = 0
+let H = 0
+
+interface BgStar {
+  x: number
+  y: number
+  r: number
+  alpha: number
+  speed: number
+  phase: number
+}
+
+interface AccretionParticle {
+  angle: number
+  dist: number
+  size: number
+  alpha: number
+  hue: number
+  speed: number
+}
+
+interface Stardust {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  alpha: number
+  life: number
+  maxLife: number
+}
+
+const bgStars: BgStar[] = []
+const accetionParticles: AccretionParticle[] = []
+const stardusts: Stardust[] = []
+
+const form = reactive({
+  username: '',
+  password: '',
+  remember: false
+})
+
+const rules: FormRules = {
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { min: 3, max: 20, message: '用户名长度为 3-20 个字符', trigger: 'blur' }
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    { min: 6, message: '密码至少 6 个字符', trigger: 'blur' }
+  ]
+}
+
+const initCanvases = () => {
+  const effectsCanvas = effectsCanvasRef.value
+  const starsCanvas = starsCanvasRef.value
+  if (!effectsCanvas || !starsCanvas) return
+  
+  effectsCtx = effectsCanvas.getContext('2d')
+  starsCtx = starsCanvas.getContext('2d')
+  if (!effectsCtx || !starsCtx) return
+  
+  W = effectsCanvas.width = starsCanvas.width = window.innerWidth
+  H = effectsCanvas.height = starsCanvas.height = window.innerHeight
+  
+  // 背景星
+  bgStars.length = 0
+  for (let i = 0; i < 100; i++) {
+    bgStars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: Math.random() * 1.2 + 0.3,
+      alpha: Math.random() * 0.4 + 0.2,
+      speed: Math.random() * 0.0003 + 0.0001,
+      phase: Math.random() * Math.PI * 2
+    })
+  }
+  
+  // 吸积盘粒子
+  accetionParticles.length = 0
+  for (let i = 0; i < 40; i++) {
+    accetionParticles.push({
+      angle: Math.random() * Math.PI * 2,
+      dist: 0.3 + Math.random() * 0.7,
+      size: Math.random() * 2 + 1,
+      alpha: Math.random() * 0.4 + 0.2,
+      hue: 20 + Math.random() * 30,
+      speed: 0.0001 + Math.random() * 0.00015
+    })
+  }
+  
+  // 星尘
+  stardusts.length = 0
+  for (let i = 0; i < 20; i++) {
+    stardusts.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.2,
+      vy: (Math.random() - 0.5) * 0.2,
+      size: Math.random() * 2 + 0.5,
+      alpha: Math.random() * 0.2 + 0.1,
+      life: Math.random() * 100,
+      maxLife: 100 + Math.random() * 150
+    })
+  }
+}
+
+const createStardust = (): Stardust => ({
+  x: Math.random() * W,
+  y: Math.random() * H,
+  vx: (Math.random() - 0.5) * 0.2,
+  vy: (Math.random() - 0.5) * 0.2,
+  size: Math.random() * 2 + 0.5,
+  alpha: Math.random() * 0.2 + 0.1,
+  life: 0,
+  maxLife: 100 + Math.random() * 150
+})
+
+const animateEffects = (t: number) => {
+  if (!effectsCtx) return
+  const c = effectsCtx
+  const centerX = W / 2
+  const centerY = H / 2
+  const accR = Math.min(W, H) * 0.25
+  
+  c.clearRect(0, 0, W, H)
+  
+  // 吸积盘粒子
+  accetionParticles.forEach(p => {
+    p.angle += p.speed * 16.67
+    const px = centerX + Math.cos(p.angle) * accR * p.dist
+    const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
+    
+    const gradient = c.createRadialGradient(px, py, 0, px, py, p.size * 2)
+    gradient.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.alpha})`)
+    gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`)
+    
+    c.beginPath()
+    c.arc(px, py, p.size * 2, 0, Math.PI * 2)
+    c.fillStyle = gradient
+    c.fill()
+  })
+  
+  // 星尘
+  for (let i = stardusts.length - 1; i >= 0; i--) {
+    const s = stardusts[i]
+    s.x += s.vx
+    s.y += s.vy
+    s.life++
+    
+    if (s.life > s.maxLife || s.x < 0 || s.x > W || s.y < 0 || s.y > H) {
+      stardusts[i] = createStardust()
+      continue
+    }
+    
+    const fadeIn = Math.min(s.life / 30, 1)
+    const fadeOut = Math.max((s.maxLife - s.life) / 30, 0)
+    const alpha = s.alpha * Math.min(fadeIn, fadeOut)
+    
+    c.beginPath()
+    c.arc(s.x, s.y, s.size, 0, Math.PI * 2)
+    c.fillStyle = `rgba(255, 255, 255, ${alpha})`
+    c.fill()
+  }
+  
+  effectsAnimFrame = requestAnimationFrame(animateEffects)
+}
+
+const animateStars = (t: number) => {
+  if (!starsCtx) return
+  
+  starsCtx.clearRect(0, 0, W, H)
+  
+  bgStars.forEach(star => {
+    const a = star.alpha * (0.5 + 0.5 * Math.sin(t * star.speed + star.phase))
+    starsCtx!.beginPath()
+    starsCtx!.arc(star.x, star.y, star.r, 0, Math.PI * 2)
+    starsCtx!.fillStyle = `rgba(255,255,255,${a})`
+    starsCtx!.fill()
+  })
+  
+  starsAnimFrame = requestAnimationFrame(animateStars)
+}
+
+const handleLogin = async () => {
+  if (!formRef.value) return
+  
+  await formRef.value.validate(async (valid) => {
+    if (valid) {
+      loading.value = true
+      try {
+        const success = await authStore.login(form.username, form.password)
+        if (success) {
+          isLoggingIn.value = true
+          await new Promise(resolve => setTimeout(resolve, 600))
+          router.push('/')
+        } else {
+          ElMessage.error('用户名或密码错误')
+        }
+      } finally {
+        loading.value = false
+      }
+    }
+  })
+}
+
+const handleResize = () => {
+  initCanvases()
+}
+
+onMounted(() => {
+  initCanvases()
+  animateEffects(0)
+  animateStars(0)
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  if (effectsAnimFrame) cancelAnimationFrame(effectsAnimFrame)
+  if (starsAnimFrame) cancelAnimationFrame(starsAnimFrame)
+  window.removeEventListener('resize', handleResize)
+})
+</script>
+
+<style lang="scss" scoped>
+.login-view {
+  min-height: 100vh;
+  width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.bg-image {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+}
+
+.effects-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.stars-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.login-card {
+  position: relative;
+  z-index: 10;
+  width: 420px;
+  padding: 48px 40px;
+  background: rgba(20, 20, 40, 0.75);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
+}
+
+.card-header {
+  text-align: center;
+  margin-bottom: 40px;
+  
+  h1 {
+    font-size: 36px;
+    font-weight: 200;
+    letter-spacing: 8px;
+    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 40%, #f472b6 70%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+  }
+  
+  p {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.5);
+    letter-spacing: 4px;
+  }
+}
+
+.login-form {
+  :deep(.el-form-item) {
+    margin-bottom: 24px;
+  }
+  
+  :deep(.el-input__wrapper) {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+    transition: all 0.3s;
+    
+    &:hover, &.is-focus {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(96, 165, 250, 0.5);
+    }
+  }
+  
+  :deep(.el-input__inner) {
+    color: #fff;
+    
+    &::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+  }
+  
+  :deep(.el-input__prefix) {
+    color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.form-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  
+  :deep(.el-checkbox__label) {
+    color: rgba(255, 255, 255, 0.6);
+  }
+  
+  :deep(.el-link) {
+    color: #60a5fa;
+    
+    &:hover {
+      color: #93c5fd;
+    }
+  }
+}
+
+.submit-btn {
+  width: 100%;
+  height: 52px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 4px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.3s;
+  box-shadow: 0 4px 20px rgba(96, 165, 250, 0.3);
+  
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 30px rgba(96, 165, 250, 0.4);
+  }
+}
+
+.form-footer {
+  text-align: center;
+  margin-top: 30px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 14px;
+  
+  :deep(.el-link) {
+    color: #60a5fa;
+    margin-left: 4px;
+    
+    &:hover {
+      color: #93c5fd;
+    }
+  }
+}
+
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(135deg, #0a0a1a 0%, #1a1a3a 50%, #0a0a1a 100%);
+  z-index: 1000;
+}
+
+.fade-out-enter-active,
+.fade-out-leave-active {
+  transition: opacity 0.6s ease;
+}
+
+.fade-out-enter-from,
+.fade-out-leave-to {
+  opacity: 0;
+}
+</style>
