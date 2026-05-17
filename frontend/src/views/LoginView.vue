@@ -11,6 +11,13 @@
     
     <!-- 登录卡片 -->
     <div class="login-card">
+      <!-- 关闭按钮 -->
+      <button class="close-btn" @click="handleClose" title="关闭">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M2 2L14 14M14 2L2 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+
       <div class="card-header">
         <h1>超导智联</h1>
         <p>开启智慧管理新时代</p>
@@ -280,6 +287,14 @@ const animateStars = (t: number) => {
   starsAnimFrame = requestAnimationFrame(animateStars)
 }
 
+const handleClose = () => {
+  if (window.history.length > 1) {
+    router.back()
+  } else {
+    router.push('/')
+  }
+}
+
 const handleLogin = async () => {
   if (!formRef.value) return
   
@@ -372,11 +387,36 @@ onUnmounted(() => {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 20px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
+
+  .close-btn {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    z-index: 20;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: rgba(255, 255, 255, 0.9);
+    }
+  }
 }
 
 .card-header {
   text-align: center;
   margin-bottom: 40px;
+  padding-top: 8px;
+
   
   h1 {
     font-size: 36px;
