@@ -1,8 +1,13 @@
 node_modules/
 dist/
 *.mp4
-*.jpeg
-*.jpg
 .env
 .env.*
 !.env.example
+
+# Allow tracked assets in public/
+!frontend/public/*.jpg
+!frontend/public/*.jpeg
+!frontend/public/*.png
+!frontend/public/*.svg
+!frontend/public/*.ico
