@@ -408,15 +408,62 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
   
-  // 名称（hover 时显示）
+  // 名称（hover 时显示）—— 霓虹描边 + 发光，无黑底
   if (star.hovered) {
-    c.font = '600 14px -apple-system, PingFang SC, sans-serif'
-    c.fillStyle = '#fff'
-    c.fillText(p.name, star.x, star.y + s + 20)
-    c.font = '11px -apple-system, PingFang SC, sans-serif'
-    c.fillStyle = 'rgba(255,255,255,0.5)'
-    c.fillText(p.subtitle, star.x, star.y + s + 38)
-    
+    // 金色发光参数
+    const glowGold = p.color
+    const glowCyan = '#67e8f9'
+
+    // ---- 中文名称 ----
+    c.font = 'bold 16px -apple-system, PingFang SC, sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    const nameText = p.name
+    const nameX = star.x
+    const nameY = star.y + s + 24
+
+    // 外发光（先叠加几层模糊光晕）
+    c.shadowBlur = 12
+    c.shadowColor = glowGold
+    c.fillStyle = glowGold + '50'
+    c.fillText(nameText, nameX, nameY)
+    c.shadowBlur = 6
+    c.fillText(nameText, nameX, nameY)
+
+    // 深色描边（让文字在任何亮背景下都清晰）
+    c.shadowBlur = 0
+    c.strokeStyle = 'rgba(0,0,0,0.85)'
+    c.lineWidth = 3
+    c.strokeText(nameText, nameX, nameY)
+
+    // 白色填充
+    c.fillStyle = '#ffffff'
+    c.fillText(nameText, nameX, nameY)
+
+    // ---- 英文副标题 ----
+    c.font = '500 13px -apple-system, PingFang SC, sans-serif'
+    const subText = p.subtitle
+    const subX = star.x
+    const subY = star.y + s + 46
+
+    // 青色发光
+    c.shadowBlur = 10
+    c.shadowColor = glowCyan
+    c.fillStyle = glowCyan + '40'
+    c.fillText(subText, subX, subY)
+    c.shadowBlur = 5
+    c.fillText(subText, subX, subY)
+
+    // 深色描边
+    c.shadowBlur = 0
+    c.strokeStyle = 'rgba(0,0,0,0.85)'
+    c.lineWidth = 2.5
+    c.strokeText(subText, subX, subY)
+
+    // 高对比度白色文字
+    c.fillStyle = 'rgba(255,255,255,0.95)'
+    c.fillText(subText, subX, subY)
+
     c.beginPath()
     c.arc(star.x, star.y, s + 12, 0, Math.PI * 2)
     c.strokeStyle = p.color + '60'
