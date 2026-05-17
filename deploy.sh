@@ -23,22 +23,22 @@ echo "📥 [2/6] 云服务器拉取代码..."
 ssh ${SSH_OPTS} ${SERVER} "cd ${REMOTE_DIR} && git pull origin master"
 echo "✅ 代码已同步"
 
-# 3. 构建后端
+# 3. 构建后端（自动生成 .env）
 echo ""
-echo "🔧 [3/6] 构建后端..."
-ssh ${SSH_OPTS} ${SERVER} "cd ${REMOTE_DIR}/backend && npm install && npm run build"
+echo "🔧 [3/6] 构建后端（自动生成 .env）..."
+ssh ${SSH_OPTS} ${SERVER} "cd ${REMOTE_DIR}/backend && test -f .env || cp .env.example .env && npm install && npm run build"
 echo "✅ 后端构建完成"
 
 # 4. 构建前端（自动生成 .env）
 echo ""
-echo "🎨 [4/6] 构建前端..."
+echo "🎨 [4/6] 构建前端（自动生成 .env）..."
 ssh ${SSH_OPTS} ${SERVER} "cd ${REMOTE_DIR}/frontend && test -f .env || cp .env.example .env && npm install && npm run build"
 echo "✅ 前端构建完成"
 
 # 5. 重启后端服务（pm2）
 echo ""
 echo "🔄 [5/6] 重启后端服务..."
-ssh ${SSH_OPTS} ${SERVER} "pm2 restart superlink-api || pm2 start ${REMOTE_DIR}/backend/dist/main.js --name superlink-api"
+ssh ${SSH_OPTS} ${SERVER} "pm2 restart superlink-api --update-env || pm2 start ${REMOTE_DIR}/backend/dist/main.js --name superlink-api"
 echo "✅ 后端已重启"
 
 # 6. 重载 Nginx
