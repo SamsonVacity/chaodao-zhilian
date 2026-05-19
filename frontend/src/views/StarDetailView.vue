@@ -86,7 +86,7 @@ const products: StarInfo[] = [
 // 子项目配置：每个星辰可以挂载的子项目
 const subProjectMap: Record<string, SubProject[]> = {
   'cloud-forge': [
-    { name: '漫剧生产线', path: '/lumenx', icon: '🎬', description: 'AI 驱动的漫画视频化生产流水线' }
+    { name: '云锻造', path: '/lumenx', icon: '🔥', description: 'AI 驱动的漫画视频化生产流水线' }
   ],
   'quantum-core': [
     { name: '分布式调度', path: '/scheduler', icon: '⚡', description: '量子启发式任务调度器' }
