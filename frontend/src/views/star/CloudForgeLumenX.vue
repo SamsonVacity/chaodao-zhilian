@@ -11,8 +11,8 @@
       </p>
       
       <div class="hero-actions">
-        <button class="action-primary" @click="openLumenX">
-          <span>🚀</span> 启动 LumenX
+        <button class="action-primary" @click="openCloudForge">
+          <span>🚀</span> 启动云锻造
         </button>
         <button class="action-secondary" @click="openInNewTab">
           <span>↗</span> 在新窗口打开
@@ -61,7 +61,7 @@ const iframeRef = ref<HTMLIFrameElement | null>(null)
 const iframeLoaded = ref(false)
 const iframeError = ref(false)
 
-const openLumenX = () => {
+const openCloudForge = () => {
   showIframe.value = true
   iframeLoaded.value = false
   iframeError.value = false
@@ -80,14 +80,14 @@ const onIframeError = () => {
   iframeError.value = true
 }
 
-// 自动检测 LumenX 是否可达
+// 自动检测 云锻造 是否可达
 onMounted(async () => {
   try {
     const resp = await fetch('http://localhost:8001', { mode: 'no-cors' })
     // no-cors 模式下无法读取状态，但至少不会抛异常
     // 如果需要更精确检测，可以尝试带 cors 的 fetch
   } catch {
-    // LumenX 未启动，保持默认不显示 iframe
+    // 云锻造 未启动，保持默认不显示 iframe
   }
 })
 </script>
