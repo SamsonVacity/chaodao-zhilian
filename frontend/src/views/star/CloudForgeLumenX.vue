@@ -26,13 +26,13 @@
         <span class="toolbar-dot green"></span>
         <span class="toolbar-dot yellow"></span>
         <span class="toolbar-dot red"></span>
-        <span class="toolbar-url">localhost:3008 — 云锻造</span>
+        <span class="toolbar-url">localhost:8001 — 云锻造</span>
         <button class="toolbar-close" @click="showIframe = false">×</button>
       </div>
       <div class="iframe-wrapper">
         <iframe 
           ref="iframeRef"
-          src="http://localhost:3008" 
+          src="http://localhost:8001" 
           frameborder="0"
           class="lumenx-iframe"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
@@ -68,7 +68,7 @@ const openLumenX = () => {
 }
 
 const openInNewTab = () => {
-  window.open('http://localhost:3008', '_blank')
+  window.open('http://localhost:8001', '_blank')
 }
 
 const onIframeLoad = () => {
@@ -83,7 +83,7 @@ const onIframeError = () => {
 // 自动检测 LumenX 是否可达
 onMounted(async () => {
   try {
-    const resp = await fetch('http://localhost:3008', { mode: 'no-cors' })
+    const resp = await fetch('http://localhost:8001', { mode: 'no-cors' })
     // no-cors 模式下无法读取状态，但至少不会抛异常
     // 如果需要更精确检测，可以尝试带 cors 的 fetch
   } catch {
