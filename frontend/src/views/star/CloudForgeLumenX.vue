@@ -3,11 +3,11 @@
     <!-- 子项目 Hero -->
     <div class="lumenx-hero">
       <div class="hero-badge">云锻造 子项目</div>
-      <span class="hero-icon">🎬</span>
-      <h2 class="hero-title">漫剧生产线</h2>
-      <p class="hero-subtitle">LumenX — AI 驱动的漫画视频化生产流水线</p>
+      <span class="hero-icon">🔥</span>
+      <h2 class="hero-title">云锻造</h2>
+      <p class="hero-subtitle">Cloud Forge — AI 驱动的漫画视频化生产流水线</p>
       <p class="hero-desc">
-        将静态漫画自动转化为动态剧集。AI 分镜、智能配音、自动字幕，一站式生成。
+        一键部署全球基础设施。从代码到上线只需 90 秒。自动扩缩容、多云编排，成本优化一站搞定。
       </p>
       
       <div class="hero-actions">
@@ -26,7 +26,7 @@
         <span class="toolbar-dot green"></span>
         <span class="toolbar-dot yellow"></span>
         <span class="toolbar-dot red"></span>
-        <span class="toolbar-url">localhost:3008 — LumenX 漫剧生产线</span>
+        <span class="toolbar-url">localhost:3008 — 云锻造</span>
         <button class="toolbar-close" @click="showIframe = false">×</button>
       </div>
       <div class="iframe-wrapper">
@@ -45,9 +45,9 @@
     <!-- 加载/错误状态 -->
     <div class="iframe-placeholder" v-else>
       <div class="placeholder-content">
-        <span class="placeholder-icon">🎬</span>
-        <p class="placeholder-text">点击上方按钮启动 LumenX</p>
-        <p class="placeholder-hint">漫剧生产线将在下方嵌入显示</p>
+        <span class="placeholder-icon">🔥</span>
+        <p class="placeholder-text">点击上方按钮启动云锻造</p>
+        <p class="placeholder-hint">云锻造平台将在下方嵌入显示</p>
       </div>
     </div>
   </div>
