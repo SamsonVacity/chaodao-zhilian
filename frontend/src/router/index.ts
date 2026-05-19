@@ -21,6 +21,24 @@ const routes: RouteRecordRaw[] = [
     path: '/product/:id',
     name: 'ProductDetail',
     component: () => import('@/views/ProductDetailView.vue')
+  },
+  {
+    path: '/star/:starId',
+    name: 'StarDetail',
+    component: () => import('@/views/StarDetailView.vue'),
+    children: [
+      {
+        path: '',
+        name: 'StarOverview',
+        component: () => import('@/views/star/StarOverview.vue')
+      },
+      {
+        path: 'lumenx',
+        name: 'LumenX',
+        component: () => import('@/views/star/CloudForgeLumenX.vue')
+      }
+      // 后续子项目在这里扩展
+    ]
   }
 ]
 

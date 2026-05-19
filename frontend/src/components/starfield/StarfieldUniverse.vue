@@ -3,10 +3,7 @@
     <!-- 高清黑洞背景图 -->
     <img src="/blackhole-bg.jpg" class="bg-image" alt="" />
     
-    <!-- Canvas: 银河离子/粒子效果 -->
-    <canvas ref="effectsCanvasRef" class="effects-canvas"></canvas>
-    
-    <!-- Canvas: 星辰和轨道 -->
+    <!-- Canvas: 星辰、轨道和特效（合并为一层） -->
     <canvas ref="canvasRef" class="stars-canvas" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave" @click="handleClick"></canvas>
     
     <!-- 中心标题 -->
@@ -79,19 +76,20 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-const effectsCanvasRef = ref<HTMLCanvasElement | null>(null)
 const showModal = ref(false)
 const currentProduct = ref<Product | null>(null)
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 
 let ctx: CanvasRenderingContext2D | null = null
-let effectsCtx: CanvasRenderingContext2D | null = null
+let bgOffscreen: HTMLCanvasElement | null = null
+let bgOffCtx: CanvasRenderingContext2D | null = null
 let W = 0
 let H = 0
 let animFrame: number | null = null
-let effectsAnimFrame: number | null = null
+let lastTime = 0
 let mouseX = -999
 let mouseY = -999
+let needsHoverCheck = false
 
 // 银河效果参数
 const cx = 0 // 中心 x，会在 init 中设置
@@ -122,6 +120,12 @@ interface ProductStar {
   hovered: boolean
   orbitPausedAt: number | null
   pulsePhase: number
+  // 梯度缓存（避免每帧重建）
+  _glowGrad: CanvasGradient | null
+  _coreGrad: CanvasGradient | null
+  _lastGradX: number
+  _lastGradY: number
+  _lastGradS: number
 }
 
 interface AccretionParticle {
@@ -169,9 +173,9 @@ const initCanvas = () => {
   W = canvas.width = window.innerWidth
   H = canvas.height = window.innerHeight
   
-  // 背景星
+  // 背景星（减少数量）
   bgStars.length = 0
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 80; i++) {
     bgStars.push({
       x: Math.random() * W,
       y: Math.random() * H,
@@ -203,23 +207,20 @@ const initCanvas = () => {
       y: 0,
       hovered: false,
       orbitPausedAt: null,
-      pulsePhase: Math.random() * Math.PI * 2
+      pulsePhase: Math.random() * Math.PI * 2,
+      _glowGrad: null,
+      _coreGrad: null,
+      _lastGradX: -1,
+      _lastGradY: -1,
+      _lastGradS: -1,
     })
   })
 }
 
 const initEffectsCanvas = () => {
-  const canvas = effectsCanvasRef.value
-  if (!canvas) return
-  effectsCtx = canvas.getContext('2d')
-  if (!effectsCtx) return
-  
-  canvas.width = window.innerWidth
-  canvas.height = window.innerHeight
-  
-  // 吸积盘粒子
+  // 吸积盘粒子（减少数量）
   accetionParticles.length = 0
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 30; i++) {
     accetionParticles.push({
       angle: Math.random() * Math.PI * 2,
       dist: 0.3 + Math.random() * 0.7,
@@ -230,11 +231,18 @@ const initEffectsCanvas = () => {
     })
   }
   
-  // 星尘
+  // 星尘（减少数量）
   stardusts.length = 0
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 15; i++) {
     stardusts.push(createStardust())
   }
+
+  // 创建离屏背景 canvas（预渲染静态元素）
+  bgOffscreen = document.createElement('canvas')
+  bgOffscreen.width = W
+  bgOffscreen.height = H
+  bgOffCtx = bgOffscreen.getContext('2d')
+  renderBackground()
 }
 
 const createStardust = (): Stardust => {
@@ -250,16 +258,38 @@ const createStardust = (): Stardust => {
   }
 }
 
-const drawEffects = (t: number) => {
-  if (!effectsCtx) return
-  const c = effectsCtx
+const renderBackground = () => {
+  if (!bgOffCtx) return
+  const c = bgOffCtx
+  c.clearRect(0, 0, W, H)
+  
+  // 预渲染背景星（静态的，只画一次）
+  bgStars.forEach(star => {
+    c.beginPath()
+    c.arc(star.x, star.y, star.r, 0, Math.PI * 2)
+    c.fillStyle = `rgba(255,255,255,${star.alpha})`
+    c.fill()
+  })
+  
+  // 预渲染轨道环
+  const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
+  radii.forEach((r, i) => {
+    c.beginPath()
+    c.ellipse(W / 2, H / 2, r, r * 0.85, 0, 0, Math.PI * 2)
+    c.strokeStyle = `rgba(255,255,255,${0.04 + 0.02 * i})`
+    c.lineWidth = 0.5
+    c.stroke()
+  })
+}
+
+const drawEffects = (t: number, dt: number) => {
+  if (!ctx) return
+  const c = ctx
   const centerX = W / 2
   const centerY = H / 2
   const accR = Math.min(W, H) * 0.25
   
-  c.clearRect(0, 0, W, H)
-  
-  // 黑洞中心光晕呼吸效果
+  // 黑洞中心光晕呼吸效果（不 clear，直接覆盖）
   const glowPulse = 1 + 0.15 * Math.sin(t * 0.001)
   const glowRadius = Math.min(W, H) * 0.15 * glowPulse
   const centerGlow = c.createRadialGradient(centerX, centerY, 0, centerX, centerY, glowRadius)
@@ -272,22 +302,22 @@ const drawEffects = (t: number) => {
   c.fillStyle = centerGlow
   c.fill()
   
-  // 吸积盘粒子旋转
+  // 吸积盘粒子旋转（用lighter叠加替代渐变，大幅减少GPU开销）
+  c.globalCompositeOperation = 'lighter'
   accetionParticles.forEach(p => {
-    p.angle += p.speed * 16.67
+    p.angle += p.speed * dt
     
     const px = centerX + Math.cos(p.angle) * accR * p.dist
     const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
     
-    const gradient = c.createRadialGradient(px, py, 0, px, py, p.size * 2)
-    gradient.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.alpha})`)
-    gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`)
-    
+    c.globalAlpha = p.alpha
+    c.fillStyle = `hsl(${p.hue}, 100%, 70%)`
     c.beginPath()
-    c.arc(px, py, p.size * 2, 0, Math.PI * 2)
-    c.fillStyle = gradient
+    c.arc(px, py, p.size, 0, Math.PI * 2)
     c.fill()
   })
+  c.globalAlpha = 1
+  c.globalCompositeOperation = 'source-over'
   
   // 星尘漂浮
   for (let i = stardusts.length - 1; i >= 0; i--) {
@@ -380,26 +410,33 @@ const drawProductStar = (star: ProductStar, t: number) => {
   const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
   const s = star.size * (star.hovered ? 1.3 : 1) * pulse
   
-  // 外层光晕
+  // 外层光晕（梯度缓存，避免每帧重建）
   const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
-  const glow = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR)
-  glow.addColorStop(0, p.color + '40')
-  glow.addColorStop(0.4, p.color + '15')
-  glow.addColorStop(1, 'transparent')
+  if (!star._glowGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== glowR) {
+    star._glowGrad = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR)
+    star._glowGrad.addColorStop(0, p.color + '40')
+    star._glowGrad.addColorStop(0.4, p.color + '15')
+    star._glowGrad.addColorStop(1, 'transparent')
+    star._lastGradX = star.x
+    star._lastGradY = star.y
+    star._lastGradS = glowR
+  }
   c.beginPath()
   c.arc(star.x, star.y, glowR, 0, Math.PI * 2)
-  c.fillStyle = glow
+  c.fillStyle = star._glowGrad
   c.fill()
   
-  // 内核光球
-  const core = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, s)
-  core.addColorStop(0, '#fff')
-  core.addColorStop(0.2, p.color)
-  core.addColorStop(0.7, p.color2 + 'cc')
-  core.addColorStop(1, p.color2 + '00')
+  // 内核光球（梯度缓存）
+  if (!star._coreGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== s) {
+    star._coreGrad = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, s)
+    star._coreGrad.addColorStop(0, '#fff')
+    star._coreGrad.addColorStop(0.2, p.color)
+    star._coreGrad.addColorStop(0.7, p.color2 + 'cc')
+    star._coreGrad.addColorStop(1, p.color2 + '00')
+  }
   c.beginPath()
   c.arc(star.x, star.y, s, 0, Math.PI * 2)
-  c.fillStyle = core
+  c.fillStyle = star._coreGrad
   c.fill()
   
   // 图标
@@ -408,10 +445,8 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
   
-  // 名称（hover 时显示）—— 霓虹描边 + 发光，无黑底
+  // 名称（hover 时显示）—— 简化绘制路径：stroke + fill 两步完成
   if (star.hovered) {
-    // 金色发光参数
-    const glowGold = p.color
     const glowCyan = '#67e8f9'
 
     // ---- 中文名称 ----
@@ -422,21 +457,13 @@ const drawProductStar = (star: ProductStar, t: number) => {
     const nameX = star.x
     const nameY = star.y + s + 24
 
-    // 外发光（先叠加几层模糊光晕）
-    c.shadowBlur = 12
-    c.shadowColor = glowGold
-    c.fillStyle = glowGold + '50'
-    c.fillText(nameText, nameX, nameY)
-    c.shadowBlur = 6
-    c.fillText(nameText, nameX, nameY)
-
-    // 深色描边（让文字在任何亮背景下都清晰）
-    c.shadowBlur = 0
-    c.strokeStyle = 'rgba(0,0,0,0.85)'
-    c.lineWidth = 3
+    // 单次外发光 + 描边 + 填充（strokeText 已包含描边，fillText 后叠加发光感）
+    c.shadowBlur = 8
+    c.shadowColor = p.color
+    c.strokeStyle = 'rgba(0,0,0,0.8)'
+    c.lineWidth = 2.5
     c.strokeText(nameText, nameX, nameY)
-
-    // 白色填充
+    c.shadowBlur = 0
     c.fillStyle = '#ffffff'
     c.fillText(nameText, nameX, nameY)
 
@@ -446,22 +473,13 @@ const drawProductStar = (star: ProductStar, t: number) => {
     const subX = star.x
     const subY = star.y + s + 46
 
-    // 青色发光
-    c.shadowBlur = 10
+    c.shadowBlur = 6
     c.shadowColor = glowCyan
-    c.fillStyle = glowCyan + '40'
-    c.fillText(subText, subX, subY)
-    c.shadowBlur = 5
-    c.fillText(subText, subX, subY)
-
-    // 深色描边
-    c.shadowBlur = 0
-    c.strokeStyle = 'rgba(0,0,0,0.85)'
-    c.lineWidth = 2.5
+    c.strokeStyle = 'rgba(0,0,0,0.8)'
+    c.lineWidth = 2
     c.strokeText(subText, subX, subY)
-
-    // 高对比度白色文字
-    c.fillStyle = 'rgba(255,255,255,0.95)'
+    c.shadowBlur = 0
+    c.fillStyle = 'rgba(255,255,255,0.92)'
     c.fillText(subText, subX, subY)
 
     c.beginPath()
@@ -476,15 +494,45 @@ const animate = (t: number) => {
   if (!ctx) return
   const c = ctx
   
+  // dt 计算（毫秒）
+  const dt = lastTime ? t - lastTime : 16.67
+  lastTime = t
+  // 限制 dt 上限（避免标签页切回时跳帧）
+  const dtCap = Math.min(dt, 50)
+  
+  // ---- throttled hover 检测（每帧只处理一次）----
+  if (needsHoverCheck) {
+    needsHoverCheck = false
+    for (const star of productStars) {
+      star.hovered = false
+    }
+    let found = false
+    for (const star of productStars) {
+      const dx = mouseX - star.x
+      const dy = mouseY - star.y
+      if (dx * dx + dy * dy < (star.size * 1.5) * (star.size * 1.5)) {
+        star.hovered = true
+        found = true
+        break
+      }
+    }
+    if (canvasRef.value) {
+      canvasRef.value.style.cursor = found ? 'pointer' : 'default'
+    }
+  }
+  
+  // ---- 清空主画布 ----
   c.clearRect(0, 0, W, H)
   
-  // 背景星
-  bgStars.forEach(star => drawBgStar(star, t))
+  // ---- 1. 贴上预渲染的离屏背景（图一次静态元素）----
+  if (bgOffscreen) {
+    c.drawImage(bgOffscreen, 0, 0)
+  }
   
-  // 轨道环
-  drawOrbitRings(t)
+  // ---- 2. 银河特效（粒子 + 星尘 + 流星）----
+  drawEffects(t, dtCap)
   
-  // 产品星辰
+  // ---- 3. 产品星辰（带 dt 动画）----
   productStars.forEach(star => {
     if (star.hovered) {
       if (star.orbitPausedAt === null) {
@@ -509,42 +557,16 @@ const animate = (t: number) => {
   animFrame = requestAnimationFrame(animate)
 }
 
-const animateEffects = (t: number) => {
-  drawEffects(t)
-  effectsAnimFrame = requestAnimationFrame(animateEffects)
-}
-
 const handleMouseMove = (e: MouseEvent) => {
   mouseX = e.clientX
   mouseY = e.clientY
-  
-  const canvas = canvasRef.value
-  if (!canvas) return
-  
-  // 先重置所有星辰的 hover 状态
-  for (const star of productStars) {
-    star.hovered = false
-  }
-  
-  let found = false
-  for (const star of productStars) {
-    const dx = e.clientX - star.x
-    const dy = e.clientY - star.y
-    if (Math.sqrt(dx * dx + dy * dy) < star.size * 1.5) {
-      star.hovered = true
-      found = true
-      break
-    }
-  }
-  canvas.style.cursor = found ? 'pointer' : 'default'
+  needsHoverCheck = true
 }
 
 const handleMouseLeave = () => {
-  for (const star of productStars) {
-    star.hovered = false
-  }
-  const canvas = canvasRef.value
-  if (canvas) canvas.style.cursor = 'default'
+  mouseX = -999
+  mouseY = -999
+  needsHoverCheck = true
 }
 
 const handleClick = (e: MouseEvent) => {
@@ -569,11 +591,15 @@ const closeModal = () => {
 }
 
 const handleProductAction = () => {
-  if (isLoggedIn.value) {
-    console.log('探索产品:', currentProduct.value?.name, currentProduct.value?.id)
-  } else {
+  if (!isLoggedIn.value) {
     router.push('/login')
+    return
   }
+  if (!currentProduct.value) return
+  
+  // 关闭 modal，导航到星辰详情页
+  showModal.value = false
+  router.push(`/star/${currentProduct.value.id}`)
 }
 
 const handleResize = () => {
@@ -585,13 +611,11 @@ onMounted(() => {
   initCanvas()
   initEffectsCanvas()
   animate(0)
-  animateEffects(0)
   window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   if (animFrame) cancelAnimationFrame(animFrame)
-  if (effectsAnimFrame) cancelAnimationFrame(effectsAnimFrame)
   window.removeEventListener('resize', handleResize)
 })
 </script>
@@ -615,16 +639,6 @@ onUnmounted(() => {
   object-fit: cover;
   object-position: center;
   z-index: 0;
-}
-
-.effects-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
 }
 
 .stars-canvas {
