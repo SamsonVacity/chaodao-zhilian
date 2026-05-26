@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -69,8 +70,6 @@ const router = createRouter({
 // 路由守卫
 router.beforeEach((to, from, next) => {
   if (to.meta.requiresAuth) {
-    // 动态导入避免循环依赖
-    const { useAuthStore } = require('@/stores/auth')
     const authStore = useAuthStore()
 
     if (!authStore.isLoggedIn) {
