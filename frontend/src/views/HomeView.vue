@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
   Connection, Key, User, UserFilled, 
@@ -59,6 +60,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
 
+const router = useRouter()
 const authStore = useAuthStore()
 
 const isLoggedIn = computed(() => authStore.isLoggedIn)
@@ -87,7 +89,11 @@ const handleUserCommand = async (command: string) => {
       ElMessage.info('个人中心开发中...')
       break
     case 'settings':
-      ElMessage.info('设置页面开发中...')
+      if (authStore.user?.role === 'admin') {
+        router.push('/settings/users')
+      } else {
+        ElMessage.info('设置页面开发中...')
+      }
       break
   }
 }

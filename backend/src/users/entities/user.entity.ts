@@ -9,9 +9,11 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 
 export enum UserRole {
-  ADMIN = 'admin',
-  USER = 'user',
-  VIEWER = 'viewer',
+  ADMIN = 'admin',           // 管理员 — 全部权限
+  MAINTAINER = 'maintainer', // 维护者 — 指定星辰管理
+  SENIOR = 'senior',          // 高级用户 — 全部星辰访问
+  USER = 'user',              // 普通用户 — 指定星辰读写
+  GUEST = 'guest',            // 访客 — 指定星辰只读
 }
 
 @Entity('users')
