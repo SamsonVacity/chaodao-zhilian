@@ -12,6 +12,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 8000,
+    allowedHosts: ['www.cdzl.cloud', 'cdzl.cloud', 'localhost', '.cdzl.cloud'],
     proxy: {
       '/api': {
         target: 'http://localhost:9000',
