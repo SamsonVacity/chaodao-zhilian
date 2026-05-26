@@ -2,16 +2,23 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ProductsModule } from './products/products.module';
 import { CategoriesModule } from './categories/categories.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ServicesModule } from './services/services.module';
-import { PermissionsModule } from './permissions/permissions.module';
+import { ApiKeysModule } from './api-keys/api-keys.module';
 
 @Module({
   imports: [
+    // 全局限流: 每60秒最多100个请求
+    ThrottlerModule.forRoot([{
+      ttl: 60000,
+      limit: 100,
+    }]),
+
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env.dev', '.env'],
@@ -69,7 +76,8 @@ import { PermissionsModule } from './permissions/permissions.module';
     CategoriesModule,
     MetricsModule,
     ServicesModule,
-    PermissionsModule,
+    ApiKeysModule,
+    // PermissionsModule,
   ],
 })
 export class AppModule {}
