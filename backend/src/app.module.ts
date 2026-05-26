@@ -8,6 +8,7 @@ import { ProductsModule } from './products/products.module';
 import { CategoriesModule } from './categories/categories.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ServicesModule } from './services/services.module';
+import { PermissionsModule } from './permissions/permissions.module';
 
 @Module({
   imports: [
@@ -68,6 +69,7 @@ import { ServicesModule } from './services/services.module';
     CategoriesModule,
     MetricsModule,
     ServicesModule,
+    PermissionsModule,
   ],
 })
 export class AppModule {}

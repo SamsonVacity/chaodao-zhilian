@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -16,6 +17,18 @@ const routes: RouteRecordRaw[] = [
     path: '/forgot-password',
     name: 'ForgotPassword',
     component: () => import('@/views/ForgotPasswordView.vue')
+  },
+  {
+    path: '/settings/users',
+    name: 'UserList',
+    component: () => import('@/views/settings/UserListView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
+    path: '/settings/permissions',
+    name: 'Permissions',
+    component: () => import('@/views/settings/PermissionsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
   },
   {
     path: '/product/:id',
@@ -45,6 +58,26 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(),
   routes
+})
+
+// 路由守卫
+router.beforeEach((to, from, next) => {
+  if (to.meta.requiresAuth) {
+    // 动态导入避免循环依赖
+    const { useAuthStore } = require('@/stores/auth')
+    const authStore = useAuthStore()
+
+    if (!authStore.isLoggedIn) {
+      ElMessage.warning('请先登录')
+      return next('/login')
+    }
+
+    if (to.meta.requiresAdmin && authStore.user?.role !== 'admin') {
+      ElMessage.error('仅管理员可访问此页面')
+      return next('/')
+    }
+  }
+  next()
 })
 
 export default router
