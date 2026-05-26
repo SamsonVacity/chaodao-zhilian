@@ -19,6 +19,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ForgotPasswordView.vue')
   },
   {
+    path: '/profile',
+    name: 'Profile',
+    component: () => import('@/views/ProfileView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/settings/users',
     name: 'UserList',
     component: () => import('@/views/settings/UserListView.vue'),
