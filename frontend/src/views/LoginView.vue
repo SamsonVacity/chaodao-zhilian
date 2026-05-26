@@ -54,9 +54,7 @@
         
         <div class="form-options">
           <el-checkbox v-model="form.remember">记住我</el-checkbox>
-          <el-link type="primary" @click="$router.push('/forgot-password')">
-            忘记密码？
-          </el-link>
+
         </div>
         
         <el-form-item>

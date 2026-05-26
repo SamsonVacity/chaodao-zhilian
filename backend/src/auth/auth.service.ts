@@ -9,6 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { verifyPassword, hashPassword } from './password-utils';
 
 @Injectable()
 export class AuthService {
@@ -21,14 +22,10 @@ export class AuthService {
 
   async validateUser(username: string, password: string): Promise<any> {
     const user = await this.usersService.findByUsernameWithPassword(username);
-    if (!user) {
-      return null;
-    }
+    if (!user) return null;
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      return null;
-    }
+    const ok = verifyPassword(password, user.password);
+    if (!ok) return null;
 
     const { password: _, ...result } = user;
     return result;
@@ -36,42 +33,33 @@ export class AuthService {
 
   async register(dto: RegisterDto) {
     const existingUser = await this.usersService.findByUsername(dto.username);
-    if (existingUser) {
-      throw new ConflictException('用户名已存在');
-    }
+    if (existingUser) throw new ConflictException('用户名已存在');
 
     const existingEmail = await this.usersService.findByEmail(dto.email);
-    if (existingEmail) {
-      throw new ConflictException('邮箱已被注册');
-    }
+    if (existingEmail) throw new ConflictException('邮箱已存在');
 
-    const hashedPassword = await bcrypt.hash(dto.password, 12);
+    const hashedPassword = hashPassword(dto.password);
     const user = await this.usersService.create({
       username: dto.username,
       email: dto.email,
-      password: hashedPassword,
       nickname: dto.nickname,
+      password: hashedPassword,
+      role: dto.role as any,
     });
 
-    return this.generateTokens(user);
+    const { password: _, ...result } = user;
+    return this.generateTokens(result);
   }
 
   async login(dto: LoginDto) {
     const user = await this.usersService.findByUsernameWithPassword(dto.username);
-    if (!user) {
-      throw new UnauthorizedException('用户名或密码错误');
-    }
+    if (!user) throw new UnauthorizedException('用户名或密码错误');
 
-    const isPasswordValid = await bcrypt.compare(dto.password, user.password);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('用户名或密码错误');
-    }
+    const ok = verifyPassword(dto.password, user.password);
+    if (!ok) throw new UnauthorizedException('用户名或密码错误');
 
-    if (!user.isActive) {
-      throw new UnauthorizedException('账号已被禁用');
-    }
+    if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
 
-    // Update last login
     await this.usersService.updateLastLogin(user.id);
 
     const { password: _, ...safeUser } = user;
@@ -79,46 +67,37 @@ export class AuthService {
   }
 
   async refreshToken(refreshToken: string) {
-    try {
-      const payload = this.jwtService.verify(refreshToken);
-      const user = await this.usersService.findById(payload.sub);
+    const payload = this.jwtService.verify(refreshToken, {
+      secret: process.env.JWT_SECRET,
+    });
+    if (!payload) throw new UnauthorizedException('无效的刷新Token');
 
-      if (!user || !user.isActive) {
-        throw new UnauthorizedException('无效的刷新令牌');
-      }
+    const user = await this.usersService.findOne(payload.sub);
+    if (!user) throw new UnauthorizedException('用户不存在');
 
-      return this.generateTokens(user);
-    } catch (error) {
-      throw new UnauthorizedException('刷新令牌已过期或无效');
-    }
+    const { password: _, ...safeUser } = user;
+    return this.generateTokens(safeUser);
   }
 
-  async getProfile(userId: string) {
-    return this.usersService.findById(userId);
+  async resetPassword(userId: string, oldPassword: string, newPassword: string) {
+    const user = await this.usersService.findOne(userId);
+    const userWithPw = await this.usersService.findByUsernameWithPassword(user.username);
+
+    if (!verifyPassword(oldPassword, userWithPw.password)) {
+      throw new UnauthorizedException('原密码错误');
+    }
+
+    const hashedPassword = hashPassword(newPassword);
+    await this.usersService.updatePassword(userId, hashedPassword);
+    return { message: '密码已修改' };
   }
 
   private generateTokens(user: any) {
-    const payload = {
-      sub: user.id,
-      username: user.username,
-      role: user.role,
-    };
-
+    const payload = { sub: user.id, username: user.username, role: user.role };
     return {
-      accessToken: this.jwtService.sign(payload, {
-        expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-      }),
-      refreshToken: this.jwtService.sign(payload, {
-        expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
-      }),
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        nickname: user.nickname,
-        role: user.role,
-        avatar: user.avatar,
-      },
+      accessToken: this.jwtService.sign(payload),
+      refreshToken: this.jwtService.sign(payload, { expiresIn: '30d' }),
+      user,
     };
   }
 }
