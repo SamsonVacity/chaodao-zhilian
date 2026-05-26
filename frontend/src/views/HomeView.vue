@@ -86,7 +86,7 @@ const handleUserCommand = async (command: string) => {
       }
       break
     case 'profile':
-      ElMessage.info('个人中心开发中...')
+      router.push('/profile')
       break
     case 'settings':
       if (authStore.user?.role === 'admin') {
