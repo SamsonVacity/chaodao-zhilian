@@ -60,7 +60,3 @@ export const getProfile = () => {
   return get<UserProfile>('/auth/profile')
 }
 
-// 重置密码
-export const resetPassword = (email: string) => {
-  return post<{ message: string }>('/auth/reset-password', { email })
-}

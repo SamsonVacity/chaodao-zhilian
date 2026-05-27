@@ -28,7 +28,7 @@ export class Service {
   @Column({ type: 'varchar', length: 500, nullable: true })
   healthCheckUrl: string;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   lastHealthCheck: Date;
 
   @CreateDateColumn()

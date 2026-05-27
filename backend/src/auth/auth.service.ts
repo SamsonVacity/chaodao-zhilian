@@ -72,23 +72,32 @@ export class AuthService {
     });
     if (!payload) throw new UnauthorizedException('无效的刷新Token');
 
-    const user = await this.usersService.findOne(payload.sub);
+    const user = await this.usersService.findById(payload.sub);
     if (!user) throw new UnauthorizedException('用户不存在');
 
     const { password: _, ...safeUser } = user;
     return this.generateTokens(safeUser);
   }
 
+  async getProfile(userId: string) {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('用户不存在');
+    const { password: _, ...safeUser } = user;
+    return safeUser;
+  }
+
   async resetPassword(userId: string, oldPassword: string, newPassword: string) {
-    const user = await this.usersService.findOne(userId);
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('用户不存在');
     const userWithPw = await this.usersService.findByUsernameWithPassword(user.username);
+    if (!userWithPw) throw new UnauthorizedException('用户不存在');
 
     if (!verifyPassword(oldPassword, userWithPw.password)) {
       throw new UnauthorizedException('原密码错误');
     }
 
     const hashedPassword = hashPassword(newPassword);
-    await this.usersService.updatePassword(userId, hashedPassword);
+    await this.usersService.update(userId, { password: hashedPassword });
     return { message: '密码已修改' };
   }
 
