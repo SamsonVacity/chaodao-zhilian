@@ -60,7 +60,7 @@ export class User {
   refreshToken: string;
 
   @ApiProperty({ description: '最后登录时间' })
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   lastLoginAt: Date;
 
   @ApiProperty({ description: '创建时间' })

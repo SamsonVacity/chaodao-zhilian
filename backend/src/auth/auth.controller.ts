@@ -12,7 +12,6 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
@@ -54,12 +53,4 @@ export class AuthController {
     return this.authService.getProfile(userId);
   }
 
-  @Post('reset-password')
-  @Public()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: '重置密码' })
-  async resetPassword(@Body() dto: ResetPasswordDto) {
-    // TODO: implement password reset with email verification
-    return { message: 'Password reset functionality coming soon' };
-  }
 }

@@ -37,10 +37,10 @@ export class ApiKey {
   @Column({ type: 'int', default: 100 })
   rateLimit: number;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   expiresAt: Date;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   lastUsedAt: Date;
 
   @ApiProperty({ description: '是否激活' })

@@ -30,4 +30,9 @@ export class RegisterDto {
   @IsString()
   @MaxLength(100)
   nickname?: string;
+
+  @ApiProperty({ description: '角色', required: false, enum: ['admin', 'user'] })
+  @IsOptional()
+  @IsString()
+  role?: string;
 }
