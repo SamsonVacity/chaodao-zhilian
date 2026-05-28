@@ -33,7 +33,6 @@ export class Product {
   description: string;
 
   @ApiProperty({ description: '产品编号' })
-  @Index({ unique: true })
   @Column({ type: 'varchar', length: 100, unique: true })
   sku: string;
 
