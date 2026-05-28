@@ -14,14 +14,14 @@ export default defineConfig({
     port: 8000,
     allowedHosts: ['www.cdzl.cloud', 'cdzl.cloud', 'localhost', '.cdzl.cloud'],
     proxy: {
-      '/api': {
-        target: 'http://localhost:9000',
-        changeOrigin: true
-      },
       '/admin-api': {
         target: 'http://localhost:3100',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/admin-api/, '/api/v1')
+        rewrite: (path: string) => path.replace(/^\/admin-api/, '')
+      },
+      '/api': {
+        target: 'http://localhost:9000',
+        changeOrigin: true
       },
       '/socket.io': {
         target: 'http://localhost:9000',
