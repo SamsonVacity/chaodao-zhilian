@@ -1,3 +1,7 @@
+<!--
+  App 根组件
+  仅负责路由出口和全局初始化（主题、登录态）
+-->
 <template>
   <router-view />
 </template>

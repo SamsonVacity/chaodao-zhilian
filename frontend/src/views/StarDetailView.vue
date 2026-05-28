@@ -1,3 +1,7 @@
+<!--
+  星辰详情页
+  布局容器，包含子路由：概览 (StarOverview) 和 LumenX 子项目
+-->
 <template>
   <div class="star-detail">
     <!-- 星空背景 Canvas -->
@@ -48,6 +52,10 @@
   </div>
 </template>
 
+<!--
+  星辰详情页
+  包含子路由：概览 (StarOverview) 和 LumenX 子项目
+-->
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'

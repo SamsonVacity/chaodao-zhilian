@@ -1,3 +1,7 @@
+<!--
+  星辰概览页
+  展示星辰的基本信息和功能入口
+-->
 <template>
   <div class="star-overview">
     <!-- 星辰信息卡片 -->

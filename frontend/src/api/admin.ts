@@ -1,6 +1,13 @@
+/**
+ * 管理后台专用 API
+ * 对接后端 admin-backend（端口 3100）的 /admin/* 接口
+ * 包含：角色管理、服务管理、操作审计、用户管理、权限管理
+ *
+ * 通过 /admin-api 代理到后端，路径格式：/admin-api/api/v1/admin/...
+ */
 import axios from 'axios'
 
-// Admin API uses the admin-backend on port 3100
+// Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
 const adminRequest = axios.create({
   baseURL: '/admin-api/api/v1',

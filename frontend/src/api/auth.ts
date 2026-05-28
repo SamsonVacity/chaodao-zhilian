@@ -1,6 +1,10 @@
+/**
+ * 认证相关 API
+ * 包含登录、注册、Token 刷新、获取用户信息
+ */
 import { get, post } from './request'
 
-// 登录
+// === 登录 ===
 export interface LoginParams {
   username: string
   password: string

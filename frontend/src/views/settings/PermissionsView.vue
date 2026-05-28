@@ -1,3 +1,7 @@
+<!--
+  权限管理页（旧版入口 /settings/permissions）
+  包含：用户选择、服务权限矩阵、批量保存
+-->
 <template>
   <div class="permissions-page">
     <div class="page-header">

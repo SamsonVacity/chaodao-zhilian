@@ -1,3 +1,7 @@
+<!--
+  用户管理页（旧版入口 /settings/users）
+  包含：用户列表、搜索筛选、分页、编辑弹窗、删除确认
+-->
 <template>
   <div class="user-list-page">
     <div class="page-header">

@@ -1,3 +1,7 @@
+<!--
+  产品详情页
+  展示单个产品的详细信息（描述、状态、链接等）
+-->
 <template>
   <div class="product-detail-view">
     <div class="detail-container" v-if="product">
@@ -28,6 +32,10 @@
   </div>
 </template>
 
+<!--
+  产品详情页
+  展示单个产品的详细信息
+-->
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'

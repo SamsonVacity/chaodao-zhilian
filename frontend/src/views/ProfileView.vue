@@ -1,3 +1,7 @@
+<!--
+  个人中心
+  包含：基本信息、管理后台入口（管理员）、API 密钥管理、使用统计
+-->
 <template>
   <div class="profile-page">
     <div class="page-header">

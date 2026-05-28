@@ -1,3 +1,7 @@
+<!--
+  管理后台 — 服务管理
+  包含：服务注册/编辑/删除、状态切换（在线/离线/维护/异常）
+-->
 <template>
   <div class="service-management">
     <div class="page-header">

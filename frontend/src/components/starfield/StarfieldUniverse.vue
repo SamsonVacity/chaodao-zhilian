@@ -1,6 +1,22 @@
+<!--
+  星辰宇宙主组件
+
+  视觉层次（从底到顶）：
+    1. CSS 渐变底色（深空黑 + 星云色彩）
+    2. CSS conic-gradient 星云旋转层（180s 一圈）
+    3. CSS linear-gradient 流光扫过层（12s 周期）
+    4. Canvas 背景星（80 颗，闪烁效果）
+    5. Canvas 轨道环（3 条椭圆轨道）
+    6. Canvas 吸积盘粒子（30 颗，旋转）
+    7. Canvas 星尘（15 颗，漂浮）
+    8. Canvas 流星（随机出现）
+    9. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
+    10. HTML 中心标题 + 底部提示
+
+  交互：鼠标悬停星辰高亮，点击打开产品详情弹窗
+-->
 <template>
   <div class="starfield-universe">
-    <!-- CSS 星云渐变背景 + Canvas 星辰轨道特效 -->
     <canvas ref="canvasRef" class="stars-canvas" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave" @click="handleClick"></canvas>
     
     <!-- 中心标题 -->
