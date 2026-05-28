@@ -21,7 +21,7 @@ import { AuditModule } from './audit/audit.module';
         host: config.get('DB_HOST', '100.90.144.106'),
         port: config.get<number>('DB_PORT', 5432),
         username: config.get('DB_USERNAME', 'superlink'),
-        password: config.get('DB_PASSWORD', 'superlink_secret'),
+        password: config.get('DB_PASSWORD', ''),
         database: config.get('DB_DATABASE', 'superlink'),
         autoLoadEntities: true,
         synchronize: true,

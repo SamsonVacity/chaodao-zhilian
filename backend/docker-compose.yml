@@ -17,7 +17,7 @@ services:
       - DB_HOST=mysql
       - DB_PORT=3306
       - DB_USERNAME=superlink
-      - DB_PASSWORD=REDACTED
+      - DB_PASSWORD=***REDACTED***
       - DB_DATABASE=superlink
       - REDIS_HOST=redis
       - REDIS_PORT=6379
@@ -41,12 +41,12 @@ services:
       MYSQL_ROOT_PASSWORD: REDACTED
       MYSQL_DATABASE: superlink
       MYSQL_USER: superlink
-      MYSQL_PASSWORD: REDACTED
+      MYSQL_PASSWORD: ***REDACTED***
     volumes:
       - mysql_data:/var/lib/mysql
       - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "superlink", "-pREDACTED"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "superlink", "-p***REDACTED***"]
       interval: 10s
       timeout: 5s
       retries: 5
