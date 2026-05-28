@@ -23,12 +23,10 @@ export class User {
   id: string;
 
   @ApiProperty({ description: '用户名' })
-  @Index({ unique: true })
   @Column({ type: 'varchar', length: 50, unique: true })
   username: string;
 
   @ApiProperty({ description: '邮箱' })
-  @Index({ unique: true })
   @Column({ type: 'varchar', length: 255, unique: true })
   email: string;
 
@@ -60,7 +58,7 @@ export class User {
   refreshToken: string;
 
   @ApiProperty({ description: '最后登录时间' })
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: 'timestamp', nullable: true })
   lastLoginAt: Date;
 
   @ApiProperty({ description: '创建时间' })

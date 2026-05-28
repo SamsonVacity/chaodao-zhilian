@@ -10,6 +10,7 @@ import { CategoriesModule } from './categories/categories.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ServicesModule } from './services/services.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
+import { PermissionsModule } from './permissions/permissions.module';
 
 @Module({
   imports: [
@@ -77,7 +78,7 @@ import { ApiKeysModule } from './api-keys/api-keys.module';
     MetricsModule,
     ServicesModule,
     ApiKeysModule,
-    // PermissionsModule,
+    PermissionsModule,
   ],
 })
 export class AppModule {}

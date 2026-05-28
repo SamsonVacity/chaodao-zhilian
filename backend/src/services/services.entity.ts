@@ -8,7 +8,6 @@ export class Service {
   id: string;
 
   @ApiProperty({ description: '服务标识名' })
-  @Index({ unique: true })
   @Column({ type: 'varchar', length: 100, unique: true })
   name: string;
 
@@ -28,7 +27,7 @@ export class Service {
   @Column({ type: 'varchar', length: 500, nullable: true })
   healthCheckUrl: string;
 
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: 'timestamp', nullable: true })
   lastHealthCheck: Date;
 
   @CreateDateColumn()

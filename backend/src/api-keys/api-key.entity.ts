@@ -25,7 +25,6 @@ export class ApiKey {
   @Column({ type: 'varchar', length: 20 })
   keyPrefix: string;
 
-  @Index({ unique: true })
   @Column({ type: 'varchar', length: 255, unique: true, select: false })
   keyHash: string;
 
@@ -37,10 +36,10 @@ export class ApiKey {
   @Column({ type: 'int', default: 100 })
   rateLimit: number;
 
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: 'timestamp', nullable: true })
   expiresAt: Date;
 
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: 'timestamp', nullable: true })
   lastUsedAt: Date;
 
   @ApiProperty({ description: '是否激活' })

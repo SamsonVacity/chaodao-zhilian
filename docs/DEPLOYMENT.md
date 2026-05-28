@@ -20,29 +20,31 @@
        │          │
        │ Tailscale 内网
        ▼          ▼
-┌─────────────────────────────┐
-│  本机 samson-ubuntu          │
-│  192.168.31.88              │
-│  Tailscale: YOUR_HOST_IP   │
-│                             │
-│  :8080 → 前端 (Vue/Vite)    │
-│  :9000 → 后端 (NestJS)      │
-└──────────┬──────────────────┘
-           │ Tailscale 内网
-           ▼
+┌─────────────────────────────────────────────┐
+│  本机 samson-ubuntu                          │
+│  192.168.31.88 / Tailscale: YOUR_HOST_IP   │
+│                                             │
+│  Docker Compose (/home/samson/superlink-deploy/) │
+│  ┌─────────────────────┐                    │
+│  │ superlink-backend   │ :9000 → NestJS API │
+│  │ superlink-frontend  │ :8080 → Nginx 静态 │
+│  └─────────────────────┘                    │
+└──────────────┬──────────────────────────────┘
+               │ Tailscale 内网
+               ▼
 ┌─────────────────────────────┐
 │  NAS fnnas                  │
 │  192.168.31.168             │
 │  Tailscale: 100.90.144.106  │
 │                             │
-│  :3307 → MySQL 8.0          │
-│  :5432 → PostgreSQL 16      │
+│  :5432 → PostgreSQL 16      │ ← 超导智联主数据库
+│  :3307 → MySQL 8.0          │ ← 其他项目使用
 └─────────────────────────────┘
 ```
 
 **访问链路：**  
-`https://www.cdzl.cloud/` → 云服务器 Nginx → Tailscale → 本机 :8080（前端）  
-`https://www.cdzl.cloud/api/` → 云服务器 Nginx → Tailscale → 本机 :9000（后端 API）
+`https://www.cdzl.cloud/` → 云服务器 Nginx → Tailscale → 本机 :8080（前端 Docker 容器）  
+`https://www.cdzl.cloud/api/` → 云服务器 Nginx → Tailscale → 本机 :9000（后端 Docker 容器）
 
 ---
 
@@ -72,15 +74,16 @@
 | 物理 IP | 192.168.31.88 |
 | Tailscale IP | YOUR_HOST_IP |
 | 系统 | Ubuntu 22.04 LTS |
-| 用途 | 应用服务器（前端 + 后端） |
+| 用途 | 应用服务器（Docker 容器） |
 | SSH | 本地直接操作 |
 
 **运行的服务：**
-- 后端 NestJS（端口 9000）
-- 前端 Vue/Vite（端口 8080）
-- PM2 进程管理
+- Docker + Docker Compose
+- `superlink-backend` 容器（端口 9000）
+- `superlink-frontend` 容器（端口 8080）
 - Tailscale
-- NFS 客户端（挂载 NAS 存储）
+
+**部署目录：** `/home/samson/superlink-deploy/`
 
 ### 2.3 NAS (fnnas)
 
@@ -93,9 +96,8 @@
 | SSH | `sshpass -p '密码' ssh samson@192.168.31.168` |
 
 **运行的服务：**
-- MySQL 8.0 容器（端口 3307，数据库 `superlink`）
-- PostgreSQL 16 容器（端口 5432）
-- NFS 服务（导出 `/vol2/shared/superlink`）
+- PostgreSQL 16 容器（端口 5432，数据库 `superlink`）← 超导智联主库
+- MySQL 8.0 容器（端口 3307，数据库 `superlink`）← 其他项目使用
 - Docker
 
 ---
@@ -117,7 +119,7 @@
 
 ## 四、Tailscale 组网
 
-三台设备通过 Tailscale 组成虚拟局域网，互通无需暴露公网端口。
+三台设备通过 Tailscale 组成虚拟局域网。
 
 | 机器 | Tailscale IP | 主机名 | 账号 |
 |------|-------------|--------|------|
@@ -126,13 +128,106 @@
 | NAS | 100.90.144.106 | fnnas | maosensu520@ |
 
 **关键配置：**
-- Nginx 反代目标使用 Tailscale IP（`YOUR_HOST_IP`），不走公网
-- MySQL 连接使用 Tailscale IP（`100.90.144.106:3307`）
-- NFS 挂载使用 Tailscale IP（`100.90.144.106`）
+- Nginx 反代目标使用 Tailscale IP（`YOUR_HOST_IP`）
+- PostgreSQL 连接使用 Tailscale IP（`100.90.144.106:5432`）
 
 ---
 
-## 五、Nginx 配置（云服务器）
+## 五、Docker 部署（核心）
+
+### 5.1 部署目录结构
+
+```
+/home/samson/superlink-deploy/
+├── docker-compose.yml          # 容器编排
+├── nginx.conf                  # 前端 Nginx 配置
+├── backend/
+│   ├── Dockerfile
+│   ├── dist/                   # 编译后的 JS
+│   ├── package.json
+│   └── src/                    # TypeScript 源码
+└── frontend/
+    └── dist/                   # Vue 构建产物
+```
+
+### 5.2 docker-compose.yml
+
+```yaml
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: superlink-backend
+    restart: always
+    ports:
+      - "9000:9000"
+    environment:
+      - APP_PORT=9000
+      - APP_PREFIX=/api/v1
+      - DB_TYPE=postgres
+      - DB_HOST=100.90.144.106
+      - DB_PORT=5432
+      - DB_USERNAME=superlink
+      - DB_PASSWORD=<密码>
+      - DB_DATABASE=superlink
+      - JWT_SECRET=<密钥>
+      - JWT_EXPIRES_IN=7d
+      - JWT_REFRESH_EXPIRES_IN=30d
+      - LOG_LEVEL=info
+
+  frontend:
+    image: nginx:alpine
+    container_name: superlink-frontend
+    restart: always
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - backend
+```
+
+### 5.3 Dockerfile（后端）
+
+```dockerfile
+FROM node:22-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY dist ./dist
+RUN mkdir -p /app/data
+EXPOSE 9000
+CMD ["node", "dist/main.js"]
+```
+
+### 5.4 常用命令
+
+```bash
+cd /home/samson/superlink-deploy
+
+# 查看容器状态
+sudo docker ps
+
+# 查看后端日志
+sudo docker logs superlink-backend --tail 50
+
+# 重启所有容器
+sudo docker-compose down && sudo docker-compose up -d
+
+# 重建后端（代码更新后）
+sudo docker-compose up -d --build backend
+
+# 进入后端容器调试
+sudo docker exec -it superlink-backend sh
+```
+
+---
+
+## 六、Nginx 配置（云服务器）
 
 配置文件：`/etc/nginx/sites-enabled/superlink`
 
@@ -175,7 +270,6 @@ server {
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 }
 
-# HTTP → HTTPS 重定向
 server {
     listen 80;
     server_name www.cdzl.cloud cdzl.cloud;
@@ -183,346 +277,131 @@ server {
 }
 ```
 
-**修改后测试并重载：**
-```bash
-ssh ubuntu@YOUR_DEPLOY_HOST "sudo nginx -t && sudo nginx -s reload"
-```
-
 ---
 
-## 六、后端服务（本机）
+## 七、数据库
 
-### 6.1 项目信息
-
-| 项目 | 值 |
-|------|-----|
-| 项目名 | superlink-backend |
-| 框架 | NestJS + TypeScript |
-| 端口 | 9000 |
-| 代码路径 | `/home/samson/Project Development/超导智联/backend/` |
-| 数据库 | SQLite（本地）/ MySQL（NAS） |
-
-### 6.2 环境变量 (.env)
-
-```env
-# 数据库（SQLite 模式）
-DB_TYPE=sqlite
-DB_PATH=./data/superlink.db
-
-# 数据库（MySQL 模式，NAS）
-# DB_TYPE=mysql
-# DB_HOST=100.90.144.106
-# DB_PORT=3307
-# DB_USERNAME=superlink
-# DB_PASSWORD=<密码>
-# DB_DATABASE=superlink
-
-JWT_EXPIRES_IN=7d
-JWT_REFRESH_EXPIRES_IN=30d
-LOG_LEVEL=info
-APP_PORT=9000
-APP_PREFIX=/api/v1
-```
-
-### 6.3 构建与启动
-
-```bash
-cd "/home/samson/Project Development/超导智联/backend"
-
-# 安装依赖
-npm install
-
-# 构建（TypeScript → dist/）
-npm run build
-
-# 启动（生产模式）
-node dist/main.js
-
-# 开发模式（热重载）
-npm run start:dev
-```
-
-### 6.4 PM2 进程管理
-
-```bash
-# 启动
-pm2 start dist/main.js --name superlink-api
-
-# 查看状态
-pm2 list
-
-# 查看日志
-pm2 logs superlink-api
-
-# 重启
-pm2 restart superlink-api
-
-# 保存进程列表
-pm2 save
-```
-
-**PM2 开机自启（systemd user service）：**
-```bash
-# 已配置的 service 文件
-cat ~/.config/systemd/user/pm2-samson.service
-
-# 检查状态
-systemctl --user status pm2-samson.service
-
-# 启用
-systemctl --user enable pm2-samson.service
-```
-
----
-
-## 七、前端服务（本机）
-
-### 7.1 项目信息
-
-| 项目 | 值 |
-|------|-----|
-| 项目名 | superdcon-supercision |
-| 框架 | Vue 3 + Vite + Element Plus |
-| 端口 | 8080 |
-| 代码路径 | `/home/samson/Project Development/超导智联/frontend/` |
-
-### 7.2 环境变量 (.env)
-
-```env
-VITE_API_BASE_URL=/api/v1
-```
-
-### 7.3 构建与启动
-
-```bash
-cd "/home/samson/Project Development/超导智联/frontend"
-
-# 安装依赖
-npm install
-
-# 开发模式（端口 5173）
-npm run dev
-
-# 生产构建（输出 dist/）
-npm run build
-
-# 预览构建结果
-npm run preview -- --port 8080
-```
-
----
-
-## 八、数据库
-
-### 8.1 SQLite（当前默认）
-
-- 路径：`/home/samson/Project Development/超导智联/backend/data/superlink.db`
-- 优点：零运维，单文件，本地 SSD 性能好
-- 缺点：不支持多写入者，不适合分布式
-
-### 8.2 MySQL（NAS，已部署）
-
-| 项目 | 值 |
-|------|-----|
-| 容器名 | mysql-superlink |
-| 镜像 | mysql:8.0 |
-| 端口 | 3307（映射到容器内 3306） |
-| 数据库 | superlink |
-| Tailscale 连接 | `100.90.144.106:3307` |
-
-**Docker 启动命令：**
-```bash
-docker run -d \
-  --name mysql-superlink \
-  --restart unless-stopped \
-  -p 3307:3306 \
-  -e MYSQL_ROOT_PASSWORD=<root密码> \
-  -e MYSQL_DATABASE=superlink \
-  -e MYSQL_USER=superlink \
-  -e MYSQL_PASSWORD=<用户密码> \
-  mysql:8.0
-```
-
-### 8.3 PostgreSQL（NAS，已部署）
+### 7.1 PostgreSQL（NAS，超导智联主库）
 
 | 项目 | 值 |
 |------|-----|
 | 容器名 | superlink-postgres |
 | 镜像 | postgres:16-alpine |
 | 端口 | 5432 |
+| 用户 | superlink |
+| 数据库 | superlink |
 | Tailscale 连接 | `100.90.144.106:5432` |
 
-### 8.4 NFS 共享存储
+**表结构（TypeORM 自动同步）：**
+- `users` — 用户表（UUID 主键，角色 enum）
+- `products` — 产品表
+- `categories` — 分类表
+- `services` — 服务注册表
+- `api_keys` — API 密钥表
+- `service_permissions` — 服务权限表
+- `server_metrics` — 服务器监控指标
+
+### 7.2 MySQL（NAS，其他项目使用）
 
 | 项目 | 值 |
 |------|-----|
-| NAS 导出路径 | `/vol2/shared/superlink` |
-| 本机挂载点 | `/mnt/nas-superlink` |
-| 可用空间 | ~923G |
-| fstab 配置 | `100.90.144.106:/vol2/shared/superlink /mnt/nas-superlink nfs rw,hard,intr,nofail 0 0` |
-
-**⚠️ 注意：SQLite 不建议跑在 NFS 上（文件锁不稳定）。数据库留在本地 SSD，NFS 用于备份和文件共享。**
+| 容器名 | mysql-superlink |
+| 端口 | 3307 |
+| 用途 | 非超导智联项目 |
 
 ---
 
-## 九、代码仓库
+## 八、代码仓库
 
 | 项目 | 值 |
 |------|-----|
 | GitHub | `https://github.com/SamsonVacity/chaodao-zhilian.git` |
 | 分支 | `master` |
-| 本地路径 | `/home/samson/Project Development/超导智联/` |
+| 开发路径 | `/home/samson/Project Development/超导智联/` |
+| 部署路径 | `/home/samson/superlink-deploy/` |
 
-**部署脚本：** `./deploy.sh`（一键 git push → 云服务器 pull → build → restart）
+**代码同步流程：**
+```bash
+# 1. 在开发目录修改代码
+cd "/home/samson/Project Development/超导智联/backend"
+npm run build
+
+# 2. 同步到部署目录
+cp -r src dist package.json package-lock.json /home/samson/superlink-deploy/backend/
+
+# 3. 重建容器
+cd /home/samson/superlink-deploy
+sudo docker-compose up -d --build backend
+
+# 4. 推送到 GitHub
+cd "/home/samson/Project Development/超导智联"
+git add -A && git commit -m "xxx" && git push origin master
+```
 
 ---
 
-## 十、端口清单
+## 九、端口清单
 
 | 端口 | 服务 | 位置 | 用途 |
 |------|------|------|------|
 | 80 | Nginx | 云服务器 | HTTP → HTTPS 重定向 |
 | 443 | Nginx | 云服务器 | HTTPS 入口 |
-| 3000 | NestJS | 云服务器（旧） | 已弃用 |
-| 3307 | MySQL | NAS | 超导智联数据库 |
-| 5432 | PostgreSQL | NAS | 通用数据库 |
-| 8080 | Vue/Vite | 本机 | 前端 |
-| 9000 | NestJS | 本机 | 后端 API |
-| 18789 | OpenClaw | 本机 | AI 网关（与超导智联无关） |
+| 3307 | MySQL | NAS | 其他项目数据库 |
+| 5432 | PostgreSQL | NAS | **超导智联主库** |
+| 8080 | Nginx (Docker) | 本机 | 前端静态服务 |
+| 9000 | NestJS (Docker) | 本机 | 后端 API |
 
 ---
 
-## 十一、故障排查
+## 十、故障排查
 
-### 11.1 网站 502 Bad Gateway
+### 10.1 网站 502 Bad Gateway
 
-**原因：** 本机 8080/9000 端口服务没跑。
-
-**排查步骤：**
 ```bash
-# 1. 检查端口
-ss -tlnp | grep -E ':(8080|9000)'
+# 检查 Docker 容器
+sudo docker ps | grep superlink
 
-# 2. 如果没跑，启动服务
-cd "/home/samson/Project Development/超导智联/backend"
-pm2 start dist/main.js --name superlink-api
+# 如果容器没跑
+cd /home/samson/superlink-deploy
+sudo docker-compose up -d
 
-cd "/home/samson/Project Development/超导智联/frontend"
-npx vite preview --port 8080 &
-
-# 3. 验证
-curl -s -o /dev/null -w '%{http_code}' http://localhost:8080
-curl -s -o /dev/null -w '%{http_code}' http://localhost:9000/api/v1/products
+# 查看后端日志
+sudo docker logs superlink-backend --tail 20
 ```
 
-### 11.2 本机重启后服务丢失
-
-**原因：** PM2 进程未自动恢复。
-
-**修复：**
-```bash
-# 检查 systemd user service
-systemctl --user status pm2-samson.service
-
-# 如果 inactive，手动恢复
-pm2 resurrect
-
-# 确保开机自启
-systemctl --user enable pm2-samson.service
-```
-
-### 11.3 SSL 证书过期
+### 10.2 数据库连接失败
 
 ```bash
-# 检查证书状态
-ssh ubuntu@YOUR_DEPLOY_HOST "sudo certbot certificates"
-
-# 手动续期
-ssh ubuntu@YOUR_DEPLOY_HOST "sudo certbot renew --nginx"
-
-# 检查自动续期 timer
-ssh ubuntu@YOUR_DEPLOY_HOST "sudo systemctl status certbot.timer"
-```
-
-### 11.4 数据库连接失败
-
-```bash
-# 检查 NAS MySQL 容器
-sshpass -p '密码' ssh samson@192.168.31.168 "docker ps | grep mysql-superlink"
-
 # 检查 Tailscale 连通性
 ping 100.90.144.106
 
-# 测试 MySQL 连接
-mysql -h 100.90.144.106 -P 3307 -u superlink -p superlink
+# 检查 PostgreSQL 容器
+sshpass -p '密码' ssh samson@192.168.31.168 "docker ps | grep postgres"
+
+# 测试连接
+psql -h 100.90.144.106 -p 5432 -U superlink -d superlink -c "SELECT 1;"
 ```
 
-### 11.5 Tailscale 断连
+### 10.3 SSL 证书过期
 
 ```bash
-# 检查状态
-tailscale status
-
-# 重新连接
-sudo tailscale up
-
-# 检查 DNS
-tailscale ping 100.90.144.106
+ssh ubuntu@YOUR_DEPLOY_HOST "sudo certbot certificates"
+ssh ubuntu@YOUR_DEPLOY_HOST "sudo certbot renew --nginx"
 ```
+
+### 10.4 容器重建后数据丢失
+
+PostgreSQL 数据在 NAS 上，容器重建不影响数据。只需确保容器能连接到 `100.90.144.106:5432`。
 
 ---
 
-## 十二、部署流程（标准）
-
-### 本地开发 → 生产
-
-```bash
-# 1. 本地开发测试
-cd "/home/samson/Project Development/超导智联/backend"
-npm run start:dev
-
-# 2. 构建验证
-npm run build
-
-# 3. 推送代码
-git add -A && git commit -m "xxx" && git push origin master
-
-# 4. 一键部署（云服务器 pull + build + restart）
-./deploy.sh
-```
-
-### 本机服务重启
-
-```bash
-# PM2 管理的服务
-pm2 restart superlink-api
-pm2 save
-
-# 前端（如果不是 PM2 管理）
-cd "/home/samson/Project Development/超导智联/frontend"
-npx vite preview --port 8080 &
-```
-
----
-
-## 十三、安全注意事项
+## 十一、安全注意事项
 
 1. **部署红线：** 生产环境部署需森哥本人确认
-2. **SSH 密钥：** 云服务器使用密钥认证，不要放密码
-3. **数据库密码：** 不要提交到 Git（.env 已在 .gitignore）
-4. **SSL 证书：** 自动续期，但到期前 30 天应检查
-5. **NFS 权限：** 仅允许 Tailscale 网段（100.0.0.0/8）访问
-6. **防火墙：** 云服务器只开 80/443，不开应用端口
-
----
-
-## 十四、已知问题 & TODO
-
-- [ ] 本机 PM2 systemd user service 需要确认 sudo 免密配置
-- [ ] SQLite → MySQL 迁移脚本待开发
-- [ ] 本机服务缺少健康检查和自动恢复监控
-- [ ] deploy.sh 只部署云服务器，不部署本机服务
-- [ ] 前端生产构建目前用 vite preview，应改为 Nginx 静态服务
+2. **SSH 密钥：** 云服务器使用密钥认证
+3. **数据库密码：** 不要提交到 Git
+4. **SSL 证书：** 自动续期，到期前 30 天检查
+5. **防火墙：** 云服务器只开 80/443
 
 ---
 
