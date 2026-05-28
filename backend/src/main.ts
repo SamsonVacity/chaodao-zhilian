@@ -1,3 +1,10 @@
+/**
+ * 超导智联主后端入口文件
+ *
+ * 功能：启动 NestJS 应用，配置全局管道、过滤器、拦截器、CORS、Swagger
+ * 端口：9000（可通过 APP_PORT 环境变量覆盖）
+ * 前缀：/api/v1（可通过 APP_PREFIX 环境变量覆盖）
+ */
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
@@ -12,27 +19,25 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
 
-  // Global prefix
+  // 全局路由前缀
   const prefix = configService.get<string>('APP_PREFIX', '/api/v1');
   app.setGlobalPrefix(prefix);
 
-  // Global pipes
+  // 全局参数验证管道：自动类型转换、隐式转换
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
+      transformOptions: { enableImplicitConversion: true },
     }),
   );
 
-  // Global filters
+  // 全局异常过滤器：统一错误响应格式
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  // Global interceptors
+  // 全局拦截器：日志记录 + 响应格式转换
   app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor());
 
-  // CORS
+  // CORS 跨域配置
   app.enableCors({
     origin: true,
     credentials: true,
@@ -40,21 +45,20 @@ async function bootstrap() {
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
-  // Swagger
+  // Swagger API 文档
   const swaggerConfig = new DocumentBuilder()
     .setTitle('超导智联 API')
     .setDescription('超导智联平台后端接口文档')
     .setVersion('0.1.0')
     .addBearerAuth()
     .build();
-
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup(`${prefix}/docs`, app, document);
 
+  // 启动服务
   const port = configService.get<number>('APP_PORT', 3000);
   await app.listen(port);
   logger.log(`Application running on http://localhost:${port}${prefix}`);
   logger.log(`Swagger docs at http://localhost:${port}${prefix}/docs`);
 }
-
 bootstrap();

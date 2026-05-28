@@ -1,3 +1,9 @@
+/**
+ * 用户管理服务
+ *
+ * 功能：用户 CRUD、分页查询、密码加密、统计
+ * 安全：密码使用 bcrypt 加密存储
+ */
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -8,6 +14,10 @@ import * as bcrypt from 'bcrypt';
 export class UsersService {
   constructor(@InjectRepository(User) private repo: Repository<User>) {}
 
+  /**
+   * 分页查询用户
+   * 支持按角色、启用状态筛选，关键词搜索（用户名/邮箱/昵称）
+   */
   async findAll(query: { page?: number; limit?: number; role?: string; isActive?: boolean; search?: string }) {
     const { page = 1, limit = 20, role, isActive, search } = query;
     const qb = this.repo.createQueryBuilder('user');
@@ -23,18 +33,24 @@ export class UsersService {
     return { data, total, page, limit };
   }
 
+  /** 根据 ID 查询用户，不存在则抛出 404 */
   async findOne(id: string) {
     const user = await this.repo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('用户不存在');
     return user;
   }
 
+  /** 根据用户名查询（包含密码字段，用于登录验证） */
   async findByUsername(username: string) {
-    const user = await this.repo.findOne({ where: { username }, select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'] });
+    const user = await this.repo.findOne({
+      where: { username },
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+    });
     if (!user) throw new NotFoundException('用户不存在');
     return user;
   }
 
+  /** 创建用户：检查唯一性，密码 bcrypt 加密 */
   async create(data: Partial<User>) {
     const exists = await this.repo.findOne({ where: [{ username: data.username }, { email: data.email }] });
     if (exists) throw new ConflictException('用户名或邮箱已存在');
@@ -43,6 +59,7 @@ export class UsersService {
     return this.repo.save(user);
   }
 
+  /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
     Object.assign(user, data);
@@ -50,24 +67,28 @@ export class UsersService {
     return this.repo.save(user);
   }
 
+  /** 修改用户角色 */
   async updateRole(id: string, role: UserRole) {
     const user = await this.findOne(id);
     user.role = role;
     return this.repo.save(user);
   }
 
+  /** 启用/禁用用户 */
   async updateStatus(id: string, isActive: boolean) {
     const user = await this.findOne(id);
     user.isActive = isActive;
     return this.repo.save(user);
   }
 
+  /** 删除用户 */
   async remove(id: string) {
     const user = await this.findOne(id);
     await this.repo.remove(user);
     return { deleted: true };
   }
 
+  /** 用户统计：返回总数、活跃数、按角色分组 */
   async getStats() {
     const total = await this.repo.count();
     const active = await this.repo.count({ where: { isActive: true } });

@@ -1,3 +1,8 @@
+/**
+ * 角色管理模块
+ *
+ * 功能：角色 CRUD 操作
+ */
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Role } from './entities/role.entity';

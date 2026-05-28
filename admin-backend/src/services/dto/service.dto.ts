@@ -1,6 +1,14 @@
+/**
+ * 服务管理 DTO
+ *
+ * CreateServiceDto       — 注册服务参数
+ * UpdateServiceDto       — 更新服务参数
+ * UpdateServiceStatusDto — 更新服务状态参数
+ */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsNumber } from 'class-validator';
 
+/** 注册服务 DTO */
 export class CreateServiceDto {
   @ApiProperty({ description: '服务标识', example: 'user-center' })
   @IsString()
@@ -41,6 +49,7 @@ export class CreateServiceDto {
   sortOrder?: number;
 }
 
+/** 更新服务 DTO */
 export class UpdateServiceDto {
   @ApiPropertyOptional({ description: '服务显示名' })
   @IsOptional()
@@ -78,6 +87,7 @@ export class UpdateServiceDto {
   sortOrder?: number;
 }
 
+/** 更新服务状态 DTO */
 export class UpdateServiceStatusDto {
   @ApiProperty({ description: '服务状态', enum: ['active', 'inactive', 'error', 'maintenance'] })
   @IsString()

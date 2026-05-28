@@ -69,6 +69,13 @@ const routes: RouteRecordRaw[] = [
       { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') }
     ]
   },
+  // AI 助手 — 全屏 iframe（独立于 AdminLayout）
+  {
+    path: '/admin/ai',
+    name: 'AdminAiAssistant',
+    component: () => import('@/views/admin/AiAssistant.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
+  },
   // 产品详情页
   {
     path: '/product/:id',

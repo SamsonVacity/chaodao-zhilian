@@ -1,3 +1,8 @@
+/**
+ * 用户管理模块
+ *
+ * 功能：用户 CRUD 操作、分页查询、角色/状态管理
+ */
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
@@ -8,6 +13,6 @@ import { UsersController } from './users.controller';
   imports: [TypeOrmModule.forFeature([User])],
   controllers: [UsersController],
   providers: [UsersService],
-  exports: [UsersService],
+  exports: [UsersService],  // 导出给 AuthModule 使用
 })
 export class UsersModule {}

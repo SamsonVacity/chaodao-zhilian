@@ -1,3 +1,10 @@
+/**
+ * 认证控制器
+ *
+ * 接口列表：
+ *   POST /admin/auth/login   — 管理员登录（返回 JWT Token）
+ *   GET  /admin/auth/profile — 获取当前登录管理员信息
+ */
 import { Controller, Post, Body, Get, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
@@ -9,6 +16,7 @@ import { LoginDto } from './dto/login.dto';
 export class AuthController {
   constructor(private svc: AuthService) {}
 
+  /** 管理员登录：验证用户名密码，返回 accessToken */
   @Post('login')
   @ApiOperation({ summary: '管理后台登录' })
   @ApiResponse({ status: 200, description: '登录成功，返回 accessToken' })
@@ -17,6 +25,7 @@ export class AuthController {
     return this.svc.login(body.username, body.password);
   }
 
+  /** 获取当前登录用户信息（需要 Bearer Token） */
   @Get('profile')
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: '获取当前管理员信息' })
