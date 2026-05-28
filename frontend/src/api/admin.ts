@@ -3,7 +3,7 @@ import axios from 'axios'
 // Admin API uses the admin-backend on port 3100
 // In dev, proxied via /admin-api → localhost:3100/api/v1
 const adminRequest = axios.create({
-  baseURL: '/admin-api',
+  baseURL: '/admin-api/api/v1',
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
 })
