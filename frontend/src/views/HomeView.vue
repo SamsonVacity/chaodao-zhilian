@@ -90,7 +90,7 @@ const handleUserCommand = async (command: string) => {
       break
     case 'settings':
       if (authStore.user?.role === 'admin') {
-        router.push('/settings/users')
+        router.push('/admin')
       } else {
         ElMessage.info('设置页面开发中...')
       }
