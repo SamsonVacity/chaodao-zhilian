@@ -118,7 +118,7 @@ sg docker -c "docker-compose up -d --build"
 | IP | 100.90.144.106 (NAS Tailscale) |
 | 端口 | 5432 |
 | 用户名 | superlink |
-| 密码 | Superlink@2026! |
+| 密码 | ***REDACTED*** |
 | 数据库名 | superlink |
 
 **数据表：**
@@ -143,7 +143,7 @@ sg docker -c "docker-compose up -d --build"
 | IP | 192.168.31.168 (NAS 局域网) |
 | 端口 | 3306 |
 | 用户名 | superlink |
-| 密码 | Superlink@2026! |
+| 密码 | ***REDACTED*** |
 | 数据库名 | superlink |
 
 ---
@@ -157,9 +157,9 @@ DB_TYPE=postgres
 DB_HOST=100.90.144.106
 DB_PORT=5432
 DB_USERNAME=superlink
-DB_PASSWORD=Superlink@2026!
+DB_PASSWORD=***REDACTED***
 DB_DATABASE=superlink
-JWT_SECRET=superlink_prod_jwt_secret_2026
+JWT_SECRET=***REDACTED***
 JWT_EXPIRES_IN=7d
 JWT_REFRESH_EXPIRES_IN=30d
 LOG_LEVEL=info
@@ -179,8 +179,8 @@ APP_PREFIX=/api/v1
 
 | 账号 | 密码 | 角色 |
 |------|------|------|
-| admin | Superlink@2026! | user |
-| samson | Superlink@2026! | admin |
+| admin | ***REDACTED*** | user |
+| samson | ***REDACTED*** | admin |
 
 ---
 
@@ -310,7 +310,7 @@ ping 100.90.144.106
 
 ## 十二、维护注意事项
 
-1. **数据库密码**：admin-backend 默认密码是 `superlink_secret`，需通过环境变量覆盖为 `Superlink@2026!`
+1. **数据库密码**：admin-backend 默认密码是 `***REDACTED***`，需通过环境变量覆盖为 `***REDACTED***`
 2. **Docker 权限**：使用 `sg docker` 提升组权限执行 Docker 命令
 3. **Tailscale**：确保本地服务器和 NAS 的 Tailscale 服务正常运行
 4. **SSL 证书**：Let's Encrypt 自动续期，无需手动操作

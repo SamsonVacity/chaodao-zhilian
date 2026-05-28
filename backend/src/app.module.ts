@@ -44,10 +44,10 @@ import { PermissionsModule } from './permissions/permissions.module';
         if (dbType === 'postgres') {
           return {
             type: 'postgres',
-            host: config.get<string>('DB_HOST', '100.90.144.106'),
+            host: config.get<string>('DB_HOST', ''),
             port: config.get<number>('DB_PORT', 5432),
             username: config.get<string>('DB_USERNAME', 'superlink'),
-            password: config.get<string>('DB_PASSWORD', 'superlink_secret'),
+            password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
             autoLoadEntities: true,
             synchronize: true,
@@ -60,7 +60,7 @@ import { PermissionsModule } from './permissions/permissions.module';
           host: config.get<string>('DB_HOST', 'localhost'),
           port: config.get<number>('DB_PORT', 3306),
           username: config.get<string>('DB_USERNAME', 'superlink'),
-          password: config.get<string>('DB_PASSWORD', 'superlink_secret'),
+          password: config.get<string>('DB_PASSWORD', ''),
           database: config.get<string>('DB_DATABASE', 'superlink'),
           autoLoadEntities: true,
           synchronize: true,

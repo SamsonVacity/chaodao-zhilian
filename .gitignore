@@ -11,3 +11,16 @@ dist/
 !frontend/public/*.png
 !frontend/public/*.svg
 !frontend/public/*.ico
+backend/.env
+backend/.env.dev
+backend/.env.pg
+admin-backend/.env
+*.env
+!.env.example
+!.env.dev
+
+# Environment files (keep .env.example only)
+backend/.env
+backend/.env.dev
+backend/.env.pg
+admin-backend/.env
