@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { login as apiLogin, register as apiRegister, getProfile, type LoginParams, type RegisterParams, type UserProfile } from '@/api/auth'
+import { register as apiRegister, type RegisterParams, type UserProfile } from '@/api/auth'
+import adminRequest from '@/api/admin'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserProfile | null>(null)
@@ -11,8 +12,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
-      const params: LoginParams = { username, password }
-      const response = await apiLogin(params) as any
+      const response = await adminRequest.post('/admin/auth/login', { username, password }) as any
       console.log('[AuthStore] login response:', JSON.stringify(response))
       const data = response.data || response
       console.log('[AuthStore] login data:', JSON.stringify(data))
@@ -48,7 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const fetchProfile = async () => {
     try {
-      const response = await getProfile() as any
+      const response = await adminRequest.get('/admin/auth/profile') as any
       user.value = response.data || response
       localStorage.setItem('user', JSON.stringify(user.value))
     } catch (error) {
