@@ -12,17 +12,17 @@
     │ HTTPS
     ▼
 ┌─────────────────────────────┐
-│  云服务器 81.70.90.28        │
+│  云服务器 <云服务器公网IP>        │
 │  (vm-0-9-ubuntu)            │
 │  Nginx + Let's Encrypt SSL  │
-│  Tailscale: 100.127.226.52  │
+│  Tailscale: <云服务器TailscaleIP>  │
 └──────┬──────────┬───────────┘
        │          │
        │ Tailscale 内网
        ▼          ▼
 ┌─────────────────────────────────────────────┐
 │  本机 samson-ubuntu                          │
-│  192.168.31.88 / Tailscale: 100.70.79.127   │
+│  <本机局域网IP> / Tailscale: <本机TailscaleIP>   │
 │                                             │
 │  Docker Compose (/home/samson/superlink-deploy/) │
 │  ┌─────────────────────┐                    │
@@ -35,8 +35,8 @@
                ▼
 ┌─────────────────────────────┐
 │  NAS fnnas                  │
-│  192.168.31.168             │
-│  Tailscale: 100.90.144.106  │
+│  <NAS局域网IP>             │
+│  Tailscale: <NASTailscaleIP>  │
 │                             │
 │  :5432 → PostgreSQL 16      │ ← 超导智联主数据库（两个后端共用）
 │  :3307 → MySQL 8.0          │ ← 其他项目使用
@@ -56,11 +56,11 @@
 
 | 项目 | 值 |
 |------|-----|
-| 物理 IP | 81.70.90.28 |
-| Tailscale IP | 100.127.226.52 |
+| 物理 IP | <云服务器公网IP> |
+| Tailscale IP | <云服务器TailscaleIP> |
 | 系统 | Ubuntu (腾讯云) |
 | 用途 | Nginx 反向代理 + HTTPS 终结 |
-| SSH | `ssh ubuntu@81.70.90.28` |
+| SSH | `ssh ubuntu@<云服务器公网IP>` |
 
 **运行的服务：**
 - Nginx（反向代理，SSL 终结）
@@ -73,8 +73,8 @@
 
 | 项目 | 值 |
 |------|-----|
-| 物理 IP | 192.168.31.88 |
-| Tailscale IP | 100.70.79.127 |
+| 物理 IP | <本机局域网IP> |
+| Tailscale IP | <本机TailscaleIP> |
 | 系统 | Ubuntu 22.04 LTS |
 | 用途 | 应用服务器（Docker 容器） |
 | SSH | 本地直接操作 |
@@ -92,8 +92,8 @@
 
 | 项目 | 值 |
 |------|-----|
-| 物理 IP | 192.168.31.168 |
-| Tailscale IP | 100.90.144.106 |
+| 物理 IP | <NAS局域网IP> |
+| Tailscale IP | <NASTailscaleIP> |
 | 系统 | 飞牛 NAS (fnOS) |
 | 用途 | 数据库 + 文件存储 |
 
@@ -108,8 +108,8 @@
 
 | 域名 | 解析目标 | 用途 |
 |------|---------|------|
-| `cdzl.cloud` | 81.70.90.28 | 主域名 |
-| `www.cdzl.cloud` | 81.70.90.28 | www 域名 |
+| `cdzl.cloud` | <云服务器公网IP> | 主域名 |
+| `www.cdzl.cloud` | <云服务器公网IP> | www 域名 |
 
 **SSL 证书：**
 - 签发机构：Let's Encrypt
@@ -124,13 +124,13 @@
 
 | 机器 | Tailscale IP | 主机名 |
 |------|-------------|--------|
-| 云服务器 | 100.127.226.52 | vm-0-9-ubuntu |
-| 本机 | 100.70.79.127 | samson-ubuntu |
-| NAS | 100.90.144.106 | fnnas |
+| 云服务器 | <云服务器TailscaleIP> | vm-0-9-ubuntu |
+| 本机 | <本机TailscaleIP> | samson-ubuntu |
+| NAS | <NASTailscaleIP> | fnnas |
 
 **关键配置：**
-- Nginx 反代目标使用 Tailscale IP（`100.70.79.127`）
-- PostgreSQL 连接使用 Tailscale IP（`100.90.144.106:5432`）
+- Nginx 反代目标使用 Tailscale IP（`<本机TailscaleIP>`）
+- PostgreSQL 连接使用 Tailscale IP（`<NASTailscaleIP>:5432`）
 
 ---
 
@@ -251,7 +251,7 @@ server {
 
     # 前端
     location / {
-        proxy_pass http://100.70.79.127:8080;
+        proxy_pass http://<本机TailscaleIP>:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -260,7 +260,7 @@ server {
 
     # 后端 API
     location /api/ {
-        proxy_pass http://100.70.79.127:9000;
+        proxy_pass http://<本机TailscaleIP>:9000;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -269,7 +269,7 @@ server {
 
     # 管理后台 API
     location /admin-api/ {
-        proxy_pass http://100.70.79.127:3100/;
+        proxy_pass http://<本机TailscaleIP>:3100/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -278,7 +278,7 @@ server {
 
     # WebSocket
     location /socket.io/ {
-        proxy_pass http://100.70.79.127:9000;
+        proxy_pass http://<本机TailscaleIP>:9000;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -313,8 +313,8 @@ server {
 | 端口 | 5432（所有接口监听） |
 | 用户 | superlink |
 | 数据库 | superlink |
-| 局域网连接 | `192.168.31.168:5432` |
-| Tailscale 连接 | `100.90.144.106:5432` |
+| 局域网连接 | `<NAS局域网IP>:5432` |
+| Tailscale 连接 | `<NASTailscaleIP>:5432` |
 
 **表结构（TypeORM 自动同步）：**
 - `users` — 用户表（UUID 主键，角色 enum）
@@ -402,25 +402,25 @@ sg docker -c "docker logs superlink-backend --tail 20"
 
 ```bash
 # 检查 Tailscale 连通性
-ping 100.90.144.106
+ping <NASTailscaleIP>
 
 # 检查 PostgreSQL 容器
-sshpass -p '<NAS密码>' ssh samson@192.168.31.168 "docker ps | grep postgres"
+sshpass -p '<NAS密码>' ssh samson@<NAS局域网IP> "docker ps | grep postgres"
 
 # 测试连接
-psql -h 100.90.144.106 -p 5432 -U superlink -d superlink -c "SELECT 1;"
+psql -h <NASTailscaleIP> -p 5432 -U superlink -d superlink -c "SELECT 1;"
 ```
 
 ### 10.3 SSL 证书过期
 
 ```bash
-ssh ubuntu@81.70.90.28 "sudo certbot certificates"
-ssh ubuntu@81.70.90.28 "sudo certbot renew --nginx"
+ssh ubuntu@<云服务器公网IP> "sudo certbot certificates"
+ssh ubuntu@<云服务器公网IP> "sudo certbot renew --nginx"
 ```
 
 ### 10.4 容器重建后数据丢失
 
-PostgreSQL 数据在 NAS 上，容器重建不影响数据。只需确保容器能连接到 `100.90.144.106:5432`。
+PostgreSQL 数据在 NAS 上，容器重建不影响数据。只需确保容器能连接到 `<NASTailscaleIP>:5432`。
 
 ---
 
