@@ -18,6 +18,11 @@ export default defineConfig({
         target: 'http://localhost:9000',
         changeOrigin: true
       },
+      '/admin-api': {
+        target: 'http://localhost:3100',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/admin-api/, '/api/v1')
+      },
       '/socket.io': {
         target: 'http://localhost:9000',
         ws: true,

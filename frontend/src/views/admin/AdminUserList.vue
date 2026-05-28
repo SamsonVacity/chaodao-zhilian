@@ -1,0 +1,406 @@
+<template>
+  <div class="admin-user-list">
+    <div class="page-header">
+      <div class="header-left">
+        <h2 class="page-title">用户管理</h2>
+        <span class="user-count">共 {{ total }} 个用户</span>
+      </div>
+      <el-button type="primary" @click="showCreateDialog = true">
+        <el-icon><Plus /></el-icon>
+        创建用户
+      </el-button>
+    </div>
+
+    <!-- 搜索筛选栏 -->
+    <div class="filter-bar">
+      <el-input
+        v-model="filters.search"
+        placeholder="搜索用户名 / 邮箱 / 昵称"
+        clearable
+        :prefix-icon="Search"
+        class="search-input"
+        @keyup.enter="handleSearch"
+        @clear="handleSearch"
+      />
+      <el-select
+        v-model="filters.role"
+        placeholder="角色筛选"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="管理员" value="admin" />
+        <el-option label="维护者" value="maintainer" />
+        <el-option label="高级用户" value="senior" />
+        <el-option label="普通用户" value="user" />
+        <el-option label="访客" value="guest" />
+      </el-select>
+      <el-select
+        v-model="filters.isActive"
+        placeholder="状态筛选"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="已激活" :value="true" />
+        <el-option label="已禁用" :value="false" />
+      </el-select>
+      <el-button type="primary" @click="handleSearch">
+        <el-icon><Search /></el-icon>
+        搜索
+      </el-button>
+    </div>
+
+    <!-- 用户表格 -->
+    <el-table
+      v-loading="loading"
+      :data="userList"
+      class="user-table"
+      empty-text="暂无用户数据"
+      stripe
+    >
+      <el-table-column label="用户" min-width="200">
+        <template #default="{ row }">
+          <div class="user-cell">
+            <el-avatar :size="32" :icon="UserIcon" :src="row.avatar" />
+            <div class="user-info">
+              <span class="user-name">{{ row.nickname || row.username }}</span>
+              <span class="user-email">{{ row.email }}</span>
+            </div>
+          </div>
+        </template>
+      </el-table-column>
+
+      <el-table-column prop="username" label="用户名" width="120" />
+
+      <el-table-column label="角色" width="110">
+        <template #default="{ row }">
+          <el-tag :color="getRoleColor(row.role)" effect="dark" size="small" style="color:#fff;border:none;">
+            {{ getRoleLabel(row.role) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="状态" width="80">
+        <template #default="{ row }">
+          <el-switch
+            v-model="row.isActive"
+            size="small"
+            @change="(val: boolean) => handleToggleStatus(row, val)"
+          />
+        </template>
+      </el-table-column>
+
+      <el-table-column label="最后登录" width="160">
+        <template #default="{ row }">
+          <span class="time-text">{{ row.lastLoginAt ? formatTime(row.lastLoginAt) : '从未登录' }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="注册时间" width="160">
+        <template #default="{ row }">
+          <span class="time-text">{{ formatTime(row.createdAt) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作" width="160" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" size="small" @click="openEditDialog(row)">
+            <el-icon><Edit /></el-icon> 编辑
+          </el-button>
+          <el-popconfirm
+            title="确定要删除该用户吗？此操作不可恢复"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            confirm-button-type="danger"
+            @confirm="handleDelete(row)"
+          >
+            <template #reference>
+              <el-button link type="danger" size="small">
+                <el-icon><Delete /></el-icon>
+              </el-button>
+            </template>
+          </el-popconfirm>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 分页 -->
+    <div class="pagination-bar">
+      <el-pagination
+        v-model:current-page="filters.page"
+        v-model:page-size="filters.limit"
+        :total="total"
+        :page-sizes="[10, 20, 50, 100]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSearch"
+        @current-change="fetchUsers"
+      />
+    </div>
+
+    <!-- 编辑用户弹窗 -->
+    <el-dialog v-model="editDialogVisible" title="编辑用户" width="500px" destroy-on-close>
+      <el-form :model="editForm" label-width="80px">
+        <el-form-item label="昵称">
+          <el-input v-model="editForm.nickname" placeholder="用户昵称" />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="editForm.role" style="width:100%">
+            <el-option label="管理员" value="admin" />
+            <el-option label="维护者" value="maintainer" />
+            <el-option label="高级用户" value="senior" />
+            <el-option label="普通用户" value="user" />
+            <el-option label="访客" value="guest" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="editForm.isActive" active-text="正常" inactive-text="禁用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 创建用户弹窗 -->
+    <el-dialog v-model="showCreateDialog" title="创建用户" width="500px" destroy-on-close>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="80px">
+        <el-form-item label="用户名" prop="username">
+          <el-input v-model="createForm.username" placeholder="登录用户名" />
+        </el-form-item>
+        <el-form-item label="邮箱" prop="email">
+          <el-input v-model="createForm.email" placeholder="user@example.com" />
+        </el-form-item>
+        <el-form-item label="密码" prop="password">
+          <el-input v-model="createForm.password" type="password" show-password placeholder="至少6位" />
+        </el-form-item>
+        <el-form-item label="昵称">
+          <el-input v-model="createForm.nickname" placeholder="可选" />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="createForm.role" style="width:100%">
+            <el-option label="管理员" value="admin" />
+            <el-option label="维护者" value="maintainer" />
+            <el-option label="高级用户" value="senior" />
+            <el-option label="普通用户" value="user" />
+            <el-option label="访客" value="guest" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateDialog = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="handleCreate">创建</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Plus, Search, User as UserIcon, Edit, Delete } from '@element-plus/icons-vue'
+import {
+  getAdminUsers, updateAdminUser, updateAdminUserStatus, deleteAdminUser,
+  type AdminUser
+} from '@/api/admin'
+import adminRequest from '@/api/admin'
+
+const loading = ref(false)
+const saving = ref(false)
+const creating = ref(false)
+const userList = ref<AdminUser[]>([])
+const total = ref(0)
+
+const filters = reactive({
+  search: '',
+  role: '' as string,
+  isActive: undefined as boolean | undefined,
+  page: 1,
+  limit: 20,
+})
+
+const roleLabels: Record<string, string> = {
+  admin: '管理员', maintainer: '维护者', senior: '高级用户', user: '普通用户', guest: '访客',
+}
+const getRoleLabel = (role: string) => roleLabels[role] || role
+const getRoleColor = (role: string) => {
+  const map: Record<string, string> = { admin: '#f56c6c', maintainer: '#e6a23c', senior: '#409eff', user: '#67c23a', guest: '#909399' }
+  return map[role] || '#909399'
+}
+
+const formatTime = (dateStr: string) => {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+const fetchUsers = async () => {
+  loading.value = true
+  try {
+    const res = await getAdminUsers({
+      search: filters.search || undefined,
+      role: filters.role || undefined,
+      isActive: filters.isActive,
+      page: filters.page,
+      limit: filters.limit,
+    }) as any
+    const data = res.data || res
+    userList.value = data.data || data.items || []
+    total.value = data.total || 0
+  } catch (err) {
+    console.error('获取用户列表失败', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleSearch = () => {
+  filters.page = 1
+  fetchUsers()
+}
+
+const handleToggleStatus = async (user: AdminUser, val: boolean) => {
+  try {
+    await updateAdminUserStatus(user.id, val)
+    ElMessage.success(`用户已${val ? '启用' : '禁用'}`)
+  } catch {
+    user.isActive = !val
+  }
+}
+
+// 编辑
+const editDialogVisible = ref(false)
+const editingUser = ref<AdminUser | null>(null)
+const editForm = reactive({ nickname: '', role: '', isActive: true })
+
+const openEditDialog = (user: AdminUser) => {
+  editingUser.value = user
+  editForm.nickname = user.nickname || ''
+  editForm.role = user.role
+  editForm.isActive = user.isActive
+  editDialogVisible.value = true
+}
+
+const handleSave = async () => {
+  if (!editingUser.value) return
+  saving.value = true
+  try {
+    await updateAdminUser(editingUser.value.id, {
+      nickname: editForm.nickname,
+      role: editForm.role,
+      isActive: editForm.isActive,
+    })
+    ElMessage.success('用户信息已更新')
+    editDialogVisible.value = false
+    fetchUsers()
+  } catch (err) {
+    console.error('更新失败', err)
+  } finally {
+    saving.value = false
+  }
+}
+
+// 创建
+const showCreateDialog = ref(false)
+const createFormRef = ref()
+const createForm = reactive({ username: '', email: '', password: '', nickname: '', role: 'user' })
+const createRules = {
+  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+  email: [{ required: true, message: '请输入邮箱', trigger: 'blur' }],
+  password: [{ required: true, message: '请输入密码', trigger: 'blur' }, { min: 6, message: '至少6位', trigger: 'blur' }],
+}
+
+const handleCreate = async () => {
+  creating.value = true
+  try {
+    await adminRequest.post('/admin/users', createForm)
+    ElMessage.success('用户创建成功')
+    showCreateDialog.value = false
+    Object.assign(createForm, { username: '', email: '', password: '', nickname: '', role: 'user' })
+    fetchUsers()
+  } catch (err) {
+    console.error('创建失败', err)
+  } finally {
+    creating.value = false
+  }
+}
+
+const handleDelete = async (user: AdminUser) => {
+  try {
+    await deleteAdminUser(user.id)
+    ElMessage.success('用户已删除')
+    fetchUsers()
+  } catch (err) {
+    console.error('删除失败', err)
+  }
+}
+
+onMounted(fetchUsers)
+</script>
+
+<style lang="scss" scoped>
+.admin-user-list {
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+
+    .header-left {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+
+      .page-title {
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin: 0;
+      }
+
+      .user-count {
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+    }
+  }
+
+  .filter-bar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+
+    .search-input { width: 280px; }
+    .filter-select { width: 140px; }
+  }
+
+  .user-table {
+    background: var(--content-bg);
+    border-radius: 8px;
+    overflow: hidden;
+
+    .user-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+
+      .user-info {
+        display: flex;
+        flex-direction: column;
+
+        .user-name { font-weight: 500; font-size: 14px; color: var(--text-primary); }
+        .user-email { font-size: 12px; color: var(--text-secondary); }
+      }
+    }
+
+    .time-text { font-size: 13px; color: var(--text-regular); }
+  }
+
+  .pagination-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+}
+</style>
