@@ -53,6 +53,8 @@ export interface UserProfile {
   email: string
   nickname?: string
   avatar?: string
+  role?: string
+  lastLoginAt?: string
   createdAt: string
 }
 

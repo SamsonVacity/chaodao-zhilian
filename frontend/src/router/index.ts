@@ -32,6 +32,38 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/settings/PermissionsView.vue'),
     meta: { requiresAuth: true, requiresAdmin: true }
   },
+  // 管理后台
+  {
+    path: '/admin',
+    component: () => import('@/views/admin/AdminLayout.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true },
+    children: [
+      {
+        path: '',
+        redirect: '/admin/users'
+      },
+      {
+        path: 'users',
+        name: 'AdminUsers',
+        component: () => import('@/views/admin/AdminUserList.vue')
+      },
+      {
+        path: 'roles',
+        name: 'AdminRoles',
+        component: () => import('@/views/admin/RoleManagement.vue')
+      },
+      {
+        path: 'services',
+        name: 'AdminServices',
+        component: () => import('@/views/admin/ServiceManagement.vue')
+      },
+      {
+        path: 'audit',
+        name: 'AdminAudit',
+        component: () => import('@/views/admin/AuditLog.vue')
+      }
+    ]
+  },
   {
     path: '/product/:id',
     name: 'ProductDetail',

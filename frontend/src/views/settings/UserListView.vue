@@ -90,7 +90,7 @@
             size="small"
             style="color: #fff; border: none;"
           >
-            {{ UserRoleLabels[row.role] || row.role }}
+            {{ getRoleLabel(row.role) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -245,6 +245,10 @@ const formatTime = (dateStr: string) => {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit',
   })
+}
+
+const getRoleLabel = (role: string) => {
+  return (UserRoleLabels as Record<string, string>)[role] || role
 }
 
 const getRoleColor = (role: string) => {

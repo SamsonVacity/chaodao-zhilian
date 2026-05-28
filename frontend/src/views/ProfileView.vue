@@ -6,6 +6,35 @@
     </div>
 
     <el-tabs v-model="activeTab" class="profile-tabs">
+      <!-- 管理员入口 -->
+      <el-tab-pane v-if="user?.role === 'admin'" label="管理后台" name="admin">
+        <el-card>
+          <template #header>管理后台</template>
+          <div class="admin-entry-grid">
+            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/users')">
+              <el-icon :size="32" color="#409eff"><User /></el-icon>
+              <h3>用户管理</h3>
+              <p>查看、编辑用户信息，分配角色</p>
+            </el-card>
+            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/roles')">
+              <el-icon :size="32" color="#e6a23c"><UserFilled /></el-icon>
+              <h3>角色管理</h3>
+              <p>创建和管理角色，配置权限</p>
+            </el-card>
+            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/services')">
+              <el-icon :size="32" color="#67c23a"><Monitor /></el-icon>
+              <h3>服务管理</h3>
+              <p>查看已注册服务，管理服务状态</p>
+            </el-card>
+            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/audit')">
+              <el-icon :size="32" color="#f56c6c"><Document /></el-icon>
+              <h3>操作审计</h3>
+              <p>查看系统操作日志</p>
+            </el-card>
+          </div>
+        </el-card>
+      </el-tab-pane>
+
       <!-- 基本信息 -->
       <el-tab-pane label="基本信息" name="info">
         <el-card>
@@ -111,7 +140,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { Plus, DataAnalysis } from '@element-plus/icons-vue'
+import { Plus, DataAnalysis, User, UserFilled, Monitor, Document } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
@@ -232,4 +261,29 @@ onMounted(() => {
   font-family: monospace;
 }
 .mr-4 { margin-right: 4px; }
+.admin-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+.admin-entry-card {
+  cursor: pointer;
+  text-align: center;
+  padding: 24px 16px;
+  transition: all 0.2s;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  }
+  h3 {
+    margin: 12px 0 8px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  p {
+    margin: 0;
+    font-size: 13px;
+    color: #909399;
+  }
+}
 </style>

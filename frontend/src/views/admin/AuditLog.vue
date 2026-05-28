@@ -1,0 +1,282 @@
+<template>
+  <div class="audit-log">
+    <div class="page-header">
+      <div class="header-left">
+        <h2 class="page-title">操作审计</h2>
+        <span class="log-count">共 {{ total }} 条记录</span>
+      </div>
+      <el-button @click="fetchLogs" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+        刷新
+      </el-button>
+    </div>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+      <el-select
+        v-model="filters.action"
+        placeholder="操作类型"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="创建" value="create" />
+        <el-option label="更新" value="update" />
+        <el-option label="删除" value="delete" />
+        <el-option label="登录" value="login" />
+        <el-option label="登出" value="logout" />
+      </el-select>
+      <el-select
+        v-model="filters.resource"
+        placeholder="资源类型"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="用户" value="user" />
+        <el-option label="角色" value="role" />
+        <el-option label="服务" value="service" />
+        <el-option label="权限" value="permission" />
+        <el-option label="认证" value="auth" />
+      </el-select>
+    </div>
+
+    <!-- 审计日志表格 -->
+    <el-table v-loading="loading" :data="logs" class="audit-table" empty-text="暂无操作日志" stripe>
+      <el-table-column label="时间" width="170">
+        <template #default="{ row }">
+          <span class="time-text">{{ formatTime(row.createdAt) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作者" min-width="140">
+        <template #default="{ row }">
+          <div class="user-cell" v-if="row.user">
+            <el-avatar :size="24" :icon="UserIcon" :src="row.user.avatar" />
+            <span>{{ row.user.nickname || row.user.username }}</span>
+          </div>
+          <span v-else class="system-text">系统</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作" width="100">
+        <template #default="{ row }">
+          <el-tag :type="actionType(row.action)" size="small" effect="plain">
+            {{ actionLabel(row.action) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="资源类型" width="100">
+        <template #default="{ row }">
+          <span class="resource-text">{{ resourceLabel(row.resource) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="资源ID" min-width="140">
+        <template #default="{ row }">
+          <code class="resource-id" v-if="row.resourceId">{{ row.resourceId }}</code>
+          <span v-else class="no-data">—</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="详情" min-width="200">
+        <template #default="{ row }">
+          <div class="details-cell" v-if="row.details">
+            <el-button link type="primary" size="small" @click="showDetails(row)">
+              查看详情
+            </el-button>
+          </div>
+          <span v-else class="no-data">—</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="IP 地址" width="130">
+        <template #default="{ row }">
+          <code class="ip-text">{{ row.ip || '—' }}</code>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 分页 -->
+    <div class="pagination-bar">
+      <el-pagination
+        v-model:current-page="filters.page"
+        v-model:page-size="filters.limit"
+        :total="total"
+        :page-sizes="[20, 50, 100]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSearch"
+        @current-change="fetchLogs"
+      />
+    </div>
+
+    <!-- 详情弹窗 -->
+    <el-dialog v-model="detailsVisible" title="操作详情" width="560px">
+      <pre class="details-json">{{ detailsJson }}</pre>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { Refresh, User as UserIcon } from '@element-plus/icons-vue'
+import { getAuditLogs, type AuditLog } from '@/api/admin'
+
+const loading = ref(false)
+const logs = ref<AuditLog[]>([])
+const total = ref(0)
+
+const filters = reactive({
+  action: '' as string,
+  resource: '' as string,
+  page: 1,
+  limit: 50,
+})
+
+const detailsVisible = ref(false)
+const detailsJson = ref('')
+
+const formatTime = (dateStr: string) => {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+const actionType = (action: string) => {
+  const map: Record<string, string> = { create: 'success', update: 'warning', delete: 'danger', login: '', logout: 'info' }
+  return map[action] || ''
+}
+
+const actionLabel = (action: string) => {
+  const map: Record<string, string> = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
+  return map[action] || action
+}
+
+const resourceLabel = (resource: string) => {
+  const map: Record<string, string> = { user: '用户', role: '角色', service: '服务', permission: '权限', auth: '认证' }
+  return map[resource] || resource
+}
+
+const fetchLogs = async () => {
+  loading.value = true
+  try {
+    const res = await getAuditLogs({
+      action: filters.action || undefined,
+      resource: filters.resource || undefined,
+      page: filters.page,
+      limit: filters.limit,
+    }) as any
+    const data = res.data || res
+    logs.value = data.data || data.items || []
+    total.value = data.total || 0
+  } catch (err) {
+    console.error('获取审计日志失败', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleSearch = () => {
+  filters.page = 1
+  fetchLogs()
+}
+
+const showDetails = (log: AuditLog) => {
+  detailsJson.value = JSON.stringify(log.details, null, 2)
+  detailsVisible.value = true
+}
+
+onMounted(fetchLogs)
+</script>
+
+<style lang="scss" scoped>
+.audit-log {
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+
+    .header-left {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+
+      .page-title {
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin: 0;
+      }
+
+      .log-count {
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+    }
+  }
+
+  .filter-bar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+
+    .filter-select { width: 140px; }
+  }
+
+  .audit-table {
+    background: var(--content-bg);
+    border-radius: 8px;
+    overflow: hidden;
+
+    .time-text { font-size: 13px; color: var(--text-regular); }
+
+    .user-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .system-text { font-size: 13px; color: var(--text-secondary); font-style: italic; }
+    .resource-text { font-size: 13px; color: var(--text-regular); }
+
+    .resource-id {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: monospace;
+      word-break: break-all;
+    }
+
+    .ip-text {
+      font-size: 12px;
+      font-family: monospace;
+      color: var(--text-secondary);
+    }
+
+    .no-data { color: var(--text-secondary); }
+  }
+
+  .pagination-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+}
+
+.details-json {
+  font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-color);
+  padding: 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 400px;
+  overflow-y: auto;
+}
+</style>
