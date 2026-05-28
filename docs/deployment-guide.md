@@ -22,15 +22,15 @@
 ```
 用户访问 cdzl.cloud
        ↓
-☁️ 云服务器 (YOUR_DEPLOY_HOST)
+☁️ 云服务器 (<云服务器公网IP>)
   └── nginx 反向代理 (SSL + 转发)
        ↓
-🏠 本地服务器 (YOUR_HOST_IP)
+🏠 本地服务器 (<本机TailscaleIP>)
   ├── Docker: superlink-frontend (端口 8080)
   ├── Docker: superlink-backend (端口 9000)
   └── Docker: superlink-admin (端口 3100)
        ↓
-💾 NAS (192.168.31.168 / Tailscale: 100.90.144.106)
+💾 NAS (<NAS局域网IP> / Tailscale: <NASTailscaleIP>)
   ├── PostgreSQL (端口 5432) — admin-backend 数据库
   └── MySQL (端口 3306) — 主后端数据库
 ```
@@ -43,7 +43,7 @@
 
 | 配置项 | 值 |
 |--------|-----|
-| IP | YOUR_DEPLOY_HOST |
+| IP | <云服务器公网IP> |
 | 用途 | nginx 反向代理，SSL 终止 |
 | 域名 | www.cdzl.cloud / cdzl.cloud |
 | SSL | Let's Encrypt 自动续期 |
@@ -62,15 +62,15 @@
 
 | 配置项 | 值 |
 |--------|-----|
-| Tailscale IP | YOUR_HOST_IP |
+| Tailscale IP | <本机TailscaleIP> |
 | 用途 | 运行所有 Docker 容器 |
 
 ### 3.3 NAS（数据库）
 
 | 配置项 | 值 |
 |--------|-----|
-| 局域网 IP | 192.168.31.168 |
-| Tailscale IP | 100.90.144.106 |
+| 局域网 IP | <NAS局域网IP> |
+| Tailscale IP | <NASTailscaleIP> |
 | 用途 | 数据库存储 |
 
 ---
@@ -115,7 +115,7 @@ sg docker -c "docker-compose up -d --build"
 | 配置项 | 值 |
 |--------|-----|
 | 容器名 | superlink-postgres |
-| IP | 100.90.144.106 (NAS Tailscale) |
+| IP | <NASTailscaleIP> (NAS Tailscale) |
 | 端口 | 5432 |
 | 用户名 | superlink |
 | 密码 | ***REDACTED*** |
@@ -140,7 +140,7 @@ sg docker -c "docker-compose up -d --build"
 | 配置项 | 值 |
 |--------|-----|
 | 容器名 | mysql-superlink |
-| IP | 192.168.31.168 (NAS 局域网) |
+| IP | <NAS局域网IP> (NAS 局域网) |
 | 端口 | 3306 |
 | 用户名 | superlink |
 | 密码 | ***REDACTED*** |
@@ -154,7 +154,7 @@ sg docker -c "docker-compose up -d --build"
 
 ```env
 DB_TYPE=postgres
-DB_HOST=100.90.144.106
+DB_HOST=<NASTailscaleIP>
 DB_PORT=5432
 DB_USERNAME=superlink
 DB_PASSWORD=***REDACTED***
@@ -198,7 +198,7 @@ git commit -m "feat: 描述"
 git push origin master
 
 # 3. 部署到服务器
-ssh ubuntu@YOUR_DEPLOY_HOST "cd /home/ubuntu/superlink && git pull origin master"
+ssh ubuntu@<云服务器公网IP> "cd /home/ubuntu/superlink && git pull origin master"
 ```
 
 ### 8.2 Docker 重建
@@ -236,7 +236,7 @@ curl -X POST https://www.cdzl.cloud/admin-api/api/v1/admin/auth/login \
 sg docker -c "docker logs superlink-admin -f"
 
 # 验证数据库连接
-ssh samson@192.168.31.168 "docker exec superlink-postgres psql -U superlink -d superlink -c 'SELECT username FROM users;'"
+ssh samson@<NAS局域网IP> "docker exec superlink-postgres psql -U superlink -d superlink -c 'SELECT username FROM users;'"
 
 # 测试登录接口
 curl -X POST http://localhost:3100/api/v1/admin/auth/login \
@@ -261,10 +261,10 @@ sg docker -c "docker-compose down && docker-compose up -d --build"
 
 ```bash
 # 检查 NAS PostgreSQL 状态
-ssh samson@192.168.31.168 "docker ps | grep postgres"
+ssh samson@<NAS局域网IP> "docker ps | grep postgres"
 
 # 检查 Tailscale 连通性
-ping 100.90.144.106
+ping <NASTailscaleIP>
 ```
 
 ---
@@ -274,22 +274,22 @@ ping 100.90.144.106
 ```
 互联网
   ↓
-☁️ 云服务器 (YOUR_DEPLOY_HOST)
+☁️ 云服务器 (<云服务器公网IP>)
   │ SSL 终止 + 反向代理
   ↓ (Tailscale)
-🏠 本地服务器 (YOUR_HOST_IP)
+🏠 本地服务器 (<本机TailscaleIP>)
   │ Docker 容器
   ↓ (Tailscale)
-💾 NAS (100.90.144.106)
+💾 NAS (<NASTailscaleIP>)
   │ PostgreSQL + MySQL
   ↓
 数据持久化
 ```
 
 **Tailscale 网络：**
-- 云服务器：YOUR_DEPLOY_HOST（公网）
-- 本地服务器：YOUR_HOST_IP（Tailscale）
-- NAS：100.90.144.106（Tailscale）
+- 云服务器：<云服务器公网IP>（公网）
+- 本地服务器：<本机TailscaleIP>（Tailscale）
+- NAS：<NASTailscaleIP>（Tailscale）
 
 ---
 
