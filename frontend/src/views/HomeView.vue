@@ -1,3 +1,7 @@
+<!--
+  首页 — 星辰宇宙主界面
+  包含：StarfieldUniverse 星辰组件 + 顶部导航栏（登录/用户菜单）
+-->
 <template>
   <div class="home-view">
     <!-- 主内容：万千星辰 -->

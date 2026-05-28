@@ -1,3 +1,7 @@
+/**
+ * 产品相关 API
+ * 包含产品的 CRUD 操作、状态管理、分页查询
+ */
 import { get, post, put, patch, del } from './request'
 
 // 产品状态枚举

@@ -1,8 +1,9 @@
+<!--
+  登录页
+  包含：用户名/密码登录表单 + Canvas 宇宙背景特效，登录成功后跳转首页
+-->
 <template>
   <div class="login-view">
-    <!-- 高清黑洞背景图 -->
-    <img src="/blackhole-bg.jpg" class="bg-image" alt="" />
-    
     <!-- Canvas: 银河效果 -->
     <canvas ref="effectsCanvasRef" class="effects-canvas"></canvas>
     
@@ -80,6 +81,10 @@
   </div>
 </template>
 
+<!--
+  登录页
+  包含：用户名/密码登录表单，登录成功后跳转首页
+-->
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -342,17 +347,13 @@ onUnmounted(() => {
   justify-content: center;
   position: relative;
   overflow: hidden;
-}
 
-.bg-image {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  z-index: 0;
+  /* CSS 星云渐变背景 — 替代 blackhole-bg.jpg */
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(96, 165, 250, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 30% 70%, rgba(120, 60, 200, 0.06) 0%, transparent 40%),
+    radial-gradient(ellipse at 70% 30%, rgba(60, 40, 120, 0.05) 0%, transparent 45%),
+    linear-gradient(180deg, #06060f 0%, #0a0a1a 50%, #080818 100%);
 }
 
 .effects-canvas {

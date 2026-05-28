@@ -1,3 +1,8 @@
+/**
+ * 产品状态管理
+ * 管理产品列表、搜索过滤、默认产品数据
+ * API 不可用时自动降级为本地默认数据
+ */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { getProducts, type Product, type ProductStatus } from '@/api/products'

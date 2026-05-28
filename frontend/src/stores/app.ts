@@ -1,3 +1,7 @@
+/**
+ * 应用全局状态
+ * 管理主题（明/暗）的切换和持久化
+ */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ThemeMode } from '@/types'

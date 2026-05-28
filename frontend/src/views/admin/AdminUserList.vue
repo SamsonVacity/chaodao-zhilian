@@ -1,3 +1,7 @@
+<!--
+  管理后台 — 用户管理
+  包含：用户列表、搜索筛选、分页、创建/编辑/删除、状态切换
+-->
 <template>
   <div class="admin-user-list">
     <div class="page-header">

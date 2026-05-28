@@ -1,3 +1,7 @@
+<!--
+  CloudForge LumenX 子项目页
+  云锻造平台的 LumenX 功能模块
+-->
 <template>
   <div class="lumenx-page">
     <!-- 子项目 Hero -->

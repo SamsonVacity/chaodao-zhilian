@@ -1,3 +1,8 @@
+/**
+ * 用户管理 API（旧版，对接 /users 接口）
+ * 包含用户 CRUD、角色/状态修改、权限管理
+ * 注意：管理后台使用 admin.ts 中的 /admin/users 接口
+ */
 import { get, post, put, patch, del } from './request'
 import type { PaginatedResult } from './products'
 

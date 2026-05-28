@@ -1,3 +1,7 @@
+<!--
+  管理后台 — 操作审计
+  包含：审计日志列表、按操作类型/资源类型筛选、分页、详情弹窗
+-->
 <template>
   <div class="audit-log">
     <div class="page-header">

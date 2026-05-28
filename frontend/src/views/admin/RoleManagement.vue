@@ -1,3 +1,7 @@
+<!--
+  管理后台 — 角色管理
+  包含：角色 CRUD、权限标识编辑、排序、启用/禁用
+-->
 <template>
   <div class="role-management">
     <div class="page-header">

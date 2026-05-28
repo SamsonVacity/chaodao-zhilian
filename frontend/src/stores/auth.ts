@@ -1,3 +1,8 @@
+/**
+ * 认证状态管理
+ * 管理用户登录态、Token、用户信息的持久化
+ * 提供登录/注册/登出/获取用户信息等方法
+ */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { register as apiRegister, type RegisterParams, type UserProfile } from '@/api/auth'
