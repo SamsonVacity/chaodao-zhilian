@@ -1,3 +1,13 @@
+/**
+ * 角色管理控制器
+ *
+ * 接口列表（全部需要 JWT 认证）：
+ *   GET    /admin/roles      — 角色列表
+ *   GET    /admin/roles/:id  — 角色详情
+ *   POST   /admin/roles      — 创建角色
+ *   PUT    /admin/roles/:id  — 更新角色
+ *   DELETE /admin/roles/:id  — 删除角色
+ */
 import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { RolesService } from './roles.service';

@@ -1,3 +1,9 @@
+/**
+ * 超导智联主后端根模块
+ *
+ * 功能：组装所有子模块，配置数据库连接（支持 PostgreSQL/SQLite/MySQL）
+ * 数据库：优先 PostgreSQL，其次 SQLite，最后 MySQL
+ */
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -14,23 +20,20 @@ import { PermissionsModule } from './permissions/permissions.module';
 
 @Module({
   imports: [
-    // 全局限流: 每60秒最多100个请求
-    ThrottlerModule.forRoot([{
-      ttl: 60000,
-      limit: 100,
-    }]),
+    // 全局限流：每 60 秒最多 100 个请求
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
 
-    ConfigModule.forRoot({
-      isGlobal: true,
-      envFilePath: ['.env.dev', '.env'],
-    }),
+    // 加载环境变量（优先 .env.dev，其次 .env）
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env.dev', '.env'] }),
 
+    // 数据库连接配置（根据 DB_TYPE 自动选择）
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
         const dbType = config.get<string>('DB_TYPE', 'postgres');
 
+        // SQLite 模式（本地开发）
         if (dbType === 'sqlite') {
           return {
             type: 'better-sqlite3',
@@ -41,6 +44,7 @@ import { PermissionsModule } from './permissions/permissions.module';
           } as TypeOrmModuleOptions;
         }
 
+        // PostgreSQL 模式（生产环境）
         if (dbType === 'postgres') {
           return {
             type: 'postgres',
@@ -55,6 +59,7 @@ import { PermissionsModule } from './permissions/permissions.module';
           } as TypeOrmModuleOptions;
         }
 
+        // MySQL 模式（备用）
         return {
           type: 'mysql',
           host: config.get<string>('DB_HOST', 'localhost'),
@@ -71,14 +76,15 @@ import { PermissionsModule } from './permissions/permissions.module';
       },
     }),
 
-    AuthModule,
-    UsersModule,
-    ProductsModule,
-    CategoriesModule,
-    MetricsModule,
-    ServicesModule,
-    ApiKeysModule,
-    PermissionsModule,
+    // 业务模块
+    AuthModule,         // 认证模块
+    UsersModule,        // 用户管理模块
+    ProductsModule,     // 产品管理模块
+    CategoriesModule,   // 分类管理模块
+    MetricsModule,      // 服务器监控模块
+    ServicesModule,     // 微服务管理模块
+    ApiKeysModule,      // API 密钥模块
+    PermissionsModule,  // 权限管理模块
   ],
 })
 export class AppModule {}

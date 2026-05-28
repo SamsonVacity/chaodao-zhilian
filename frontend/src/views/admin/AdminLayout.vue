@@ -18,8 +18,24 @@
         </h1>
       </div>
       <div class="header-right">
-        <span class="admin-user">{{ user?.nickname || user?.username }}</span>
         <el-tag type="danger" size="small" effect="dark">管理员</el-tag>
+        <el-dropdown trigger="click" @command="handleCommand">
+          <span class="admin-user-dropdown">
+            <el-icon><User /></el-icon>
+            {{ user?.nickname || user?.username }}
+            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="ai">
+                <el-icon><MagicStick /></el-icon>AI助手
+              </el-dropdown-item>
+              <el-dropdown-item divided command="logout">
+                <el-icon><SwitchButton /></el-icon>退出登录
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
     </div>
 
@@ -60,14 +76,26 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useRouter } from 'vue-router'
 import {
-  ArrowLeft, Setting, User, UserFilled, Monitor, Document
+  ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
+  MagicStick, SwitchButton
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const activeMenu = computed(() => route.path)
+
+const handleCommand = (command: string) => {
+  if (command === 'ai') {
+    window.open('/admin/ai/', '_blank')
+  } else if (command === 'logout') {
+    authStore.logout()
+    router.push('/login')
+  }
+}
 </script>
 
 <style lang="scss" scoped>
@@ -110,9 +138,20 @@ const activeMenu = computed(() => route.path)
     margin: 0;
   }
 
-  .admin-user {
+  .admin-user-dropdown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 14px;
     color: var(--text-regular);
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+    transition: background 0.2s;
+
+    &:hover {
+      background: rgba(0, 0, 0, 0.04);
+    }
   }
 }
 

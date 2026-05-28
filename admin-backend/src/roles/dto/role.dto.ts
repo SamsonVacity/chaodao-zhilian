@@ -1,6 +1,13 @@
+/**
+ * 角色管理 DTO
+ *
+ * CreateRoleDto — 创建角色参数
+ * UpdateRoleDto — 更新角色参数（所有字段可选）
+ */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsArray, IsNumber, IsBoolean } from 'class-validator';
 
+/** 创建角色 DTO */
 export class CreateRoleDto {
   @ApiProperty({ description: '角色标识', example: 'editor' })
   @IsString()
@@ -31,6 +38,7 @@ export class CreateRoleDto {
   isActive?: boolean;
 }
 
+/** 更新角色 DTO */
 export class UpdateRoleDto {
   @ApiPropertyOptional({ description: '角色显示名' })
   @IsOptional()

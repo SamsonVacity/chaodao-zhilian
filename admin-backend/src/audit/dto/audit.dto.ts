@@ -1,6 +1,12 @@
+/**
+ * 操作审计 DTO
+ *
+ * QueryAuditDto — 查询操作日志参数
+ */
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, IsNumber } from 'class-validator';
 
+/** 查询操作日志 DTO */
 export class QueryAuditDto {
   @ApiPropertyOptional({ description: '页码', default: 1 })
   @IsOptional()

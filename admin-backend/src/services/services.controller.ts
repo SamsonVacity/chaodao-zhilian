@@ -1,3 +1,14 @@
+/**
+ * 服务管理控制器
+ *
+ * 接口列表（全部需要 JWT 认证）：
+ *   GET    /admin/services              — 服务列表
+ *   GET    /admin/services/:id          — 服务详情
+ *   POST   /admin/services              — 注册服务
+ *   PUT    /admin/services/:id          — 更新服务
+ *   PATCH  /admin/services/:id/status   — 更新服务状态
+ *   DELETE /admin/services/:id          — 删除服务
+ */
 import { Controller, Get, Post, Put, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ServicesService } from './services.service';

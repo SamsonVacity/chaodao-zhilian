@@ -1,7 +1,15 @@
+/**
+ * 用户管理 DTO（数据传输对象）
+ *
+ * CreateUserDto  — 创建用户参数
+ * UpdateUserDto  — 更新用户参数
+ * QueryUsersDto  — 查询用户参数
+ */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsEmail, IsOptional, IsEnum, IsBoolean, MinLength } from 'class-validator';
 import { UserRole } from '../entities/user.entity';
 
+/** 创建用户 DTO */
 export class CreateUserDto {
   @ApiProperty({ description: '用户名', example: 'zhangsan' })
   @IsString()
@@ -37,6 +45,7 @@ export class CreateUserDto {
   isActive?: boolean;
 }
 
+/** 更新用户 DTO（所有字段可选） */
 export class UpdateUserDto {
   @ApiPropertyOptional({ description: '邮箱' })
   @IsOptional()
@@ -70,6 +79,7 @@ export class UpdateUserDto {
   isActive?: boolean;
 }
 
+/** 查询用户 DTO（分页、筛选、搜索） */
 export class QueryUsersDto {
   @ApiPropertyOptional({ description: '页码', default: 1 })
   @IsOptional()
