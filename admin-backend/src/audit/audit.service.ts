@@ -16,7 +16,7 @@ export class AuditService {
     if (action) qb.andWhere('log.action = :action', { action });
     if (resource) qb.andWhere('log.resource = :resource', { resource });
     qb.orderBy('log.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
-    const [items, total] = await qb.getManyAndCount();
-    return { items, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, limit };
   }
 }

@@ -19,8 +19,8 @@ export class UsersService {
     qb.orderBy('user.createdAt', 'DESC');
     qb.skip((page - 1) * limit).take(limit);
 
-    const [items, total] = await qb.getManyAndCount();
-    return { items, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, limit };
   }
 
   async findOne(id: string) {
