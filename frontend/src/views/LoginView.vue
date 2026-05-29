@@ -334,6 +334,17 @@ onMounted(() => {
   animateEffects(0)
   animateStars(0)
   window.addEventListener('resize', handleResize)
+  
+  // 检查是否被 401 重定向过来的
+  const debug401 = localStorage.getItem('_401_debug')
+  if (debug401) {
+    try {
+      const info = JSON.parse(debug401)
+      console.warn('[LoginView] ⚠️ 检测到 401 重定向！', info)
+      ElMessage.warning(`401 错误触发重定向 - 请求: ${info.url}`)
+    } catch {}
+    localStorage.removeItem('_401_debug')
+  }
 })
 
 onUnmounted(() => {
