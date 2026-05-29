@@ -21,13 +21,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
 const router = useRouter()
 
-const token = computed(() => route.query.token as string | undefined)
+// 用 ref 保存 token，避免 router.replace 后丢失
+const savedToken = ref<string>('')
+
+const token = computed(() => savedToken.value || (route.query.token as string) || '')
 
 const iframeSrc = computed(() => {
   if (!token.value) return ''
@@ -35,12 +38,17 @@ const iframeSrc = computed(() => {
 })
 
 onMounted(() => {
+  // 先保存 token
+  if (route.query.token) {
+    savedToken.value = route.query.token as string
+  }
   // 从 URL 中清除 token 参数，避免暴露在浏览器历史记录中
-  if (token.value) {
+  if (route.query.token) {
     const { token: _, ...query } = route.query
     router.replace({ query })
   }
 })
+</script>
 </script>
 
 <style lang="scss" scoped>
