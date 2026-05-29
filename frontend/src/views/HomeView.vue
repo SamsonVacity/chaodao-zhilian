@@ -99,9 +99,23 @@ const handleUserCommand = async (command: string) => {
     case 'settings':
       router.push('/admin')
       break
-    case 'ai-assistant':
-      window.open('/admin/ai', '_blank')
+    case 'ai-assistant': {
+      const authStore2 = useAuthStore()
+      try {
+        const resp = await fetch('/admin-api/api/v1/admin/openclaw/token', {
+          headers: { Authorization: `Bearer ${authStore2.token}` }
+        })
+        const data = await resp.json()
+        if (data.token) {
+          window.open(`/admin/ai?token=${encodeURIComponent(data.token)}`, '_blank')
+        } else {
+          ElMessage.error('获取 AI 助手授权失败')
+        }
+      } catch (err) {
+        ElMessage.error('获取 AI 助手授权失败，请稍后重试')
+      }
       break
+    }
   }
 }
 </script>
