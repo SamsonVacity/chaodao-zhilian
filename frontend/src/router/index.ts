@@ -105,10 +105,13 @@ const router = createRouter({
  * - requiresAdmin：非管理员用户重定向到首页
  */
 router.beforeEach((to, from, next) => {
+  console.log('[Router] beforeEach:', from.path, '→', to.path)
   if (to.meta.requiresAuth) {
     const authStore = useAuthStore()
+    console.log('[Router] requiresAuth, isLoggedIn:', authStore.isLoggedIn)
 
     if (!authStore.isLoggedIn) {
+      console.warn('[Router] not logged in, redirecting to /login')
       ElMessage.warning('请先登录')
       return next('/login')
     }
@@ -118,6 +121,7 @@ router.beforeEach((to, from, next) => {
       return next('/')
     }
   }
+  console.log('[Router] passing through')
   next()
 })
 

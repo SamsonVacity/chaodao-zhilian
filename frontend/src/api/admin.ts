@@ -33,6 +33,7 @@ adminRequest.interceptors.response.use(
   (error) => {
     const message = error.response?.data?.message || error.message || '请求失败'
     if (error.response?.status === 401 && !isRedirectingToLogin) {
+      console.warn('[adminRequest] 401 detected, redirecting to login. Request URL:', error.config?.url)
       isRedirectingToLogin = true
       localStorage.removeItem('token')
       localStorage.removeItem('refreshToken')
