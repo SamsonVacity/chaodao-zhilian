@@ -74,9 +74,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { useRouter } from 'vue-router'
+import request from '@/api/request'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
   MagicStick, SwitchButton
@@ -88,9 +89,23 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const activeMenu = computed(() => route.path)
 
-const handleCommand = (command: string) => {
+const handleCommand = async (command: string) => {
   if (command === 'ai') {
-    window.open('/admin/ai/', '_blank')
+    try {
+      const res: any = await request.get('/admin-api/openclaw/token')
+      const token = res?.token
+      if (token) {
+        window.open(`/admin/ai?token=${encodeURIComponent(token)}`, '_blank')
+      } else {
+        ElMessage.error('获取 AI 助手授权失败')
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 403) {
+        ElMessage.error('需要管理员权限')
+      } else {
+        ElMessage.error('获取 AI 助手授权失败，请稍后重试')
+      }
+    }
   } else if (command === 'logout') {
     authStore.logout()
     router.push('/login')
