@@ -659,13 +659,13 @@ onUnmounted(() => {
     background:
       conic-gradient(from 0deg at 50% 50%,
         transparent 0deg,
-        rgba(96, 165, 250, 0.04) 30deg,
+        rgba(96, 165, 250, 0.15) 30deg,
         transparent 60deg,
-        rgba(167, 139, 250, 0.03) 120deg,
+        rgba(167, 139, 250, 0.12) 120deg,
         transparent 150deg,
-        rgba(244, 114, 182, 0.03) 210deg,
+        rgba(244, 114, 182, 0.10) 210deg,
         transparent 240deg,
-        rgba(96, 165, 250, 0.04) 300deg,
+        rgba(96, 165, 250, 0.15) 300deg,
         transparent 360deg);
     animation: nebulaRotate 180s linear infinite;
     z-index: 0;
@@ -680,11 +680,11 @@ onUnmounted(() => {
     background: linear-gradient(
       105deg,
       transparent 0%,
-      transparent 35%,
-      rgba(96, 165, 250, 0.03) 45%,
-      rgba(167, 139, 250, 0.05) 50%,
-      rgba(96, 165, 250, 0.03) 55%,
-      transparent 65%,
+      transparent 30%,
+      rgba(96, 165, 250, 0.08) 42%,
+      rgba(167, 139, 250, 0.12) 50%,
+      rgba(96, 165, 250, 0.08) 58%,
+      transparent 70%,
       transparent 100%
     );
     animation: lightSweep 12s ease-in-out infinite;
