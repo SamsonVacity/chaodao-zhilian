@@ -92,7 +92,7 @@ const activeMenu = computed(() => route.path)
 const handleCommand = async (command: string) => {
   if (command === 'ai') {
     try {
-      const res: any = await request.get('/admin-api/openclaw/token')
+      const res: any = await request.get('/admin-api/api/v1/admin/openclaw/token')
       const token = res?.token
       if (token) {
         window.open(`/admin/ai?token=${encodeURIComponent(token)}`, '_blank')
