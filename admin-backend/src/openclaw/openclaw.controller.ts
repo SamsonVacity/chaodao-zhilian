@@ -2,7 +2,7 @@
  * OpenClaw 配置控制器
  *
  * 接口列表（需要 JWT 认证 + admin 角色）：
- *   GET /openclaw/token — 获取 Gateway Token
+ *   GET /admin/openclaw/token — 获取 Gateway Token
  */
 import { Controller, Get, UseGuards, ForbiddenException, Request, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
@@ -12,7 +12,7 @@ import { OpenclawService } from './openclaw.service';
 @ApiTags('OpenClaw 配置')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
-@Controller('openclaw')
+@Controller('admin/openclaw')
 export class OpenclawController {
   constructor(private svc: OpenclawService) {}
 
