@@ -6,11 +6,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SystemConfig } from './openclaw-config.entity';
+import { OpenclawConfig } from './openclaw-config.entity';
 
 @Injectable()
 export class OpenclawService {
-  constructor(@InjectRepository(SystemConfig) private repo: Repository<SystemConfig>) {}
+  constructor(@InjectRepository(OpenclawConfig) private repo: Repository<OpenclawConfig>) {}
 
   /** 根据 key 获取配置值 */
   async getValue(key: string): Promise<string> {
