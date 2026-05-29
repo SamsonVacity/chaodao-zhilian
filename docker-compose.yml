@@ -14,7 +14,7 @@ services:
       - APP_PREFIX=/api/v1
       - DB_TYPE=postgres
       - DB_HOST=${DB_HOST:-100.90.144.106}
-      - DB_PORT=${DB_PORT:-5432}
+      - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_DATABASE=${DB_DATABASE:-superlink}
@@ -34,7 +34,7 @@ services:
     environment:
       - APP_PORT=3100
       - DB_HOST=${DB_HOST:-100.90.144.106}
-      - DB_PORT=${DB_PORT:-5432}
+      - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_DATABASE=${DB_DATABASE:-superlink}
