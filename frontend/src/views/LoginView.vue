@@ -300,15 +300,20 @@ const handleClose = () => {
 
 const handleLogin = async () => {
   if (!formRef.value) return
+  console.log('[LoginView] handleLogin called')
   
   await formRef.value.validate(async (valid) => {
     if (valid) {
       loading.value = true
+      console.log('[LoginView] form valid, calling authStore.login')
       try {
         const success = await authStore.login(form.username, form.password)
+        console.log('[LoginView] authStore.login result:', success)
         if (success) {
           isLoggingIn.value = true
+          console.log('[LoginView] login success, navigating to / in 600ms')
           await new Promise(resolve => setTimeout(resolve, 600))
+          console.log('[LoginView] executing router.push(/)')
           router.push('/')
         } else {
           ElMessage.error('用户名或密码错误')
