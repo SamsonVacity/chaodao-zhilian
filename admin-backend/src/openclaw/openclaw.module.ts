@@ -5,12 +5,12 @@
  */
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { OpenclawConfig } from './openclaw-config.entity';
+import { SystemConfig } from './openclaw-config.entity';
 import { OpenclawService } from './openclaw.service';
 import { OpenclawController } from './openclaw.controller';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([OpenclawConfig])],
+  imports: [TypeOrmModule.forFeature([SystemConfig])],
   controllers: [OpenclawController],
   providers: [OpenclawService],
   exports: [OpenclawService],

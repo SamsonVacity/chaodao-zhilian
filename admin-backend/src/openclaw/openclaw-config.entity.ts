@@ -1,17 +1,14 @@
 /**
- * OpenClaw 配置实体
+ * 系统配置实体
  *
- * 对应表：openclaw_config
- * 说明：存储 OpenClaw Gateway 相关配置项
+ * 对应表：system_config
+ * 说明：存储系统级配置项（key 为主键）
  */
-import { Entity, PrimaryGeneratedColumn, Column, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryColumn, Column, UpdateDateColumn } from 'typeorm';
 
-@Entity('openclaw_config')
-export class OpenclawConfig {
-  @PrimaryGeneratedColumn()
-  id: number;
-
-  @Column({ type: 'varchar', length: 100, unique: true })
+@Entity('system_config')
+export class SystemConfig {
+  @PrimaryColumn({ type: 'varchar', length: 100 })
   key: string;
 
   @Column({ type: 'text' })
