@@ -15,6 +15,7 @@ import { RolesModule } from './roles/roles.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { ServicesModule } from './services/services.module';
 import { AuditModule } from './audit/audit.module';
+import { OpenclawModule } from './openclaw/openclaw.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { AuditModule } from './audit/audit.module';
     PermissionsModule,  // 权限管理模块
     ServicesModule,     // 服务注册模块
     AuditModule,        // 操作审计模块
+    OpenclawModule,     // OpenClaw 配置模块
   ],
 })
 export class AppModule {}

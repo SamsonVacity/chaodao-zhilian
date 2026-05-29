@@ -1,11 +1,18 @@
 <!--
   AI 助手页面 — 全屏 iframe 加载 OpenClaw Web UI
+  从 URL query 参数读取 token，自动带入 iframe
   nginx 反代 /admin/ai-assistant/ → OpenClaw Web UI
 -->
 <template>
   <div class="ai-assistant-container">
+    <div v-if="!token" class="ai-unauthorized">
+      <el-empty description="未授权，请从管理后台重新进入">
+        <el-button type="primary" @click="$router.push('/admin')">返回管理后台</el-button>
+      </el-empty>
+    </div>
     <iframe
-      src="/admin/ai-assistant/"
+      v-else
+      :src="iframeSrc"
       class="ai-iframe"
       frameborder="0"
       allow="clipboard-write"
@@ -14,7 +21,26 @@
 </template>
 
 <script setup lang="ts">
-// 全屏 iframe，无需额外逻辑
+import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+const route = useRoute()
+const router = useRouter()
+
+const token = computed(() => route.query.token as string | undefined)
+
+const iframeSrc = computed(() => {
+  if (!token.value) return ''
+  return `https://www.cdzl.cloud/admin/ai-assistant/?token=${encodeURIComponent(token.value)}`
+})
+
+onMounted(() => {
+  // 从 URL 中清除 token 参数，避免暴露在浏览器历史记录中
+  if (token.value) {
+    const { token: _, ...query } = route.query
+    router.replace({ query })
+  }
+})
 </script>
 
 <style lang="scss" scoped>
@@ -31,5 +57,13 @@
   width: 100%;
   height: 100%;
   border: none;
+}
+
+.ai-unauthorized {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
 }
 </style>
