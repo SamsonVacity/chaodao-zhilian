@@ -107,7 +107,7 @@ const handleUserCommand = async (command: string) => {
         })
         const data = await resp.json()
         if (data.token) {
-          window.open(`/admin/ai-assistant/?token=${enco…)}`, '_blank')
+          window.open(`/admin/ai-assistant/?token=${encodeURIComponent(data.token)}`, '_blank')
         } else {
           ElMessage.error('获取授权失败')
         }
