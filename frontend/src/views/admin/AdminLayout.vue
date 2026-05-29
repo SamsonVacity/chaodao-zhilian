@@ -27,9 +27,6 @@
           </span>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="ai">
-                <el-icon><MagicStick /></el-icon>AI助手
-              </el-dropdown-item>
               <el-dropdown-item divided command="logout">
                 <el-icon><SwitchButton /></el-icon>退出登录
               </el-dropdown-item>

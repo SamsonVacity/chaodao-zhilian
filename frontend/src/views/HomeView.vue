@@ -34,6 +34,10 @@
                   <el-icon><Setting /></el-icon>
                   设置
                 </el-dropdown-item>
+                <el-dropdown-item command="ai-assistant">
+                  <el-icon><MagicStick /></el-icon>
+                  AI助手
+                </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
                   <el-icon><SwitchButton /></el-icon>
                   退出登录
@@ -59,7 +63,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
   Connection, Key, User, UserFilled, 
-  Setting, SwitchButton
+  Setting, SwitchButton, MagicStick
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
@@ -94,6 +98,9 @@ const handleUserCommand = async (command: string) => {
       break
     case 'settings':
       router.push('/admin')
+      break
+    case 'ai-assistant':
+      window.open('/admin/ai', '_blank')
       break
   }
 }
