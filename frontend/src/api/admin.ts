@@ -26,22 +26,21 @@ adminRequest.interceptors.request.use((config) => {
 
 // 防止 401 重复重定向
 let isRedirectingToLogin = false
-let last401Url = ''
 
 // 响应拦截器
 adminRequest.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error.response?.status === 401) {
-      last401Url = error.config?.url || 'unknown'
+    const message = error.response?.data?.message || error.message || '请求失败'
+    const isLoginRequest = error.config?.url?.includes('/admin/auth/login')
+    
+    // 登录请求返回 401 是正常的（用户名或密码错误），不应触发重定向
+    if (error.response?.status === 401 && !isLoginRequest) {
       if (!isRedirectingToLogin) {
         isRedirectingToLogin = true
-        // 不清除 localStorage，改用 window 事件通知，避免硬重定向销毁日志
-        localStorage.setItem('_401_debug', JSON.stringify({
-          url: last401Url,
-          time: new Date().toISOString(),
-          hasToken: !!localStorage.getItem('token')
-        }))
+        localStorage.removeItem('token')
+        localStorage.removeItem('refreshToken')
+        localStorage.removeItem('user')
         window.location.href = '/login'
       }
     }
