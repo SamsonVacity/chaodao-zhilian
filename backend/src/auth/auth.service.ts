@@ -44,7 +44,7 @@ export class AuthService {
       email: dto.email,
       nickname: dto.nickname,
       password: hashedPassword,
-      role: dto.role as any,
+      role: 'user' as any, // 强制普通用户，管理员只能由数据库直接设置
     });
 
     const { password: _, ...result } = user;
