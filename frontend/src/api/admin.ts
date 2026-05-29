@@ -24,12 +24,16 @@ adminRequest.interceptors.request.use((config) => {
   return config
 })
 
+// 防止 401 重复重定向
+let isRedirectingToLogin = false
+
 // 响应拦截器
 adminRequest.interceptors.response.use(
   (response) => response.data,
   (error) => {
     const message = error.response?.data?.message || error.message || '请求失败'
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !isRedirectingToLogin) {
+      isRedirectingToLogin = true
       localStorage.removeItem('token')
       localStorage.removeItem('refreshToken')
       localStorage.removeItem('user')
