@@ -49,7 +49,6 @@ onMounted(() => {
   }
 })
 </script>
-</script>
 
 <style lang="scss" scoped>
 .ai-assistant-container {
