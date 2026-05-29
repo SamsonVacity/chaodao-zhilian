@@ -17,25 +17,28 @@ export const useAuthStore = defineStore('auth', () => {
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
-      const response = await adminRequest.post('/admin/auth/login', { username, password }) as any
-      console.log('[AuthStore] login response:', JSON.stringify(response))
-      const data = response.data || response
-      console.log('[AuthStore] login data:', JSON.stringify(data))
+      const res: any = await adminRequest.post('/admin/auth/login', { username, password })
+      // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
+      // 后端返回格式: { accessToken, user, expiresIn }
+      const accessToken = res?.accessToken
+      const userData = res?.user
       
-      token.value = data.accessToken
-      refreshToken.value = data.refreshToken
-      user.value = data.user
+      if (!accessToken || !userData) {
+        console.error('[AuthStore] 登录响应格式异常:', res)
+        return false
+      }
       
-      localStorage.setItem('token', data.accessToken)
-      localStorage.setItem('refreshToken', data.refreshToken)
-      localStorage.setItem('user', JSON.stringify(data.user))
+      token.value = accessToken
+      refreshToken.value = res.refreshToken || null
+      user.value = userData
       
-      console.log('[AuthStore] token set:', token.value)
-      console.log('[AuthStore] user set:', JSON.stringify(user.value))
+      localStorage.setItem('token', accessToken)
+      if (res.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
+      localStorage.setItem('user', JSON.stringify(userData))
       
       return true
     } catch (error) {
-      console.error('Login failed:', error)
+      console.error('[AuthStore] 登录失败:', error)
       return false
     }
   }
@@ -53,8 +56,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   const fetchProfile = async () => {
     try {
-      const response = await adminRequest.get('/admin/auth/profile') as any
-      user.value = response.data || response
+      const res: any = await adminRequest.get('/admin/auth/profile')
+      // 响应拦截器已解包，res 就是用户数据
+      user.value = res?.data || res
       localStorage.setItem('user', JSON.stringify(user.value))
     } catch (error) {
       console.error('Fetch profile failed:', error)
