@@ -89,7 +89,11 @@ const activeMenu = computed(() => route.path)
 const handleCommand = async (command: string) => {
   if (command === 'ai') {
     try {
-      const res: any = await request.get('/admin-api/api/v1/admin/openclaw/token')
+      const authStore2 = useAuthStore()
+      const resp = await fetch('/admin-api/api/v1/admin/openclaw/token', {
+        headers: { Authorization: `Bearer ${authStore2.token}` }
+      })
+      const res: any = await resp.json()
       const token = res?.token
       if (token) {
         window.open(`/admin/ai?token=${encodeURIComponent(token)}`, '_blank')
