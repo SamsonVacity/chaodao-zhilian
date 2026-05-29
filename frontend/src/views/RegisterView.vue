@@ -328,6 +328,49 @@ onUnmounted(() => {
     radial-gradient(ellipse at 30% 70%, rgba(120, 60, 200, 0.06) 0%, transparent 40%),
     radial-gradient(ellipse at 70% 30%, rgba(60, 40, 120, 0.05) 0%, transparent 45%),
     linear-gradient(180deg, #06060f 0%, #0a0a1a 50%, #080818 100%);
+
+  /* 星云旋转层 */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -50%;
+    width: 200%;
+    height: 200%;
+    background:
+      conic-gradient(from 0deg at 50% 50%,
+        transparent 0deg,
+        rgba(96, 165, 250, 0.04) 30deg,
+        transparent 60deg,
+        rgba(167, 139, 250, 0.03) 120deg,
+        transparent 150deg,
+        rgba(244, 114, 182, 0.03) 210deg,
+        transparent 240deg,
+        rgba(96, 165, 250, 0.04) 300deg,
+        transparent 360deg);
+    animation: nebulaRotate 180s linear infinite;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* 流光扫过层 */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 0%,
+      transparent 35%,
+      rgba(96, 165, 250, 0.03) 45%,
+      rgba(167, 139, 250, 0.05) 50%,
+      rgba(96, 165, 250, 0.03) 55%,
+      transparent 65%,
+      transparent 100%
+    );
+    animation: lightSweep 12s ease-in-out infinite;
+    z-index: 1;
+    pointer-events: none;
+  }
 }
 
 .effects-canvas {
@@ -440,5 +483,14 @@ onUnmounted(() => {
     margin-left: 4px;
     &:hover { color: #93c5fd; }
   }
+}
+
+@keyframes nebulaRotate {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes lightSweep {
+  0%, 100% { transform: translateX(-120%); }
+  50% { transform: translateX(120%); }
 }
 </style>
