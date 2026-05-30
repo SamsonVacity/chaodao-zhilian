@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { JwtStrategy } from './common/strategies/jwt.strategy';
 import { ProjectsModule } from './projects/projects.module';
 import { ChaptersModule } from './chapters/chapters.module';
 import { OutlinesModule } from './outlines/outlines.module';
@@ -19,7 +21,8 @@ import { HealthModule } from './health/health.module';
     // 全局配置
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env'] }),
 
-    // JWT 模块
+    // Passport + JWT
+    PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -57,6 +60,8 @@ import { HealthModule } from './health/health.module';
     HealthModule,
   ],
   providers: [
+    // JWT 策略
+    JwtStrategy,
     // 全局 JWT 认证
     {
       provide: APP_GUARD,

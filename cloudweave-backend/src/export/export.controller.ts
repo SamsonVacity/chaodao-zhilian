@@ -1,16 +1,14 @@
 import {
-  Controller, Get, Post, Body, Param, Res, UseGuards, Req,
+  Controller, Get, Post, Body, Param, Res, Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { Response } from 'express';
 import { ExportService } from './export.service';
 import { ExportDto } from './dto/export.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import * as fs from 'fs';
 
 @ApiTags('导出管理')
 @Controller('projects/:projectId/exports')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ExportController {
   constructor(private readonly service: ExportService) {}

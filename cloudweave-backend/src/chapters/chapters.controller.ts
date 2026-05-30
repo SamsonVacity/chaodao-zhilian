@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Req,
+  Controller, Get, Post, Put, Delete, Body, Param, Req,
   HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
@@ -7,11 +7,9 @@ import { ChaptersService } from './chapters.service';
 import { CreateChapterDto } from './dto/create-chapter.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { GenerateChapterDto } from './dto/generate-chapter.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('章节管理')
 @Controller('projects/:projectId/chapters')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ChaptersController {
   constructor(private readonly service: ChaptersService) {}

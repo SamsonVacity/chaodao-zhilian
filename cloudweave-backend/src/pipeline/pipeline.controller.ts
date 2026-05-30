@@ -1,14 +1,12 @@
 import {
-  Controller, Get, Post, Body, Param, UseGuards, Req,
+  Controller, Get, Post, Body, Param, Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { PipelineService } from './pipeline.service';
 import { StartPipelineDto } from './dto/start-pipeline.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('流水线引擎')
 @Controller('projects/:projectId/pipeline')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class PipelineController {
   constructor(private readonly service: PipelineService) {}
