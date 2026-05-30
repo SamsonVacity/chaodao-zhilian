@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ProjectsModule } from './projects/projects.module';
 import { ChaptersModule } from './chapters/chapters.module';
 import { OutlinesModule } from './outlines/outlines.module';
+import { CharactersModule } from './characters/characters.module';
 import { HealthModule } from './health/health.module';
 
 @Module({
@@ -31,6 +32,7 @@ import { HealthModule } from './health/health.module';
     ProjectsModule,
     ChaptersModule,
     OutlinesModule,
+    CharactersModule,
     HealthModule,
   ],
 })
