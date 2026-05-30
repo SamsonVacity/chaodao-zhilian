@@ -752,17 +752,20 @@ onUnmounted(() => {
 
 .hint {
   position: fixed;
-  bottom: 36px;
+  bottom: 40px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
   font-size: 18px;
   font-weight: 500;
-  color: rgba(255,255,255,0.85);
+  background: linear-gradient(135deg, rgba(255,255,255,0.9), rgba(167,139,250,0.9), rgba(96,165,250,0.9));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
   letter-spacing: 4px;
   animation: hintPulse 3s ease-in-out infinite;
   pointer-events: none;
-  text-shadow: 0 0 30px rgba(167,139,250,0.7), 0 0 60px rgba(96,165,250,0.4);
+  filter: drop-shadow(0 0 16px rgba(99,102,241,0.4));
 }
 
 @keyframes hintPulse {
