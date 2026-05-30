@@ -3,50 +3,54 @@
   多 Agent 状态监控 + 任务队列 + 实时产出
 -->
 <template>
-  <div class="agent-panel">
-    <div class="panel-header-bar">
-      <h2 class="page-title">AI Agent 控制台</h2>
-      <el-button type="primary" size="small" @click="refreshTasks">
-        <el-icon><Refresh /></el-icon> 刷新
-      </el-button>
-    </div>
-
+  <div class="agent-panel-page">
     <!-- Agent 状态卡片 -->
-    <div class="agent-grid">
-      <div v-for="agent in agents" :key="agent.type" class="agent-card glass-card">
-        <div class="agent-icon" :style="{ background: agent.gradient }">{{ agent.emoji }}</div>
-        <div class="agent-info">
-          <h4>{{ agent.name }}</h4>
-          <p>{{ agent.desc }}</p>
-          <el-tag size="small" :type="agent.status === 'idle' ? 'info' : 'success'">
-            {{ agent.status === 'idle' ? '空闲' : '运行中' }}
-          </el-tag>
-        </div>
+    <div class="agents-section">
+      <h2 class="section-title">AI Agent 控制台</h2>
+      <div class="agent-grid">
+        <AgentCard
+          v-for="agent in agents"
+          :key="agent.type"
+          :agent="agent"
+          @toggle="toggleAgent(agent)"
+        />
       </div>
     </div>
 
-    <!-- 任务队列 -->
-    <div class="task-section">
-      <h3>任务队列</h3>
-      <el-table :data="tasks" stripe empty-text="暂无任务" class="task-table">
-        <el-table-column prop="agentType" label="Agent" width="100">
-          <template #default="{ row }">
-            <span>{{ agentLabel(row.agentType) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="taskStatusType(row.status)">{{ taskStatusLabel(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="input" label="输入" show-overflow-tooltip />
-        <el-table-column prop="output" label="产出" show-overflow-tooltip />
-        <el-table-column prop="createdAt" label="时间" width="160">
-          <template #default="{ row }">
-            <span class="time-text">{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
+    <!-- 任务队列 + 实时产出 -->
+    <div class="content-section">
+      <el-tabs v-model="activeTab" class="content-tabs">
+        <el-tab-pane label="任务队列" name="queue">
+          <AgentTaskQueue
+            :tasks="tasks"
+            @refresh="refreshTasks"
+            @insert-output="handleInsert"
+          />
+        </el-tab-pane>
+        <el-tab-pane label="实时产出" name="feed">
+          <AgentOutputFeed
+            :outputs="outputs"
+            @insert="handleInsert"
+          />
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <!-- 快速操作 -->
+    <div class="quick-section">
+      <h3>快速操作</h3>
+      <div class="quick-grid">
+        <el-button
+          v-for="action in quickActions"
+          :key="action.key"
+          :type="action.type"
+          @click="handleQuickAction(action)"
+          :loading="action.loading"
+        >
+          <el-icon><component :is="action.icon" /></el-icon>
+          {{ action.label }}
+        </el-button>
+      </div>
     </div>
   </div>
 </template>
@@ -54,121 +58,155 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { EditPen, List, Connection, Brush, DataLine } from '@element-plus/icons-vue'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
+import type { AgentTask } from '@/api/cloudweave'
+import AgentCard from './agents/AgentCard.vue'
+import AgentTaskQueue from './agents/AgentTaskQueue.vue'
+import AgentOutputFeed from './agents/AgentOutputFeed.vue'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
 const projectId = computed(() => route.params.projectId as string || route.params.id as string)
+
+const activeTab = ref('queue')
 const tasks = computed(() => cwStore.agentTasks)
 
+// Agent 配置
 const agents = ref([
-  { type: 'outliner', name: '大纲师', desc: '根据上下文生成章节大纲', emoji: '📋', gradient: 'linear-gradient(135deg, #6366F1, #818CF8)', status: 'idle' },
-  { type: 'writer', name: '写手', desc: '根据大纲生成正文', emoji: '✍️', gradient: 'linear-gradient(135deg, #059669, #10B981)', status: 'idle' },
-  { type: 'reviewer', name: '审阅官', desc: '检查一致性和逻辑', emoji: '🔍', gradient: 'linear-gradient(135deg, #F59E0B, #FBBF24)', status: 'idle' },
-  { type: 'polisher', name: '润色师', desc: '优化文笔和描写', emoji: '💎', gradient: 'linear-gradient(135deg, #EC4899, #F472B6)', status: 'idle' },
+  {
+    type: 'outliner',
+    name: '大纲师',
+    description: '根据上下文和世界观，生成章节大纲和情节走向',
+    emoji: '📋',
+    gradient: 'linear-gradient(135deg, #6366F1, #818CF8)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
+  {
+    type: 'writer',
+    name: '写手',
+    description: '根据大纲和人物设定，生成高质量章节正文',
+    emoji: '✍️',
+    gradient: 'linear-gradient(135deg, #059669, #34D399)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
+  {
+    type: 'reviewer',
+    name: '审阅官',
+    description: '检查一致性、逻辑漏洞、人物OOC、设定冲突',
+    emoji: '🔍',
+    gradient: 'linear-gradient(135deg, #F59E0B, #FBBF24)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
+  {
+    type: 'polisher',
+    name: '润色师',
+    description: '优化文笔、对话自然度、描写细腻度',
+    emoji: '💎',
+    gradient: 'linear-gradient(135deg, #EC4899, #F472B6)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
 ])
 
-const agentLabel = (t: string) => {
-  const map: Record<string, string> = { outliner: '大纲师', writer: '写手', reviewer: '审阅官', polisher: '润色师' }
-  return map[t] || t
-}
+// 实时产出
+const outputs = ref<{ agentType: string; content: string; time: number }[]>([])
 
-const taskStatusType = (s: string) => {
-  const map: Record<string, string> = { pending: 'info', running: 'warning', completed: 'success', failed: 'danger' }
-  return (map[s] || 'info') as any
-}
+// 快速操作
+const quickActions = ref([
+  { key: 'batch-outline', label: '批量生成大纲', icon: List, type: 'primary' as const, loading: false },
+  { key: 'batch-write', label: '批量写章节', icon: EditPen, type: 'success' as const, loading: false },
+  { key: 'full-review', label: '全文审阅', icon: Connection, type: 'warning' as const, loading: false },
+  { key: 'full-polish', label: '全文润色', icon: Brush, type: 'info' as const, loading: false },
+])
 
-const taskStatusLabel = (s: string) => {
-  const map: Record<string, string> = { pending: '等待', running: '运行中', completed: '完成', failed: '失败' }
-  return map[s] || s
+const toggleAgent = (agent: typeof agents.value[0]) => {
+  agent.status = agent.status === 'running' ? 'idle' : 'running'
+  ElMessage.success(`${agent.name} 已${agent.status === 'running' ? '启动' : '停止'}`)
 }
 
 const refreshTasks = () => {
   if (projectId.value) cwStore.fetchAgentTasks(projectId.value)
 }
 
+const handleInsert = (content: string) => {
+  // 跳转到工作台并插入内容
+  ElMessage.success('内容已准备插入编辑器（需在工作台页面操作）')
+}
+
+const handleQuickAction = async (action: typeof quickActions.value[0]) => {
+  action.loading = true
+  try {
+    // TODO: 调用 AI 后端
+    await new Promise(r => setTimeout(r, 1000))
+    outputs.value.push({
+      agentType: action.key.includes('outline') ? 'outliner' : action.key.includes('write') ? 'writer' : action.key.includes('review') ? 'reviewer' : 'polisher',
+      content: `执行「${action.label}」...\n\n（AI 功能待接入后端）`,
+      time: Date.now(),
+    })
+    ElMessage.info('任务已提交（待接入 AI 后端）')
+  } catch { ElMessage.error('操作失败') }
+  action.loading = false
+}
+
 onMounted(refreshTasks)
 </script>
 
 <style lang="scss" scoped>
-.agent-panel {
+.agent-panel-page {
   max-width: 1200px;
   margin: 0 auto;
   padding: 24px;
-}
-
-.panel-header-bar {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 32px;
 }
 
-.page-title {
+.section-title {
   font-size: 20px;
   font-weight: 600;
   color: #fff;
-  margin: 0;
+  margin: 0 0 20px;
 }
 
 .agent-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
-  margin-bottom: 32px;
 }
 
-.glass-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-  padding: 20px;
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  transition: all 0.3s;
-  &:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.12);
+.content-section {
+  min-height: 400px;
+}
+
+.content-tabs {
+  :deep(.el-tabs__header) {
+    margin-bottom: 16px;
   }
 }
 
-.agent-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+.quick-section {
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    margin: 0 0 16px;
+  }
+}
+
+.quick-grid {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24px;
-  flex-shrink: 0;
+  gap: 12px;
+  flex-wrap: wrap;
 }
-
-.agent-info {
-  h4 { font-size: 15px; font-weight: 600; color: #fff; margin: 0 0 4px; }
-  p { font-size: 13px; color: rgba(255, 255, 255, 0.5); margin: 0 0 8px; }
-}
-
-.task-section {
-  h3 { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, 0.85); margin: 0 0 16px; }
-}
-
-.task-table {
-  background: transparent;
-  --el-table-bg-color: transparent;
-  --el-table-tr-bg-color: transparent;
-  --el-table-header-bg-color: rgba(255, 255, 255, 0.03);
-  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
-  --el-table-border-color: rgba(255, 255, 255, 0.06);
-  --el-table-text-color: rgba(255, 255, 255, 0.75);
-  --el-table-header-text-color: rgba(255, 255, 255, 0.5);
-}
-
-.time-text { font-size: 12px; color: rgba(255, 255, 255, 0.4); }
 
 @media (max-width: 767px) {
-  .agent-panel { padding: 16px; }
+  .agent-panel-page { padding: 16px; gap: 24px; }
   .agent-grid { grid-template-columns: 1fr; }
+  .quick-grid { flex-direction: column; .el-button { width: 100%; } }
 }
 </style>
