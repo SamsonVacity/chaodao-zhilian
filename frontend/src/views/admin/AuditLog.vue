@@ -283,4 +283,11 @@ onMounted(fetchLogs)
   max-height: 400px;
   overflow-y: auto;
 }
+@media (max-width: 767px) {
+  .audit-log-page {
+    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; }
+    .filter-row { flex-direction: column; }
+    .audit-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
+}
 </style>

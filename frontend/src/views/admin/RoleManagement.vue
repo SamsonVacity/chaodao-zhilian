@@ -351,4 +351,10 @@ onMounted(fetchRoles)
     color: var(--text-secondary);
   }
 }
+@media (max-width: 767px) {
+  .role-management {
+    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; .el-button { width: 100%; } }
+    .role-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
+}
 </style>
