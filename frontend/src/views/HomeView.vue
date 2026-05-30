@@ -34,7 +34,7 @@
                   <el-icon><Setting /></el-icon>
                   设置
                 </el-dropdown-item>
-                <el-dropdown-item command="ai-assistant">
+                <el-dropdown-item v-if="user?.role === 'admin'" command="ai-assistant">
                   <el-icon><MagicStick /></el-icon>
                   AI助手
                 </el-dropdown-item>
@@ -100,6 +100,10 @@ const handleUserCommand = async (command: string) => {
       router.push('/admin')
       break
     case 'ai-assistant': {
+      if (user.value?.role !== 'admin') {
+        ElMessage.error('仅管理员可访问 AI 助手')
+        return
+      }
       const authStore2 = useAuthStore()
       try {
         const resp = await fetch('/admin-api/api/v1/admin/openclaw/token', {
