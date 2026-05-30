@@ -237,3 +237,235 @@ POST   /api/v1/projects/:id/export          # 导出
         ├── chapters/
         └── exports/
 ```
+
+---
+
+## 八、多 Agent 实现方案
+
+### 8.1 架构概览
+
+云织梦的核心创新是**多 Agent 群体智能协作写作**。不是单个 AI 写到底，而是一群专业 Agent 分工协作。
+
+```
+用户创建小说项目
+    ↓
+云织梦后端 → 启动 Agent 工作室
+    ↓
+┌─────────────────────────────────────────────────┐
+│              Orchestrator Agent（导演）            │
+│  负责：任务拆分、进度跟踪、冲突解决、结果汇总       │
+├─────────┬─────────┬─────────┬─────────┬─────────┤
+│ 大纲师   │ 写手A   │ 写手B   │ 审阅员   │ 润色师   │
+│ Agent   │ Agent   │ Agent   │ Agent   │ Agent   │
+│ 生成大纲  │ 写1-10章│ 写11-20章│ 检查逻辑  │ 优化文笔 │
+└─────────┴─────────┴─────────┴─────────┴─────────┘
+         所有 Agent 共享：世界观 + 人物档案 + 大纲
+```
+
+### 8.2 实现方案：自建 Agent 调度引擎
+
+在云织梦后端内部实现，不依赖外部 Agent 框架：
+
+```typescript
+// pipeline/stages/stage-4-draft.ts
+async function parallelDraft(project: Project, outline: Outline[]) {
+  // 1. 把大纲按章节分组，每组 5 章
+  const groups = chunk(outline.chapters, 5)
+  
+  // 2. 为每组创建一个 Agent 任务
+  const tasks = groups.map((group, i) => ({
+    agentId: `draft-agent-${i}`,
+    role: 'draft',
+    prompt: buildDraftPrompt(project.worldSettings, project.characters, group),
+    model: 'deepseek-v4',  // 或 'gpt-4o', 'claude-3.5'
+    chapters: group,
+  }))
+  
+  // 3. 并行提交到任务队列（BullMQ）
+  const results = await Promise.all(
+    tasks.map(task => taskQueue.add('draft', task))
+  )
+  
+  // 4. Orchestrator 检查连贯性，解决冲突
+  const conflicts = await checkContinuity(results)
+  if (conflicts.length) {
+    await resolveConflicts(conflicts)  // 让审阅 Agent 修复
+  }
+  
+  return results
+}
+```
+
+### 8.3 核心组件
+
+| 组件 | 作用 | 技术 |
+|------|------|------|
+| **Agent 定义** | 每个 Agent 的角色、Prompt 模板、模型选择 | JSON Schema 配置 |
+| **任务队列** | 并行调度多个 Agent 任务 | BullMQ + Redis |
+| **共享记忆** | 所有 Agent 读取的世界观/人物/大纲 | PostgreSQL + 文件 |
+| **消息总线** | Agent 之间的通信和状态同步 | WebSocket + 数据库 |
+| **Orchestrator** | 拆任务、分任务、收结果、解冲突 | 自定义调度逻辑 |
+
+### 8.4 6 类 Agent 定义
+
+| Agent | 角色 | 输入 | 输出 | 并行度 |
+|-------|------|------|------|--------|
+| **ConceptAgent** | 构思师 | 种子输入 | 世界观框架 + 主线剧情 | 1（串行） |
+| **CharacterAgent** | 角色师 | 世界观 | 角色档案 + 关系图 | 1（串行） |
+| **OutlineAgent** | 大纲师 | 世界观 + 角色 | 章节大纲树 | 1（串行） |
+| **DraftAgent** | 写手 | 大纲 + 世界观 + 角色 + 前文摘要 | 章节正文 | N（并行） |
+| **ReviseAgent** | 审阅员 | 初稿 + 世界观 + 角色 | 问题列表 + 修订版 | 2-3（并行） |
+| **PolishAgent** | 润色师 | 修订稿 | 润色版 | 2-3（并行） |
+
+### 8.5 执行流程（30 章小说为例）
+
+```
+1. 用户输入种子
+   → Orchestrator 生成任务计划
+
+2. ConceptAgent（串行）
+   → 生成世界观框架、主线剧情、核心冲突
+
+3. CharacterAgent（串行）
+   → 设计主角、配角、反派，建立关系图
+
+4. OutlineAgent（串行）
+   → 生成 30 章大纲（卷→章→节），每章标注关键事件
+
+5. DraftAgent × 6（并行）
+   → 写手A: 第 1-5 章
+   → 写手B: 第 6-10 章
+   → 写手C: 第 11-15 章
+   → 写手D: 第 16-20 章
+   → 写手E: 第 21-25 章
+   → 写手F: 第 26-30 章
+   每个写手读取：世界观 + 角色档案 + 完整大纲 + 前面章节摘要
+
+6. ReviseAgent × 2（并行）
+   → 审阅A: 检查第 1-15 章连贯性
+   → 审阅B: 检查第 16-30 章连贯性
+   → 输出：问题列表 + 修复建议
+
+7. Orchestrator（冲突解决）
+   → 合并审阅结果，分配修复任务
+
+8. PolishAgent × 3（并行）
+   → 润色A: 第 1-10 章
+   → 润色B: 第 11-20 章
+   → 润色C: 第 21-30 章
+
+9. Orchestrator（最终汇总）
+   → 合并所有章节、最终检查、导出
+```
+
+### 8.6 关键技术点
+
+#### 上下文管理（最重要）
+
+每个 Agent 写章节时，需要读取：
+- 世界观设定（不变）
+- 人物档案（不变）
+- 章节大纲（当前章的详细大纲）
+- 前面章节的**摘要**（不是全文，否则 token 爆炸）
+- 当前章的**关键事件和伏笔**
+
+```typescript
+function buildDraftPrompt(world: World, characters: Character[], chapter: Outline) {
+  return `
+你是一位专业的网络小说写手。
+
+## 世界观
+${world.summary}
+
+## 人物档案
+${characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}
+
+## 前文摘要
+${chapter.previousSummary}
+
+## 本章大纲
+标题：${chapter.title}
+关键事件：${chapter.plotPoints.join(', ')}
+需要出场的人物：${chapter.characters.join(', ')}
+字数要求：${chapter.targetWords}字
+
+请根据以上信息，写出本章的完整正文。
+  `
+}
+```
+
+#### 一致性保障
+
+```
+Agent 写完一章
+    ↓
+Orchestrator 提取：新出场人物、新设定、新伏笔
+    ↓
+更新到共享记忆库（cw_world_settings + cw_characters）
+    ↓
+下一个 Agent 读取最新记忆
+```
+
+#### 并行冲突处理
+
+```
+写手A 写了第5章：主角在京城
+写手B 写了第6章：主角在边关
+    ↓
+审阅 Agent 检测到矛盾
+    ↓
+Orchestrator 决定：
+  - 方案1: 让写手B 修改第6章，加一段赶路情节
+  - 方案2: 调整大纲，第5章末尾加赶路
+```
+
+### 8.7 Agent 配置示例
+
+```json
+{
+  "agents": {
+    "concept": {
+      "role": "构思师",
+      "model": "gpt-4o",
+      "temperature": 0.8,
+      "maxTokens": 4000,
+      "promptTemplate": "prompts/concept.md"
+    },
+    "draft": {
+      "role": "写手",
+      "model": "deepseek-v4",
+      "temperature": 0.7,
+      "maxTokens": 8000,
+      "promptTemplate": "prompts/draft.md",
+      "parallelism": 6
+    },
+    "revise": {
+      "role": "审阅员",
+      "model": "gpt-4o",
+      "temperature": 0.3,
+      "maxTokens": 4000,
+      "promptTemplate": "prompts/revise.md",
+      "parallelism": 2
+    },
+    "polish": {
+      "role": "润色师",
+      "model": "claude-3.5-sonnet",
+      "temperature": 0.5,
+      "maxTokens": 6000,
+      "promptTemplate": "prompts/polish.md",
+      "parallelism": 3
+    }
+  }
+}
+```
+
+### 8.8 技术选型理由
+
+| 选择 | 理由 |
+|------|------|
+| 自建调度（不用 OpenClaw sessions） | 云织梦的 Agent 逻辑定制化程度高，通用 Agent 调度不够精细 |
+| BullMQ 任务队列 | 支持并行、重试、优先级、延迟任务，适合 AI 长任务 |
+| PostgreSQL 存储状态 | 与超导智联共享数据库，事务一致性好 |
+| JSON Schema 定义 Agent | 灵活配置，不硬编码，方便扩展新 Agent 类型 |
+| Prompt 模板外置 | 修改 Prompt 不用改代码，支持 A/B 测试 |
+| 多模型适配 | 不同 Agent 用不同模型（创作用大模型，审查用小模型，降低成本） |
