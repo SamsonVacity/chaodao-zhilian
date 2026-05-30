@@ -17,7 +17,16 @@
 -->
 <template>
   <div class="starfield-universe">
-    <canvas ref="canvasRef" class="stars-canvas" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave" @click="handleClick"></canvas>
+    <canvas
+      ref="canvasRef"
+      class="stars-canvas"
+      @mousemove="handleMouseMove"
+      @mouseleave="handleMouseLeave"
+      @click="handleClick"
+      @touchstart.prevent="handleTouchStart"
+      @touchmove.prevent="handleTouchMove"
+      @touchend="handleTouchEnd"
+    ></canvas>
     
     <!-- 中心标题 -->
     <div class="center-title">
@@ -594,6 +603,50 @@ const handleClick = (e: MouseEvent) => {
   }
 }
 
+// 触控支持：touchstart 记录手指位置
+let touchStartX = 0
+let touchStartY = 0
+let touchHandled = false
+const handleTouchStart = (e: TouchEvent) => {
+  if (e.touches.length === 1) {
+    touchStartX = e.touches[0].clientX
+    touchStartY = e.touches[0].clientY
+    touchHandled = false
+  }
+}
+// touchmove 更新位置用于 hover 检测
+const handleTouchMove = (e: TouchEvent) => {
+  if (e.touches.length === 1) {
+    mouseX = e.touches[0].clientX
+    mouseY = e.touches[0].clientY
+    needsHoverCheck = true
+  }
+}
+// touchend 检测是否为 tap（非滑动），触发点击
+const handleTouchEnd = (e: TouchEvent) => {
+  if (touchHandled) return
+  const touch = e.changedTouches[0]
+  if (!touch) return
+  const dx = touch.clientX - touchStartX
+  const dy = touch.clientY - touchStartY
+  // 移动距离 < 10px 视为 tap
+  if (Math.sqrt(dx * dx + dy * dy) < 10) {
+    touchHandled = true
+    for (let i = 0; i < productStars.length; i++) {
+      const star = productStars[i]
+      const sx = touch.clientX - star.x
+      const sy = touch.clientY - star.y
+      if (Math.sqrt(sx * sx + sy * sy) < star.size * 1.8) {
+        openModal(i)
+        mouseX = -999
+        mouseY = -999
+        needsHoverCheck = true
+        break
+      }
+    }
+  }
+}
+
 const openModal = (index: number) => {
   currentProduct.value = products[index]
   showModal.value = true
@@ -716,6 +769,38 @@ onUnmounted(() => {
   }
   50% {
     filter: drop-shadow(0 0 100px rgba(167,139,250,0.6));
+  }
+}
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .center-title h1 {
+    font-size: 36px;
+    letter-spacing: 10px;
+  }
+  .center-title .sub {
+    font-size: 12px;
+    letter-spacing: 6px;
+  }
+  .hint {
+    font-size: 14px;
+    letter-spacing: 2px;
+    bottom: 28px;
+  }
+  .modal {
+    padding: 32px 24px;
+    max-width: 92vw;
+    .star-icon { width: 48px; height: 48px; font-size: 22px; }
+    h2 { font-size: 20px; }
+    .desc { font-size: 14px; }
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .center-title h1 {
+    font-size: 52px;
+    letter-spacing: 14px;
   }
 }
 

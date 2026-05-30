@@ -199,4 +199,35 @@ const handleUserCommand = async (command: string) => {
 .mr-5 {
   margin-right: 8px;
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .app-header {
+    padding: 0 16px;
+    height: 52px;
+
+    .header-left .app-title {
+      font-size: 15px;
+      gap: 6px;
+      
+      .title-icon { font-size: 20px; }
+    }
+
+    .header-right {
+      .user-info {
+        padding: 4px 10px;
+        gap: 6px;
+
+        .username { display: none; }
+      }
+
+      .el-button {
+        padding: 6px 14px;
+        font-size: 13px;
+      }
+    }
+  }
+}
 </style>
