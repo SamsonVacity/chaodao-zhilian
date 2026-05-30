@@ -1,0 +1,240 @@
+/**
+ * 云织梦状态管理
+ * 管理项目、大纲、编辑器、世界观、Agent 状态
+ */
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import {
+  getProjects, getProject, createProject, updateProject, deleteProject,
+  getOutline, createOutlineNode, updateOutlineNode, deleteOutlineNode,
+  getChapter, saveChapter,
+  getCharacters, createCharacter, updateCharacter, deleteCharacter,
+  getRelations, createRelation, deleteRelation,
+  getAgentTasks, createAgentTask,
+  type Project, type OutlineNode, type Chapter,
+  type Character, type CharacterRelation, type AgentTask,
+} from '@/api/cloudweave'
+
+export const useCloudWeaveStore = defineStore('cloudweave', () => {
+  // === 项目列表 ===
+  const projects = ref<Project[]>([])
+  const loadingProjects = ref(false)
+
+  const fetchProjects = async () => {
+    loadingProjects.value = true
+    try {
+      const res: any = await getProjects()
+      projects.value = Array.isArray(res) ? res : (res?.data || [])
+    } catch { projects.value = [] }
+    loadingProjects.value = false
+  }
+
+  // === 当前项目 ===
+  const currentProject = ref<Project | null>(null)
+  const loadingProject = ref(false)
+
+  const fetchProject = async (id: string) => {
+    loadingProject.value = true
+    try {
+      const res: any = await getProject(id)
+      currentProject.value = res?.data || res || null
+    } catch { currentProject.value = null }
+    loadingProject.value = false
+  }
+
+  const addProject = async (data: { name: string; description?: string; genre?: string }) => {
+    const res: any = await createProject(data)
+    const proj = res?.data || res
+    projects.value.unshift(proj)
+    return proj
+  }
+
+  const removeProject = async (id: string) => {
+    await deleteProject(id)
+    projects.value = projects.value.filter(p => p.id !== id)
+  }
+
+  // === 大纲树 ===
+  const outline = ref<OutlineNode[]>([])
+  const loadingOutline = ref(false)
+  const activeNodeId = ref<string | null>(null)
+
+  const fetchOutline = async (projectId: string) => {
+    loadingOutline.value = true
+    try {
+      const res: any = await getOutline(projectId)
+      outline.value = Array.isArray(res) ? res : (res?.data || [])
+    } catch { outline.value = [] }
+    loadingOutline.value = false
+  }
+
+  const addOutlineNode = async (projectId: string, data: Partial<OutlineNode>) => {
+    const res: any = await createOutlineNode(projectId, data)
+    const node = res?.data || res
+    // 插入到大纲树
+    if (node.parentId) {
+      const parent = findNode(outline.value, node.parentId)
+      if (parent) {
+        if (!parent.children) parent.children = []
+        parent.children.push(node)
+      }
+    } else {
+      outline.value.push(node)
+    }
+    return node
+  }
+
+  const updateNode = async (projectId: string, nodeId: string, data: Partial<OutlineNode>) => {
+    const res: any = await updateOutlineNode(projectId, nodeId, data)
+    const updated = res?.data || res
+    const node = findNode(outline.value, nodeId)
+    if (node) Object.assign(node, updated)
+    return updated
+  }
+
+  const removeNode = async (projectId: string, nodeId: string) => {
+    await deleteOutlineNode(projectId, nodeId)
+    removeNodeFromTree(outline.value, nodeId)
+  }
+
+  // === 章节内容 ===
+  const currentChapter = ref<Chapter | null>(null)
+  const loadingChapter = ref(false)
+
+  const fetchChapter = async (projectId: string, chapterId: string) => {
+    loadingChapter.value = true
+    try {
+      const res: any = await getChapter(projectId, chapterId)
+      currentChapter.value = res?.data || res || null
+    } catch { currentChapter.value = null }
+    loadingChapter.value = false
+  }
+
+  const saveCurrentChapter = async (projectId: string, chapterId: string, content: string) => {
+    const res: any = await saveChapter(projectId, chapterId, content)
+    currentChapter.value = res?.data || res
+    return currentChapter.value
+  }
+
+  // === 世界观 ===
+  const characters = ref<Character[]>([])
+  const relations = ref<CharacterRelation[]>([])
+  const loadingWorld = ref(false)
+
+  const fetchCharacters = async (projectId: string) => {
+    loadingWorld.value = true
+    try {
+      const res: any = await getCharacters(projectId)
+      characters.value = Array.isArray(res) ? res : (res?.data || [])
+    } catch { characters.value = [] }
+    loadingWorld.value = false
+  }
+
+  const addCharacter = async (projectId: string, data: Partial<Character>) => {
+    const res: any = await createCharacter(projectId, data)
+    const char = res?.data || res
+    characters.value.push(char)
+    return char
+  }
+
+  const editCharacter = async (projectId: string, charId: string, data: Partial<Character>) => {
+    const res: any = await updateCharacter(projectId, charId, data)
+    const updated = res?.data || res
+    const idx = characters.value.findIndex(c => c.id === charId)
+    if (idx !== -1) characters.value[idx] = updated
+    return updated
+  }
+
+  const removeCharacter = async (projectId: string, charId: string) => {
+    await deleteCharacter(projectId, charId)
+    characters.value = characters.value.filter(c => c.id !== charId)
+  }
+
+  const fetchRelations = async (projectId: string) => {
+    try {
+      const res: any = await getRelations(projectId)
+      relations.value = Array.isArray(res) ? res : (res?.data || [])
+    } catch { relations.value = [] }
+  }
+
+  const addRelation = async (projectId: string, data: Partial<CharacterRelation>) => {
+    const res: any = await createRelation(projectId, data)
+    const rel = res?.data || res
+    relations.value.push(rel)
+    return rel
+  }
+
+  const removeRelation = async (projectId: string, relationId: string) => {
+    await deleteRelation(projectId, relationId)
+    relations.value = relations.value.filter(r => r.id !== relationId)
+  }
+
+  // === Agent 状态 ===
+  const agentTasks = ref<AgentTask[]>([])
+  const loadingAgents = ref(false)
+
+  const fetchAgentTasks = async (projectId: string) => {
+    loadingAgents.value = true
+    try {
+      const res: any = await getAgentTasks(projectId)
+      agentTasks.value = Array.isArray(res) ? res : (res?.data || [])
+    } catch { agentTasks.value = [] }
+    loadingAgents.value = false
+  }
+
+  const submitAgentTask = async (projectId: string, data: Partial<AgentTask>) => {
+    const res: any = await createAgentTask(projectId, data)
+    const task = res?.data || res
+    agentTasks.value.unshift(task)
+    return task
+  }
+
+  // === 工具函数 ===
+  function findNode(nodes: OutlineNode[], id: string): OutlineNode | null {
+    for (const n of nodes) {
+      if (n.id === id) return n
+      if (n.children) {
+        const found = findNode(n.children, id)
+        if (found) return found
+      }
+    }
+    return null
+  }
+
+  function removeNodeFromTree(nodes: OutlineNode[], id: string): boolean {
+    for (let i = 0; i < nodes.length; i++) {
+      if (nodes[i].id === id) {
+        nodes.splice(i, 1)
+        return true
+      }
+      if (nodes[i].children && removeNodeFromTree(nodes[i].children!, id)) return true
+    }
+    return false
+  }
+
+  // === 计算属性 ===
+  const totalWordCount = computed(() =>
+    projects.value.reduce((sum, p) => sum + (p.wordCount || 0), 0)
+  )
+
+  return {
+    // 项目
+    projects, loadingProjects, currentProject, loadingProject,
+    fetchProjects, fetchProject, addProject, removeProject,
+    // 大纲
+    outline, loadingOutline, activeNodeId,
+    fetchOutline, addOutlineNode, updateNode, removeNode,
+    // 章节
+    currentChapter, loadingChapter,
+    fetchChapter, saveCurrentChapter,
+    // 世界观
+    characters, relations, loadingWorld,
+    fetchCharacters, addCharacter, editCharacter, removeCharacter,
+    fetchRelations, addRelation, removeRelation,
+    // Agent
+    agentTasks, loadingAgents,
+    fetchAgentTasks, submitAgentTask,
+    // 计算
+    totalWordCount,
+  }
+})
