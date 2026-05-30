@@ -231,9 +231,9 @@ const initCanvas = () => {
 }
 
 const initEffectsCanvas = () => {
-  // 吸积盘粒子（减少数量）
+  // 吸积盘粒子
   accetionParticles.length = 0
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 60; i++) {
     accetionParticles.push({
       angle: Math.random() * Math.PI * 2,
       dist: 0.3 + Math.random() * 0.7,
@@ -651,47 +651,14 @@ onUnmounted(() => {
     radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.03) 0%, transparent 35%),
     linear-gradient(180deg, #06060f 0%, #0a0a1a 40%, #0d0d2b 70%, #080818 100%);
 
-  /* 星云旋转层 — 慢速脉动光晕 */
+  /* 星云旋转层 — 已禁用 */
   &::before {
-    content: '';
-    position: absolute;
-    inset: -50%;
-    width: 200%;
-    height: 200%;
-    background:
-      conic-gradient(from 0deg at 50% 50%,
-        transparent 0deg,
-        rgba(99, 102, 241, 0.06) 30deg,
-        transparent 60deg,
-        rgba(167, 139, 250, 0.05) 120deg,
-        transparent 150deg,
-        rgba(244, 114, 182, 0.04) 210deg,
-        transparent 240deg,
-        rgba(96, 165, 250, 0.06) 300deg,
-        transparent 360deg);
-    animation: nebulaRotate 240s linear infinite;
-    z-index: 0;
-    pointer-events: none;
+    display: none;
   }
 
-  /* 流光扫过层 — 光带横穿 */
+  /* 流光扫过层 — 已禁用 */
   &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      105deg,
-      transparent 0%,
-      transparent 30%,
-      rgba(99, 102, 241, 0.03) 40%,
-      rgba(167, 139, 250, 0.05) 50%,
-      rgba(96, 165, 250, 0.03) 60%,
-      transparent 70%,
-      transparent 100%
-    );
-    animation: lightSweep 15s ease-in-out infinite;
-    z-index: 1;
-    pointer-events: none;
+    display: none;
   }
 }
 
