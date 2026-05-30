@@ -642,14 +642,16 @@ onUnmounted(() => {
   height: 100vh;
   overflow: hidden;
 
-  /* CSS 星云渐变背景 — 替代 blackhole-bg.jpg */
+  /* CSS 星云渐变背景 — 深空电影感 */
   background:
-    radial-gradient(ellipse at 50% 50%, rgba(96, 165, 250, 0.08) 0%, transparent 50%),
-    radial-gradient(ellipse at 30% 70%, rgba(120, 60, 200, 0.06) 0%, transparent 40%),
-    radial-gradient(ellipse at 70% 30%, rgba(60, 40, 120, 0.05) 0%, transparent 45%),
-    linear-gradient(180deg, #06060f 0%, #0a0a1a 50%, #080818 100%);
+    radial-gradient(ellipse 80% 60% at 20% 80%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 80% at 80% 20%, rgba(129, 140, 248, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse 100% 100% at 50% 50%, rgba(96, 165, 250, 0.06) 0%, transparent 70%),
+    radial-gradient(circle at 30% 70%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
+    radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.03) 0%, transparent 35%),
+    linear-gradient(180deg, #06060f 0%, #0a0a1a 40%, #0d0d2b 70%, #080818 100%);
 
-  /* 星云旋转层 */
+  /* 星云旋转层 — 慢速脉动光晕 */
   &::before {
     content: '';
     position: absolute;
@@ -659,20 +661,20 @@ onUnmounted(() => {
     background:
       conic-gradient(from 0deg at 50% 50%,
         transparent 0deg,
-        rgba(96, 165, 250, 0.15) 30deg,
+        rgba(99, 102, 241, 0.06) 30deg,
         transparent 60deg,
-        rgba(167, 139, 250, 0.12) 120deg,
+        rgba(167, 139, 250, 0.05) 120deg,
         transparent 150deg,
-        rgba(244, 114, 182, 0.10) 210deg,
+        rgba(244, 114, 182, 0.04) 210deg,
         transparent 240deg,
-        rgba(96, 165, 250, 0.15) 300deg,
+        rgba(96, 165, 250, 0.06) 300deg,
         transparent 360deg);
-    animation: nebulaRotate 180s linear infinite;
+    animation: nebulaRotate 240s linear infinite;
     z-index: 0;
     pointer-events: none;
   }
 
-  /* 流光扫过层 */
+  /* 流光扫过层 — 光带横穿 */
   &::after {
     content: '';
     position: absolute;
@@ -681,13 +683,13 @@ onUnmounted(() => {
       105deg,
       transparent 0%,
       transparent 30%,
-      rgba(96, 165, 250, 0.08) 42%,
-      rgba(167, 139, 250, 0.12) 50%,
-      rgba(96, 165, 250, 0.08) 58%,
+      rgba(99, 102, 241, 0.03) 40%,
+      rgba(167, 139, 250, 0.05) 50%,
+      rgba(96, 165, 250, 0.03) 60%,
       transparent 70%,
       transparent 100%
     );
-    animation: lightSweep 12s ease-in-out infinite;
+    animation: lightSweep 15s ease-in-out infinite;
     z-index: 1;
     pointer-events: none;
   }
