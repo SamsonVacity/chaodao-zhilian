@@ -10,11 +10,14 @@ export class ProjectsService {
     private readonly repo: Repository<Project>,
   ) {}
 
-  async findAll(userId: string): Promise<Project[]> {
-    return this.repo.find({
+  async findAll(userId: string, page = 1, limit = 20) {
+    const [items, total] = await this.repo.findAndCount({
       where: { userId },
       order: { updatedAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
     });
+    return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
   async findOne(id: string, userId: string): Promise<Project> {
