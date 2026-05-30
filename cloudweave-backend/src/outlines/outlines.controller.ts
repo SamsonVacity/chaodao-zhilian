@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { OutlinesService } from './outlines.service';
 import { CreateOutlineDto } from './dto/create-outline.dto';
 import { UpdateOutlineDto } from './dto/update-outline.dto';
+import { GenerateOutlineDto } from './dto/generate-outline.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('大纲管理')
@@ -24,7 +25,7 @@ export class OutlinesController {
 
   @Get(':id')
   @ApiOperation({ summary: '获取大纲节点详情' })
-  @ApiResponse({ status: 204, description: '节点详情' })
+  @ApiResponse({ status: 200, description: '节点详情' })
   @ApiResponse({ status: 404, description: '节点不存在' })
   findOne(@Param('projectId') projectId: string, @Param('id') id: string, @Req() req: any) {
     return this.service.findOne(projectId, id, req.user.sub);
@@ -35,6 +36,18 @@ export class OutlinesController {
   @ApiResponse({ status: 201, description: '创建成功' })
   create(@Param('projectId') projectId: string, @Req() req: any, @Body() dto: CreateOutlineDto) {
     return this.service.create(projectId, req.user.sub, dto);
+  }
+
+  @Post('generate')
+  @ApiOperation({ summary: 'AI 生成大纲' })
+  @ApiResponse({ status: 201, description: '生成成功' })
+  @ApiResponse({ status: 400, description: 'AI 生成失败' })
+  async generate(
+    @Param('projectId') projectId: string,
+    @Req() req: any,
+    @Body() dto: GenerateOutlineDto,
+  ) {
+    return this.service.generateOutline(projectId, req.user.sub, dto);
   }
 
   @Put(':id')
