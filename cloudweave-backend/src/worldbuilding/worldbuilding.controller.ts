@@ -1,16 +1,14 @@
 import {
-  Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Req,
+  Controller, Get, Post, Put, Delete, Body, Param, Req,
   HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { WorldbuildingService } from './worldbuilding.service';
 import { CreateWorldSettingDto } from './dto/create-world-setting.dto';
 import { UpdateWorldSettingDto } from './dto/update-world-setting.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('世界观设定')
 @Controller('projects/:projectId/world')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class WorldbuildingController {
   constructor(private readonly service: WorldbuildingService) {}

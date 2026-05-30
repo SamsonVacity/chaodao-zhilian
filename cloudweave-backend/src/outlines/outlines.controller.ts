@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Req,
+  Controller, Get, Post, Put, Delete, Body, Param, Req,
   HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
@@ -7,11 +7,9 @@ import { OutlinesService } from './outlines.service';
 import { CreateOutlineDto } from './dto/create-outline.dto';
 import { UpdateOutlineDto } from './dto/update-outline.dto';
 import { GenerateOutlineDto } from './dto/generate-outline.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('大纲管理')
 @Controller('projects/:projectId/outlines')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class OutlinesController {
   constructor(private readonly service: OutlinesService) {}

@@ -1,16 +1,14 @@
 import {
-  Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Req,
+  Controller, Get, Post, Put, Delete, Body, Param, Query, Req,
   HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('小说项目')
 @Controller('projects')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ProjectsController {
   constructor(private readonly service: ProjectsService) {}

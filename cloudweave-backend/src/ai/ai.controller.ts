@@ -1,13 +1,11 @@
-import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { AiService } from './ai.service';
 import { PromptsService } from './prompts/prompts.service';
 import { GenerateDto } from './dto/generate.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('AI 模型')
 @Controller('ai')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class AiController {
   constructor(
