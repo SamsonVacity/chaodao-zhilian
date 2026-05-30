@@ -248,9 +248,11 @@ const fetchUsers = async () => {
       page: filters.page,
       limit: filters.limit,
     }) as any
-    const data = res.data || res
-    userList.value = data.data || data.items || []
-    total.value = data.total || 0
+    // res 已是 { data, total, page, limit }
+    // res.data 可能直接是用户数组，也可能嵌套在 .data 或 .items 中
+    const rawData = res.data ?? res
+    userList.value = Array.isArray(rawData) ? rawData : (rawData.data || rawData.items || [])
+    total.value = res.total || rawData.total || 0
   } catch (err) {
     console.error('获取用户列表失败', err)
   } finally {

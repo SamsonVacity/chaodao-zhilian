@@ -10,11 +10,12 @@ import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { LoginDto } from './dto/login.dto';
+import { UsersService } from '../users/users.service';
 
 @ApiTags('认证')
 @Controller('admin/auth')
 export class AuthController {
-  constructor(private svc: AuthService) {}
+  constructor(private svc: AuthService, private users: UsersService) {}
 
   /** 管理员登录：验证用户名密码，返回 accessToken */
   @Post('login')
@@ -31,5 +32,8 @@ export class AuthController {
   @ApiOperation({ summary: '获取当前管理员信息' })
   @ApiResponse({ status: 200, description: '当前登录用户信息' })
   @ApiResponse({ status: 401, description: '未登录或 Token 过期' })
-  getProfile(@Request() req: any) { return req.user; }
+  async getProfile(@Request() req: any) {
+    const user = await this.users.findOne(req.user.id);
+    return user;
+  }
 }
