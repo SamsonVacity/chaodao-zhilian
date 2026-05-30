@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { ChaptersService } from './chapters.service';
 import { CreateChapterDto } from './dto/create-chapter.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
+import { GenerateChapterDto } from './dto/generate-chapter.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('章节管理')
@@ -36,6 +37,20 @@ export class ChaptersController {
   @ApiResponse({ status: 409, description: '章节序号已存在' })
   create(@Param('projectId') projectId: string, @Req() req: any, @Body() dto: CreateChapterDto) {
     return this.service.create(projectId, req.user.sub, dto);
+  }
+
+  @Post(':id/generate')
+  @ApiOperation({ summary: 'AI 生成章节正文' })
+  @ApiResponse({ status: 201, description: '生成成功' })
+  @ApiResponse({ status: 400, description: 'AI 生成失败' })
+  @ApiResponse({ status: 404, description: '章节不存在' })
+  async generate(
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body() dto: GenerateChapterDto,
+  ) {
+    return this.service.generateChapter(projectId, id, req.user.sub, dto);
   }
 
   @Put(':id')
