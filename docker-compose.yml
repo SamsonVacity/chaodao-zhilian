@@ -44,6 +44,28 @@ services:
     volumes:
       - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
 
+  cloudweave-backend:
+    build:
+      context: ./cloudweave-backend
+      dockerfile: Dockerfile
+    container_name: cloudweave-backend
+    restart: always
+    ports:
+      - "3200:3200"
+    environment:
+      - APP_PORT=3200
+      - DB_TYPE=postgres
+      - DB_HOST=${DB_HOST:-100.90.144.106}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
+      - JWT_SECRET=${JWT_SECRET}
+      - LOG_LEVEL=info
+      - STORAGE_PATH=/data/cloudweave
+    volumes:
+      - ~/cloudweave-data:/data/cloudweave
+
   frontend:
     image: nginx:alpine
     container_name: superlink-frontend
