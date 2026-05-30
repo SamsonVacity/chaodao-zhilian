@@ -238,4 +238,87 @@ const handleCommand = async (command: string) => {
   min-width: 0;
   background: transparent;
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .admin-header {
+    padding: 0 14px;
+    height: 48px;
+
+    .admin-title {
+      font-size: 15px;
+      gap: 6px;
+      .el-icon { font-size: 16px; }
+    }
+
+    .header-left {
+      .el-divider--vertical { display: none; }
+      .el-button--text { font-size: 12px; padding: 4px; }
+    }
+
+    .admin-user-dropdown {
+      padding: 4px 8px;
+      font-size: 13px;
+      span { display: none; }
+    }
+  }
+
+  .admin-body {
+    flex-direction: column;
+  }
+
+  // 侧边栏改为可滑动顶部 Tab
+  .admin-sidebar {
+    width: 100%;
+    min-height: auto;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 0;
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+
+    :deep(.el-menu) {
+      display: flex;
+      flex-direction: row;
+      border-bottom: none;
+      flex-shrink: 0;
+    }
+
+    :deep(.el-menu-item) {
+      flex-shrink: 0;
+      height: 44px;
+      line-height: 44px;
+      font-size: 13px;
+      margin: 4px 2px;
+      border-radius: 8px;
+      border-left: none;
+      border-bottom: 2px solid transparent;
+      padding: 0 14px !important;
+
+      &.is-active {
+        background: linear-gradient(180deg, rgba(99, 102, 241, 0.15), rgba(99, 102, 241, 0.03));
+        border-bottom-color: #6366F1;
+        border-left-color: transparent;
+      }
+
+      span { margin-left: 6px; }
+    }
+  }
+
+  .admin-content {
+    padding: 16px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .admin-sidebar {
+    width: 180px;
+  }
+  .admin-content {
+    padding: 20px;
+  }
+}
 </style>
