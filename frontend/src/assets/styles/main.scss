@@ -100,3 +100,61 @@ body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
 }
+
+// ========================================
+// 移动端全局适配
+// ========================================
+@media (max-width: 767px) {
+  body {
+    font-size: 14px;
+  }
+
+  // Element Plus 移动端优化
+  .el-button {
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 14px;
+  }
+
+  .el-input__wrapper {
+    min-height: 44px;
+  }
+
+  .el-table {
+    font-size: 13px;
+    
+    .el-table__header th,
+    .el-table__body td {
+      padding: 8px 6px;
+    }
+  }
+
+  .el-pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    
+    .btn-prev, .btn-next, .el-pager li {
+      min-width: 32px;
+      height: 32px;
+    }
+  }
+
+  .el-dialog {
+    width: 92vw !important;
+    margin-top: 10vh !important;
+    border-radius: 16px;
+  }
+
+  .el-message-box {
+    width: 90vw !important;
+  }
+
+  .el-dropdown-menu {
+    max-width: 80vw;
+  }
+
+  .el-form-item {
+    margin-bottom: 16px;
+  }
+}
