@@ -1,153 +1,87 @@
 <!--
   云织梦 — 创作工作台
-  三栏布局：左侧大纲树 + 中间编辑区 + 右侧AI助手面板
+  三栏布局：左侧大纲树 + 中间编辑器 + 右侧AI助手
 -->
 <template>
   <div class="workbench">
-    <!-- 左侧：大纲树 -->
-    <aside class="outline-panel" :class="{ collapsed: outlineCollapsed }">
-      <div class="panel-header">
-        <span>大纲</span>
-        <el-button link size="small" @click="outlineCollapsed = !outlineCollapsed">
-          <el-icon><Fold /></el-icon>
-        </el-button>
-      </div>
-      <div class="outline-tree" v-show="!outlineCollapsed">
-        <el-tree
-          :data="outline"
-          node-key="id"
-          default-expand-all
-          draggable
-          :props="{ label: 'title', children: 'children' }"
-          @node-click="handleNodeClick"
-        >
-          <template #default="{ node, data }">
-            <div class="tree-node">
-              <span class="node-title">{{ node.label }}</span>
-              <el-tag size="small" :type="statusType(data.status)">{{ statusLabel(data.status) }}</el-tag>
-            </div>
-          </template>
-        </el-tree>
-        <el-button class="add-chapter-btn" text type="primary" @click="handleAddNode">
-          <el-icon><Plus /></el-icon> 新增章节
-        </el-button>
-      </div>
-    </aside>
+    <OutlineTree
+      :nodes="outline"
+      :active-id="activeNodeId"
+      :collapsed="outlineCollapsed"
+      @select-node="handleSelectNode"
+      @add-node="handleAddNode"
+      @add-child="handleAddChild"
+      @rename="handleRename"
+      @ai-outline="handleAiOutline"
+      @delete-node="handleDeleteNode"
+      @drop="handleDrop"
+      @toggle-collapse="outlineCollapsed = !outlineCollapsed"
+    />
 
-    <!-- 中间：编辑区 -->
-    <main class="editor-panel">
-      <div class="editor-header" v-if="activeNode">
-        <h2 class="chapter-title">{{ activeNode.title }}</h2>
-        <div class="editor-actions">
-          <el-button size="small" @click="handleSave" :loading="saving">保存</el-button>
-        </div>
-      </div>
-      <div class="editor-content">
-        <el-input
-          v-if="activeNode"
-          v-model="editorContent"
-          type="textarea"
-          :autosize="{ minRows: 20 }"
-          placeholder="开始写作..."
-          class="editor-textarea"
-        />
-        <div v-else class="editor-placeholder">
-          <el-icon :size="48"><EditPen /></el-icon>
-          <p>选择左侧大纲章节开始写作</p>
-        </div>
-      </div>
-      <div class="editor-footer" v-if="editorContent">
-        <span class="word-count">{{ editorContent.length }} 字</span>
-      </div>
-    </main>
+    <EditorPanel
+      :node="activeNode"
+      :content="editorContent"
+      @update:content="editorContent = $event"
+      @save="handleSave"
+    />
 
-    <!-- 右侧：AI 助手面板 -->
-    <aside class="ai-panel" :class="{ collapsed: aiPanelCollapsed }">
-      <div class="panel-header">
-        <span>AI 助手</span>
-        <el-button link size="small" @click="aiPanelCollapsed = !aiPanelCollapsed">
-          <el-icon><Fold /></el-icon>
-        </el-button>
-      </div>
-      <div class="ai-content" v-show="!aiPanelCollapsed">
-        <div class="ai-messages" ref="aiMessagesRef">
-          <div v-for="(msg, i) in aiMessages" :key="i" :class="['ai-msg', msg.role]">
-            <div class="msg-content">{{ msg.content }}</div>
-          </div>
-          <div v-if="aiMessages.length === 0" class="ai-placeholder">
-            <p>选择 Prompt 模板或直接对话</p>
-          </div>
-        </div>
-        <div class="ai-templates">
-          <el-button v-for="tpl in promptTemplates" :key="tpl" size="small" @click="useTemplate(tpl)">
-            {{ tpl }}
-          </el-button>
-        </div>
-        <div class="ai-input">
-          <el-input
-            v-model="aiInput"
-            placeholder="告诉 AI 做什么..."
-            @keyup.enter="sendAiMessage"
-          >
-            <template #append>
-              <el-button @click="sendAiMessage" :loading="aiLoading">发送</el-button>
-            </template>
-          </el-input>
-        </div>
-      </div>
-    </aside>
+    <AiAssistantPanel
+      ref="aiPanelRef"
+      :collapsed="aiPanelCollapsed"
+      :streaming="aiStreaming"
+      :context="outlineContext"
+      @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
+      @send="handleAiSend"
+      @quick-action="handleQuickAction"
+      @insert-content="handleInsertContent"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Fold, Plus, EditPen } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
 import type { OutlineNode } from '@/api/cloudweave'
+import OutlineTree from './components/OutlineTree.vue'
+import EditorPanel from './components/EditorPanel.vue'
+import AiAssistantPanel from './components/AiAssistantPanel.vue'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
 
 const projectId = computed(() => route.params.projectId as string || route.params.id as string)
 const outline = computed(() => cwStore.outline)
+const activeNodeId = ref<string | null>(null)
 const activeNode = ref<OutlineNode | null>(null)
 const editorContent = ref('')
-const saving = ref(false)
 const outlineCollapsed = ref(false)
 const aiPanelCollapsed = ref(false)
+const aiStreaming = ref(false)
+const aiPanelRef = ref<InstanceType<typeof AiAssistantPanel> | null>(null)
 
-// AI 助手
-const aiMessages = ref<{ role: string; content: string }[]>([])
-const aiInput = ref('')
-const aiLoading = ref(false)
-const aiMessagesRef = ref<HTMLElement | null>(null)
+// 大纲上下文（当前节点及兄弟节点的标题）
+const outlineContext = computed(() => {
+  if (!outline.value.length) return ''
+  const collect = (nodes: OutlineNode[], depth = 0): string => {
+    return nodes.map(n =>
+      '  '.repeat(depth) + `- ${n.title}${n.content ? ': ' + n.content.substring(0, 50) + '...' : ''}` +
+      (n.children ? '\n' + collect(n.children, depth + 1) : '')
+    ).join('\n')
+  }
+  return collect(outline.value)
+})
 
-const promptTemplates = [
-  '根据大纲写本章',
-  '续写下一段',
-  '优化这段描写',
-  '生成对话',
-  '检查一致性',
-]
-
-const statusType = (s: string) => {
-  const map: Record<string, string> = { draft: 'info', outline: 'warning', writing: '', review: 'warning', done: 'success' }
-  return (map[s] || 'info') as any
+// 选中节点
+const handleSelectNode = (node: OutlineNode) => {
+  activeNodeId.value = node.id
+  activeNode.value = node
+  editorContent.value = node.content || ''
+  cwStore.activeNodeId = node.id
 }
 
-const statusLabel = (s: string) => {
-  const map: Record<string, string> = { draft: '草稿', outline: '大纲', writing: '写作中', review: '审阅', done: '完成' }
-  return map[s] || s
-}
-
-const handleNodeClick = (data: OutlineNode) => {
-  activeNode.value = data
-  editorContent.value = data.content || ''
-  cwStore.activeNodeId = data.id
-}
-
+// 新增根节点
 const handleAddNode = async () => {
   try {
     await cwStore.addOutlineNode(projectId.value, { title: '新章节' })
@@ -155,38 +89,102 @@ const handleAddNode = async () => {
   } catch { ElMessage.error('添加失败') }
 }
 
-const handleSave = async () => {
-  if (!activeNode.value) return
-  saving.value = true
+// 新增子节点
+const handleAddChild = async (parent: OutlineNode) => {
   try {
-    await cwStore.updateNode(projectId.value, activeNode.value.id, { content: editorContent.value })
-    ElMessage.success('已保存')
-  } catch { ElMessage.error('保存失败') }
-  saving.value = false
+    await cwStore.addOutlineNode(projectId.value, { title: '新小节', parentId: parent.id })
+    ElMessage.success('已添加')
+  } catch { ElMessage.error('添加失败') }
 }
 
-const sendAiMessage = () => {
-  if (!aiInput.value.trim()) return
-  aiMessages.value.push({ role: 'user', content: aiInput.value })
-  const question = aiInput.value
-  aiInput.value = ''
-  aiLoading.value = true
-  // TODO: 接入 AI 后端
+// 重命名
+const handleRename = async (node: OutlineNode) => {
+  try {
+    const { value } = await ElMessageBox.prompt('新名称', '重命名', {
+      inputValue: node.title,
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+    })
+    if (value?.trim()) {
+      await cwStore.updateNode(projectId.value, node.id, { title: value.trim() })
+      if (activeNode.value?.id === node.id) activeNode.value.title = value.trim()
+    }
+  } catch { /* cancelled */ }
+}
+
+// AI 生成大纲
+const handleAiOutline = (node: OutlineNode) => {
+  if (aiPanelRef.value) {
+    aiPanelRef.value.addMessage('user', `请为「${node.title}」生成详细大纲`)
+    aiPanelRef.value.addMessage('assistant', `好的，我将为「${node.title}」生成大纲。请稍候...\n\n（此功能需要接入 AI 后端）`)
+  }
+  aiPanelCollapsed.value = false
+}
+
+// 删除节点
+const handleDeleteNode = async (node: OutlineNode) => {
+  try {
+    await ElMessageBox.confirm(`确定删除「${node.title}」？子节点也会被删除。`, '确认删除', { type: 'warning' })
+    await cwStore.removeNode(projectId.value, node.id)
+    if (activeNodeId.value === node.id) {
+      activeNodeId.value = null
+      activeNode.value = null
+      editorContent.value = ''
+    }
+    ElMessage.success('已删除')
+  } catch { /* cancelled */ }
+}
+
+// 拖拽
+const handleDrop = (_data: { node: any; target: any; position: string }) => {
+  // TODO: 调用 API 更新排序
+  ElMessage.info('拖拽排序（待接入 API）')
+}
+
+// 保存章节
+const handleSave = async (content: string) => {
+  if (!activeNode.value) return
+  try {
+    await cwStore.updateNode(projectId.value, activeNode.value.id, { content })
+  } catch { ElMessage.error('保存失败') }
+}
+
+// AI 发送消息
+const handleAiSend = (message: string) => {
+  aiStreaming.value = true
+  // TODO: 接入 AI 后端流式响应
   setTimeout(() => {
-    aiMessages.value.push({ role: 'assistant', content: `（AI 回复占位）收到：${question}` })
-    aiLoading.value = false
+    aiPanelRef.value?.addMessage('assistant', `收到：「${message}」\n\n（AI 流式响应待接入后端）`)
+    aiStreaming.value = false
+  }, 1000)
+}
+
+// AI 快捷操作
+const handleQuickAction = (action: string) => {
+  aiStreaming.value = true
+  const labels: Record<string, string> = {
+    outline: '生成大纲',
+    write: '写本章',
+    continue: '续写',
+    polish: '润色',
+  }
+  setTimeout(() => {
+    aiPanelRef.value?.addMessage('assistant', `执行「${labels[action] || action}」...\n\n（AI 功能待接入后端）`)
+    aiStreaming.value = false
   }, 800)
 }
 
-const useTemplate = (tpl: string) => {
-  aiInput.value = tpl
-  sendAiMessage()
+// 插入内容到编辑器
+const handleInsertContent = (content: string) => {
+  editorContent.value += '\n\n' + content
+  ElMessage.success('已插入编辑器')
 }
 
+// 加载数据
 onMounted(() => {
   if (projectId.value) {
-    cwStore.fetchOutline(projectId.value)
     cwStore.fetchProject(projectId.value)
+    cwStore.fetchOutline(projectId.value)
   }
 })
 </script>
@@ -196,196 +194,14 @@ onMounted(() => {
   display: flex;
   height: calc(100vh - 56px);
   overflow: hidden;
+  background: linear-gradient(180deg, #0A0A1A 0%, #1E1B4B 100%);
 }
 
-.outline-panel {
-  width: 240px;
-  background: rgba(10, 10, 26, 0.6);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-  display: flex;
-  flex-direction: column;
-  transition: width 0.3s;
-  &.collapsed { width: 0; overflow: hidden; }
-}
-
-.panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.outline-tree {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px;
-}
-
-.tree-node {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 8px;
-}
-
-.node-title {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.add-chapter-btn {
-  margin-top: 8px;
-  width: 100%;
-}
-
-.editor-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.editor-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.chapter-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #fff;
-  margin: 0;
-}
-
-.editor-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 24px;
-}
-
-.editor-textarea {
-  :deep(.el-textarea__inner) {
-    background: transparent;
-    border: none;
-    color: rgba(255, 255, 255, 0.85);
-    font-size: 16px;
-    line-height: 1.8;
-    resize: none;
-    padding: 0;
-    box-shadow: none;
-  }
-}
-
-.editor-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: rgba(255, 255, 255, 0.25);
-  p { margin-top: 16px; font-size: 15px; }
-}
-
-.editor-footer {
-  padding: 8px 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.word-count {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.ai-panel {
-  width: 320px;
-  background: rgba(10, 10, 26, 0.6);
-  border-left: 1px solid rgba(255, 255, 255, 0.06);
-  display: flex;
-  flex-direction: column;
-  transition: width 0.3s;
-  &.collapsed { width: 0; overflow: hidden; }
-}
-
-.ai-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.ai-messages {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-}
-
-.ai-msg {
-  margin-bottom: 12px;
-  .msg-content {
-    padding: 10px 14px;
-    border-radius: 12px;
-    font-size: 13px;
-    line-height: 1.6;
-  }
-  &.user .msg-content {
-    background: rgba(99, 102, 241, 0.15);
-    color: #A5B4FC;
-    margin-left: 24px;
-  }
-  &.assistant .msg-content {
-    background: rgba(255, 255, 255, 0.05);
-    color: rgba(255, 255, 255, 0.75);
-    margin-right: 24px;
-  }
-}
-
-.ai-placeholder {
-  text-align: center;
-  color: rgba(255, 255, 255, 0.25);
-  padding: 40px 16px;
-  font-size: 13px;
-}
-
-.ai-templates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.ai-input {
-  padding: 8px 12px 12px;
-}
-
-// 移动端适配
+// 移动端：三栏改为纵向堆叠
 @media (max-width: 767px) {
-  .workbench { flex-direction: column; }
-  .outline-panel {
-    width: 100%;
-    max-height: 35vh;
-    border-right: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    &.collapsed { max-height: 0; width: 100%; }
+  .workbench {
+    flex-direction: column;
+    height: calc(100vh - 48px);
   }
-  .ai-panel {
-    width: 100%;
-    max-height: 40vh;
-    border-left: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    &.collapsed { max-height: 0; width: 100%; }
-  }
-  .editor-content { padding: 16px; }
 }
 </style>
