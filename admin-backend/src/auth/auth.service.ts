@@ -47,12 +47,23 @@ export class AuthService {
 
     if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
 
+    // 更新最后登录时间
+    await this.users.update(user.id, { lastLoginAt: new Date() } as any).catch(() => {});
+
     // 签发 Token，payload 包含用户 ID、用户名、角色
     const payload = { sub: user.id, username: user.username, role: user.role };
     return {
       accessToken: this.jwt.sign(payload),
       expiresIn: 86400,
-      user: { id: user.id, username: user.username, role: user.role, nickname: user.nickname },
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        nickname: user.nickname,
+        role: user.role,
+        lastLoginAt: user.lastLoginAt,
+        createdAt: user.createdAt,
+      },
     };
   }
 
