@@ -6,6 +6,7 @@ import { ChaptersModule } from './chapters/chapters.module';
 import { OutlinesModule } from './outlines/outlines.module';
 import { CharactersModule } from './characters/characters.module';
 import { WorldbuildingModule } from './worldbuilding/worldbuilding.module';
+import { AiModule } from './ai/ai.module';
 import { HealthModule } from './health/health.module';
 
 @Module({
@@ -35,6 +36,7 @@ import { HealthModule } from './health/health.module';
     OutlinesModule,
     CharactersModule,
     WorldbuildingModule,
+    AiModule,
     HealthModule,
   ],
 })
