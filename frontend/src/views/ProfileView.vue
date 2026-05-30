@@ -361,4 +361,55 @@ onMounted(() => {
     color: rgba(255, 255, 255, 0.4);
   }
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .profile-page {
+    padding: 16px;
+  }
+  .page-header h1 {
+    font-size: 20px;
+  }
+  .admin-entry-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .admin-entry-card {
+    padding: 18px 12px;
+    h3 { font-size: 15px; }
+  }
+  // 信息表格在移动端堆叠
+  :deep(.el-descriptions) {
+    .el-descriptions__body {
+      .el-descriptions__table {
+        display: block;
+        tbody, tr {
+          display: block;
+        }
+        td {
+          display: block;
+          width: 100% !important;
+          padding: 8px 12px;
+        }
+      }
+    }
+  }
+  // API密钥表格横向滚动
+  :deep(.el-table) {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .card-header {
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .key-string {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+}
 </style>
