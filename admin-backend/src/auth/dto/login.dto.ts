@@ -15,6 +15,6 @@ export class LoginDto {
 
   @ApiProperty({ description: '密码', example: 'admin123' })
   @IsString()
-  @MinLength(6)
+  @MinLength(1)
   password: string;
 }
