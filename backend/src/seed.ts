@@ -25,11 +25,11 @@ async function seed() {
       email: 'admin@superlink.dev',
       password: hashedPassword,
       nickname: '管理员',
-      role: 'admin',
+      role: 'admin' as any,
     });
     console.log('✅ Admin user created (role=admin)');
   } else if (admin.role !== 'admin') {
-    await usersService.update(admin.id, { role: 'admin' });
+    await usersService.update(admin.id, { role: 'admin' as any });
     console.log('✅ Admin user role updated to admin');
   } else {
     console.log('ℹ️  Admin user already exists');
@@ -84,6 +84,38 @@ async function seed() {
       } else {
         console.log(`❌ Failed to create "${prod.name}": ${err.message}`);
       }
+    }
+  }
+
+  // Create default services
+  const { ServicesService } = await import('./services/services.service');
+  const servicesService = app.get(ServicesService);
+  const serviceData = [
+    { name: 'superlink-main', displayName: '超导智联主站', url: 'https://www.cdzl.cloud', status: 'active' },
+    { name: 'superlink-admin', displayName: '管理后台', url: 'https://www.cdzl.cloud/admin', status: 'active' },
+  ];
+  for (const svc of serviceData) {
+    await servicesService.upsert(svc as any);
+    console.log(`✅ Service "${svc.displayName}" upserted`);
+  }
+
+  // Create default roles (roles 表是 admin-backend 的 entity，用原生 SQL)
+  const ds = app.get(require('typeorm').DataSource);
+  const defaultRoles = [
+    { name: 'admin', displayName: '管理员', description: '系统管理员', permissions: JSON.stringify(['*']), sortOrder: 1 },
+    { name: 'user', displayName: '普通用户', description: '基础权限', permissions: JSON.stringify(['read:own', 'write:own']), sortOrder: 2 },
+    { name: 'moderator', displayName: '审核员', description: '内容审核', permissions: JSON.stringify(['read:all', 'write:own', 'moderate']), sortOrder: 3 },
+  ];
+  for (const role of defaultRoles) {
+    const exists = await ds.query(`SELECT 1 FROM roles WHERE name = $1`, [role.name]);
+    if (exists.length === 0) {
+      await ds.query(
+        `INSERT INTO roles (name, "displayName", description, permissions, "sortOrder") VALUES ($1, $2, $3, $4, $5)`,
+        [role.name, role.displayName, role.description, role.permissions, role.sortOrder],
+      );
+      console.log(`✅ Role "${role.displayName}" created`);
+    } else {
+      console.log(`ℹ️  Role "${role.displayName}" already exists`);
     }
   }
 
