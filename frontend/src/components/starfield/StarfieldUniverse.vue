@@ -288,7 +288,7 @@ const renderBackground = () => {
   const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
   radii.forEach((r, i) => {
     c.beginPath()
-    c.ellipse(W / 2, H / 2, r, r * 0.85, 0, 0, Math.PI * 2)
+    c.ellipse(W / 2, H / 2, r, r, 0, 0, Math.PI * 2)
     c.strokeStyle = `rgba(255,255,255,${0.04 + 0.02 * i})`
     c.lineWidth = 0.5
     c.stroke()
@@ -409,7 +409,7 @@ const drawOrbitRings = (t: number) => {
   radii.forEach((r, i) => {
     const alpha = 0.04 + 0.02 * Math.sin(t * 0.0005 + i)
     c.beginPath()
-    c.ellipse(W / 2, H / 2, r, r * 0.85, 0, 0, Math.PI * 2)
+    c.ellipse(W / 2, H / 2, r, r, 0, 0, Math.PI * 2)
     c.strokeStyle = `rgba(255,255,255,${alpha})`
     c.lineWidth = 0.5
     c.stroke()
