@@ -11,6 +11,7 @@ export interface Project {
   description?: string
   coverUrl?: string
   genre?: string
+  targetWords?: number
   wordCount: number
   chapterCount: number
   status: 'draft' | 'writing' | 'completed' | 'archived'
@@ -24,6 +25,7 @@ export interface CreateProjectDto {
   description?: string
   genre?: string
   coverUrl?: string
+  targetWords?: number
 }
 
 export interface UpdateProjectDto {
