@@ -1,8 +1,11 @@
 import {
-  Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Req,
+  Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Req,
+  HttpCode, HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
+import { CreateProjectDto } from './dto/create-project.dto';
+import { UpdateProjectDto } from './dto/update-project.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('小说项目')
@@ -14,31 +17,47 @@ export class ProjectsController {
 
   @Get()
   @ApiOperation({ summary: '获取当前用户的项目列表' })
-  findAll(@Req() req: any) {
-    return this.service.findAll(req.user.sub);
+  @ApiQuery({ name: 'page', required: false, type: Number, description: '页码（默认1）' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: '每页数量（默认20）' })
+  @ApiResponse({ status: 200, description: '返回分页项目列表' })
+  findAll(
+    @Req() req: any,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.service.findAll(req.user.sub, page || 1, limit || 20);
   }
 
   @Get(':id')
   @ApiOperation({ summary: '获取项目详情' })
+  @ApiResponse({ status: 200, description: '项目详情' })
+  @ApiResponse({ status: 404, description: '项目不存在' })
+  @ApiResponse({ status: 403, description: '无权访问' })
   findOne(@Param('id') id: string, @Req() req: any) {
     return this.service.findOne(id, req.user.sub);
   }
 
   @Post()
   @ApiOperation({ summary: '创建小说项目' })
-  create(@Req() req: any, @Body() body: any) {
-    return this.service.create(req.user.sub, body);
+  @ApiResponse({ status: 201, description: '创建成功' })
+  create(@Req() req: any, @Body() dto: CreateProjectDto) {
+    return this.service.create(req.user.sub, dto);
   }
 
   @Put(':id')
   @ApiOperation({ summary: '更新项目' })
-  update(@Param('id') id: string, @Req() req: any, @Body() body: any) {
-    return this.service.update(id, req.user.sub, body);
+  @ApiResponse({ status: 200, description: '更新成功' })
+  @ApiResponse({ status: 404, description: '项目不存在' })
+  update(@Param('id') id: string, @Req() req: any, @Body() dto: UpdateProjectDto) {
+    return this.service.update(id, req.user.sub, dto);
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: '删除项目' })
-  delete(@Param('id') id: string, @Req() req: any) {
-    return this.service.delete(id, req.user.sub);
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: '删除项目（级联删除所有关联数据）' })
+  @ApiResponse({ status: 204, description: '删除成功' })
+  @ApiResponse({ status: 404, description: '项目不存在' })
+  async delete(@Param('id') id: string, @Req() req: any) {
+    await this.service.delete(id, req.user.sub);
   }
 }
