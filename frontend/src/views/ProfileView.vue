@@ -278,40 +278,54 @@ onMounted(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .profile-page {
   max-width: 960px;
   margin: 0 auto;
   padding: 24px;
 }
+
 .page-header {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
+  h1 {
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0 0 6px;
+    color: #fff;
+    letter-spacing: 1px;
+  }
 }
-.page-header h1 {
-  font-size: 24px;
-  font-weight: 700;
-  margin: 0 0 4px;
+.subtitle {
+  color: rgba(255, 255, 255, 0.45);
+  margin: 0;
+  font-size: 14px;
 }
-.subtitle { color: #909399; margin: 0; }
+
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 500;
 }
+
 .new-key-display {
   margin-top: 16px;
 }
 .key-string {
   display: block;
-  padding: 8px 12px;
-  background: #f5f7fa;
-  border-radius: 4px;
+  padding: 10px 14px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.15);
+  border-radius: 8px;
   font-size: 13px;
   margin-top: 8px;
   word-break: break-all;
   font-family: monospace;
+  color: #A5B4FC;
 }
 .mr-4 { margin-right: 4px; }
+
 .admin-entry-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -321,20 +335,30 @@ onMounted(() => {
   cursor: pointer;
   text-align: center;
   padding: 24px 16px;
-  transition: all 0.2s;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+
   &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    transform: translateY(-3px);
+    background: rgba(99, 102, 241, 0.1);
+    border-color: rgba(99, 102, 241, 0.25);
+    box-shadow: 0 8px 32px rgba(99, 102, 241, 0.15);
   }
+
   h3 {
     margin: 12px 0 8px;
     font-size: 16px;
     font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
   }
+
   p {
     margin: 0;
     font-size: 13px;
-    color: #909399;
+    color: rgba(255, 255, 255, 0.4);
   }
 }
 </style>
