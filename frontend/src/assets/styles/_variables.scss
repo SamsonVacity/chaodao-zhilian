@@ -1,5 +1,153 @@
-// SCSS Variables
-$primary-color: #409eff;
-$success-color: #67c23a;
-$warning-color: #e6a23c;
-$danger-color: #f56c6c;
+/**
+ * UI 升级 - 全局设计变量
+ * 风格：Motion-Driven + 玻璃拟态，深色为主
+ */
+
+// ========================================
+// 颜色系统
+// ========================================
+$color-primary: #6366F1;
+$color-primary-light: #818CF8;
+$color-primary-lighter: #A5B4FC;
+$color-primary-dark: #4F46E5;
+$color-accent: #059669;
+$color-accent-light: #34D399;
+
+// 背景系统
+$color-bg-deep: #0A0A1A;
+$color-bg-surface: #1E1B4B;
+$color-bg-card: rgba(255, 255, 255, 0.05);
+$color-bg-card-hover: rgba(255, 255, 255, 0.08);
+$color-bg-input: rgba(255, 255, 255, 0.06);
+$color-bg-glass: rgba(20, 20, 40, 0.6);
+
+// 前景/文字
+$color-text-primary: #FFFFFF;
+$color-text-regular: rgba(255, 255, 255, 0.85);
+$color-text-secondary: rgba(255, 255, 255, 0.55);
+$color-text-muted: rgba(255, 255, 255, 0.3);
+
+// 边框
+$color-border: rgba(255, 255, 255, 0.08);
+$color-border-focus: rgba(99, 102, 241, 0.4);
+$color-border-hover: rgba(255, 255, 255, 0.15);
+
+// 功能性
+$color-destructive: #EF4444;
+$color-warning: #F59E0B;
+$color-success: #10B981;
+$color-info: #3B82F6;
+
+// 特效渐变
+$gradient-primary: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+$gradient-accent: linear-gradient(135deg, $color-accent 0%, $color-accent-light 100%);
+$gradient-bg: linear-gradient(180deg, $color-bg-deep 0%, $color-bg-surface 100%);
+$gradient-card: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(129, 140, 248, 0.03) 100%);
+$gradient-button: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+$gradient-glow: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+
+// ========================================
+// 字体系统
+// ========================================
+$font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+$font-family-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+$font-size-xs: 12px;
+$font-size-sm: 13px;
+$font-size-base: 14px;
+$font-size-md: 16px;
+$font-size-lg: 18px;
+$font-size-xl: 20px;
+$font-size-2xl: 24px;
+$font-size-3xl: 32px;
+$font-size-4xl: 48px;
+$font-size-5xl: 72px;
+
+$font-weight-normal: 400;
+$font-weight-medium: 500;
+$font-weight-semibold: 600;
+$font-weight-bold: 700;
+
+$line-height-tight: 1.25;
+$line-height-normal: 1.5;
+$line-height-relaxed: 1.75;
+
+// ========================================
+// 圆角系统
+// ========================================
+$radius-sm: 6px;
+$radius-md: 8px;
+$radius-lg: 12px;
+$radius-xl: 16px;
+$radius-2xl: 20px;
+$radius-full: 9999px;
+
+// ========================================
+// 阴影系统（玻璃拟态下以 glow 为主）
+// ========================================
+$shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+$shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+$shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
+$shadow-glow: 0 0 20px rgba(99, 102, 241, 0.3);
+$shadow-glow-lg: 0 0 40px rgba(99, 102, 241, 0.4);
+
+// 玻璃拟态预设
+$glass-bg: rgba(255, 255, 255, 0.05);
+$glass-border: 1px solid rgba(255, 255, 255, 0.08);
+$glass-blur: blur(20px);
+$glass-card: background-color rgba(20, 20, 40, 0.6),
+  border 1px solid rgba(255, 255, 255, 0.08),
+  backdrop-filter blur(20px);
+
+// ========================================
+// 间距系统
+// ========================================
+$space-xs: 4px;
+$space-sm: 8px;
+$space-md: 12px;
+$space-lg: 16px;
+$space-xl: 24px;
+$space-2xl: 32px;
+$space-3xl: 48px;
+
+// ========================================
+// 动效系统
+// ========================================
+$duration-fast: 150ms;
+$duration-normal: 300ms;
+$duration-slow: 500ms;
+$duration-slower: 800ms;
+
+$easing-default: cubic-bezier(0.4, 0, 0.2, 1);
+$easing-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+$easing-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+$easing-spring: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+
+// 常用动效 mixins
+@mixin hover-lift {
+  transition: transform $duration-normal $easing-smooth, box-shadow $duration-normal $easing-default;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: $shadow-md;
+  }
+}
+
+@mixin focus-glow {
+  transition: border-color $duration-normal $easing-default, box-shadow $duration-normal $easing-default;
+  &:focus {
+    border-color: $color-primary-light;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+    outline: none;
+  }
+}
+
+@mixin glass {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@mixin glass-hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+}
