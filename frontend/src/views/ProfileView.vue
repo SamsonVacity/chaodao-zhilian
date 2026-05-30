@@ -99,13 +99,31 @@
 
       <!-- 使用统计 -->
       <el-tab-pane label="使用统计" name="stats">
-        <el-card>
-          <template #header>API 调用统计</template>
-          <el-empty description="统计功能开发中">
-            <template #image>
-              <el-icon :size="60"><DataAnalysis /></el-icon>
-            </template>
-          </el-empty>
+        <el-card v-loading="loadingStats">
+          <template #header>账户概况</template>
+          <el-row :gutter="20">
+            <el-col :span="8">
+              <el-statistic title="平台总用户" :value="stats.total" />
+            </el-col>
+            <el-col :span="8">
+              <el-statistic title="活跃用户" :value="stats.active" />
+            </el-col>
+            <el-col :span="8">
+              <el-statistic title="活跃率" :value="stats.activeRate">
+                <template #suffix>%</template>
+              </el-statistic>
+            </el-col>
+          </el-row>
+          <el-divider />
+          <h4 style="margin-bottom:12px;color:#909399;font-size:14px;">按角色分布</h4>
+          <el-row :gutter="12">
+            <el-col v-for="r in stats.byRole" :key="r.role" :span="6">
+              <el-card shadow="never" style="text-align:center;margin-bottom:8px;">
+                <div style="font-size:12px;color:#909399;margin-bottom:4px;">{{ roleLabel(r.role) }}</div>
+                <div style="font-size:20px;font-weight:600;color:#303133;">{{ r.count }}</div>
+              </el-card>
+            </el-col>
+          </el-row>
         </el-card>
       </el-tab-pane>
     </el-tabs>
@@ -118,9 +136,9 @@
         </el-form-item>
         <el-form-item label="权限范围">
           <el-checkbox-group v-model="createForm.scopes">
-            <el-checkbox label="read">读取</el-checkbox>
-            <el-checkbox label="write">写入</el-checkbox>
-            <el-checkbox label="admin">管理</el-checkbox>
+            <el-checkbox value="read">读取</el-checkbox>
+            <el-checkbox value="write">写入</el-checkbox>
+            <el-checkbox value="admin">管理</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="限流策略">
@@ -148,16 +166,25 @@ import { Plus, DataAnalysis, User, UserFilled, Monitor, Document } from '@elemen
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
+import adminRequest from '@/api/admin'
 
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
 const activeTab = ref('info')
 const loadingKeys = ref(false)
+const loadingStats = ref(false)
 const creating = ref(false)
 const apiKeys = ref<any[]>([])
 const showCreateDialog = ref(false)
 const newKey = ref('')
+
+// 使用统计
+const stats = ref({ total: 0, active: 0, activeRate: 0, byRole: [] as any[] })
+const roleLabel = (role: string) => {
+  const map: Record<string, string> = { admin: '管理员', maintainer: '维护者', senior: '高级用户', user: '普通用户', guest: '访客' }
+  return map[role] || role
+}
 
 const createForm = ref({ keyName: '', scopes: ['read'], rateLimit: 100 })
 
@@ -226,8 +253,28 @@ function copyKey() {
   ElMessage.success('已复制到剪贴板')
 }
 
+async function loadStats() {
+  loadingStats.value = true
+  try {
+    const res: any = await adminRequest.get('/admin/users/stats')
+    const data = res?.data || res
+    const total = data?.total || 0
+    const active = data?.active || 0
+    stats.value = {
+      total,
+      active,
+      activeRate: total > 0 ? Math.round((active / total) * 100) : 0,
+      byRole: data?.byRole || [],
+    }
+  } catch {
+    // stats unavailable
+  }
+  loadingStats.value = false
+}
+
 onMounted(() => {
   loadKeys()
+  loadStats()
 })
 </script>
 

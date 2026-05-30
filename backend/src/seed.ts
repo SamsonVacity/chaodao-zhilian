@@ -25,8 +25,12 @@ async function seed() {
       email: 'admin@superlink.dev',
       password: hashedPassword,
       nickname: '管理员',
+      role: 'admin',
     });
-    console.log('✅ Admin user created');
+    console.log('✅ Admin user created (role=admin)');
+  } else if (admin.role !== 'admin') {
+    await usersService.update(admin.id, { role: 'admin' });
+    console.log('✅ Admin user role updated to admin');
   } else {
     console.log('ℹ️  Admin user already exists');
   }
