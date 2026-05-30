@@ -8,6 +8,7 @@ import { CharactersModule } from './characters/characters.module';
 import { WorldbuildingModule } from './worldbuilding/worldbuilding.module';
 import { AiModule } from './ai/ai.module';
 import { PipelineModule } from './pipeline/pipeline.module';
+import { ExportModule } from './export/export.module';
 import { HealthModule } from './health/health.module';
 
 @Module({
@@ -39,6 +40,7 @@ import { HealthModule } from './health/health.module';
     WorldbuildingModule,
     AiModule,
     PipelineModule,
+    ExportModule,
     HealthModule,
   ],
 })
