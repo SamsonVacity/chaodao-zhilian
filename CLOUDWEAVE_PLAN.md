@@ -51,8 +51,8 @@
 | 3 | cw_chapters CRUD API | sql-toolkit | 3h |
 | 4 | cw_outlines CRUD API（树形结构） | sql-toolkit | 4h |
 | 5 | AI 模型适配层（OpenAI SDK 兼容） | — | 4h |
-| 6 | 大纲生成 AI（调用 novel-outliner） | novel-outliner, cascade-reasoning | 4h |
-| 7 | 单章写作 AI（调用 zh-novel-writer） | zh-novel-writer | 4h |
+| 6 | 大纲生成 AI（自建 Prompt + cascade-reasoning） | cascade-reasoning | 4h |
+| 7 | 单章写作 AI（自建 Prompt + 多模型适配） | cascade-reasoning | 4h |
 | 8 | Prompt 模板管理 | ai-doc | 2h |
 | 9 | JWT Auth 集成（复用超导智联） | — | 2h |
 | 10 | Nginx 代理配置 + Docker 部署 | — | 2h |
@@ -73,10 +73,9 @@
 
 | # | 任务 |
 |---|------|
-| 1 | 安装并配置 novel-outliner / zh-novel-writer 技能 |
-| 2 | 协调前后端 API 对齐 |
-| 3 | Prompt 模板设计和优化 |
-| 4 | 集成测试和验收 |
+| 1 | 协调前后端 API 对齐 |
+| 2 | Prompt 模板设计和优化 |
+| 3 | 集成测试和验收 |
 
 ---
 
