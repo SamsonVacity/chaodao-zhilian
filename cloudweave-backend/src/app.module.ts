@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ProjectsModule } from './projects/projects.module';
 import { ChaptersModule } from './chapters/chapters.module';
 import { OutlinesModule } from './outlines/outlines.module';
@@ -16,7 +19,17 @@ import { HealthModule } from './health/health.module';
     // 全局配置
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env'] }),
 
-    // 数据库连接（复用超导智联 PostgreSQL）
+    // JWT 模块
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get('JWT_SECRET', 'superlink2026jwt'),
+        signOptions: { expiresIn: config.get('JWT_EXPIRES_IN', '24h') },
+      }),
+    }),
+
+    // 数据库连接
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -28,7 +41,7 @@ import { HealthModule } from './health/health.module';
         password: config.get('DB_PASSWORD', ''),
         database: config.get('DB_DATABASE', 'superlink'),
         autoLoadEntities: true,
-        synchronize: true, // 开发阶段自动同步 schema
+        synchronize: true,
       }),
     }),
 
@@ -42,6 +55,13 @@ import { HealthModule } from './health/health.module';
     PipelineModule,
     ExportModule,
     HealthModule,
+  ],
+  providers: [
+    // 全局 JWT 认证
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
   ],
 })
 export class AppModule {}
