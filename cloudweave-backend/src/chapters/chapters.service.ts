@@ -1,19 +1,30 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Chapter } from './entities/chapter.entity';
 import { Project } from '../projects/entities/project.entity';
+import { Outline } from '../outlines/entities/outline.entity';
+import { Character } from '../characters/entities/character.entity';
+import { AiService } from '../ai/ai.service';
+import { PromptsService } from '../ai/prompts/prompts.service';
 
 @Injectable()
 export class ChaptersService {
+  private readonly logger = new Logger(ChaptersService.name);
+
   constructor(
     @InjectRepository(Chapter)
     private readonly chapterRepo: Repository<Chapter>,
     @InjectRepository(Project)
     private readonly projectRepo: Repository<Project>,
+    @InjectRepository(Outline)
+    private readonly outlineRepo: Repository<Outline>,
+    @InjectRepository(Character)
+    private readonly characterRepo: Repository<Character>,
+    private readonly aiService: AiService,
+    private readonly prompts: PromptsService,
   ) {}
 
-  /** 验证项目存在且属于当前用户 */
   private async validateProject(projectId: string, userId: string): Promise<Project> {
     const project = await this.projectRepo.findOne({ where: { id: projectId } });
     if (!project) throw new NotFoundException('项目不存在');
@@ -45,7 +56,6 @@ export class ChaptersService {
   }): Promise<Chapter> {
     await this.validateProject(projectId, userId);
 
-    // 检查章节序号是否重复
     const existing = await this.chapterRepo.findOne({
       where: { projectId, chapterNumber: data.chapterNumber },
     });
@@ -90,6 +100,103 @@ export class ChaptersService {
   async delete(projectId: string, chapterId: string, userId: string): Promise<void> {
     await this.findOne(projectId, chapterId, userId);
     await this.chapterRepo.delete(chapterId);
+  }
+
+  /** AI 生成章节正文 */
+  async generateChapter(
+    projectId: string,
+    chapterId: string,
+    userId: string,
+    params: { targetWords?: number; model?: string },
+  ) {
+    const project = await this.validateProject(projectId, userId);
+    const chapter = await this.findOne(projectId, chapterId, userId);
+    const targetWords = params.targetWords || 3000;
+    const model = params.model || 'deepseek-v4';
+
+    // 获取章节大纲
+    const outline = await this.outlineRepo.findOne({
+      where: { projectId, depth: 1, sortOrder: chapter.chapterNumber },
+    });
+
+    // 获取人物列表
+    const characters = await this.characterRepo.find({
+      where: { projectId },
+      order: { createdAt: 'ASC' },
+    });
+
+    // 获取前一章内容（用于上下文衔接）
+    const prevChapter = await this.chapterRepo.findOne({
+      where: { projectId, chapterNumber: chapter.chapterNumber - 1 },
+    });
+
+    // 构建 Prompt 变量
+    const variables: Record<string, any> = {
+      chapter_number: chapter.chapterNumber,
+      chapter_title: chapter.title || outline?.title || `第${chapter.chapterNumber}章`,
+      chapter_summary: outline?.summary || '暂无大纲摘要',
+      world_summary: project.description || '暂无世界观设定',
+      characters_context: characters.length > 0
+        ? characters.map((c) => `${c.name}(${c.role}): ${c.description || ''}`).join('\n')
+        : '暂无人物设定',
+      previous_summary: prevChapter?.content
+        ? prevChapter.content.slice(-500)
+        : '这是第一章，无前文',
+      previous_ending: prevChapter?.content
+        ? this.getLastParagraph(prevChapter.content)
+        : '',
+      active_foreshadowing: '暂无',
+      target_words: targetWords,
+      tone: (project.config as any)?.tone || '引人入胜',
+    };
+
+    // 加载模板并渲染
+    const prompt = this.prompts.render('draft', variables);
+
+    this.logger.log(`开始生成章节: project=${projectId}, chapter=${chapter.chapterNumber}, model=${model}`);
+
+    // 调用 AI
+    const result = await this.aiService.generate(model, {
+      prompt,
+      systemPrompt: '你是一位网络小说作家，擅长写引人入胜的章节内容。请直接输出正文，不要包含标题或其他元信息。',
+      maxTokens: Math.min(targetWords * 2, 8000),
+      temperature: 0.8,
+    });
+
+    // 保存到数据库
+    const content = result.content.trim();
+    chapter.content = content;
+    chapter.wordCount = this.countWords(content);
+    chapter.status = 'ai_generated';
+    chapter.stageHistory = [
+      ...(chapter.stageHistory || []),
+      {
+        stage: 'draft',
+        model: result.model,
+        tokens: result.tokens,
+        duration: result.duration,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+    await this.chapterRepo.save(chapter);
+
+    this.logger.log(`章节生成完成: chapter=${chapter.chapterNumber}, words=${chapter.wordCount}`);
+
+    return {
+      success: true,
+      chapterId: chapter.id,
+      chapterNumber: chapter.chapterNumber,
+      wordCount: chapter.wordCount,
+      tokens: result.tokens,
+      duration: result.duration,
+      model: result.model,
+    };
+  }
+
+  /** 获取文章最后一段 */
+  private getLastParagraph(content: string): string {
+    const paragraphs = content.split(/\n\n+/).filter((p) => p.trim());
+    return paragraphs.length > 0 ? paragraphs[paragraphs.length - 1].trim() : '';
   }
 
   /** 中文字按字计数，英文按词计数 */
