@@ -6,25 +6,28 @@
 
 ---
 
-## 一、可利用的技能和资产
+## 一、可利用的开发技能
 
-### 已安装的 OpenClaw Skills
+### 已安装的开发 Skills
 
 | 技能 | 用途 | 应用阶段 |
 |------|------|----------|
-| **novel-outliner** | 章节大纲生成 + 情感弧线 | P0 大纲模块 |
-| **zh-novel-writer** | 中文小说全文生成流水线 | P0 写作模块 |
-| **novel-quality-checker** | 3阶段质量审查 | P1 审查模块 |
+| **frontend-craft** | 前端工程化全家桶（13个Agent + 40个技能 + 代码审查/安全/性能/无障碍） | 全程 |
+| **full-stack-skills** | React最佳实践(40+规则) + Web设计审查(100+规则) | 全程 |
 | **tdd** | 测试驱动开发 | 全程 |
 | **code-review-assistant** | 代码审查 | 全程 |
 | **improve-codebase-architecture** | 架构优化 | P0 架构设计 |
 | **e2e-testing** | 端到端测试 | P1+ |
 | **sql-toolkit** | 数据库操作 | P0 数据库设计 |
 | **ui-design** | UI 设计 | P0 前端设计 |
-| **ui-ux-pro-max** | 设计系统 | P0 前端设计 |
+| **ui-ux-pro-max** | 设计系统（67种风格/161种配色/57种字体） | P0 前端设计 |
+| **awesome-design-md** | DESIGN.md 设计系统 | P0 前端设计 |
 | **ai-doc** | 文档生成 | 全程 |
 | **cascade-reasoning** | 复杂推理 | AI Prompt 设计 |
 | **data-analyst** | 数据分析 | P2 统计功能 |
+| **diagnose** | 问题诊断 | 全程 |
+| **investigate** | 代码调查 | 全程 |
+| **review** | 代码审查 | 全程 |
 
 ### EvoMap 资产
 
