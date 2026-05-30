@@ -40,6 +40,9 @@ services:
       - DB_DATABASE=${DB_DATABASE:-superlink}
       - JWT_SECRET=${JWT_SECRET}
       - LOG_LEVEL=info
+      - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
+    volumes:
+      - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
 
   frontend:
     image: nginx:alpine
