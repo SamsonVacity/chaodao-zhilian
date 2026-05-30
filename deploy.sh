@@ -44,8 +44,8 @@ deploy_backend() {
 
 deploy_admin_backend() {
     log "重建 admin-backend 镜像..."
-    cd "$PROJECT_DIR"
     build_admin_backend
+    cd "$PROJECT_DIR"
     sg docker -c "docker build -t superlink-admin ./admin-backend" 2>&1 | tail -1
     sg docker -c "docker restart admin-backend" 2>&1
     log "admin-backend 已重启"
@@ -70,7 +70,7 @@ verify() {
     local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:9000/api/v1/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"Superlink@2026!"}' 2>&1)
+        -d '{"username":"samson","password":"786267360"}' 2>&1)
     if [ "$be_status" = "200" ]; then
         log "Backend (9000): ✅ 正常"
     else
@@ -82,8 +82,8 @@ verify() {
     local ab_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:3100/api/v1/admin/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"Superlink@2026!"}' 2>&1)
-    if [ "$ab_status" = "200" ]; then
+        -d '{"username":"samson","password":"786267360"}' 2>&1)
+    if [ "$ab_status" = "200" ] || [ "$ab_status" = "201" ]; then
         log "Admin Backend (3100): ✅ 正常"
     else
         err "Admin Backend (3100): ❌ HTTP $ab_status"
