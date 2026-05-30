@@ -117,17 +117,22 @@ const handleCommand = async (command: string) => {
 <style lang="scss" scoped>
 .admin-layout {
   min-height: 100vh;
-  background: var(--bg-color);
+  background: linear-gradient(180deg, #0A0A1A 0%, #1E1B4B 100%);
 }
 
+// ========================================
+// 顶部导航栏 - 透明玻璃
+// ========================================
 .admin-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
   height: 56px;
-  background: var(--content-bg);
-  border-bottom: 1px solid #e4e7ed;
+  background: rgba(10, 10, 26, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   position: sticky;
   top: 0;
   z-index: 100;
@@ -141,17 +146,18 @@ const handleCommand = async (command: string) => {
   .header-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
   .admin-title {
     font-size: 18px;
     font-weight: 600;
-    color: var(--text-primary);
+    color: #fff;
     display: flex;
     align-items: center;
     gap: 8px;
     margin: 0;
+    letter-spacing: 1px;
   }
 
   .admin-user-dropdown {
@@ -159,44 +165,77 @@ const handleCommand = async (command: string) => {
     align-items: center;
     gap: 6px;
     font-size: 14px;
-    color: var(--text-regular);
+    color: rgba(255, 255, 255, 0.75);
     cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 4px;
-    transition: background 0.2s;
+    padding: 6px 12px;
+    border-radius: 8px;
+    transition: all 0.2s;
+    border: 1px solid transparent;
 
     &:hover {
-      background: rgba(0, 0, 0, 0.04);
+      background: rgba(99, 102, 241, 0.1);
+      border-color: rgba(99, 102, 241, 0.2);
+      color: #fff;
     }
   }
 }
 
+// ========================================
+// 内容区
+// ========================================
 .admin-body {
   display: flex;
   min-height: calc(100vh - 56px);
 }
 
+// ========================================
+// 侧边栏 - 深色+渐变高亮
+// ========================================
 .admin-sidebar {
-  width: 200px;
+  width: 220px;
   min-height: 100%;
-  background: var(--content-bg);
-  border-right: 1px solid #e4e7ed;
+  background: rgba(10, 10, 26, 0.6);
+  backdrop-filter: blur(12px);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
   padding-top: 8px;
+
+  // 覆盖 el-menu 深色
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: rgba(255, 255, 255, 0.6);
+  --el-menu-hover-bg-color: rgba(99, 102, 241, 0.08);
+  --el-menu-active-color: #A5B4FC;
 
   :deep(.el-menu-item) {
     height: 48px;
     line-height: 48px;
     font-size: 14px;
+    margin: 2px 8px;
+    border-radius: 10px;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    border-left: 3px solid transparent;
+    padding-left: 16px !important;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.1);
+      border-left-color: rgba(99, 102, 241, 0.4);
+    }
 
     &.is-active {
-      background: rgba(64, 158, 255, 0.08);
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.15), rgba(99, 102, 241, 0.05));
+      border-left-color: #6366F1;
+      color: #A5B4FC;
+      font-weight: 500;
     }
   }
 }
 
+// ========================================
+// 内容区背景
+// ========================================
 .admin-content {
   flex: 1;
   padding: 24px;
   min-width: 0;
+  background: transparent;
 }
 </style>
