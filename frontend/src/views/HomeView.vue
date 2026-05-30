@@ -139,12 +139,13 @@ const handleUserCommand = async (command: string) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 30px;
-  height: 60px;
-  background: rgba(10, 10, 26, 0.8);
-  backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.3);
+  padding: 0 32px;
+  height: 64px;
+  background: rgba(10, 10, 26, 0.6);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 1px 0 rgba(99, 102, 241, 0.1);
   z-index: 1000;
   
   .header-left {
@@ -155,12 +156,12 @@ const handleUserCommand = async (command: string) => {
       display: flex;
       align-items: center;
       gap: 10px;
-      text-shadow: 0 0 20px rgba(100, 150, 255, 0.5);
+      letter-spacing: 1px;
       
       .title-icon {
-        color: #60a5fa;
+        color: #818CF8;
         font-size: 24px;
-        filter: drop-shadow(0 0 10px rgba(96, 165, 250, 0.5));
+        filter: drop-shadow(0 0 12px rgba(99, 102, 241, 0.5));
       }
     }
   }
@@ -168,25 +169,30 @@ const handleUserCommand = async (command: string) => {
   .header-right {
     display: flex;
     align-items: center;
-    gap: 15px;
+    gap: 16px;
     
     .user-info {
       display: flex;
       align-items: center;
       gap: 10px;
       cursor: pointer;
-      padding: 5px 10px;
-      border-radius: 8px;
-      transition: background 0.3s;
+      padding: 6px 14px;
+      border-radius: 10px;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
       background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.06);
       
       &:hover {
-        background: rgba(255, 255, 255, 0.1);
+        background: rgba(99, 102, 241, 0.12);
+        border-color: rgba(99, 102, 241, 0.3);
+        transform: translateY(-1px);
+        box-shadow: 0 4px 16px rgba(99, 102, 241, 0.15);
       }
       
       .username {
         font-size: 14px;
-        color: #fff;
+        color: rgba(255, 255, 255, 0.85);
+        font-weight: 500;
       }
     }
   }
