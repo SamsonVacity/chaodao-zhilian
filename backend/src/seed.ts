@@ -7,7 +7,7 @@ import { AppModule } from './app.module';
 import { ProductsService } from './products/products.service';
 import { CategoriesService } from './categories/categories.service';
 import { UsersService } from './users/users.service';
-import * as bcrypt from 'bcryptjs';
+import { hashPassword } from './auth/password-utils';
 
 async function seed() {
   const app = await NestFactory.createApplicationContext(AppModule);
@@ -16,10 +16,10 @@ async function seed() {
   const categoriesService = app.get(CategoriesService);
   const productsService = app.get(ProductsService);
 
-  // Create admin user if not exists
+  // Create admin user if not exists (使用 pbkdf2，与主后端统一)
   let admin = await usersService.findByUsername('admin');
   if (!admin) {
-    const hashedPassword = await bcrypt.hash('admin123', 12);
+    const hashedPassword = hashPassword('admin123');
     admin = await usersService.create({
       username: 'admin',
       email: 'admin@superlink.dev',
@@ -27,7 +27,7 @@ async function seed() {
       nickname: '管理员',
       role: 'admin' as any,
     });
-    console.log('✅ Admin user created (role=admin)');
+    console.log('✅ Admin user created (role=admin, pw=pbkdf2)');
   } else if (admin.role !== 'admin') {
     await usersService.update(admin.id, { role: 'admin' as any });
     console.log('✅ Admin user role updated to admin');
