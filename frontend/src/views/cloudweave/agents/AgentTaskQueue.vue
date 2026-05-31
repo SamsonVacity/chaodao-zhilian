@@ -39,7 +39,7 @@
             v-if="task.status === 'completed' && task.output"
             link
             size="small"
-            @click="$emit('insert-output', task.output)"
+            @click="$emit('insert-output', typeof task.output === 'string' ? task.output : JSON.stringify(task.output))"
           >
             插入编辑器
           </el-button>

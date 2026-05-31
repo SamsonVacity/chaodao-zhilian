@@ -17,17 +17,19 @@
       </el-form-item>
       <el-row :gutter="16">
         <el-col :span="12">
-          <el-form-item label="性别">
-            <el-select v-model="form.gender" placeholder="选择" clearable style="width:100%">
-              <el-option label="男" value="男" />
-              <el-option label="女" value="女" />
-              <el-option label="其他" value="其他" />
+          <el-form-item label="角色定位">
+            <el-select v-model="form.role" placeholder="选择角色" clearable style="width:100%">
+              <el-option v-for="r in roleOptions" :key="r.value" :label="r.label" :value="r.value" />
             </el-select>
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item label="年龄">
-            <el-input v-model="form.age" placeholder="如：25岁" />
+          <el-form-item label="性别">
+            <el-select v-model="form.gender" placeholder="选择" clearable style="width:100%">
+              <el-option label="男" value="male" />
+              <el-option label="女" value="female" />
+              <el-option label="其他" value="other" />
+            </el-select>
           </el-form-item>
         </el-col>
       </el-row>
@@ -91,9 +93,17 @@ const emit = defineEmits<{
 const isEdit = ref(false)
 const newTag = ref('')
 
+const roleOptions = [
+  { value: 'protagonist', label: '主角' },
+  { value: 'antagonist', label: '反派' },
+  { value: 'supporting', label: '配角' },
+  { value: 'minor', label: '次要' },
+]
+
 const form = reactive({
   name: '',
   alias: '',
+  role: '',
   gender: '',
   age: '',
   description: '',
@@ -108,6 +118,7 @@ watch(() => props.visible, (val) => {
     Object.assign(form, {
       name: props.character.name || '',
       alias: props.character.alias || '',
+      role: props.character.role || '',
       gender: props.character.gender || '',
       age: props.character.age || '',
       description: props.character.description || '',
@@ -118,7 +129,7 @@ watch(() => props.visible, (val) => {
   } else if (val) {
     isEdit.value = false
     Object.assign(form, {
-      name: '', alias: '', gender: '', age: '',
+      name: '', alias: '', role: '', gender: '', age: '',
       description: '', personality: '', background: '', tags: [],
     })
   }

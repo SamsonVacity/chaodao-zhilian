@@ -138,6 +138,7 @@ export interface Character {
   name: string
   alias?: string
   avatar?: string
+  role?: string
   gender?: string
   age?: string
   description: string
@@ -184,8 +185,8 @@ export interface AgentTask {
   projectId: string
   agentType: 'outliner' | 'writer' | 'reviewer' | 'polisher'
   status: 'pending' | 'running' | 'completed' | 'failed'
-  input: string
-  output?: string
+  input?: Record<string, any>
+  output?: Record<string, any>
   targetNodeId?: string
   createdAt: string
   completedAt?: string
