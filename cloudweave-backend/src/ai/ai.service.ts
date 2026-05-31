@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DeepSeekAdapter } from './adapters/deepseek.adapter';
 import { OpenAiAdapter } from './adapters/openai.adapter';
 import { MiniMaxAdapter } from './adapters/minimax.adapter';
+import { MiMoAdapter } from './adapters/mimo.adapter';
 import { AiAdapter, AiRequest, AiResponse } from './adapters/ai.adapter';
 
 @Injectable()
@@ -13,8 +14,10 @@ export class AiService {
     private deepseek: DeepSeekAdapter,
     private openai: OpenAiAdapter,
     private minimax: MiniMaxAdapter,
+    private mimo: MiMoAdapter,
   ) {
     this.adapters = new Map<string, AiAdapter>([
+      ['mimo-v2.5-pro', mimo],
       ['deepseek-v4', deepseek],
       ['gpt-4o', openai],
       ['minimax', minimax],
@@ -31,7 +34,7 @@ export class AiService {
 
   /** 获取默认模型 */
   getDefaultModel(): string {
-    return 'deepseek-v4';
+    return 'mimo-v2.5-pro';
   }
 
   /** 统一生成接口 */
