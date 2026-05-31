@@ -39,7 +39,7 @@ cloudweaveRequest.interceptors.response.use(
 // === 项目管理 ===
 export interface Project {
   id: string
-  name: string
+  title: string
   description?: string
   coverUrl?: string
   genre?: string
@@ -53,7 +53,7 @@ export interface Project {
 }
 
 export interface CreateProjectDto {
-  name: string
+  title: string
   description?: string
   genre?: string
   coverUrl?: string
@@ -61,7 +61,7 @@ export interface CreateProjectDto {
 }
 
 export interface UpdateProjectDto {
-  name?: string
+  title?: string
   description?: string
   genre?: string
   coverUrl?: string

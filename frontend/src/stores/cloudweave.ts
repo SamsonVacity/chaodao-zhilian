@@ -42,7 +42,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     loadingProject.value = false
   }
 
-  const addProject = async (data: { name: string; description?: string; genre?: string; targetWords?: number }) => {
+  const addProject = async (data: { title: string; description?: string; genre?: string; targetWords?: number }) => {
     const res: any = await createProject(data)
     const proj = res?.data || res
     projects.value.unshift(proj)
