@@ -55,6 +55,10 @@
           <el-icon><Monitor /></el-icon>
           <span>服务管理</span>
         </el-menu-item>
+        <el-menu-item index="/admin/model-keys">
+          <el-icon><Key /></el-icon>
+          <span>模型 Key 管理</span>
+        </el-menu-item>
         <el-menu-item index="/admin/audit">
           <el-icon><Document /></el-icon>
           <span>操作审计</span>
@@ -77,7 +81,7 @@ import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
-  MagicStick, SwitchButton
+  MagicStick, SwitchButton, Key
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
