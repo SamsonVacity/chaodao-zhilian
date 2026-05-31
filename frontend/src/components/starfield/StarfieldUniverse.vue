@@ -660,6 +660,8 @@ const handleProductAction = () => {
   if (!isLoggedIn.value) {
     // 记住目标页面，登录后跳回
     const target = currentProduct.value?.id === 'cloudweave' ? '/cloudweave' : `/star/${currentProduct.value?.id}`
+    // 双重保存：query param + localStorage（防止 query 丢失）
+    localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
   }

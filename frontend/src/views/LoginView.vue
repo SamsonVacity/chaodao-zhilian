@@ -309,8 +309,11 @@ const handleLogin = async () => {
         if (success) {
           isLoggingIn.value = true
           await new Promise(resolve => setTimeout(resolve, 600))
-          // 跳转到之前的目标页面，默认首页
-          const redirect = (router.currentRoute.value.query.redirect as string) || '/'
+          // 跳转到之前的目标页面（双重读取：query param 优先，localStorage 兜底）
+          const redirect = (router.currentRoute.value.query.redirect as string)
+            || localStorage.getItem('loginRedirect')
+            || '/'
+          localStorage.removeItem('loginRedirect')
           router.push(redirect)
         } else {
           ElMessage.error('用户名或密码错误')

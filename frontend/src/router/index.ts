@@ -137,20 +137,11 @@ router.beforeEach((to, from, next) => {
       authStore.init()
     }
 
-    // 二次兜底：如果 store 仍未登录，但 localStorage 有有效凭据，
-    // 说明 store 初始化可能失败，直接检查 localStorage
-    if (!authStore.isLoggedIn) {
-      const hasToken = !!localStorage.getItem('token')
-      const hasUser = !!localStorage.getItem('user')
-      if (hasToken && hasUser) {
-        // 再次尝试 init
-        authStore.init()
-      }
-    }
-
     if (!authStore.isLoggedIn) {
       ElMessage.warning('请先登录')
-      return next('/login')
+      // 将目标路径存入 localStorage，登录后可读取
+      localStorage.setItem('loginRedirect', to.fullPath)
+      return next({ path: '/login', query: { redirect: to.fullPath } })
     }
 
     if (to.meta.requiresAdmin && authStore.user?.role !== 'admin') {
