@@ -1,18 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ModelKeysClientService } from '../../model-keys-client/model-keys-client.service';
 import { AiAdapter, AiRequest, AiResponse } from './ai.adapter';
 
 @Injectable()
 export class MiniMaxAdapter implements AiAdapter {
   readonly modelName = 'minimax';
   private readonly logger = new Logger(MiniMaxAdapter.name);
-  private readonly apiKey: string;
-  private readonly baseUrl: string;
 
-  constructor(private config: ConfigService) {
-    this.apiKey = this.config.get('MINIMAX_API_KEY', '');
-    this.baseUrl = this.config.get('MINIMAX_BASE_URL', 'https://api.minimax.chat/v1');
-  }
+  constructor(private keysClient: ModelKeysClientService) {}
 
   async generate(req: AiRequest): Promise<AiResponse> {
     const start = Date.now();
@@ -20,11 +15,15 @@ export class MiniMaxAdapter implements AiAdapter {
     if (req.systemPrompt) messages.push({ role: 'system', content: req.systemPrompt });
     messages.push({ role: 'user', content: req.prompt });
 
-    const resp = await fetch(`${this.baseUrl}/chat/completions`, {
+    const keyInfo = await this.keysClient.getApiKey('minimax');
+    const apiKey = keyInfo?.apiKey || '';
+    const baseUrl = keyInfo?.baseUrl || 'https://api.minimax.chat/v1';
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`,
+        'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: 'MiniMax-Text-01',

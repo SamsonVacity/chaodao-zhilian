@@ -1,18 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ModelKeysClientService } from '../../model-keys-client/model-keys-client.service';
 import { AiAdapter, AiRequest, AiResponse } from './ai.adapter';
 
 @Injectable()
 export class OpenAiAdapter implements AiAdapter {
   readonly modelName = 'gpt-4o';
   private readonly logger = new Logger(OpenAiAdapter.name);
-  private readonly apiKey: string;
-  private readonly baseUrl: string;
 
-  constructor(private config: ConfigService) {
-    this.apiKey = this.config.get('OPENAI_API_KEY', '');
-    this.baseUrl = this.config.get('OPENAI_BASE_URL', 'https://api.openai.com/v1');
-  }
+  constructor(private keysClient: ModelKeysClientService) {}
 
   async generate(req: AiRequest): Promise<AiResponse> {
     const start = Date.now();
@@ -20,11 +15,15 @@ export class OpenAiAdapter implements AiAdapter {
     if (req.systemPrompt) messages.push({ role: 'system', content: req.systemPrompt });
     messages.push({ role: 'user', content: req.prompt });
 
-    const resp = await fetch(`${this.baseUrl}/chat/completions`, {
+    const keyInfo = await this.keysClient.getApiKey('openai');
+    const apiKey = keyInfo?.apiKey || '';
+    const baseUrl = keyInfo?.baseUrl || 'https://api.openai.com/v1';
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`,
+        'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: 'gpt-4o',
