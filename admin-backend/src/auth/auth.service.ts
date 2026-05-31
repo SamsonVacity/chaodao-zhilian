@@ -2,30 +2,12 @@
  * 认证服务
  *
  * 功能：用户登录验证、JWT Token 签发
- * 安全：密码使用 bcrypt 加密比对，错误信息统一返回"用户名或密码错误"
+ * 安全：密码使用 pbkdf2 加密比对（与主后端统一）
  */
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
-import * as bcrypt from 'bcrypt';
-import * as crypto from 'crypto';
-
-/**
- * 密码验证（兼容 bcrypt 和 pbkdf2 两种格式）
- * - bcrypt: $2 开头
- * - pbkdf2: salt:hash 格式（主后端注册用户使用）
- */
-function verifyPassword(input: string, stored: string): boolean {
-  if (stored.startsWith('$2')) {
-    return bcrypt.compareSync(input, stored);
-  }
-  if (stored.includes(':')) {
-    const [salt, expected] = stored.split(':');
-    const computed = crypto.pbkdf2Sync(input, salt, 10000, 64, 'sha512').toString('hex');
-    return computed === expected;
-  }
-  return false;
-}
+import { verifyPassword, hashPassword } from './password-utils';
 
 @Injectable()
 export class AuthService {
