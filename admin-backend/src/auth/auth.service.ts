@@ -7,11 +7,16 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
+import { AuditService } from '../audit/audit.service';
 import { verifyPassword, hashPassword } from './password-utils';
 
 @Injectable()
 export class AuthService {
-  constructor(private jwt: JwtService, private users: UsersService) {}
+  constructor(
+    private jwt: JwtService,
+    private users: UsersService,
+    private audit: AuditService,
+  ) {}
 
   /**
    * 管理员登录
@@ -31,6 +36,15 @@ export class AuthService {
 
     // 更新最后登录时间
     await this.users.update(user.id, { lastLoginAt: new Date() } as any).catch(() => {});
+
+    // 记录审计日志
+    await this.audit.log({
+      userId: user.id,
+      action: 'login',
+      resource: 'auth',
+      resourceId: user.id,
+      details: { username: user.username, role: user.role },
+    }).catch(() => {});
 
     // 签发 Token，payload 包含用户 ID、用户名、角色
     const payload = { sub: user.id, username: user.username, role: user.role };

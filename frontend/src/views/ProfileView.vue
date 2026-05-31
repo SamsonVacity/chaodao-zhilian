@@ -45,11 +45,11 @@
           <template #header>账户信息</template>
           <el-descriptions :column="2" border>
             <el-descriptions-item label="用户名">{{ user?.username }}</el-descriptions-item>
-            <el-descriptions-item label="邮箱">{{ user?.email }}</el-descriptions-item>
+            <el-descriptions-item label="邮箱">{{ user?.email || '未绑定' }}</el-descriptions-item>
             <el-descriptions-item label="昵称">{{ user?.nickname || '未设置' }}</el-descriptions-item>
             <el-descriptions-item label="角色">{{ user?.role === 'admin' ? '管理员' : '用户' }}</el-descriptions-item>
-            <el-descriptions-item label="注册时间">{{ user?.createdAt }}</el-descriptions-item>
-            <el-descriptions-item label="最后登录">{{ user?.lastLoginAt || '首次登录' }}</el-descriptions-item>
+            <el-descriptions-item label="注册时间">{{ formatTime(user?.createdAt) || '未知' }}</el-descriptions-item>
+            <el-descriptions-item label="最后登录">{{ formatTime(user?.lastLoginAt) || '首次登录' }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-tab-pane>
@@ -171,6 +171,15 @@ import adminRequest from '@/api/admin'
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
+// 格式化时间
+const formatTime = (dateStr?: string | null) => {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  })
+}
+
 const activeTab = ref('info')
 const loadingKeys = ref(false)
 const loadingStats = ref(false)
@@ -272,7 +281,9 @@ async function loadStats() {
   loadingStats.value = false
 }
 
-onMounted(() => {
+onMounted(async () => {
+  // 从后端获取完整用户信息（登录时返回的 user 可能缺少 email/createdAt 等字段）
+  await authStore.fetchProfile()
   loadKeys()
   loadStats()
 })

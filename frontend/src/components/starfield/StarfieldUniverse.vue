@@ -658,7 +658,9 @@ const closeModal = () => {
 
 const handleProductAction = () => {
   if (!isLoggedIn.value) {
-    router.push('/login')
+    // 记住目标页面，登录后跳回
+    const target = currentProduct.value?.id === 'cloudweave' ? '/cloudweave' : `/star/${currentProduct.value?.id}`
+    router.push({ path: '/login', query: { redirect: target } })
     return
   }
   if (!currentProduct.value) return

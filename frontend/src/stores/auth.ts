@@ -9,7 +9,18 @@ import { register as apiRegister, type RegisterParams, type UserProfile } from '
 import adminRequest from '@/api/admin'
 
 export const useAuthStore = defineStore('auth', () => {
-  const user = ref<UserProfile | null>(null)
+  // 初始化时从 localStorage 恢复用户信息
+  const savedUser = localStorage.getItem('user')
+  let initialUser: UserProfile | null = null
+  if (savedUser) {
+    try {
+      initialUser = JSON.parse(savedUser)
+    } catch {
+      // ignore
+    }
+  }
+
+  const user = ref<UserProfile | null>(initialUser)
   const token = ref<string | null>(localStorage.getItem('token'))
   const refreshToken = ref<string | null>(localStorage.getItem('refreshToken'))
 
@@ -57,11 +68,15 @@ export const useAuthStore = defineStore('auth', () => {
   const fetchProfile = async () => {
     try {
       const res: any = await adminRequest.get('/admin/auth/profile')
-      // 响应拦截器已解包，res 就是用户数据
-      user.value = res?.data || res
-      localStorage.setItem('user', JSON.stringify(user.value))
+      // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
+      // 后端可能返回 { data: {...} } 或直接返回用户对象
+      const profileData = res?.data || res
+      if (profileData && typeof profileData === 'object' && profileData.id) {
+        user.value = profileData
+        localStorage.setItem('user', JSON.stringify(profileData))
+      }
     } catch (error) {
-      console.error('Fetch profile failed:', error)
+      console.error('[AuthStore] Fetch profile failed:', error)
     }
   }
 

@@ -11,9 +11,10 @@
  *   PATCH  /admin/users/:id/status — 启用/禁用用户
  *   DELETE /admin/users/:id        — 删除用户
  */
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
@@ -23,7 +24,7 @@ import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.d
 @UseGuards(JwtAuthGuard)
 @Controller('admin/users')
 export class UsersController {
-  constructor(private svc: UsersService) {}
+  constructor(private svc: UsersService, private audit: AuditService) {}
 
   /** 用户列表：支持按角色、状态筛选，关键词搜索，分页返回 */
   @Get()
@@ -50,7 +51,11 @@ export class UsersController {
   @ApiOperation({ summary: '创建用户' })
   @ApiResponse({ status: 201, description: '创建成功' })
   @ApiResponse({ status: 409, description: '用户名或邮箱已存在' })
-  create(@Body() body: CreateUserDto) { return this.svc.create(body); }
+  async create(@Body() body: CreateUserDto, @Req() req: any) {
+    const result = await this.svc.create(body);
+    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'user', resourceId: result.id, details: { username: result.username, role: result.role } }).catch(() => {});
+    return result;
+  }
 
   /** 更新用户：支持修改昵称、头像、角色、状态等 */
   @Put(':id')
@@ -58,21 +63,33 @@ export class UsersController {
   @ApiParam({ name: 'id', description: '用户 UUID' })
   @ApiResponse({ status: 200, description: '更新成功' })
   @ApiResponse({ status: 404, description: '用户不存在' })
-  update(@Param('id') id: string, @Body() body: UpdateUserDto) { return this.svc.update(id, body); }
+  async update(@Param('id') id: string, @Body() body: UpdateUserDto, @Req() req: any) {
+    const result = await this.svc.update(id, body);
+    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'user', resourceId: id, details: body }).catch(() => {});
+    return result;
+  }
 
   /** 修改用户角色 */
   @Patch(':id/role')
   @ApiOperation({ summary: '修改用户角色' })
   @ApiParam({ name: 'id', description: '用户 UUID' })
   @ApiResponse({ status: 200, description: '角色修改成功' })
-  updateRole(@Param('id') id: string, @Body('role') role: UserRole) { return this.svc.updateRole(id, role); }
+  async updateRole(@Param('id') id: string, @Body('role') role: UserRole, @Req() req: any) {
+    const result = await this.svc.updateRole(id, role);
+    await this.audit.log({ userId: req.user?.id, action: 'updateRole', resource: 'user', resourceId: id, details: { newRole: role } }).catch(() => {});
+    return result;
+  }
 
   /** 启用/禁用用户 */
   @Patch(':id/status')
   @ApiOperation({ summary: '启用/禁用用户' })
   @ApiParam({ name: 'id', description: '用户 UUID' })
   @ApiResponse({ status: 200, description: '状态修改成功' })
-  updateStatus(@Param('id') id: string, @Body('isActive') isActive: boolean) { return this.svc.updateStatus(id, isActive); }
+  async updateStatus(@Param('id') id: string, @Body('isActive') isActive: boolean, @Req() req: any) {
+    const result = await this.svc.updateStatus(id, isActive);
+    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'user', resourceId: id, details: { isActive } }).catch(() => {});
+    return result;
+  }
 
   /** 删除用户 */
   @Delete(':id')
@@ -80,5 +97,9 @@ export class UsersController {
   @ApiParam({ name: 'id', description: '用户 UUID' })
   @ApiResponse({ status: 200, description: '删除成功' })
   @ApiResponse({ status: 404, description: '用户不存在' })
-  remove(@Param('id') id: string) { return this.svc.remove(id); }
+  async remove(@Param('id') id: string, @Req() req: any) {
+    const result = await this.svc.remove(id);
+    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'user', resourceId: id }).catch(() => {});
+    return result;
+  }
 }

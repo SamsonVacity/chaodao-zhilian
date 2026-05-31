@@ -241,20 +241,39 @@ const formatTime = (dateStr: string) => {
 const fetchUsers = async () => {
   loading.value = true
   try {
-    const res = await getAdminUsers({
+    const res: any = await getAdminUsers({
       search: filters.search || undefined,
       role: filters.role || undefined,
       isActive: filters.isActive,
       page: filters.page,
       limit: filters.limit,
-    }) as any
-    // res 已是 { data, total, page, limit }
-    // res.data 可能直接是用户数组，也可能嵌套在 .data 或 .items 中
-    const rawData = res.data ?? res
-    userList.value = Array.isArray(rawData) ? rawData : (rawData.data || rawData.items || [])
-    total.value = res.total || rawData.total || 0
-  } catch (err) {
-    console.error('获取用户列表失败', err)
+    })
+    // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
+    // 后端可能返回格式：
+    //   { data: [...], total, page, limit }  — 标准分页
+    //   { items: [...], total }               — 备选格式
+    //   [...]                                  — 直接数组
+    let users: AdminUser[] = []
+    let count = 0
+
+    if (Array.isArray(res)) {
+      // 后端直接返回数组
+      users = res
+      count = res.length
+    } else if (res && typeof res === 'object') {
+      // 标准分页格式 { data, total }
+      const rawData = res.data ?? res.items ?? res.users ?? []
+      users = Array.isArray(rawData) ? rawData : []
+      count = res.total ?? res.count ?? users.length
+    }
+
+    userList.value = users
+    total.value = count
+  } catch (err: any) {
+    console.error('[AdminUserList] 获取用户列表失败:', err?.message || err)
+    ElMessage.error(err?.response?.data?.message || '获取用户列表失败')
+    userList.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
