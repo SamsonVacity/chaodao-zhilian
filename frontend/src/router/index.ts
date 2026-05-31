@@ -124,10 +124,29 @@ const router = createRouter({
  * 路由守卫
  * - requiresAuth：未登录用户重定向到登录页
  * - requiresAdmin：非管理员用户重定向到首页
+ *
+ * 关键：每次守卫触发时都确保 auth store 已从 localStorage 恢复状态，
+ * 避免因 store 尚未初始化导致已登录用户被误判为未登录。
  */
 router.beforeEach((to, from, next) => {
   if (to.meta.requiresAuth) {
     const authStore = useAuthStore()
+
+    // 确保 store 已从 localStorage 恢复（防止初始化竞态）
+    if (!authStore.isLoggedIn) {
+      authStore.init()
+    }
+
+    // 二次兜底：如果 store 仍未登录，但 localStorage 有有效凭据，
+    // 说明 store 初始化可能失败，直接检查 localStorage
+    if (!authStore.isLoggedIn) {
+      const hasToken = !!localStorage.getItem('token')
+      const hasUser = !!localStorage.getItem('user')
+      if (hasToken && hasUser) {
+        // 再次尝试 init
+        authStore.init()
+      }
+    }
 
     if (!authStore.isLoggedIn) {
       ElMessage.warning('请先登录')
