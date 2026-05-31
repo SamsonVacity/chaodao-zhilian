@@ -14,6 +14,8 @@ import { WorldbuildingModule } from './worldbuilding/worldbuilding.module';
 import { AiModule } from './ai/ai.module';
 import { PipelineModule } from './pipeline/pipeline.module';
 import { ExportModule } from './export/export.module';
+import { RelationsModule } from './relations/relations.module';
+import { AgentsModule } from './agents/agents.module';
 import { HealthModule } from './health/health.module';
 
 @Module({
@@ -57,6 +59,8 @@ import { HealthModule } from './health/health.module';
     AiModule,
     PipelineModule,
     ExportModule,
+    RelationsModule,
+    AgentsModule,
     HealthModule,
   ],
   providers: [
