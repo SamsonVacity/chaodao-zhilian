@@ -128,6 +128,9 @@ export const getChapter = (projectId: string, chapterId: string) =>
 export const saveChapter = (projectId: string, chapterId: string, content: string) =>
   cloudweaveRequest.put<any>(`/projects/${projectId}/chapters/${chapterId}`, { content })
 
+export const getChapters = (projectId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/chapters`)
+
 // === 世界观 ===
 export interface Character {
   id: string
@@ -214,3 +217,6 @@ export const createExportJob = (projectId: string, format: ExportFormat) =>
 
 export const getExportJobs = (projectId: string) =>
   cloudweaveRequest.get<any>(`/projects/${projectId}/exports`)
+
+export const downloadExport = (projectId: string, exportId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/exports/${exportId}/download`, { responseType: 'blob' as any })
