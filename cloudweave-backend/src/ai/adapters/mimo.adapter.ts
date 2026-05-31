@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ModelKeysClientService } from '../../model-keys-client/model-keys-client.service';
 import { AiAdapter, AiRequest, AiResponse } from './ai.adapter';
 
 /**
@@ -12,13 +12,8 @@ import { AiAdapter, AiRequest, AiResponse } from './ai.adapter';
 export class MiMoAdapter implements AiAdapter {
   readonly modelName = 'mimo-v2.5-pro';
   private readonly logger = new Logger(MiMoAdapter.name);
-  private readonly apiKey: string;
-  private readonly baseUrl: string;
 
-  constructor(private config: ConfigService) {
-    this.apiKey = this.config.get('MIMO_API_KEY', '');
-    this.baseUrl = this.config.get('MIMO_BASE_URL', 'https://token-plan-cn.xiaomimimo.com/v1');
-  }
+  constructor(private keysClient: ModelKeysClientService) {}
 
   async generate(req: AiRequest): Promise<AiResponse> {
     const start = Date.now();
@@ -26,13 +21,18 @@ export class MiMoAdapter implements AiAdapter {
     if (req.systemPrompt) messages.push({ role: 'system', content: req.systemPrompt });
     messages.push({ role: 'user', content: req.prompt });
 
-    this.logger.log(`MiMo 请求: ${this.baseUrl}/chat/completions, model=${this.modelName}`);
+    // 从主后端获取 Key（带 fallback 到环境变量）
+    const keyInfo = await this.keysClient.getApiKey('mimo');
+    const apiKey = keyInfo?.apiKey || '';
+    const baseUrl = keyInfo?.baseUrl || 'https://token-plan-cn.xiaomimimo.com/v1';
 
-    const resp = await fetch(`${this.baseUrl}/chat/completions`, {
+    this.logger.log(`MiMo 请求: ${baseUrl}/chat/completions, model=${this.modelName}`);
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`,
+        'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: this.modelName,
