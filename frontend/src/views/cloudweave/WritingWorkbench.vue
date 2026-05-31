@@ -4,37 +4,46 @@
 -->
 <template>
   <div class="workbench">
-    <OutlineTree
-      :nodes="outline"
-      :active-id="activeNodeId"
-      :collapsed="outlineCollapsed"
-      @select-node="handleSelectNode"
-      @add-node="handleAddNode"
-      @add-child="handleAddChild"
-      @rename="handleRename"
-      @ai-outline="handleAiOutline"
-      @delete-node="handleDeleteNode"
-      @drop="handleDrop"
-      @toggle-collapse="outlineCollapsed = !outlineCollapsed"
-    />
+    <!-- 加载失败提示 -->
+    <div v-if="loadError" class="workbench-error">
+      <el-icon :size="48"><WarningFilled /></el-icon>
+      <p>{{ loadError }}</p>
+      <el-button type="primary" @click="retryLoad">重试加载</el-button>
+    </div>
 
-    <EditorPanel
-      :node="activeNode"
-      :content="editorContent"
-      @update:content="editorContent = $event"
-      @save="handleSave"
-    />
+    <template v-else>
+      <OutlineTree
+        :nodes="outline"
+        :active-id="activeNodeId"
+        :collapsed="outlineCollapsed"
+        @select-node="handleSelectNode"
+        @add-node="handleAddNode"
+        @add-child="handleAddChild"
+        @rename="handleRename"
+        @ai-outline="handleAiOutline"
+        @delete-node="handleDeleteNode"
+        @drop="handleDrop"
+        @toggle-collapse="outlineCollapsed = !outlineCollapsed"
+      />
 
-    <AiAssistantPanel
-      ref="aiPanelRef"
-      :collapsed="aiPanelCollapsed"
-      :streaming="aiStreaming"
-      :context="outlineContext"
-      @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
-      @send="handleAiSend"
-      @quick-action="handleQuickAction"
-      @insert-content="handleInsertContent"
-    />
+      <EditorPanel
+        :node="activeNode"
+        :content="editorContent"
+        @update:content="editorContent = $event"
+        @save="handleSave"
+      />
+
+      <AiAssistantPanel
+        ref="aiPanelRef"
+        :collapsed="aiPanelCollapsed"
+        :streaming="aiStreaming"
+        :context="outlineContext"
+        @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
+        @send="handleAiSend"
+        @quick-action="handleQuickAction"
+        @insert-content="handleInsertContent"
+      />
+    </template>
   </div>
 </template>
 
@@ -42,6 +51,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { WarningFilled } from '@element-plus/icons-vue'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
 import type { OutlineNode } from '@/api/cloudweave'
 import OutlineTree from './components/OutlineTree.vue'
@@ -60,6 +70,7 @@ const outlineCollapsed = ref(false)
 const aiPanelCollapsed = ref(false)
 const aiStreaming = ref(false)
 const aiPanelRef = ref<InstanceType<typeof AiAssistantPanel> | null>(null)
+const loadError = ref<string | null>(null)
 
 // 大纲上下文（当前节点及兄弟节点的标题）
 const outlineContext = computed(() => {
@@ -180,13 +191,32 @@ const handleInsertContent = (content: string) => {
   ElMessage.success('已插入编辑器')
 }
 
+// 重试加载
+const retryLoad = () => {
+  loadError.value = null
+  loadData()
+}
+
 // 加载数据
-onMounted(() => {
-  if (projectId.value) {
-    cwStore.fetchProject(projectId.value)
-    cwStore.fetchOutline(projectId.value)
+const loadData = async () => {
+  if (!projectId.value) {
+    loadError.value = '未指定项目ID'
+    return
   }
-})
+  try {
+    await Promise.all([
+      cwStore.fetchProject(projectId.value),
+      cwStore.fetchOutline(projectId.value),
+    ])
+    if (!cwStore.currentProject) {
+      loadError.value = '项目不存在或无权访问'
+    }
+  } catch (e: any) {
+    loadError.value = e?.message || '加载失败，请检查网络连接'
+  }
+}
+
+onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>
@@ -195,6 +225,22 @@ onMounted(() => {
   height: calc(100vh - 56px);
   overflow: hidden;
   background: linear-gradient(180deg, #0A0A1A 0%, #1E1B4B 100%);
+}
+
+.workbench-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: calc(100vh - 56px);
+  color: rgba(255, 255, 255, 0.4);
+  gap: 16px;
+
+  p {
+    margin: 0;
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.5);
+  }
 }
 
 // 移动端：三栏改为纵向堆叠

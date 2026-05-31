@@ -1,8 +1,40 @@
 /**
  * 云织梦 API
  * 封装所有云织梦后端请求
+ * 独立后端：cloudweave-backend（端口 3200）
+ * nginx 路由：/cloudweave-api/ → localhost:3200
  */
-import adminRequest from './admin'
+import axios from 'axios'
+
+const cloudweaveRequest = axios.create({
+  baseURL: '/cloudweave-api/api/v1',
+  timeout: 15000,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+// 请求拦截器 - 复用 auth token
+cloudweaveRequest.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+// 响应拦截器
+cloudweaveRequest.interceptors.response.use(
+  (response) => response.data,
+  (error) => {
+    const message = error.response?.data?.message || error.message || '请求失败'
+    if (error.response?.status === 401) {
+      localStorage.removeItem('token')
+      localStorage.removeItem('refreshToken')
+      localStorage.removeItem('user')
+      window.location.href = '/login'
+    }
+    return Promise.reject(new Error(message))
+  }
+)
 
 // === 项目管理 ===
 export interface Project {
@@ -37,19 +69,19 @@ export interface UpdateProjectDto {
 }
 
 export const getProjects = () =>
-  adminRequest.get<Project[]>('/cloudweave/projects')
+  cloudweaveRequest.get<any>('/projects')
 
 export const getProject = (id: string) =>
-  adminRequest.get<Project>(`/cloudweave/projects/${id}`)
+  cloudweaveRequest.get<any>(`/projects/${id}`)
 
 export const createProject = (data: CreateProjectDto) =>
-  adminRequest.post<Project>('/cloudweave/projects', data)
+  cloudweaveRequest.post<any>('/projects', data)
 
 export const updateProject = (id: string, data: UpdateProjectDto) =>
-  adminRequest.put<Project>(`/cloudweave/projects/${id}`, data)
+  cloudweaveRequest.put<any>(`/projects/${id}`, data)
 
 export const deleteProject = (id: string) =>
-  adminRequest.delete(`/cloudweave/projects/${id}`)
+  cloudweaveRequest.delete(`/projects/${id}`)
 
 // === 大纲 ===
 export interface OutlineNode {
@@ -66,16 +98,16 @@ export interface OutlineNode {
 }
 
 export const getOutline = (projectId: string) =>
-  adminRequest.get<OutlineNode[]>(`/cloudweave/projects/${projectId}/outline`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/outline`)
 
 export const createOutlineNode = (projectId: string, data: Partial<OutlineNode>) =>
-  adminRequest.post<OutlineNode>(`/cloudweave/projects/${projectId}/outline`, data)
+  cloudweaveRequest.post<any>(`/projects/${projectId}/outline`, data)
 
 export const updateOutlineNode = (projectId: string, nodeId: string, data: Partial<OutlineNode>) =>
-  adminRequest.put<OutlineNode>(`/cloudweave/projects/${projectId}/outline/${nodeId}`, data)
+  cloudweaveRequest.put<any>(`/projects/${projectId}/outline/${nodeId}`, data)
 
 export const deleteOutlineNode = (projectId: string, nodeId: string) =>
-  adminRequest.delete(`/cloudweave/projects/${projectId}/outline/${nodeId}`)
+  cloudweaveRequest.delete(`/projects/${projectId}/outline/${nodeId}`)
 
 // === 章节内容 ===
 export interface Chapter {
@@ -91,10 +123,10 @@ export interface Chapter {
 }
 
 export const getChapter = (projectId: string, chapterId: string) =>
-  adminRequest.get<Chapter>(`/cloudweave/projects/${projectId}/chapters/${chapterId}`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/chapters/${chapterId}`)
 
 export const saveChapter = (projectId: string, chapterId: string, content: string) =>
-  adminRequest.put<Chapter>(`/cloudweave/projects/${projectId}/chapters/${chapterId}`, { content })
+  cloudweaveRequest.put<any>(`/projects/${projectId}/chapters/${chapterId}`, { content })
 
 // === 世界观 ===
 export interface Character {
@@ -123,25 +155,25 @@ export interface CharacterRelation {
 }
 
 export const getCharacters = (projectId: string) =>
-  adminRequest.get<Character[]>(`/cloudweave/projects/${projectId}/characters`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/characters`)
 
 export const createCharacter = (projectId: string, data: Partial<Character>) =>
-  adminRequest.post<Character>(`/cloudweave/projects/${projectId}/characters`, data)
+  cloudweaveRequest.post<any>(`/projects/${projectId}/characters`, data)
 
 export const updateCharacter = (projectId: string, charId: string, data: Partial<Character>) =>
-  adminRequest.put<Character>(`/cloudweave/projects/${projectId}/characters/${charId}`, data)
+  cloudweaveRequest.put<any>(`/projects/${projectId}/characters/${charId}`, data)
 
 export const deleteCharacter = (projectId: string, charId: string) =>
-  adminRequest.delete(`/cloudweave/projects/${projectId}/characters/${charId}`)
+  cloudweaveRequest.delete(`/projects/${projectId}/characters/${charId}`)
 
 export const getRelations = (projectId: string) =>
-  adminRequest.get<CharacterRelation[]>(`/cloudweave/projects/${projectId}/relations`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/relations`)
 
 export const createRelation = (projectId: string, data: Partial<CharacterRelation>) =>
-  adminRequest.post<CharacterRelation>(`/cloudweave/projects/${projectId}/relations`, data)
+  cloudweaveRequest.post<any>(`/projects/${projectId}/relations`, data)
 
 export const deleteRelation = (projectId: string, relationId: string) =>
-  adminRequest.delete(`/cloudweave/projects/${projectId}/relations/${relationId}`)
+  cloudweaveRequest.delete(`/projects/${projectId}/relations/${relationId}`)
 
 // === AI Agent ===
 export interface AgentTask {
@@ -157,13 +189,13 @@ export interface AgentTask {
 }
 
 export const getAgentTasks = (projectId: string) =>
-  adminRequest.get<AgentTask[]>(`/cloudweave/projects/${projectId}/agents/tasks`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/agents/tasks`)
 
 export const createAgentTask = (projectId: string, data: Partial<AgentTask>) =>
-  adminRequest.post<AgentTask>(`/cloudweave/projects/${projectId}/agents/tasks`, data)
+  cloudweaveRequest.post<any>(`/projects/${projectId}/agents/tasks`, data)
 
 export const getAgentTaskStatus = (projectId: string, taskId: string) =>
-  adminRequest.get<AgentTask>(`/cloudweave/projects/${projectId}/agents/tasks/${taskId}`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/agents/tasks/${taskId}`)
 
 // === 导出 ===
 export type ExportFormat = 'epub' | 'pdf' | 'txt' | 'qidian' | 'tomato' | 'jjwxc'
@@ -178,7 +210,7 @@ export interface ExportJob {
 }
 
 export const createExportJob = (projectId: string, format: ExportFormat) =>
-  adminRequest.post<ExportJob>(`/cloudweave/projects/${projectId}/export`, { format })
+  cloudweaveRequest.post<any>(`/projects/${projectId}/export`, { format })
 
 export const getExportJobs = (projectId: string) =>
-  adminRequest.get<ExportJob[]>(`/cloudweave/projects/${projectId}/export`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/export`)
