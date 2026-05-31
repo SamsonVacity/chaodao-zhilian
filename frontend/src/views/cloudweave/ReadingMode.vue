@@ -30,7 +30,12 @@
             >
               {{ node.title }}
             </div>
-            <div v-if="flatOutline.length === 0" class="toc-empty">暂无章节</div>
+            <div v-if="flatOutline.length === 0" class="toc-empty">
+              <p>暂无章节</p>
+              <router-link v-if="projectId" :to="`/cloudweave/project/${projectId}/workbench`" class="toc-go-workbench">
+                去工作台创建章节 →
+              </router-link>
+            </div>
           </div>
         </aside>
       </transition>
@@ -155,6 +160,16 @@ onMounted(() => {
   font-size: 13px;
   text-align: center;
   padding: 24px;
+
+  p { margin: 0 0 12px; }
+
+  .toc-go-workbench {
+    color: #A5B4FC;
+    font-size: 13px;
+    text-decoration: none;
+    transition: color 0.2s;
+    &:hover { color: #818CF8; text-decoration: underline; }
+  }
 }
 
 .reading-content {
