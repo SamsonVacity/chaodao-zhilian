@@ -88,6 +88,9 @@
           立即登录
         </el-link>
       </div>
+      <div class="form-footer" style="margin-top: 12px;">
+        <el-link @click="$router.push('/')">← 返回首页</el-link>
+      </div>
     </div>
   </div>
 </template>
