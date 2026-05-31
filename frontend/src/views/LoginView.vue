@@ -55,7 +55,7 @@
         
         <div class="form-options">
           <el-checkbox v-model="form.remember">记住我</el-checkbox>
-
+          <el-link type="primary" @click="$router.push('/register')">注册账号</el-link>
         </div>
         
         <el-form-item>

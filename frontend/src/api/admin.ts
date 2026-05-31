@@ -6,6 +6,7 @@
  * 通过 /admin-api 代理到后端，路径格式：/admin-api/api/v1/admin/...
  */
 import axios from 'axios'
+import { ElMessage } from 'element-plus'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
@@ -41,8 +42,13 @@ adminRequest.interceptors.response.use(
         localStorage.removeItem('token')
         localStorage.removeItem('refreshToken')
         localStorage.removeItem('user')
-        window.location.href = '/login'
+        ElMessage.error('登录已过期，请重新登录')
+        setTimeout(() => {
+          window.location.href = '/login'
+        }, 500)
       }
+    } else {
+      ElMessage.error(message)
     }
     return Promise.reject(error)
   }
