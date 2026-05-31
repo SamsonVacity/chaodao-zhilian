@@ -98,16 +98,16 @@ export interface OutlineNode {
 }
 
 export const getOutline = (projectId: string) =>
-  cloudweaveRequest.get<any>(`/projects/${projectId}/outline`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/outlines`)
 
 export const createOutlineNode = (projectId: string, data: Partial<OutlineNode>) =>
-  cloudweaveRequest.post<any>(`/projects/${projectId}/outline`, data)
+  cloudweaveRequest.post<any>(`/projects/${projectId}/outlines`, data)
 
 export const updateOutlineNode = (projectId: string, nodeId: string, data: Partial<OutlineNode>) =>
-  cloudweaveRequest.put<any>(`/projects/${projectId}/outline/${nodeId}`, data)
+  cloudweaveRequest.put<any>(`/projects/${projectId}/outlines/${nodeId}`, data)
 
 export const deleteOutlineNode = (projectId: string, nodeId: string) =>
-  cloudweaveRequest.delete(`/projects/${projectId}/outline/${nodeId}`)
+  cloudweaveRequest.delete(`/projects/${projectId}/outlines/${nodeId}`)
 
 // === 章节内容 ===
 export interface Chapter {
@@ -210,7 +210,7 @@ export interface ExportJob {
 }
 
 export const createExportJob = (projectId: string, format: ExportFormat) =>
-  cloudweaveRequest.post<any>(`/projects/${projectId}/export`, { format })
+  cloudweaveRequest.post<any>(`/projects/${projectId}/exports`, { format })
 
 export const getExportJobs = (projectId: string) =>
-  cloudweaveRequest.get<any>(`/projects/${projectId}/export`)
+  cloudweaveRequest.get<any>(`/projects/${projectId}/exports`)

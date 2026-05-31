@@ -24,7 +24,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     loadingProjects.value = true
     try {
       const res: any = await getProjects()
-      projects.value = Array.isArray(res) ? res : (res?.data || [])
+      projects.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { projects.value = [] }
     loadingProjects.value = false
   }
@@ -63,7 +63,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     loadingOutline.value = true
     try {
       const res: any = await getOutline(projectId)
-      outline.value = Array.isArray(res) ? res : (res?.data || [])
+      outline.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { outline.value = [] }
     loadingOutline.value = false
   }
@@ -125,7 +125,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     loadingWorld.value = true
     try {
       const res: any = await getCharacters(projectId)
-      characters.value = Array.isArray(res) ? res : (res?.data || [])
+      characters.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { characters.value = [] }
     loadingWorld.value = false
   }
@@ -153,7 +153,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const fetchRelations = async (projectId: string) => {
     try {
       const res: any = await getRelations(projectId)
-      relations.value = Array.isArray(res) ? res : (res?.data || [])
+      relations.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { relations.value = [] }
   }
 
@@ -177,7 +177,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     loadingAgents.value = true
     try {
       const res: any = await getAgentTasks(projectId)
-      agentTasks.value = Array.isArray(res) ? res : (res?.data || [])
+      agentTasks.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { agentTasks.value = [] }
     loadingAgents.value = false
   }
