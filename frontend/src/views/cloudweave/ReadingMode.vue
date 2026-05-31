@@ -9,7 +9,7 @@
       <el-button link @click="showToc = !showToc">
         <el-icon><Menu /></el-icon>
       </el-button>
-      <span class="reading-title">{{ currentProject?.name || '阅读' }}</span>
+      <span class="reading-title">{{ currentProject?.title || '阅读' }}</span>
       <div class="toolbar-actions">
         <el-button link @click="fontSize = Math.max(14, fontSize - 2)">A-</el-button>
         <el-button link @click="fontSize = Math.min(24, fontSize + 2)">A+</el-button>

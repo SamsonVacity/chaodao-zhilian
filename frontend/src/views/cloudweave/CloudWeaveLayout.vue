@@ -16,7 +16,7 @@
         </h1>
         <template v-if="currentProject">
           <span class="breadcrumb-sep">/</span>
-          <span class="project-name">{{ currentProject.name }}</span>
+          <span class="project-name">{{ currentProject.title }}</span>
         </template>
       </div>
       <div class="header-right">

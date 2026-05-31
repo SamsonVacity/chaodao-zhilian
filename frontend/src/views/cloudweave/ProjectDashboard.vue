@@ -74,7 +74,7 @@
           >{{ statusLabel(project.status) }}</el-tag>
         </div>
         <div class="card-body">
-          <h3 class="card-title">{{ project.name }}</h3>
+          <h3 class="card-title">{{ project.title }}</h3>
           <p class="card-desc">{{ project.description || '暂无简介' }}</p>
           <div class="card-meta">
             <span class="meta-item"><el-icon><Document /></el-icon> {{ project.chapterCount || 0 }} 章</span>
@@ -126,7 +126,7 @@
     <el-dialog v-model="showCreate" title="新建小说项目" width="520px">
       <el-form :model="createForm" label-width="90px">
         <el-form-item label="书名" required>
-          <el-input v-model="createForm.name" placeholder="请输入小说名称" maxlength="50" show-word-limit />
+          <el-input v-model="createForm.title" placeholder="请输入小说名称" maxlength="50" show-word-limit />
         </el-form-item>
         <el-form-item label="类型">
           <el-select v-model="createForm.genre" placeholder="选择类型" clearable style="width:100%">
@@ -184,7 +184,7 @@ const filterGenre = ref('')
 const filterStatus = ref('')
 const showCreate = ref(false)
 const creating = ref(false)
-const createForm = reactive({ name: '', description: '', genre: '', targetWords: 200000 })
+const createForm = reactive({ title: '', description: '', genre: '', targetWords: 200000 })
 
 const genres = ['玄幻', '都市', '科幻', '言情', '悬疑', '历史', '奇幻', '仙侠', '武侠', '游戏', '其他']
 
@@ -195,7 +195,7 @@ const filteredProjects = computed(() => {
   let list = projects.value
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase()
-    list = list.filter(p => p.name.toLowerCase().includes(q) || p.description?.toLowerCase().includes(q))
+    list = list.filter(p => p.title.toLowerCase().includes(q) || p.description?.toLowerCase().includes(q))
   }
   if (filterGenre.value) list = list.filter(p => p.genre === filterGenre.value)
   if (filterStatus.value) list = list.filter(p => p.status === filterStatus.value)
@@ -249,7 +249,7 @@ const handleCardAction = async (cmd: string, project: any) => {
   if (cmd === 'open') openProject(project.id)
   if (cmd === 'delete') {
     try {
-      await ElMessageBox.confirm(`确定删除「${project.name}」？此操作不可恢复。`, '确认删除', { type: 'warning' })
+      await ElMessageBox.confirm(`确定删除「${project.title}」？此操作不可恢复。`, '确认删除', { type: 'warning' })
       await cwStore.removeProject(project.id)
       ElMessage.success('已删除')
     } catch { /* cancelled */ }
@@ -257,17 +257,17 @@ const handleCardAction = async (cmd: string, project: any) => {
 }
 
 const handleCreate = async () => {
-  if (!createForm.name.trim()) return ElMessage.warning('请输入书名')
+  if (!createForm.title.trim()) return ElMessage.warning('请输入书名')
   creating.value = true
   try {
     const proj = await cwStore.addProject({
-      name: createForm.name,
+      title: createForm.title,
       description: createForm.description,
       genre: createForm.genre,
     })
     ElMessage.success('项目创建成功')
     showCreate.value = false
-    Object.assign(createForm, { name: '', description: '', genre: '', targetWords: 200000 })
+    Object.assign(createForm, { title: '', description: '', genre: '', targetWords: 200000 })
     router.push(`/cloudweave/${proj.id}`)
   } catch (e: any) {
     ElMessage.error(e?.message || '创建失败')
