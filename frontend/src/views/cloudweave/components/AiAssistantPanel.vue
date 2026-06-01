@@ -56,7 +56,7 @@
           </div>
         </div>
         <!-- 加载状态 -->
-        <div v-if="streaming" class="chat-msg assistant">
+        <div v-if="isStreaming" class="chat-msg assistant">
           <div class="msg-avatar"><span>AI</span></div>
           <div class="msg-body">
             <div class="msg-content streaming">
@@ -85,7 +85,7 @@
               :value="tpl.value"
             />
           </el-select>
-          <el-button type="primary" size="small" :disabled="!inputText.trim()" :loading="streaming" @click="handleSend">
+          <el-button type="primary" size="small" :disabled="!inputText.trim()" :loading="isStreaming" @click="handleSend">
             <el-icon><Promotion /></el-icon> 发送
           </el-button>
         </div>
@@ -127,6 +127,7 @@ const inputText = ref('')
 const selectedTemplate = ref('')
 const loadingAction = ref<string | null>(null)
 const chatRef = ref<HTMLElement | null>(null)
+const isStreaming = ref(false)
 
 interface ChatMsg {
   role: 'user' | 'assistant'
@@ -155,21 +156,58 @@ const templates = [
 const handleQuickAction = (key: string) => {
   loadingAction.value = key
   const action = quickActions.find(a => a.key === key)
-  if (action) {
-    messages.value.push({ role: 'user', content: `[${action.label}]`, time: Date.now() })
-    emit('quick-action', key)
+  const label = action?.label || key
+  const prompts: Record<string, string> = {
+    outline: '请根据以下大纲上下文，为「当前章节」生成详细的章节大纲，包含章节结构和每章摘要。',
+    write: '请根据大纲，写出当前章节的完整正文。要求：字数充足，描写细腻，对话自然。',
+    continue: '请从上文自然续写，保持风格一致，情节连贯。',
+    polish: '请润色当前章节内容，优化文笔、提升描写质量、增强对话自然度，不改变情节。',
   }
-  setTimeout(() => { loadingAction.value = null }, 500)
+
+  const prompt = prompts[key] || label
+
+  messages.value.push({ role: 'user', content: `[${label}]`, time: Date.now() })
+  const assistantMsg: ChatMsg = { role: 'assistant', content: '', time: Date.now() }
+  messages.value.push(assistantMsg)
+  scrollBottom()
+
+  isStreaming.value = true
+  streamAiChat(
+    { prompt, systemPrompt: getSystemPromptByAction(key) },
+    (chunk) => { assistantMsg.content += chunk; scrollBottom() },
+    () => { isStreaming.value = false; loadingAction.value = null },
+    (err) => { assistantMsg.content = `❌ ${err}`; isStreaming.value = false; loadingAction.value = null },
+  )
+}
+
+function getSystemPromptByAction(key: string): string {
+  const map: Record<string, string> = {
+    outline: '你是一位小说结构大师，擅长设计层层递进的章节大纲。请输出结构清晰的大纲。',
+    write: '你是一位专业的网络小说写手，擅长写引人入胜的章节内容。',
+    continue: '你是一位网络小说作家，擅长保持一致的风格和节奏。',
+    polish: '你是一位文学润色大师，擅长提升文字的表现力。',
+  }
+  return map[key] || '你是一位网络小说写手。'
 }
 
 const handleSend = () => {
   const text = inputText.value.trim()
   if (!text) return
+
   messages.value.push({ role: 'user', content: text, time: Date.now() })
-  emit('send', text)
+  const assistantMsg: ChatMsg = { role: 'assistant', content: '', time: Date.now() }
+  messages.value.push(assistantMsg)
   inputText.value = ''
   selectedTemplate.value = ''
   scrollBottom()
+
+  isStreaming.value = true
+  streamAiChat(
+    { prompt: text },
+    (chunk) => { assistantMsg.content += chunk; scrollBottom() },
+    () => { isStreaming.value = false; emit('send', text) },
+    (err) => { assistantMsg.content = `❌ 错误：${err}`; isStreaming.value = false },
+  )
 }
 
 const handleCopy = async (text: string) => {
@@ -195,6 +233,77 @@ const scrollBottom = () => {
   nextTick(() => {
     if (chatRef.value) chatRef.value.scrollTop = chatRef.value.scrollHeight
   })
+}
+
+// SSE 流式聊天
+async function streamAiChat(
+  params: {
+    prompt: string
+    systemPrompt?: string
+    context?: string
+    model?: string
+    temperature?: number
+    maxTokens?: number
+  },
+  onChunk: (text: string) => void,
+  onDone: () => void,
+  onError: (err: string) => void,
+) {
+  const token = localStorage.getItem('token')
+  try {
+    const resp = await fetch('/cloudweave-api/api/v1/ai/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        prompt: params.prompt,
+        systemPrompt: params.systemPrompt,
+        context: params.context || props.context,
+        history: messages.value.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
+        model: params.model,
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+      }),
+    })
+
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({ message: `HTTP ${resp.status}` }))
+      onError(errData.message || '请求失败')
+      return
+    }
+
+    const reader = resp.body?.getReader()
+    if (!reader) { onDone(); return }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const data = line.slice(6)
+          if (data === '[DONE]') { onDone(); return }
+          try {
+            const parsed = JSON.parse(data)
+            if (parsed.content) onChunk(parsed.content)
+            if (parsed.error) onError(parsed.error)
+          } catch { /* skip malformed */ }
+        }
+      }
+    }
+    onDone()
+  } catch (err: any) {
+    onError(err.message || '网络错误')
+  }
 }
 
 // 外部可调用添加消息
