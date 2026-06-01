@@ -50,7 +50,7 @@ export class AuthService {
     const payload = { sub: user.id, username: user.username, role: user.role };
     return {
       accessToken: this.jwt.sign(payload),
-      expiresIn: 86400,
+      expiresIn: 86400, // 24小时
       user: {
         id: user.id,
         username: user.username,
