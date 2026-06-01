@@ -148,9 +148,6 @@ interface ProductStar {
   _lastGradX: number
   _lastGradY: number
   _lastGradS: number
-  prevX: number
-  prevY: number
-  tailInited: boolean
 }
 
 interface AccretionParticle {
@@ -238,14 +235,6 @@ const initCanvas = () => {
       _lastGradX: -1,
       _lastGradY: -1,
       _lastGradS: -1,
-      prevX: 0,
-      prevY: 0,
-      tailInited: false,
-        offset: 0.15 + Math.random() * 0.75,
-        lateral: (Math.random() - 0.5) * 0.8,
-        size: 1 + Math.random() * 2,
-        alpha: 0.2 + Math.random() * 0.4,
-      })),
     })
   })
 }
@@ -477,9 +466,7 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
-
-  }
-
+  
   // 名称（hover 时显示）—— 简化绘制路径：stroke + fill 两步完成
   if (star.hovered) {
     const glowCyan = '#67e8f9'
@@ -574,9 +561,6 @@ const animate = (t: number) => {
         star.orbitPausedAt = t * star.orbitSpeed + star.orbitOffset
       }
       drawProductStar(star, t)
-      star.prevX = star.x
-      star.prevY = star.y
-      star.tailInited = true
       return
     }
     
@@ -590,9 +574,6 @@ const animate = (t: number) => {
     star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
     
     drawProductStar(star, t)
-    star.prevX = star.x
-    star.prevY = star.y
-    star.tailInited = true
   })
   
   animFrame = requestAnimationFrame(animate)
