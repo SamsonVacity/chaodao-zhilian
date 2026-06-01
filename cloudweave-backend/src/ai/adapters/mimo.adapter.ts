@@ -15,16 +15,25 @@ export class MiMoAdapter implements AiAdapter {
 
   constructor(private keysClient: ModelKeysClientService) {}
 
-  async generate(req: AiRequest): Promise<AiResponse> {
-    const start = Date.now();
+  private buildMessages(req: AiRequest): any[] {
     const messages: any[] = [];
     if (req.systemPrompt) messages.push({ role: 'system', content: req.systemPrompt });
     messages.push({ role: 'user', content: req.prompt });
+    return messages;
+  }
 
-    // 从主后端获取 Key（带 fallback 到环境变量）
+  private async getKeyAndUrl(): Promise<{ apiKey: string; baseUrl: string }> {
     const keyInfo = await this.keysClient.getApiKey('mimo');
-    const apiKey = keyInfo?.apiKey || '';
-    const baseUrl = keyInfo?.baseUrl || 'https://token-plan-cn.xiaomimimo.com/v1';
+    return {
+      apiKey: keyInfo?.apiKey || '',
+      baseUrl: keyInfo?.baseUrl || 'https://token-plan-cn.xiaomimimo.com/v1',
+    };
+  }
+
+  async generate(req: AiRequest): Promise<AiResponse> {
+    const start = Date.now();
+    const messages = this.buildMessages(req);
+    const { apiKey, baseUrl } = await this.getKeyAndUrl();
 
     this.logger.log(`MiMo 请求: ${baseUrl}/chat/completions, model=${this.modelName}`);
 
@@ -63,5 +72,63 @@ export class MiMoAdapter implements AiAdapter {
       model: this.modelName,
       duration,
     };
+  }
+
+  /** 流式生成 — 逐片返回文本片段 */
+  async *generateStream(req: AiRequest): AsyncIterable<string> {
+    const messages = this.buildMessages(req);
+    const { apiKey, baseUrl } = await this.getKeyAndUrl();
+
+    this.logger.log(`MiMo 流式请求: ${baseUrl}/chat/completions, model=${this.modelName}`);
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.modelName,
+        messages,
+        max_tokens: req.maxTokens || 2000,
+        temperature: req.temperature ?? 0.8,
+        stream: true,
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+
+    if (!resp.ok) {
+      const err = await resp.text();
+      this.logger.error(`MiMo stream error: ${resp.status} ${err}`);
+      throw new Error(`MiMo stream error: ${resp.status} ${err.slice(0, 200)}`);
+    }
+
+    const reader = resp.body as any;
+    if (!reader) throw new Error('MiMo stream: response body is null');
+
+    // Node 18+ fetch returns a ReadableStream-like body
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    for await (const chunk of reader) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data: ')) continue;
+        const data = trimmed.slice(6);
+        if (data === '[DONE]') return;
+
+        try {
+          const parsed = JSON.parse(data);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) yield delta;
+        } catch {
+          // skip malformed JSON lines
+        }
+      }
+    }
   }
 }

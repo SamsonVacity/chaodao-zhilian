@@ -183,7 +183,7 @@ export const deleteRelation = (projectId: string, relationId: string) =>
 export interface AgentTask {
   id: string
   projectId: string
-  agentType: 'outliner' | 'writer' | 'reviewer' | 'polisher'
+  agentType: 'concept' | 'character' | 'outliner' | 'writer' | 'reviewer' | 'polisher'
   status: 'pending' | 'running' | 'completed' | 'failed'
   input?: Record<string, any>
   output?: Record<string, any>
@@ -221,3 +221,39 @@ export const getExportJobs = (projectId: string) =>
 
 export const downloadExport = (projectId: string, exportId: string) =>
   cloudweaveRequest.get<any>(`/projects/${projectId}/exports/${exportId}/download`, { responseType: 'blob' as any })
+
+// === Pipeline 流水线 ===
+
+export interface PipelineStage {
+  id: string
+  name: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'paused'
+}
+
+export interface PipelineStatus {
+  projectId: string
+  status: 'idle' | 'running' | 'paused' | 'completed' | 'failed'
+  currentStage: string | null
+  progress: Record<string, number>
+  stages: PipelineStage[]
+}
+
+export interface StartPipelineParams {
+  chapters?: number
+  wordsPerChapter?: number
+  model?: string
+  startFrom?: string
+  agentModels?: Record<string, string>
+}
+
+export const startPipeline = (projectId: string, params?: StartPipelineParams) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/pipeline/start`, params || {})
+
+export const getPipelineStatus = (projectId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/pipeline/status`)
+
+export const pausePipeline = (projectId: string) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/pipeline/pause`)
+
+export const resumePipeline = (projectId: string) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/pipeline/resume`)

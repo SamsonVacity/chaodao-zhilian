@@ -15,4 +15,5 @@ export interface AiResponse {
 export interface AiAdapter {
   readonly modelName: string;
   generate(req: AiRequest): Promise<AiResponse>;
+  generateStream?(req: AiRequest): AsyncIterable<string>;
 }
