@@ -16,6 +16,7 @@ import { PermissionsModule } from './permissions/permissions.module';
 import { ServicesModule } from './services/services.module';
 import { AuditModule } from './audit/audit.module';
 import { OpenclawModule } from './openclaw/openclaw.module';
+import { ModelApiKeysModule } from './model-api-keys/model-api-keys.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { OpenclawModule } from './openclaw/openclaw.module';
     ServicesModule,     // 服务注册模块
     AuditModule,        // 操作审计模块
     OpenclawModule,     // OpenClaw 配置模块
+    ModelApiKeysModule, // 模型 API Key 管理模块
   ],
 })
 export class AppModule {}
