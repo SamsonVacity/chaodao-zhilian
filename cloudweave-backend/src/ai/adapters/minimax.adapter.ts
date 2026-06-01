@@ -9,15 +9,25 @@ export class MiniMaxAdapter implements AiAdapter {
 
   constructor(private keysClient: ModelKeysClientService) {}
 
-  async generate(req: AiRequest): Promise<AiResponse> {
-    const start = Date.now();
+  private buildMessages(req: AiRequest): any[] {
     const messages: any[] = [];
     if (req.systemPrompt) messages.push({ role: 'system', content: req.systemPrompt });
     messages.push({ role: 'user', content: req.prompt });
+    return messages;
+  }
 
+  private async getKeyAndUrl(): Promise<{ apiKey: string; baseUrl: string }> {
     const keyInfo = await this.keysClient.getApiKey('minimax');
-    const apiKey = keyInfo?.apiKey || '';
-    const baseUrl = keyInfo?.baseUrl || 'https://api.minimax.chat/v1';
+    return {
+      apiKey: keyInfo?.apiKey || '',
+      baseUrl: keyInfo?.baseUrl || 'https://api.minimax.chat/v1',
+    };
+  }
+
+  async generate(req: AiRequest): Promise<AiResponse> {
+    const start = Date.now();
+    const messages = this.buildMessages(req);
+    const { apiKey, baseUrl } = await this.getKeyAndUrl();
 
     const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -54,5 +64,58 @@ export class MiniMaxAdapter implements AiAdapter {
       model: this.modelName,
       duration,
     };
+  }
+
+  async *generateStream(req: AiRequest): AsyncIterable<string> {
+    const messages = this.buildMessages(req);
+    const { apiKey, baseUrl } = await this.getKeyAndUrl();
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'MiniMax-Text-01',
+        messages,
+        max_tokens: req.maxTokens || 2000,
+        temperature: req.temperature ?? 0.8,
+        stream: true,
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+
+    if (!resp.ok) {
+      const err = await resp.text();
+      throw new Error(`MiniMax stream error: ${resp.status}`);
+    }
+
+    const reader = resp.body as any;
+    if (!reader) throw new Error('MiniMax stream: response body is null');
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    for await (const chunk of reader) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data: ')) continue;
+        const data = trimmed.slice(6);
+        if (data === '[DONE]') return;
+
+        try {
+          const parsed = JSON.parse(data);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) yield delta;
+        } catch {
+          // skip malformed JSON lines
+        }
+      }
+    }
   }
 }

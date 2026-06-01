@@ -62,4 +62,18 @@ export class AiService {
       throw new BadRequestException(`模型 ${model} 调用失败: ${err.message}`);
     }
   }
+
+  /** 统一流式生成接口 — 返回 AsyncIterable<string> */
+  generateStream(model: string, req: AiRequest): AsyncIterable<string> {
+    const adapter = this.adapters.get(model);
+    if (!adapter) {
+      throw new BadRequestException(`不支持的模型: ${model}，可用模型: ${Array.from(this.adapters.keys()).join(', ')}`);
+    }
+    if (!adapter.generateStream) {
+      throw new BadRequestException(`模型 ${model} 不支持流式输出`);
+    }
+
+    this.logger.log(`AI 流式生成请求: model=${model}, prompt=${req.prompt.slice(0, 50)}...`);
+    return adapter.generateStream(req);
+  }
 }
