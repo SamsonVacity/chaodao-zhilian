@@ -36,7 +36,7 @@ build_admin_backend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    sg docker -c "docker compose up -d --build backend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d --build backend" 2>&1 | tail -3
     log "backend 已重启"
 }
 
@@ -44,7 +44,7 @@ deploy_admin_backend() {
     log "构建并重启 admin-backend..."
     build_admin_backend
     cd "$PROJECT_DIR"
-    sg docker -c "docker compose up -d --build admin-backend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d --build admin-backend" 2>&1 | tail -3
     log "admin-backend 已重启"
 }
 
@@ -52,7 +52,7 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    sg docker -c "docker compose up -d --build frontend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d --build frontend" 2>&1 | tail -3
     log "frontend 已重启"
 }
 
@@ -99,7 +99,7 @@ verify() {
     # 容器状态
     log "容器状态:"
     cd "$PROJECT_DIR"
-    sg docker -c "docker compose ps" 2>/dev/null
+    sg docker -c "docker-compose ps" 2>/dev/null
 
     if [ "$all_ok" = true ]; then
         log "全部服务正常 ✅"
