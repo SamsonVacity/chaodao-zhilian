@@ -66,6 +66,7 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - LOG_LEVEL=info
       - STORAGE_PATH=/data/cloudweave
+      - MAIN_BACKEND_URL=http://192.168.31.88:9000
     volumes:
       - ~/cloudweave-data:/data/cloudweave
 

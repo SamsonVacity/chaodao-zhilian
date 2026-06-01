@@ -76,6 +76,24 @@ const tasks = computed(() => cwStore.agentTasks)
 // Agent 配置
 const agents = ref([
   {
+    type: 'concept',
+    name: '构思师',
+    description: '根据种子创意，构建世界观框架和主线剧情',
+    emoji: '🧠',
+    gradient: 'linear-gradient(135deg, #8B5CF6, #A78BFA)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
+  {
+    type: 'character',
+    name: '角色师',
+    description: '设计主角、配角、反派，建立人物关系网络',
+    emoji: '🧑',
+    gradient: 'linear-gradient(135deg, #3B82F6, #60A5FA)',
+    status: 'idle' as 'idle' | 'running' | 'error',
+    taskCount: 0,
+  },
+  {
     type: 'outliner',
     name: '大纲师',
     description: '根据上下文和世界观，生成章节大纲和情节走向',
@@ -141,15 +159,38 @@ const handleInsert = (content: string) => {
 const handleQuickAction = async (action: typeof quickActions.value[0]) => {
   action.loading = true
   try {
-    // TODO: 调用 AI 后端
-    await new Promise(r => setTimeout(r, 1000))
-    outputs.value.push({
-      agentType: action.key.includes('outline') ? 'outliner' : action.key.includes('write') ? 'writer' : action.key.includes('review') ? 'reviewer' : 'polisher',
-      content: `执行「${action.label}」...\n\n（AI 功能待接入后端）`,
-      time: Date.now(),
-    })
-    ElMessage.info('任务已提交（待接入 AI 后端）')
-  } catch { ElMessage.error('操作失败') }
+    if (!projectId.value) {
+      ElMessage.warning('请先选择一个项目')
+      action.loading = false
+      return
+    }
+
+    switch (action.key) {
+      case 'batch-outline':
+        await cwStore.launchPipeline(projectId.value, { startFrom: 'stage-1' })
+        ElMessage.success('已启动流水线：构思 → 人物 → 大纲')
+        break
+
+      case 'batch-write':
+        await cwStore.launchPipeline(projectId.value, { startFrom: 'stage-4' })
+        ElMessage.success('已启动流水线：批量写章节')
+        break
+
+      case 'full-review':
+        await cwStore.launchPipeline(projectId.value, { startFrom: 'stage-5' })
+        ElMessage.success('已启动流水线：全文审阅')
+        break
+
+      case 'full-polish':
+        await cwStore.launchPipeline(projectId.value, { startFrom: 'stage-6' })
+        ElMessage.success('已启动流水线：全文润色')
+        break
+    }
+
+    cwStore.fetchAgentTasks(projectId.value)
+  } catch (err: any) {
+    ElMessage.error(err?.message || '操作失败')
+  }
   action.loading = false
 }
 

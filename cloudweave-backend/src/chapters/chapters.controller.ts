@@ -7,6 +7,7 @@ import { ChaptersService } from './chapters.service';
 import { CreateChapterDto } from './dto/create-chapter.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { GenerateChapterDto } from './dto/generate-chapter.dto';
+import { PolishChapterDto } from './dto/polish-chapter.dto';
 
 @ApiTags('章节管理')
 @Controller('projects/:projectId/chapters')
@@ -49,6 +50,20 @@ export class ChaptersController {
     @Body() dto: GenerateChapterDto,
   ) {
     return this.service.generateChapter(projectId, id, req.user.sub, dto);
+  }
+
+  @Post(':id/polish')
+  @ApiOperation({ summary: 'AI 润色/重写章节' })
+  @ApiResponse({ status: 200, description: '润色成功' })
+  @ApiResponse({ status: 400, description: 'AI 润色失败' })
+  @ApiResponse({ status: 404, description: '章节不存在' })
+  async polish(
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body() dto: PolishChapterDto,
+  ) {
+    return this.service.polishChapter(projectId, id, req.user.sub, dto);
   }
 
   @Put(':id')
