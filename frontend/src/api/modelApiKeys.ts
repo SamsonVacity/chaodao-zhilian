@@ -10,11 +10,12 @@ export interface ModelApiKey {
   apiKey?: string
   baseUrl: string
   modelName?: string
-  serviceId?: string
   isActive: boolean
   expiresAt?: string
   remark: string
   priority: number
+  lastVerifiedAt?: string
+  verificationStatus: 'pending' | 'valid' | 'invalid' | 'error'
   createdAt: string
   updatedAt: string
 }
@@ -24,7 +25,6 @@ export interface CreateModelApiKeyDto {
   apiKey: string
   baseUrl?: string
   modelName?: string
-  serviceId?: string
   remark?: string
   priority?: number
   expiresAt?: string
@@ -35,7 +35,6 @@ export interface UpdateModelApiKeyDto {
   apiKey?: string
   baseUrl?: string
   modelName?: string
-  serviceId?: string
   remark?: string
   priority?: number
   expiresAt?: string
@@ -47,7 +46,7 @@ const post = <T>(url: string, data?: any) => adminRequest.post<T>(url, data) as 
 const put = <T>(url: string, data?: any) => adminRequest.put<T>(url, data) as any as Promise<T>
 const del = <T>(url: string) => adminRequest.delete<T>(url) as any as Promise<T>
 
-export const getModelApiKeys = (params?: { providerName?: string; serviceId?: string; isActive?: string }) =>
+export const getModelApiKeys = (params?: { providerName?: string; isActive?: string }) =>
   get<ModelApiKey[]>('/model-api-keys', params)
 
 export const getModelApiKey = (id: string) =>
@@ -64,3 +63,9 @@ export const deleteModelApiKey = (id: string) =>
 
 export const toggleModelApiKey = (id: string, isActive: boolean) =>
   post(`/model-api-keys/${id}/toggle`, { isActive })
+
+export const verifyModelApiKey = (id: string) =>
+  post<{ success: boolean; latencyMs?: number; error?: string }>(`/model-api-keys/${id}/verify`)
+
+export const verifyAllModelApiKeys = () =>
+  post<{ total: number; valid: number; invalid: number; errors: number }>('/model-api-keys/verify-all')
