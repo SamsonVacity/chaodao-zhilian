@@ -148,12 +148,9 @@ interface ProductStar {
   _lastGradX: number
   _lastGradY: number
   _lastGradS: number
-  // 尾焰：上一帧位置（用于计算运动方向）
   prevX: number
   prevY: number
   tailInited: boolean
-  // 尾焰星尘粒子（预生成，固定值）
-  tailParticles: Array<{ offset: number; lateral: number; size: number; alpha: number }>
 }
 
 interface AccretionParticle {
@@ -244,7 +241,6 @@ const initCanvas = () => {
       prevX: 0,
       prevY: 0,
       tailInited: false,
-      tailParticles: Array.from({ length: 6 }, () => ({
         offset: 0.15 + Math.random() * 0.75,
         lateral: (Math.random() - 0.5) * 0.8,
         size: 1 + Math.random() * 2,
@@ -482,76 +478,6 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
 
-  // ---- 尾焰（彗星风格：主光带 + 星尘粒子 + 尖端高光）----
-  const orbitAngle = t * star.orbitSpeed + star.orbitOffset
-  const moveDx = -Math.sin(orbitAngle)
-  const moveDy = Math.cos(orbitAngle) * star.tilt
-  const moveLen = Math.sqrt(moveDx * moveDx + moveDy * moveDy)
-  if (moveLen > 0) {
-    const tailNx = -moveDx / moveLen
-    const tailNy = -moveDy / moveLen
-    const tailLen = 50 + s * 3
-
-    const x0 = star.x
-    const y0 = star.y
-    const x1 = x0 + tailNx * tailLen
-    const y1 = y0 + tailNy * tailLen
-
-    const perpX = -tailNy
-    const perpY = tailNx
-    const baseW = s * 0.5
-
-    c.globalCompositeOperation = 'lighter'
-
-    // 1. 主拖尾光带（锥形，根部宽 s*0.5，尖端聚拢）
-    const tailGrad = c.createLinearGradient(x0, y0, x1, y1)
-    tailGrad.addColorStop(0, p.color + 'aa')
-    tailGrad.addColorStop(0.15, p.color + '77')
-    tailGrad.addColorStop(0.4, p.color + '33')
-    tailGrad.addColorStop(0.75, p.color + '11')
-    tailGrad.addColorStop(1, p.color + '00')
-
-    c.beginPath()
-    c.moveTo(x0 + perpX * baseW, y0 + perpY * baseW)
-    c.quadraticCurveTo(
-      (x0 + x1) / 2 + perpX * baseW * 0.3,
-      (y0 + y1) / 2 + perpY * baseW * 0.3,
-      x1, y1
-    )
-    c.quadraticCurveTo(
-      (x0 + x1) / 2 - perpX * baseW * 0.3,
-      (y0 + y1) / 2 - perpY * baseW * 0.3,
-      x0 - perpX * baseW, y0 - perpY * baseW
-    )
-    c.closePath()
-    c.fillStyle = tailGrad
-    c.fill()
-
-    // 2. 星尘粒子（沿尾焰路径随机散布）
-    for (const particle of star.tailParticles) {
-      const px = x0 + tailNx * tailLen * particle.offset + perpX * baseW * particle.lateral
-      const py = y0 + tailNy * tailLen * particle.offset + perpY * baseW * particle.lateral
-      const pAlpha = particle.alpha * (1 - particle.offset * 0.6)
-      const hex = Math.round(pAlpha * 255).toString(16).padStart(2, '0')
-
-      c.beginPath()
-      c.arc(px, py, particle.size, 0, Math.PI * 2)
-      c.fillStyle = p.color + hex
-      c.fill()
-    }
-
-    // 3. 尖端高光（尾焰末端亮点）
-    const tipR = 3 + s * 0.15
-    const tipGrad = c.createRadialGradient(x1, y1, 0, x1, y1, tipR)
-    tipGrad.addColorStop(0, p.color + '66')
-    tipGrad.addColorStop(0.5, p.color + '22')
-    tipGrad.addColorStop(1, p.color + '00')
-    c.beginPath()
-    c.arc(x1, y1, tipR, 0, Math.PI * 2)
-    c.fillStyle = tipGrad
-    c.fill()
-
-    c.globalCompositeOperation = 'source-over'
   }
 
   // 名称（hover 时显示）—— 简化绘制路径：stroke + fill 两步完成
@@ -664,7 +590,6 @@ const animate = (t: number) => {
     star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
     
     drawProductStar(star, t)
-    // 记录当前位置，供下一帧计算尾焰方向
     star.prevX = star.x
     star.prevY = star.y
     star.tailInited = true
