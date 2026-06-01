@@ -41,7 +41,7 @@ import { ModelKeysClientModule } from './model-keys-client/model-keys-client.mod
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
-        host: config.get('DB_HOST', '100.90.144.106'),
+        host: config.get('DB_HOST', '192.168.31.168'),
         port: config.get<number>('DB_PORT', 5433),
         username: config.get('DB_USERNAME', 'superlink'),
         password: config.get('DB_PASSWORD', ''),

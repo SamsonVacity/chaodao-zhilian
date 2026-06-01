@@ -13,7 +13,7 @@ services:
       - APP_PORT=9000
       - APP_PREFIX=/api/v1
       - DB_TYPE=postgres
-      - DB_HOST=${DB_HOST:-100.90.144.106}
+      - DB_HOST=${DB_HOST:-192.168.31.168}
       - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
@@ -33,7 +33,7 @@ services:
       - "3100:3100"
     environment:
       - APP_PORT=3100
-      - DB_HOST=${DB_HOST:-100.90.144.106}
+      - DB_HOST=${DB_HOST:-192.168.31.168}
       - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
@@ -55,7 +55,7 @@ services:
     environment:
       - APP_PORT=3200
       - DB_TYPE=postgres
-      - DB_HOST=${DB_HOST:-100.90.144.106}
+      - DB_HOST=${DB_HOST:-192.168.31.168}
       - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
