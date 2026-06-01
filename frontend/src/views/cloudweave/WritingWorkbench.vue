@@ -4,6 +4,12 @@
 -->
 <template>
   <div class="workbench">
+    <PipelineProgress
+      :status="cwStore.pipelineStatus"
+      @pause="cwStore.pauseCurrentPipeline(projectId)"
+      @resume="cwStore.resumeCurrentPipeline(projectId)"
+    />
+
     <!-- 加载失败提示 -->
     <div v-if="loadError" class="workbench-error">
       <el-icon :size="48"><WarningFilled /></el-icon>
@@ -48,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
@@ -57,6 +63,7 @@ import type { OutlineNode } from '@/api/cloudweave'
 import OutlineTree from './components/OutlineTree.vue'
 import EditorPanel from './components/EditorPanel.vue'
 import AiAssistantPanel from './components/AiAssistantPanel.vue'
+import PipelineProgress from './components/PipelineProgress.vue'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
@@ -216,7 +223,16 @@ const loadData = async () => {
   }
 }
 
-onMounted(loadData)
+onMounted(async () => {
+  await loadData()
+  if (projectId.value) {
+    cwStore.fetchPipelineStatus(projectId.value)
+  }
+})
+
+onUnmounted(() => {
+  cwStore.stopPolling()
+})
 </script>
 
 <style lang="scss" scoped>
