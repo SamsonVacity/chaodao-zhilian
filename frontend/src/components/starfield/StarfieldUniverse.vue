@@ -433,52 +433,6 @@ const drawProductStar = (star: ProductStar, t: number) => {
   const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
   const s = star.size * (star.hovered ? 1.3 : 1) * pulse
   
-  // ---- 尾焰（拖尾效果）----
-  // 用轨道角度计算运动方向（比帧间位移更稳定）
-  const orbitAngle = t * star.orbitSpeed + star.orbitOffset
-  // 运动方向 = 轨道切线方向（逆时针：-sin, cos*tilt）
-  const moveDx = -Math.sin(orbitAngle)
-  const moveDy = Math.cos(orbitAngle) * star.tilt
-  const moveLen = Math.sqrt(moveDx * moveDx + moveDy * moveDy)
-  if (moveLen > 0) {
-    // 尾焰方向 = 运动反方向
-    const tailNx = -moveDx / moveLen
-    const tailNy = -moveDy / moveLen
-    const tailLen = 40 + s * 2  // 40~60px，根据星辰大小缩放
-
-    const x0 = star.x
-    const y0 = star.y
-    const x1 = x0 + tailNx * tailLen
-    const y1 = y0 + tailNy * tailLen
-
-    const tailGrad = c.createLinearGradient(x0, y0, x1, y1)
-    tailGrad.addColorStop(0, p.color + '80')
-    tailGrad.addColorStop(0.25, p.color + '45')
-    tailGrad.addColorStop(0.6, p.color + '18')
-    tailGrad.addColorStop(1, p.color + '00')
-
-    // 尾焰宽度：根部宽，尖端窄
-    const perpX = -tailNy
-    const perpY = tailNx
-    const baseW = s * 0.7
-
-    c.beginPath()
-    c.moveTo(x0 + perpX * baseW, y0 + perpY * baseW)
-    c.quadraticCurveTo(
-      (x0 + x1) / 2 + perpX * baseW * 0.3,
-      (y0 + y1) / 2 + perpY * baseW * 0.3,
-      x1, y1
-    )
-    c.quadraticCurveTo(
-      (x0 + x1) / 2 - perpX * baseW * 0.3,
-      (y0 + y1) / 2 - perpY * baseW * 0.3,
-      x0 - perpX * baseW, y0 - perpY * baseW
-    )
-    c.closePath()
-    c.fillStyle = tailGrad
-    c.fill()
-  }
-
   // 外层光晕（梯度缓存，避免每帧重建）
   const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
   if (!star._glowGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== glowR) {
@@ -513,7 +467,52 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
-  
+
+  // ---- 尾焰（在光晕和内核之后绘制，确保可见）----
+  const orbitAngle = t * star.orbitSpeed + star.orbitOffset
+  const moveDx = -Math.sin(orbitAngle)
+  const moveDy = Math.cos(orbitAngle) * star.tilt
+  const moveLen = Math.sqrt(moveDx * moveDx + moveDy * moveDy)
+  if (moveLen > 0) {
+    const tailNx = -moveDx / moveLen
+    const tailNy = -moveDy / moveLen
+    const tailLen = 50 + s * 3  // 50~70px
+
+    const x0 = star.x
+    const y0 = star.y
+    const x1 = x0 + tailNx * tailLen
+    const y1 = y0 + tailNy * tailLen
+
+    // 用 lighter 混合模式让尾焰发光叠加
+    c.globalCompositeOperation = 'lighter'
+    const tailGrad = c.createLinearGradient(x0, y0, x1, y1)
+    tailGrad.addColorStop(0, p.color + 'aa')
+    tailGrad.addColorStop(0.2, p.color + '66')
+    tailGrad.addColorStop(0.5, p.color + '33')
+    tailGrad.addColorStop(1, p.color + '00')
+
+    const perpX = -tailNy
+    const perpY = tailNx
+    const baseW = s * 0.8
+
+    c.beginPath()
+    c.moveTo(x0 + perpX * baseW, y0 + perpY * baseW)
+    c.quadraticCurveTo(
+      (x0 + x1) / 2 + perpX * baseW * 0.4,
+      (y0 + y1) / 2 + perpY * baseW * 0.4,
+      x1, y1
+    )
+    c.quadraticCurveTo(
+      (x0 + x1) / 2 - perpX * baseW * 0.4,
+      (y0 + y1) / 2 - perpY * baseW * 0.4,
+      x0 - perpX * baseW, y0 - perpY * baseW
+    )
+    c.closePath()
+    c.fillStyle = tailGrad
+    c.fill()
+    c.globalCompositeOperation = 'source-over'
+  }
+
   // 名称（hover 时显示）—— 简化绘制路径：stroke + fill 两步完成
   if (star.hovered) {
     const glowCyan = '#67e8f9'
