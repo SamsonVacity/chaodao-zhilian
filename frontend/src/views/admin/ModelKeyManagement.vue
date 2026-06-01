@@ -206,7 +206,13 @@ const filterProvider = ref('')
 const filterActive = ref('')
 const verifyingAll = ref(false)
 
-const providerOptions = ['mimo', 'deepseek', 'openai', 'minimax', 'qwen', 'glm', 'claude']
+const providerOptions = [
+  // 原生模型供应商
+  'openai', 'anthropic', 'google', 'deepseek', 'mimo',
+  'mistral', 'xai', 'minimax', 'qwen', 'glm',
+  // 兼容接口
+  'openai-compatible', 'anthropic-compatible',
+]
 
 const form = reactive({
   providerName: '',
@@ -238,12 +244,17 @@ const filteredKeys = computed(() => {
 const providerTagType = (provider: string) => {
   const map: Record<string, string> = {
     openai: 'success',
-    deepseek: 'primary',
+    anthropic: 'warning',
+    google: 'primary',
+    deepseek: '',
     mimo: 'warning',
+    mistral: 'info',
+    xai: 'danger',
     minimax: 'danger',
     qwen: '',
     glm: 'info',
-    claude: 'success',
+    'openai-compatible': '',
+    'anthropic-compatible': 'warning',
     volcengine: 'warning',
   }
   return map[provider?.toLowerCase()] || 'info'

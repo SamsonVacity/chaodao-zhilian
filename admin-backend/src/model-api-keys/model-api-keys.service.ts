@@ -20,9 +20,14 @@ export class ModelApiKeysService {
     return this.repo.find({ where, order: { priority: 'ASC', createdAt: 'DESC' } });
   }
 
-  /** 按 ID 查询 */
+  /** 按 ID 查询（包含 apiKey，因为 column 设置了 select: false） */
   async findById(id: string) {
-    const key = await this.repo.findOne({ where: { id } });
+    const key = await this.repo.findOne({
+      where: { id },
+      select: ['id', 'providerName', 'apiKey', 'baseUrl', 'modelName', 'isActive',
+               'expiresAt', 'remark', 'priority', 'verificationStatus', 'lastVerifiedAt',
+               'createdAt', 'updatedAt'],
+    });
     if (!key) throw new NotFoundException(`模型 API Key ${id} 不存在`);
     return key;
   }
@@ -130,71 +135,65 @@ export class ModelApiKeysService {
 
   /**
    * 向 provider 发送最小请求验证 Key 是否有效
-   * 优先使用 OpenAI 兼容的 /models 端点
-   */
-  /**
-   * 向 provider 发送最小请求验证 Key 是否有效
-   * 优先使用 GET /models，失败后 fallback 到 POST /chat/completions（极小请求）
+   * 根据协议类型选择验证策略：
+   * - OpenAI 兼容：GET /models → POST /chat/completions
+   * - Anthropic 兼容：POST /messages
    */
   private async pingProvider(key: ModelApiKey): Promise<{ success: boolean; error?: string }> {
     const baseUrl = key.baseUrl?.replace(/\/+$/, '') || this.getDefaultBaseUrl(key.providerName);
     const apiKey = key.apiKey;
+    const provider = key.providerName?.toLowerCase() || '';
 
-    // 方法1：GET /models（OpenAI 兼容通用端点）
+    // 判断协议类型
+    const isAnthropicProtocol = provider === 'anthropic' || provider === 'anthropic-compatible';
+    const isGoogleProtocol = provider === 'google';
+
+    if (isAnthropicProtocol) {
+      return this.pingAnthropicProvider(baseUrl, apiKey, key.modelName);
+    }
+    if (isGoogleProtocol) {
+      return this.pingGoogleProvider(baseUrl, apiKey);
+    }
+
+    // OpenAI 兼容协议：GET /models → POST /chat/completions
+    return this.pingOpenAICompatibleProvider(baseUrl, apiKey, key.modelName);
+  }
+
+  /** 验证 OpenAI 兼容协议的 Key */
+  private async pingOpenAICompatibleProvider(
+    baseUrl: string, apiKey: string, modelName?: string | null,
+  ): Promise<{ success: boolean; error?: string }> {
+    // 方法1：GET /models
     {
       const url = `${baseUrl}/models`;
       try {
         const resp = await fetch(url, {
           method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(10000),
         });
-
-        if (resp.ok) {
-          return { success: true };
-        }
-
-        const body = await resp.text().catch(() => '');
-
-        // 401/403 = Key 无效
-        if (resp.status === 401 || resp.status === 403) {
-          // 不立刻返回，fallback 到方法2（部分 provider 的 /models 认证方式不同）
-          this.logger.warn(`GET /models 返回 ${resp.status}，尝试 POST /chat/completions 方式验证`);
-        } else {
-          // 其他状态码：可能是 API 不存在或其他问题，也 fallback
-          this.logger.warn(`GET /models 返回 HTTP ${resp.status}，尝试 POST /chat/completions 方式验证`);
-        }
+        if (resp.ok) return { success: true };
+        this.logger.warn(`GET ${url} 返回 ${resp.status}，尝试 POST /chat/completions`);
       } catch (err: any) {
-        // 网络错误/超时，也 fallback
-        this.logger.warn(`GET /models 失败: ${err.message}，尝试 POST /chat/completions`);
+        this.logger.warn(`GET ${url} 失败: ${err.message}，尝试 POST /chat/completions`);
       }
     }
 
-    // 方法2：POST /chat/completions（极小请求，所有 OpenAI 兼容 API 必须支持）
+    // 方法2：POST /chat/completions
     {
       const url = `${baseUrl}/chat/completions`;
       try {
         const resp = await fetch(url, {
           method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: key.modelName || 'gpt-3.5-turbo',
+            model: modelName || 'gpt-3.5-turbo',
             messages: [{ role: 'user', content: 'hi' }],
             max_tokens: 1,
           }),
           signal: AbortSignal.timeout(15000),
         });
-
-        if (resp.ok) {
-          return { success: true };
-        }
-
+        if (resp.ok) return { success: true };
         const body = await resp.text().catch(() => '');
         if (resp.status === 401 || resp.status === 403) {
           return { success: false, error: `认证失败 (${resp.status}): ${body.slice(0, 200)}` };
@@ -209,13 +208,88 @@ export class ModelApiKeysService {
     }
   }
 
+  /** 验证 Google Gemini Key（x-goog-api-key header，GET /models） */
+  private async pingGoogleProvider(
+    baseUrl: string, apiKey: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    // Google Gemini 使用 GET /models + x-goog-api-key header
+    const url = `${baseUrl}/models`;
+    try {
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (resp.ok) return { success: true };
+      const body = await resp.text().catch(() => '');
+      if (resp.status === 401 || resp.status === 403) {
+        return { success: false, error: `认证失败 (${resp.status}): ${body.slice(0, 200)}` };
+      }
+      return { success: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
+    } catch (err: any) {
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout')) {
+        return { success: false, error: '连接超时 (10s)' };
+      }
+      return { success: false, error: `网络错误: ${err.message}` };
+    }
+  }
+
+  /** 验证 Anthropic 协议的 Key（POST /messages） */
+  private async pingAnthropicProvider(
+    baseUrl: string, apiKey: string, modelName?: string | null,
+  ): Promise<{ success: boolean; error?: string }> {
+    const url = `${baseUrl}/messages`;
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: modelName || 'claude-sonnet-4-20250514',
+          max_tokens: 1,
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (resp.ok) return { success: true };
+      const body = await resp.text().catch(() => '');
+      if (resp.status === 401 || resp.status === 403) {
+        return { success: false, error: `认证失败 (${resp.status}): ${body.slice(0, 200)}` };
+      }
+      return { success: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
+    } catch (err: any) {
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout')) {
+        return { success: false, error: '连接超时 (15s)' };
+      }
+      return { success: false, error: `网络错误: ${err.message}` };
+    }
+  }
+
+  /** 获取 provider 默认 Base URL */
   /** 获取 provider 默认 Base URL */
   private getDefaultBaseUrl(providerName: string): string {
     const defaults: Record<string, string> = {
+      // 原生模型供应商
       openai: 'https://api.openai.com/v1',
+      anthropic: 'https://api.anthropic.com/v1',
+      google: 'https://generativelanguage.googleapis.com/v1beta',
       deepseek: 'https://api.deepseek.com/v1',
       mimo: 'https://api.xiaomimimo.com/v1',
+      mistral: 'https://api.mistral.ai/v1',
+      xai: 'https://api.x.ai/v1',
       minimax: 'https://api.minimax.chat/v1',
+      qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      glm: 'https://open.bigmodel.cn/api/paas/v4',
+      // 兼容接口（留空，用户自行填写）
+      'openai-compatible': '',
+      'anthropic-compatible': '',
+      // 保留旧名
       volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
     };
     return defaults[providerName.toLowerCase()] || '';
