@@ -5,6 +5,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    image: superlink-backend:latest
     container_name: superlink-backend
     restart: always
     ports:
@@ -27,6 +28,7 @@ services:
     build:
       context: ./admin-backend
       dockerfile: Dockerfile
+    image: superlink-admin:latest
     container_name: superlink-admin
     restart: always
     ports:
@@ -48,6 +50,7 @@ services:
     build:
       context: ./cloudweave-backend
       dockerfile: Dockerfile
+    image: cloudweave-backend:latest
     container_name: cloudweave-backend
     restart: always
     ports:
