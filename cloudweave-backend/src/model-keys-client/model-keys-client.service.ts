@@ -25,7 +25,7 @@ export class ModelKeysClientService implements OnModuleInit {
   private readonly CACHE_TTL = 5 * 60 * 1000; // 5 分钟
 
   constructor(private config: ConfigService) {
-    this.mainBackendUrl = this.config.get('MAIN_BACKEND_URL', 'http://superlink-backend:9000');
+    this.mainBackendUrl = this.config.get('MAIN_BACKEND_URL', 'http://192.168.31.88:9000');
   }
 
   onModuleInit() {

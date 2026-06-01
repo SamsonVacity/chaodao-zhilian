@@ -50,7 +50,7 @@ defineEmits<{ insert: [content: string] }>()
 const feedRef = ref<HTMLElement | null>(null)
 
 const agentLabel = (type: string) => {
-  const map: Record<string, string> = { outliner: '大纲师', writer: '写手', reviewer: '审阅官', polisher: '润色师' }
+  const map: Record<string, string> = { concept: '构思师', character: '角色师', outliner: '大纲师', writer: '写手', reviewer: '审阅官', polisher: '润色师' }
   return map[type] || type
 }
 

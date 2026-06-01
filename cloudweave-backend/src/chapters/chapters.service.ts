@@ -102,6 +102,108 @@ export class ChaptersService {
     await this.chapterRepo.delete(chapterId);
   }
 
+  /** 单章润色/重写 */
+  async polishChapter(
+    projectId: string,
+    chapterId: string,
+    userId: string,
+    params: { instruction?: string; model?: string },
+  ) {
+    const project = await this.validateProject(projectId, userId);
+    const chapter = await this.findOne(projectId, chapterId, userId);
+    const model = params.model || 'mimo-v2.5-pro';
+
+    if (!chapter.content) {
+      throw new Error('章节内容为空，无法润色');
+    }
+
+    // 获取项目世界观设定
+    const characters = await this.characterRepo.find({
+      where: { projectId },
+      order: { createdAt: 'ASC' },
+    });
+
+    // 获取大纲
+    const outline = await this.outlineRepo.findOne({
+      where: { projectId, depth: 1, sortOrder: chapter.chapterNumber },
+    });
+
+    // 构建润色 prompt
+    const variables: Record<string, any> = {
+      chapter_number: chapter.chapterNumber,
+      chapter_content: chapter.content,
+    };
+    let prompt = this.prompts.render('polish', variables);
+
+    // 追加额外指令
+    if (params.instruction) {
+      prompt += `
+
+## 额外指令
+${params.instruction}`;
+    }
+
+    // 追加世界观和人物上下文
+    if (characters.length > 0) {
+      const charsCtx = characters.map((c) => `${c.name}(${c.role}): ${c.description || ''}`).join('\n');
+      prompt += `
+
+## 人物设定
+${charsCtx}`;
+    }
+    if (outline?.summary) {
+      prompt += `
+
+## 章节大纲
+${outline.summary}`;
+    }
+    if (project.description) {
+      prompt += `
+
+## 世界观
+${project.description}`;
+    }
+
+    this.logger.log(`开始润色章节: project=${projectId}, chapter=${chapter.chapterNumber}, model=${model}`);
+
+    const result = await this.aiService.generate(model, {
+      prompt,
+      systemPrompt: '你是一位文学润色大师，擅长提升文字的表现力。请直接输出润色后的完整章节内容，不要输出 JSON 或其他格式。',
+      maxTokens: Math.min(chapter.content.length * 2, 8000),
+      temperature: 0.6,
+    });
+
+    const content = result.content.trim();
+    chapter.content = content;
+    chapter.wordCount = this.countWords(content);
+    chapter.status = 'polished';
+    chapter.stageHistory = [
+      ...(chapter.stageHistory || []),
+      {
+        stage: 'polish',
+        model: result.model,
+        tokens: result.tokens,
+        duration: result.duration,
+        instruction: params.instruction || null,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+    await this.chapterRepo.save(chapter);
+
+    this.logger.log(`章节润色完成: chapter=${chapter.chapterNumber}, words=${chapter.wordCount}`);
+
+    return {
+      success: true,
+      chapterId: chapter.id,
+      chapterNumber: chapter.chapterNumber,
+      content,
+      wordCount: chapter.wordCount,
+      tokens: result.tokens,
+      duration: result.duration,
+      model: result.model,
+    };
+  }
+
   /** AI 生成章节正文 */
   async generateChapter(
     projectId: string,
