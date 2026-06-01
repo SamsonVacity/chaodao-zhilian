@@ -24,3 +24,7 @@ backend/.env
 backend/.env.dev
 backend/.env.pg
 admin-backend/.env
+
+# 本地开发模式
+.dev-pids/
+.dev-logs/

@@ -44,7 +44,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="API Key" min-width="200">
+      <el-table-column label="API Key" min-width="140">
         <template #default="{ row }">
           <code class="key-masked">{{ maskKey(row.apiKey) }}</code>
         </template>

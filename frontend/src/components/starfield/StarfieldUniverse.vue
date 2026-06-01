@@ -148,6 +148,10 @@ interface ProductStar {
   _lastGradX: number
   _lastGradY: number
   _lastGradS: number
+  // 尾焰：上一帧位置（用于计算运动方向）
+  prevX: number
+  prevY: number
+  tailInited: boolean
 }
 
 interface AccretionParticle {
@@ -235,6 +239,9 @@ const initCanvas = () => {
       _lastGradX: -1,
       _lastGradY: -1,
       _lastGradS: -1,
+      prevX: 0,
+      prevY: 0,
+      tailInited: false,
     })
   })
 }
@@ -432,6 +439,44 @@ const drawProductStar = (star: ProductStar, t: number) => {
   const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
   const s = star.size * (star.hovered ? 1.3 : 1) * pulse
   
+  // ---- 尾焰（拖尾效果）----
+  if (star.tailInited) {
+    const dx = star.x - star.prevX
+    const dy = star.y - star.prevY
+    const dist = Math.sqrt(dx * dx + dy * dy)
+
+    if (dist > 0.3) {
+      const tailLen = Math.min(dist * 8, 50)  // 30~50px
+      const nx = dx / dist
+      const ny = dy / dist
+
+      // 尾焰起点（星辰中心）和终点（运动反方向）
+      const x0 = star.x
+      const y0 = star.y
+      const x1 = star.x - nx * tailLen
+      const y1 = star.y - ny * tailLen
+
+      const tailGrad = c.createLinearGradient(x0, y0, x1, y1)
+      tailGrad.addColorStop(0, p.color + '70')
+      tailGrad.addColorStop(0.3, p.color + '35')
+      tailGrad.addColorStop(0.7, p.color + '12')
+      tailGrad.addColorStop(1, p.color + '00')
+
+      // 切线方向（垂直于径向）用于尾焰宽度
+      const perpX = -ny
+      const perpY = nx
+      const baseW = s * 0.6
+
+      c.beginPath()
+      c.moveTo(x0 + perpX * baseW, y0 + perpY * baseW)
+      c.lineTo(x1, y1)
+      c.lineTo(x0 - perpX * baseW, y0 - perpY * baseW)
+      c.closePath()
+      c.fillStyle = tailGrad
+      c.fill()
+    }
+  }
+
   // 外层光晕（梯度缓存，避免每帧重建）
   const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
   if (!star._glowGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== glowR) {
@@ -561,6 +606,9 @@ const animate = (t: number) => {
         star.orbitPausedAt = t * star.orbitSpeed + star.orbitOffset
       }
       drawProductStar(star, t)
+      star.prevX = star.x
+      star.prevY = star.y
+      star.tailInited = true
       return
     }
     
@@ -574,6 +622,10 @@ const animate = (t: number) => {
     star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
     
     drawProductStar(star, t)
+    // 记录当前位置，供下一帧计算尾焰方向
+    star.prevX = star.x
+    star.prevY = star.y
+    star.tailInited = true
   })
   
   animFrame = requestAnimationFrame(animate)

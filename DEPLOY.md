@@ -46,15 +46,42 @@ NAS (fnnas / 100.90.144.106)
 
 ## 三、开发部署流程（每次必须遵守）
 
-### 开发阶段
-1. 从 master 拉取最新代码：`git pull origin master`
-2. 创建功能分支：`git checkout -b feat/xxx` 或 `fix/xxx`
-3. 开发 + 本地测试
-4. 提交代码：`git add -A && git commit -m "类型: 描述"`
-5. 推送：`git push origin feat/xxx`
-6. 合并到 master：`git checkout master && git merge feat/xxx && git push`
+### 🚀 本地开发模式（推荐日常开发）
 
-### 部署阶段（本机执行）
+> **每次改代码都走 Docker build 太慢了！** 本地开发用热重载，改完即时生效。
+
+```bash
+cd ~/Project\ Development/超导智联/
+
+# 一键启动所有服务（热重载）
+bash dev.sh
+
+# 或者只启动某个服务
+bash dev.sh frontend    # 仅前端（Vite, port 8000）
+bash dev.sh backend     # 仅主后端（NestJS watch, port 9000）
+bash dev.sh admin       # 仅管理后端（NestJS watch, port 3100）
+bash dev.sh cloudweave  # 仅云织梦（NestJS watch, port 3200）
+
+# 查看状态
+bash dev.sh status
+
+# 停止所有开发服务
+bash dev.sh stop
+
+# 查看日志路径
+bash dev.sh logs
+```
+
+**开发模式 vs 部署模式：**
+
+| 对比项 | dev.sh（开发） | deploy.sh（部署） |
+|--------|--------------|------------------|
+| 前端 | Vite dev server（HMR 热重载） | nginx 容器（需 rebuild） |
+| 后端 | nest start --watch（文件监听重启） | Docker 容器（需 rebuild） |
+| 改代码即时生效 | ✅ 是 | ❌ 需手动 rebuild |
+| 适用场景 | 日常开发调试 | 上线前验证/生产部署 |
+
+### 🔨 部署阶段（本机执行，上线前用）
 ```bash
 cd ~/Project\ Development/超导智联/
 
@@ -62,13 +89,10 @@ cd ~/Project\ Development/超导智联/
 git pull origin master
 
 # 2. 重建 Docker 容器
-docker-compose build --no-cache
-docker-compose up -d
+bash deploy.sh all
 
 # 3. 验证
-curl http://localhost:8080/          # 前端
-curl http://localhost:9000/api/v1/   # 后端
-curl http://localhost:3100/          # 管理后台
+bash deploy.sh verify
 ```
 
 ### 验证阶段

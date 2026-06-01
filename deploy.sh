@@ -1,7 +1,6 @@
 #!/bin/bash
-# 超导智联 - 一键部署脚本
-# 用法: bash deploy.sh [all|backend|admin|frontend]
-# 默认: 部署所有服务
+# 超导智联 - 一键部署脚本 (docker-compose)
+# 用法: bash deploy.sh [all|backend|admin|frontend|verify]
 
 set -e
 
@@ -18,7 +17,7 @@ log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
 err()  { echo -e "${RED}[✗]${NC} $1"; }
 
-# ===== 1. 本地构建 =====
+# ===== 本地构建 =====
 build_frontend() {
     log "构建前端..."
     cd "$PROJECT_DIR/frontend"
@@ -27,39 +26,37 @@ build_frontend() {
 }
 
 build_admin_backend() {
-    log "构建管理后端 (本地)..."
+    log "构建管理后端..."
     cd "$PROJECT_DIR/admin-backend"
     npm run build 2>&1 | tail -1
     log "管理后端构建完成 ($(date '+%H:%M:%S'))"
 }
 
-# ===== 2. Docker 构建 & 部署 =====
+# ===== Docker Compose 部署 =====
 deploy_backend() {
-    log "重建 backend 镜像..."
+    log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    sg docker -c "docker build -t superlink-backend ./backend" 2>&1 | tail -1
-    sg docker -c "docker restart backend" 2>&1
+    sg docker -c "docker compose up -d --build backend" 2>&1 | tail -3
     log "backend 已重启"
 }
 
 deploy_admin_backend() {
-    log "重建 admin-backend 镜像..."
+    log "构建并重启 admin-backend..."
     build_admin_backend
     cd "$PROJECT_DIR"
-    sg docker -c "docker build -t superlink-admin ./admin-backend" 2>&1 | tail -1
-    sg docker -c "docker restart admin-backend" 2>&1
+    sg docker -c "docker compose up -d --build admin-backend" 2>&1 | tail -3
     log "admin-backend 已重启"
 }
 
 deploy_frontend() {
-    log "重启 frontend (nginx)..."
+    log "构建并重启 frontend..."
     build_frontend
-    # nginx 挂载本地 dist，无需重建镜像，restart 即可
-    sg docker -c "docker restart superlink-frontend" 2>&1
+    cd "$PROJECT_DIR"
+    sg docker -c "docker compose up -d --build frontend" 2>&1 | tail -3
     log "frontend 已重启"
 }
 
-# ===== 3. 验证 =====
+# ===== 验证 =====
 verify() {
     log "验证服务..."
     sleep 3
@@ -70,7 +67,7 @@ verify() {
     local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:9000/api/v1/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***REDACTED***"}' 2>&1)
+        -d '{"username":"samson","password":"***"}' 2>&1)
     if [ "$be_status" = "200" ]; then
         log "Backend (9000): ✅ 正常"
     else
@@ -82,7 +79,7 @@ verify() {
     local ab_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:3100/api/v1/admin/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***REDACTED***"}' 2>&1)
+        -d '{"username":"samson","password":"***"}' 2>&1)
     if [ "$ab_status" = "200" ] || [ "$ab_status" = "201" ]; then
         log "Admin Backend (3100): ✅ 正常"
     else
@@ -99,10 +96,10 @@ verify() {
         all_ok=false
     fi
 
-    # 容器内代码时间戳
-    log "容器内代码时间戳:"
-    sg docker -c "docker exec backend ls -la /app/dist/main.js" 2>/dev/null | awk '{print "  backend:    " $6 " " $7}'
-    sg docker -c "docker exec admin-backend ls -la /app/dist/main.js" 2>/dev/null | awk '{print "  admin:      " $6 " " $7}'
+    # 容器状态
+    log "容器状态:"
+    cd "$PROJECT_DIR"
+    sg docker -c "docker compose ps" 2>/dev/null
 
     if [ "$all_ok" = true ]; then
         log "全部服务正常 ✅"
@@ -111,7 +108,7 @@ verify() {
     fi
 }
 
-# ===== 4. Git 推送 =====
+# ===== Git 推送 =====
 git_push() {
     cd "$PROJECT_DIR"
     if [ -n "$(git status --porcelain)" ]; then
