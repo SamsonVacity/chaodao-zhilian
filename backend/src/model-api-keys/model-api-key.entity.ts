@@ -1,15 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
 @Entity('model_api_keys')
-@Index(['providerName', 'isActive'])
-@Index(['serviceId'])
 export class ModelApiKey {
   @ApiProperty({ description: 'ID' })
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ApiProperty({ description: '模型供应商名称', examples: ['mimo', 'deepseek', 'openai', 'minimax'] })
+  @ApiProperty({ description: '模型供应商名称', examples: ['mimo', 'deepseek', 'openai', 'minimax', 'volcengine'] })
   @Column({ type: 'varchar', length: 50 })
   providerName: string;
 
@@ -25,10 +23,13 @@ export class ModelApiKey {
   @Column({ type: 'varchar', length: 100, nullable: true })
   modelName: string;
 
-  @ApiProperty({ description: '分配给的子服务 ID（如 cloudweave-backend）' })
-  @Column({ type: 'varchar', length: 100, nullable: true })
-  @Index()
-  serviceId: string;
+  @ApiProperty({ description: '最后验证时间' })
+  @Column({ type: 'timestamp', nullable: true })
+  lastVerifiedAt: Date;
+
+  @ApiProperty({ description: '验证状态', enum: ['pending', 'valid', 'invalid', 'error'] })
+  @Column({ type: 'varchar', length: 20, default: 'pending' })
+  verificationStatus: string;
 
   @ApiProperty({ description: '是否启用' })
   @Column({ type: 'boolean', default: true })

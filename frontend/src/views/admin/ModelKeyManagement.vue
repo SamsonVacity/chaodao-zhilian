@@ -1,6 +1,6 @@
 <!--
-  管理后台 — 模型 API Key 管理
-  包含：Key 列表/新增/编辑/删除/启用禁用/分配子服务
+  管理后台 — 模型 API Key 管理（集中密钥保险箱）
+  包含：Key 列表/新增/编辑/删除/启用禁用/连通性验证
 -->
 <template>
   <div class="model-key-management">
@@ -9,10 +9,16 @@
         <h2 class="page-title">模型 API Key 管理</h2>
         <span class="key-count">共 {{ keys.length }} 个 Key</span>
       </div>
-      <el-button type="primary" @click="openCreateDialog">
-        <el-icon><Plus /></el-icon>
-        新增 Key
-      </el-button>
+      <div class="header-actions">
+        <el-button @click="handleVerifyAll" :loading="verifyingAll">
+          <el-icon><Connection /></el-icon>
+          批量验证
+        </el-button>
+        <el-button type="primary" @click="openCreateDialog">
+          <el-icon><Plus /></el-icon>
+          新增 Key
+        </el-button>
+      </div>
     </div>
 
     <!-- 筛选栏 -->
@@ -56,10 +62,20 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="分配子服务" min-width="140">
+      <el-table-column label="连通性" min-width="160">
         <template #default="{ row }">
-          <el-tag v-if="row.serviceId" type="info" size="small" effect="plain">{{ row.serviceId }}</el-tag>
-          <span v-else class="text-muted">未分配</span>
+          <div class="verification-cell">
+            <el-tag
+              :type="verificationTagType(row.verificationStatus)"
+              size="small"
+              effect="plain"
+            >
+              {{ verificationLabel(row.verificationStatus) }}
+            </el-tag>
+            <span v-if="row.lastVerifiedAt" class="verified-time">
+              {{ formatTime(row.lastVerifiedAt) }}
+            </span>
+          </div>
         </template>
       </el-table-column>
 
@@ -87,8 +103,11 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="220" fixed="right">
         <template #default="{ row }">
+          <el-button link type="success" size="small" @click="handleVerify(row)" :loading="row._verifying">
+            <el-icon><Connection /></el-icon> 验证
+          </el-button>
           <el-button link type="primary" size="small" @click="openEditDialog(row)">
             <el-icon><Edit /></el-icon> 编辑
           </el-button>
@@ -141,9 +160,7 @@
         <el-form-item label="模型名称">
           <el-input v-model="form.modelName" placeholder="如 gpt-4o、deepseek-chat（可选）" />
         </el-form-item>
-        <el-form-item label="分配子服务">
-          <el-input v-model="form.serviceId" placeholder="如 cloudweave-backend（可选）" />
-        </el-form-item>
+
         <el-form-item label="优先级">
           <el-input-number v-model="form.priority" :min="0" :max="999" />
           <span class="form-hint">数字越小优先级越高</span>
@@ -168,9 +185,10 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus, Edit, Delete, View, Hide } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, View, Hide, Connection } from '@element-plus/icons-vue'
 import {
   getModelApiKeys, createModelApiKey, updateModelApiKey, deleteModelApiKey, toggleModelApiKey,
+  verifyModelApiKey, verifyAllModelApiKeys,
   type ModelApiKey
 } from '@/api/modelApiKeys'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -186,6 +204,7 @@ const formRef = ref<FormInstance>()
 
 const filterProvider = ref('')
 const filterActive = ref('')
+const verifyingAll = ref(false)
 
 const providerOptions = ['mimo', 'deepseek', 'openai', 'minimax', 'qwen', 'glm', 'claude']
 
@@ -194,7 +213,6 @@ const form = reactive({
   apiKey: '',
   baseUrl: '',
   modelName: '',
-  serviceId: '',
   priority: 0,
   expiresAt: '',
   remark: '',
@@ -226,8 +244,42 @@ const providerTagType = (provider: string) => {
     qwen: '',
     glm: 'info',
     claude: 'success',
+    volcengine: 'warning',
   }
   return map[provider?.toLowerCase()] || 'info'
+}
+
+const verificationTagType = (status?: string) => {
+  const map: Record<string, string> = {
+    valid: 'success',
+    invalid: 'danger',
+    error: 'warning',
+    pending: 'info',
+  }
+  return map[status || 'pending'] || 'info'
+}
+
+const verificationLabel = (status?: string) => {
+  const map: Record<string, string> = {
+    valid: '✓ 有效',
+    invalid: '✗ 无效',
+    error: '⚠ 错误',
+    pending: '待验证',
+  }
+  return map[status || 'pending'] || '未知'
+}
+
+const formatTime = (time?: string) => {
+  if (!time) return ''
+  const d = new Date(time)
+  const now = new Date()
+  const diffMs = now.getTime() - d.getTime()
+  const diffMin = Math.floor(diffMs / 60000)
+  if (diffMin < 1) return '刚刚'
+  if (diffMin < 60) return `${diffMin}分钟前`
+  const diffHour = Math.floor(diffMin / 60)
+  if (diffHour < 24) return `${diffHour}小时前`
+  return d.toLocaleDateString()
 }
 
 /** 脱敏：只显示前缀 + 后4位 */
@@ -261,7 +313,6 @@ const openCreateDialog = () => {
     apiKey: '',
     baseUrl: '',
     modelName: '',
-    serviceId: '',
     priority: 0,
     expiresAt: '',
     remark: '',
@@ -278,7 +329,6 @@ const openEditDialog = (row: ModelApiKey) => {
     apiKey: '', // 不回填密钥
     baseUrl: row.baseUrl || '',
     modelName: row.modelName || '',
-    serviceId: row.serviceId || '',
     priority: row.priority || 0,
     expiresAt: row.expiresAt || '',
     remark: row.remark || '',
@@ -297,7 +347,6 @@ const handleSave = async () => {
           providerName: form.providerName,
           baseUrl: form.baseUrl,
           modelName: form.modelName || null,
-          serviceId: form.serviceId || null,
           priority: form.priority,
           expiresAt: form.expiresAt || null,
           remark: form.remark,
@@ -312,7 +361,6 @@ const handleSave = async () => {
           apiKey: form.apiKey,
           baseUrl: form.baseUrl,
           modelName: form.modelName || undefined,
-          serviceId: form.serviceId || undefined,
           priority: form.priority,
           expiresAt: form.expiresAt || undefined,
           remark: form.remark,
@@ -350,6 +398,36 @@ const handleDelete = async (row: ModelApiKey) => {
   }
 }
 
+const handleVerify = async (row: ModelApiKey & { _verifying?: boolean }) => {
+  row._verifying = true
+  try {
+    const res = await verifyModelApiKey(row.id)
+    if (res.success) {
+      ElMessage.success(`验证通过 (${res.latencyMs}ms)`)
+    } else {
+      ElMessage.warning(`验证失败: ${res.error || '未知错误'}`)
+    }
+    fetchKeys()
+  } catch (err) {
+    console.error('验证失败', err)
+  } finally {
+    row._verifying = false
+  }
+}
+
+const handleVerifyAll = async () => {
+  verifyingAll.value = true
+  try {
+    const res = await verifyAllModelApiKeys()
+    ElMessage.success(`验证完成: ${res.valid} 有效, ${res.invalid} 无效, ${res.errors} 错误`)
+    fetchKeys()
+  } catch (err) {
+    console.error('批量验证失败', err)
+  } finally {
+    verifyingAll.value = false
+  }
+}
+
 onMounted(fetchKeys)
 </script>
 
@@ -377,6 +455,11 @@ onMounted(fetchKeys)
         font-size: 13px;
         color: var(--text-secondary);
       }
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
     }
   }
 
@@ -416,9 +499,15 @@ onMounted(fetchKeys)
       color: var(--text-regular);
     }
 
-    .text-muted {
-      font-size: 13px;
-      color: var(--text-secondary);
+    .verification-cell {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+
+      .verified-time {
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
     }
 
     .priority-text {

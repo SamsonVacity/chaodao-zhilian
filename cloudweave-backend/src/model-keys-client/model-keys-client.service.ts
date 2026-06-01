@@ -14,13 +14,12 @@ interface CachedKey {
 
 /**
  * 模型 API Key 客户端
- * 从主后端获取分配给 cloudweave-backend 的模型 Key
+ * 从主后端获取可用的模型 Key（集中密钥保险箱模式）
  * 带本地缓存（5分钟），避免每次请求都调用主后端
  */
 @Injectable()
 export class ModelKeysClientService implements OnModuleInit {
   private readonly logger = new Logger(ModelKeysClientService.name);
-  private readonly serviceId = 'cloudweave-backend';
   private readonly mainBackendUrl: string;
   private readonly cache: Map<string, CachedKey[]> = new Map();
   private readonly CACHE_TTL = 5 * 60 * 1000; // 5 分钟
@@ -30,7 +29,7 @@ export class ModelKeysClientService implements OnModuleInit {
   }
 
   onModuleInit() {
-    this.logger.log(`模型 Key 客户端初始化: 主后端=${this.mainBackendUrl}, 服务ID=${this.serviceId}`);
+    this.logger.log(`模型 Key 客户端初始化: 主后端=${this.mainBackendUrl}`);
   }
 
   /**
@@ -59,18 +58,20 @@ export class ModelKeysClientService implements OnModuleInit {
    */
   async getKeysForProvider(providerName: string): Promise<CachedKey[]> {
     const cached = this.cache.get(providerName);
-    if (cached && Date.now() - cached[0]?.cachedAt < this.CACHE_TTL) {
+    if (cached && cached.length > 0 && Date.now() - cached[0].cachedAt < this.CACHE_TTL) {
       return cached;
     }
 
     return this.fetchFromMainBackend(providerName);
   }
 
-  /** 从主后端拉取 Key */
+  /**
+   * 从主后端拉取可用 Key
+   * 调用 GET /api/v1/model-api-keys/available?providerName=xxx
+   */
   private async fetchFromMainBackend(providerName?: string): Promise<CachedKey[]> {
     try {
-      const url = new URL(`${this.mainBackendUrl}/api/v1/model-api-keys/internal/keys-for-service`);
-      url.searchParams.set('serviceId', this.serviceId);
+      const url = new URL(`${this.mainBackendUrl}/api/v1/model-api-keys/available`);
       if (providerName) url.searchParams.set('providerName', providerName);
 
       const resp = await fetch(url.toString(), {
@@ -94,7 +95,7 @@ export class ModelKeysClientService implements OnModuleInit {
         this.cache.set(providerName, cached);
       }
 
-      this.logger.log(`从主后端获取 ${cached.length} 个 ${providerName || 'all'} Key`);
+      this.logger.log(`从主后端获取 ${cached.length} 个 ${providerName || 'all'} 可用 Key`);
       return cached;
     } catch (err: any) {
       this.logger.warn(`无法连接主后端: ${err.message}，使用环境变量 fallback`);
