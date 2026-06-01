@@ -11,8 +11,10 @@ import {
   getCharacters, createCharacter, updateCharacter, deleteCharacter,
   getRelations, createRelation, deleteRelation,
   getAgentTasks, createAgentTask,
+  startPipeline, getPipelineStatus, pausePipeline, resumePipeline,
   type Project, type OutlineNode, type Chapter,
   type Character, type CharacterRelation, type AgentTask,
+  type PipelineStatus, type StartPipelineParams,
 } from '@/api/cloudweave'
 
 export const useCloudWeaveStore = defineStore('cloudweave', () => {
@@ -173,6 +175,10 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const agentTasks = ref<AgentTask[]>([])
   const loadingAgents = ref(false)
 
+  // === Pipeline 流水线状态 ===
+  const pipelineStatus = ref<PipelineStatus | null>(null)
+  const pipelinePolling = ref<ReturnType<typeof setInterval> | null>(null)
+
   const fetchAgentTasks = async (projectId: string) => {
     loadingAgents.value = true
     try {
@@ -217,6 +223,52 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     projects.value.reduce((sum, p) => sum + (p.wordCount || 0), 0)
   )
 
+  // === Pipeline 操作 ===
+
+  const fetchPipelineStatus = async (projectId: string) => {
+    try {
+      const res: any = await getPipelineStatus(projectId)
+      const data = res?.data || res
+      pipelineStatus.value = data
+      if (data?.status === 'completed' || data?.status === 'failed') {
+        stopPolling()
+      }
+    } catch { pipelineStatus.value = null }
+  }
+
+  const launchPipeline = async (projectId: string, params?: StartPipelineParams) => {
+    const res: any = await startPipeline(projectId, params)
+    pipelineStatus.value = res?.data || res
+    startPolling(projectId)
+    return pipelineStatus.value
+  }
+
+  const pauseCurrentPipeline = async (projectId: string) => {
+    await pausePipeline(projectId)
+    await fetchPipelineStatus(projectId)
+  }
+
+  const resumeCurrentPipeline = async (projectId: string) => {
+    await resumePipeline(projectId)
+    await fetchPipelineStatus(projectId)
+    startPolling(projectId)
+    return pipelineStatus.value
+  }
+
+  const startPolling = (projectId: string) => {
+    stopPolling()
+    pipelinePolling.value = setInterval(() => {
+      fetchPipelineStatus(projectId)
+    }, 3000)
+  }
+
+  const stopPolling = () => {
+    if (pipelinePolling.value !== null) {
+      clearInterval(pipelinePolling.value)
+      pipelinePolling.value = null
+    }
+  }
+
   return {
     // 项目
     projects, loadingProjects, currentProject, loadingProject,
@@ -234,6 +286,10 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     // Agent
     agentTasks, loadingAgents,
     fetchAgentTasks, submitAgentTask,
+    // Pipeline
+    pipelineStatus, pipelinePolling,
+    fetchPipelineStatus, launchPipeline, pauseCurrentPipeline, resumeCurrentPipeline,
+    startPolling, stopPolling,
     // 计算
     totalWordCount,
   }

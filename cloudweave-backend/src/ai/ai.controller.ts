@@ -1,8 +1,10 @@
-import { Controller, Get, Post, Body } from '@nestjs/common';
+import { Controller, Get, Post, Body, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
+import { Response } from 'express';
 import { AiService } from './ai.service';
 import { PromptsService } from './prompts/prompts.service';
 import { GenerateDto } from './dto/generate.dto';
+import { ChatDto } from './dto/chat.dto';
 
 @ApiTags('AI 模型')
 @Controller('ai')
@@ -38,5 +40,53 @@ export class AiController {
       maxTokens: dto.maxTokens,
       temperature: dto.temperature,
     });
+  }
+
+  @Post('chat')
+  @ApiOperation({ summary: 'AI 流式聊天（SSE）' })
+  @ApiResponse({ status: 200, description: 'SSE 流式响应' })
+  async chat(@Body() dto: ChatDto, @Res() res: Response) {
+    const model = dto.model || this.service.getDefaultModel();
+
+    // 组装完整 prompt（含上下文和历史）
+    let fullPrompt = dto.prompt;
+    if (dto.context) {
+      fullPrompt = `## 上下文\n${dto.context}\n\n## 用户请求\n${dto.prompt}`;
+    }
+
+    // 如果有历史，组装成 messages 格式追加到 systemPrompt
+    let systemPrompt = dto.systemPrompt || '你是一位网络小说写手，擅长写引人入胜的章节内容。';
+    if (dto.history && dto.history.length > 0) {
+      const historyText = dto.history
+        .map((m) => `[${m.role}]: ${m.content}`)
+        .join('\n');
+      systemPrompt += `\n\n## 对话历史\n${historyText}`;
+    }
+
+    // 设置 SSE headers
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    try {
+      const stream = this.service.generateStream(model, {
+        prompt: fullPrompt,
+        systemPrompt,
+        maxTokens: dto.maxTokens,
+        temperature: dto.temperature,
+      });
+
+      for await (const chunk of stream) {
+        res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+      }
+
+      res.write('data: [DONE]\n\n');
+      res.end();
+    } catch (err: any) {
+      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
   }
 }
