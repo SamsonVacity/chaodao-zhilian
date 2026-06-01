@@ -132,41 +132,80 @@ export class ModelApiKeysService {
    * 向 provider 发送最小请求验证 Key 是否有效
    * 优先使用 OpenAI 兼容的 /models 端点
    */
+  /**
+   * 向 provider 发送最小请求验证 Key 是否有效
+   * 优先使用 GET /models，失败后 fallback 到 POST /chat/completions（极小请求）
+   */
   private async pingProvider(key: ModelApiKey): Promise<{ success: boolean; error?: string }> {
     const baseUrl = key.baseUrl?.replace(/\/+$/, '') || this.getDefaultBaseUrl(key.providerName);
     const apiKey = key.apiKey;
 
-    // OpenAI 兼容端点：GET /models
-    // 适用于：OpenAI、DeepSeek、Mimo、Volcengine、MiniMax 等
-    const url = `${baseUrl}/models`;
+    // 方法1：GET /models（OpenAI 兼容通用端点）
+    {
+      const url = `${baseUrl}/models`;
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(10000),
+        });
 
-    try {
-      const resp = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(10000),
-      });
+        if (resp.ok) {
+          return { success: true };
+        }
 
-      if (resp.ok) {
-        return { success: true };
-      }
+        const body = await resp.text().catch(() => '');
 
-      const body = await resp.text().catch(() => '');
-      // 401/403 = Key 无效
-      if (resp.status === 401 || resp.status === 403) {
-        return { success: false, error: `认证失败 (${resp.status}): ${body.slice(0, 200)}` };
+        // 401/403 = Key 无效
+        if (resp.status === 401 || resp.status === 403) {
+          // 不立刻返回，fallback 到方法2（部分 provider 的 /models 认证方式不同）
+          this.logger.warn(`GET /models 返回 ${resp.status}，尝试 POST /chat/completions 方式验证`);
+        } else {
+          // 其他状态码：可能是 API 不存在或其他问题，也 fallback
+          this.logger.warn(`GET /models 返回 HTTP ${resp.status}，尝试 POST /chat/completions 方式验证`);
+        }
+      } catch (err: any) {
+        // 网络错误/超时，也 fallback
+        this.logger.warn(`GET /models 失败: ${err.message}，尝试 POST /chat/completions`);
       }
-      // 其他非 2xx = 服务端问题，但 Key 可能有效
-      return { success: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
-    } catch (err: any) {
-      // 网络错误 / 超时
-      if (err.name === 'TimeoutError' || err.message?.includes('timeout')) {
-        return { success: false, error: '连接超时 (10s)' };
+    }
+
+    // 方法2：POST /chat/completions（极小请求，所有 OpenAI 兼容 API 必须支持）
+    {
+      const url = `${baseUrl}/chat/completions`;
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: key.modelName || 'gpt-3.5-turbo',
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 1,
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+
+        if (resp.ok) {
+          return { success: true };
+        }
+
+        const body = await resp.text().catch(() => '');
+        if (resp.status === 401 || resp.status === 403) {
+          return { success: false, error: `认证失败 (${resp.status}): ${body.slice(0, 200)}` };
+        }
+        return { success: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
+      } catch (err: any) {
+        if (err.name === 'TimeoutError' || err.message?.includes('timeout')) {
+          return { success: false, error: '连接超时 (15s)' };
+        }
+        return { success: false, error: `网络错误: ${err.message}` };
       }
-      return { success: false, error: `网络错误: ${err.message}` };
     }
   }
 
@@ -175,7 +214,7 @@ export class ModelApiKeysService {
     const defaults: Record<string, string> = {
       openai: 'https://api.openai.com/v1',
       deepseek: 'https://api.deepseek.com/v1',
-      mimo: 'https://api.mimo.ai/v1',
+      mimo: 'https://api.xiaomimimo.com/v1',
       minimax: 'https://api.minimax.chat/v1',
       volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
     };

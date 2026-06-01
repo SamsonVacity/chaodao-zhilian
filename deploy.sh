@@ -67,7 +67,7 @@ verify() {
     local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:9000/api/v1/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***"}' 2>&1)
+        -d '{"username":"samson","password":"***REDACTED***"}' 2>&1)
     if [ "$be_status" = "200" ]; then
         log "Backend (9000): ✅ 正常"
     else
@@ -79,7 +79,7 @@ verify() {
     local ab_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:3100/api/v1/admin/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***"}' 2>&1)
+        -d '{"username":"samson","password":"***REDACTED***"}' 2>&1)
     if [ "$ab_status" = "200" ] || [ "$ab_status" = "201" ]; then
         log "Admin Backend (3100): ✅ 正常"
     else
