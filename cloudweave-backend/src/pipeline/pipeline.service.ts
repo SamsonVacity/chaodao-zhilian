@@ -53,6 +53,7 @@ export class PipelineService {
     wordsPerChapter?: number;
     model?: string;
     startFrom?: string;
+    agentModels?: Record<string, string | undefined>;
   }) {
     const project = await this.validateProject(projectId, userId);
 
@@ -76,6 +77,7 @@ export class PipelineService {
       chapters: params.chapters || 80,
       wordsPerChapter: params.wordsPerChapter || 3000,
       model: params.model || 'deepseek-v4',
+      agentModels: params.agentModels as Record<string, string | undefined> | undefined,
       startIndex,
     }).catch((err) => {
       this.logger.error(`流水线失败: project=${projectId}, error=${err.message}`);
@@ -158,14 +160,23 @@ export class PipelineService {
     return { message: '流水线已恢复', projectId, currentStage };
   }
 
+  /** 根据 Agent 类型获取对应模型（fallback 到统一 model） */
+  private getModel(model: string, agentModels: Record<string, string | undefined> | undefined, agentType: string): string {
+    if (agentModels?.[agentType]) {
+      return agentModels[agentType]!;
+    }
+    return model;
+  }
+
   /** 执行流水线 */
   private async executePipeline(project: Project, params: {
     chapters: number;
     wordsPerChapter: number;
     model: string;
+    agentModels?: Record<string, string | undefined>;
     startIndex: number;
   }) {
-    const { chapters, wordsPerChapter, model, startIndex } = params;
+    const { chapters, wordsPerChapter, startIndex } = params;
 
     for (let i = startIndex; i < STAGES.length; i++) {
       const stage = STAGES[i];
@@ -184,22 +195,22 @@ export class PipelineService {
       try {
         switch (stage) {
           case 'stage-1':
-            await this.executeConcept(project, model);
+            await this.executeConcept(project, this.getModel(params.model, params.agentModels, 'concept'));
             break;
           case 'stage-2':
-            await this.executeCharacters(project, model);
+            await this.executeCharacters(project, this.getModel(params.model, params.agentModels, 'character'));
             break;
           case 'stage-3':
-            await this.executeOutline(project, chapters, model);
+            await this.executeOutline(project, chapters, this.getModel(params.model, params.agentModels, 'outline'));
             break;
           case 'stage-4':
-            await this.executeDraft(project, chapters, wordsPerChapter, model);
+            await this.executeDraft(project, chapters, wordsPerChapter, this.getModel(params.model, params.agentModels, 'draft'));
             break;
           case 'stage-5':
-            await this.executeRevise(project, model);
+            await this.executeRevise(project, this.getModel(params.model, params.agentModels, 'revise'));
             break;
           case 'stage-6':
-            await this.executePolish(project, model);
+            await this.executePolish(project, this.getModel(params.model, params.agentModels, 'polish'));
             break;
           case 'stage-7':
             await this.executeCompile(project);
