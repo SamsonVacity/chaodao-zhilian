@@ -10,8 +10,9 @@
     6. Canvas 吸积盘粒子（30 颗，旋转）
     7. Canvas 星尘（15 颗，漂浮）
     8. Canvas 流星（随机出现）
-    9. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
-    10. HTML 中心标题 + 底部提示
+    9. Canvas 彗星尾迹 + 粒子尾焰（10 颗）
+    10. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
+    11. HTML 中心标题 + 底部提示
 
   交互：鼠标悬停星辰高亮，点击打开产品详情弹窗
 -->
@@ -113,11 +114,214 @@ let mouseX = -999
 let mouseY = -999
 let needsHoverCheck = false
 
-// 银河效果参数
-const cx = 0 // 中心 x，会在 init 中设置
-const cy = 0 // 中心 y，会在 init 中设置
-const accretionRadius = 200
+// ====== 尾迹历史系统 ======
+const TAIL_HISTORY_LENGTH = 35
 
+interface TrailPoint {
+  x: number
+  y: number
+}
+
+interface StarTrail {
+  points: TrailPoint[]
+}
+
+let starTrails: StarTrail[] = []
+
+function updateStarTrail(starObj: ProductStar, starIndex: number) {
+  if (!starTrails[starIndex]) starTrails[starIndex] = { points: [] }
+  const trail = starTrails[starIndex]
+  trail.points.push({ x: starObj.x, y: starObj.y })
+  if (trail.points.length > TAIL_HISTORY_LENGTH) trail.points.shift()
+}
+
+function drawStarTrails(c: CanvasRenderingContext2D) {
+  for (let si = 0; si < starTrails.length; si++) {
+    const trail = starTrails[si]
+    if (!trail || trail.points.length < 3) continue
+    const product = products[si]
+    const pts = trail.points
+    const len = pts.length
+
+    const layers = [
+      { widthMul: 12, alphaMul: 0.04, blur: 20 },
+      { widthMul: 6, alphaMul: 0.08, blur: 10 },
+      { widthMul: 3, alphaMul: 0.15, blur: 4 },
+      { widthMul: 1.5, alphaMul: 0.3, blur: 0 },
+    ]
+
+    c.save()
+    for (const layer of layers) {
+      c.beginPath()
+      c.moveTo(pts[0].x, pts[0].y)
+      for (let i = 1; i < len - 1; i++) {
+        const xc = (pts[i].x + pts[i + 1].x) / 2
+        const yc = (pts[i].y + pts[i + 1].y) / 2
+        c.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc)
+      }
+      c.lineTo(pts[len - 1].x, pts[len - 1].y)
+
+      const grad = c.createLinearGradient(pts[0].x, pts[0].y, pts[len - 1].x, pts[len - 1].y)
+      grad.addColorStop(0, 'transparent')
+      grad.addColorStop(0.3, product.color2 + Math.round(layer.alphaMul * 80).toString(16).padStart(2, '0'))
+      grad.addColorStop(0.7, product.color + Math.round(layer.alphaMul * 160).toString(16).padStart(2, '0'))
+      grad.addColorStop(1, product.color + Math.round(layer.alphaMul * 255).toString(16).padStart(2, '0'))
+
+      c.strokeStyle = grad
+      c.lineWidth = layer.widthMul
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+      if (layer.blur > 0) {
+        c.filter = `blur(${layer.blur}px)`
+      }
+      c.stroke()
+      c.filter = 'none'
+    }
+    c.restore()
+
+    // 白色细线内核高光
+    c.beginPath()
+    c.moveTo(pts[0].x, pts[0].y)
+    for (let i = 1; i < len - 1; i++) {
+      const xc = (pts[i].x + pts[i + 1].x) / 2
+      const yc = (pts[i].y + pts[i + 1].y) / 2
+      c.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc)
+    }
+    c.lineTo(pts[len - 1].x, pts[len - 1].y)
+    const innerGrad = c.createLinearGradient(pts[0].x, pts[0].y, pts[len - 1].x, pts[len - 1].y)
+    innerGrad.addColorStop(0, 'transparent')
+    innerGrad.addColorStop(0.5, 'rgba(255,255,255,0.05)')
+    innerGrad.addColorStop(1, 'rgba(255,255,255,0.15)')
+    c.strokeStyle = innerGrad
+    c.lineWidth = 0.8
+    c.stroke()
+  }
+}
+
+// ====== 粒子尾焰系统 ======
+const MAX_TAIL_PARTICLES_PER_STAR = 120
+
+class TailParticle {
+  alive = false
+  x = 0
+  y = 0
+  vx = 0
+  vy = 0
+  life = 0
+  maxLife = 0
+  size = 0
+  alpha = 0
+  color = ''
+  color2 = ''
+  trail: TrailPoint[] = []
+
+  spawn(x: number, y: number, vx: number, vy: number, color: string, color2: string, sizeBase: number) {
+    this.alive = true
+    this.x = x
+    this.y = y
+    this.vx = -vx * (0.3 + Math.random() * 0.4) + (Math.random() - 0.5) * 0.8
+    this.vy = -vy * (0.3 + Math.random() * 0.4) + (Math.random() - 0.5) * 0.8
+    this.life = 0
+    this.maxLife = 40 + Math.random() * 50
+    this.size = sizeBase * (0.3 + Math.random() * 0.5)
+    this.alpha = 0.6 + Math.random() * 0.4
+    this.color = color
+    this.color2 = color2
+    this.trail = [{ x, y }]
+  }
+}
+
+let starTailParticles: TailParticle[][] = []
+
+function emitTailParticles(starObj: ProductStar & { _prevX?: number; _prevY?: number }, starIndex: number) {
+  let pool = starTailParticles[starIndex]
+  if (!pool) {
+    pool = []
+    for (let i = 0; i < MAX_TAIL_PARTICLES_PER_STAR; i++) pool.push(new TailParticle())
+    starTailParticles[starIndex] = pool
+  }
+
+  const vx = starObj._prevX !== undefined ? starObj.x - starObj._prevX : 0
+  const vy = starObj._prevY !== undefined ? starObj.y - starObj._prevY : 0
+  const speed = Math.sqrt(vx * vx + vy * vy)
+  const emitCount = speed > 0.3 ? 3 + Math.floor(Math.random() * 2) : 1
+
+  for (let i = 0; i < emitCount; i++) {
+    for (const p of pool) {
+      if (!p.alive) {
+        const angle = Math.atan2(vy, vx) + (Math.random() - 0.5) * 0.6
+        const dist = starObj.size * (0.5 + Math.random() * 0.5)
+        const px = starObj.x - Math.cos(angle) * dist * 0.3
+        const py = starObj.y - Math.sin(angle) * dist * 0.3
+        p.spawn(px, py, vx * 0.5, vy * 0.5, starObj.product.color, starObj.product.color2, starObj.size * 0.25)
+        break
+      }
+    }
+  }
+
+  starObj._prevX = starObj.x
+  starObj._prevY = starObj.y
+}
+
+function updateAndDrawTails(c: CanvasRenderingContext2D) {
+  for (let si = 0; si < starTailParticles.length; si++) {
+    const pool = starTailParticles[si]
+    if (!pool) continue
+    const product = products[si]
+
+    for (const p of pool) {
+      if (!p.alive) continue
+      p.life++
+      if (p.life > p.maxLife) { p.alive = false; continue }
+
+      p.vx *= 0.96
+      p.vy *= 0.96
+      p.vy += 0.005
+      p.x += p.vx
+      p.y += p.vy
+
+      p.trail.push({ x: p.x, y: p.y })
+      if (p.trail.length > 8) p.trail.shift()
+
+      const lifeRatio = p.life / p.maxLife
+      const fade = lifeRatio < 0.15 ? lifeRatio / 0.15 : Math.max(0, 1 - (lifeRatio - 0.15) / 0.85)
+      const alpha = p.alpha * fade
+      if (alpha < 0.01) { p.alive = false; continue }
+
+      // 粒子拖尾线
+      if (p.trail.length >= 2) {
+        c.beginPath()
+        c.moveTo(p.trail[0].x, p.trail[0].y)
+        for (let ti = 1; ti < p.trail.length; ti++) c.lineTo(p.trail[ti].x, p.trail[ti].y)
+        const tGrad = c.createLinearGradient(p.trail[0].x, p.trail[0].y, p.trail[p.trail.length - 1].x, p.trail[p.trail.length - 1].y)
+        tGrad.addColorStop(0, 'transparent')
+        tGrad.addColorStop(1, product.color2 + Math.round(alpha * 180).toString(16).padStart(2, '0'))
+        c.strokeStyle = tGrad
+        c.lineWidth = p.size * 0.5 * fade
+        c.stroke()
+      }
+
+      // 粒子光晕
+      const r = p.size * (0.4 + 0.6 * fade)
+      const glowR = r * 3
+      const glow = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR)
+      glow.addColorStop(0, product.color + Math.round(alpha * 100).toString(16).padStart(2, '0'))
+      glow.addColorStop(1, 'transparent')
+      c.beginPath()
+      c.arc(p.x, p.y, glowR, 0, Math.PI * 2)
+      c.fillStyle = glow
+      c.fill()
+
+      // 粒子白色内核
+      c.beginPath()
+      c.arc(p.x, p.y, r * 0.5, 0, Math.PI * 2)
+      c.fillStyle = `rgba(255,255,255,${alpha * 0.7})`
+      c.fill()
+    }
+  }
+}
+
+// ====== 银河效果 ======
 interface BgStar {
   x: number
   y: number
@@ -142,12 +346,15 @@ interface ProductStar {
   hovered: boolean
   orbitPausedAt: number | null
   pulsePhase: number
-  // 梯度缓存（避免每帧重建）
+  // 梯度缓存
   _glowGrad: CanvasGradient | null
   _coreGrad: CanvasGradient | null
   _lastGradX: number
   _lastGradY: number
   _lastGradS: number
+  // 粒子尾焰用
+  _prevX?: number
+  _prevY?: number
 }
 
 interface AccretionParticle {
@@ -195,7 +402,7 @@ const initCanvas = () => {
   W = canvas.width = window.innerWidth
   H = canvas.height = window.innerHeight
   
-  // 背景星（减少数量）
+  // 背景星
   bgStars.length = 0
   for (let i = 0; i < 80; i++) {
     bgStars.push({
@@ -237,6 +444,10 @@ const initCanvas = () => {
       _lastGradS: -1,
     })
   })
+
+  // 重置尾迹和粒子
+  starTrails = []
+  starTailParticles = []
 }
 
 const initEffectsCanvas = () => {
@@ -253,13 +464,13 @@ const initEffectsCanvas = () => {
     })
   }
   
-  // 星尘（减少数量）
+  // 星尘
   stardusts.length = 0
   for (let i = 0; i < 15; i++) {
     stardusts.push(createStardust())
   }
 
-  // 创建离屏背景 canvas（预渲染静态元素）
+  // 离屏背景 canvas
   bgOffscreen = document.createElement('canvas')
   bgOffscreen.width = W
   bgOffscreen.height = H
@@ -285,7 +496,6 @@ const renderBackground = () => {
   const c = bgOffCtx
   c.clearRect(0, 0, W, H)
   
-  // 预渲染背景星（静态的，只画一次）
   bgStars.forEach(star => {
     c.beginPath()
     c.arc(star.x, star.y, star.r, 0, Math.PI * 2)
@@ -293,7 +503,6 @@ const renderBackground = () => {
     c.fill()
   })
   
-  // 预渲染轨道环
   const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
   radii.forEach((r, i) => {
     c.beginPath()
@@ -311,7 +520,7 @@ const drawEffects = (t: number, dt: number) => {
   const centerY = H / 2
   const accR = Math.min(W, H) * 0.25
   
-  // 黑洞中心光晕呼吸效果（不 clear，直接覆盖）
+  // 黑洞中心光晕呼吸效果
   const glowPulse = 1 + 0.15 * Math.sin(t * 0.001)
   const glowRadius = Math.min(W, H) * 0.15 * glowPulse
   const centerGlow = c.createRadialGradient(centerX, centerY, 0, centerX, centerY, glowRadius)
@@ -324,14 +533,12 @@ const drawEffects = (t: number, dt: number) => {
   c.fillStyle = centerGlow
   c.fill()
   
-  // 吸积盘粒子旋转（用lighter叠加替代渐变，大幅减少GPU开销）
+  // 吸积盘粒子旋转
   c.globalCompositeOperation = 'lighter'
   accetionParticles.forEach(p => {
     p.angle += p.speed * dt
-    
     const px = centerX + Math.cos(p.angle) * accR * p.dist
     const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
-    
     c.globalAlpha = p.alpha
     c.fillStyle = `hsl(${p.hue}, 100%, 70%)`
     c.beginPath()
@@ -347,23 +554,20 @@ const drawEffects = (t: number, dt: number) => {
     s.x += s.vx
     s.y += s.vy
     s.life++
-    
     if (s.life > s.maxLife || s.x < 0 || s.x > W || s.y < 0 || s.y > H) {
       stardusts[i] = createStardust()
       continue
     }
-    
     const fadeIn = Math.min(s.life / 30, 1)
     const fadeOut = Math.max((s.maxLife - s.life) / 30, 0)
     const alpha = s.alpha * Math.min(fadeIn, fadeOut)
-    
     c.beginPath()
     c.arc(s.x, s.y, s.size, 0, Math.PI * 2)
     c.fillStyle = `rgba(255, 255, 255, ${alpha})`
     c.fill()
   }
   
-  // 流星（偶尔出现）
+  // 流星
   if (Math.random() < 0.002 && shootingStars.length < 2) {
     shootingStars.push({
       x: Math.random() * W,
@@ -376,23 +580,19 @@ const drawEffects = (t: number, dt: number) => {
     })
   }
   
-  // 更新和绘制流星
   for (let i = shootingStars.length - 1; i >= 0; i--) {
     const s = shootingStars[i]
     s.x += s.vx
     s.y += s.vy
     s.life++
     s.alpha = Math.max(0, 0.8 - s.life * 0.02)
-    
     if (s.y > H || s.alpha <= 0) {
       shootingStars.splice(i, 1)
       continue
     }
-    
     const gradient = c.createLinearGradient(s.x, s.y, s.x - s.vx * 3, s.y - s.vy * 3)
     gradient.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`)
     gradient.addColorStop(1, 'transparent')
-    
     c.beginPath()
     c.moveTo(s.x, s.y)
     c.lineTo(s.x - s.vx * 3, s.y - s.vy * 3)
@@ -402,29 +602,6 @@ const drawEffects = (t: number, dt: number) => {
   }
 }
 
-const drawBgStar = (star: BgStar, t: number) => {
-  if (!ctx) return
-  const a = star.alpha * (0.5 + 0.5 * Math.sin(t * star.speed + star.phase))
-  ctx.beginPath()
-  ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2)
-  ctx.fillStyle = `rgba(255,255,255,${a})`
-  ctx.fill()
-}
-
-const drawOrbitRings = (t: number) => {
-  if (!ctx) return
-  const c = ctx
-  const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
-  radii.forEach((r, i) => {
-    const alpha = 0.04 + 0.02 * Math.sin(t * 0.0005 + i)
-    c.beginPath()
-    c.ellipse(W / 2, H / 2, r, r, 0, 0, Math.PI * 2)
-    c.strokeStyle = `rgba(255,255,255,${alpha})`
-    c.lineWidth = 0.5
-    c.stroke()
-  })
-}
-
 const drawProductStar = (star: ProductStar, t: number) => {
   if (!ctx) return
   const c = ctx
@@ -432,7 +609,7 @@ const drawProductStar = (star: ProductStar, t: number) => {
   const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
   const s = star.size * (star.hovered ? 1.3 : 1) * pulse
   
-  // 外层光晕（梯度缓存，避免每帧重建）
+  // 外层光晕（梯度缓存）
   const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
   if (!star._glowGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== glowR) {
     star._glowGrad = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR)
@@ -467,11 +644,9 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.textBaseline = 'middle'
   c.fillText(p.icon, star.x, star.y)
   
-  // 名称（hover 时显示）—— 简化绘制路径：stroke + fill 两步完成
+  // 名称（hover 时显示）
   if (star.hovered) {
     const glowCyan = '#67e8f9'
-
-    // ---- 中文名称 ----
     c.font = 'bold 16px -apple-system, PingFang SC, sans-serif'
     c.textAlign = 'center'
     c.textBaseline = 'middle'
@@ -479,7 +654,6 @@ const drawProductStar = (star: ProductStar, t: number) => {
     const nameX = star.x
     const nameY = star.y + s + 24
 
-    // 单次外发光 + 描边 + 填充（strokeText 已包含描边，fillText 后叠加发光感）
     c.shadowBlur = 8
     c.shadowColor = p.color
     c.strokeStyle = 'rgba(0,0,0,0.8)'
@@ -489,7 +663,6 @@ const drawProductStar = (star: ProductStar, t: number) => {
     c.fillStyle = '#ffffff'
     c.fillText(nameText, nameX, nameY)
 
-    // ---- 英文副标题 ----
     c.font = '500 13px -apple-system, PingFang SC, sans-serif'
     const subText = p.subtitle
     const subX = star.x
@@ -516,13 +689,11 @@ const animate = (t: number) => {
   if (!ctx) return
   const c = ctx
   
-  // dt 计算（毫秒）
   const dt = lastTime ? t - lastTime : 16.67
   lastTime = t
-  // 限制 dt 上限（避免标签页切回时跳帧）
   const dtCap = Math.min(dt, 50)
   
-  // ---- throttled hover 检测（每帧只处理一次）----
+  // ---- throttled hover 检测 ----
   if (needsHoverCheck) {
     needsHoverCheck = false
     for (const star of productStars) {
@@ -546,35 +717,43 @@ const animate = (t: number) => {
   // ---- 清空主画布 ----
   c.clearRect(0, 0, W, H)
   
-  // ---- 1. 贴上预渲染的离屏背景（图一次静态元素）----
+  // ---- 1. 预渲染的离屏背景 ----
   if (bgOffscreen) {
     c.drawImage(bgOffscreen, 0, 0)
   }
   
-  // ---- 2. 银河特效（粒子 + 星尘 + 流星）----
+  // ---- 2. 银河特效 ----
   drawEffects(t, dtCap)
   
-  // ---- 3. 产品星辰（带 dt 动画）----
-  productStars.forEach(star => {
+  // ---- 3. 先更新所有星辰位置 + 采集尾迹 ----
+  for (const star of productStars) {
     if (star.hovered) {
       if (star.orbitPausedAt === null) {
         star.orbitPausedAt = t * star.orbitSpeed + star.orbitOffset
       }
-      drawProductStar(star, t)
-      return
+    } else {
+      if (star.orbitPausedAt !== null) {
+        star.orbitOffset = star.orbitPausedAt - t * star.orbitSpeed
+        star.orbitPausedAt = null
+      }
+      const angle = t * star.orbitSpeed + star.orbitOffset
+      star.x = W / 2 + Math.cos(angle) * star.orbitRadius
+      star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
     }
-    
-    if (star.orbitPausedAt !== null) {
-      star.orbitOffset = star.orbitPausedAt - t * star.orbitSpeed
-      star.orbitPausedAt = null
-    }
-    
-    const angle = t * star.orbitSpeed + star.orbitOffset
-    star.x = W / 2 + Math.cos(angle) * star.orbitRadius
-    star.y = H / 2 + Math.sin(angle) * star.orbitRadius * star.tilt
-    
+    emitTailParticles(star, star.index)
+    updateStarTrail(star, star.index)
+  }
+  
+  // ---- 4. 绘制彗星主尾线 ----
+  drawStarTrails(c)
+  
+  // ---- 5. 绘制粒子尾焰 ----
+  updateAndDrawTails(c)
+  
+  // ---- 6. 最后绘制星辰本体（覆盖在尾焰上方）----
+  for (const star of productStars) {
     drawProductStar(star, t)
-  })
+  }
   
   animFrame = requestAnimationFrame(animate)
 }
@@ -603,7 +782,7 @@ const handleClick = (e: MouseEvent) => {
   }
 }
 
-// 触控支持：touchstart 记录手指位置
+// 触控支持
 let touchStartX = 0
 let touchStartY = 0
 let touchHandled = false
@@ -614,7 +793,6 @@ const handleTouchStart = (e: TouchEvent) => {
     touchHandled = false
   }
 }
-// touchmove 更新位置用于 hover 检测
 const handleTouchMove = (e: TouchEvent) => {
   if (e.touches.length === 1) {
     mouseX = e.touches[0].clientX
@@ -622,14 +800,12 @@ const handleTouchMove = (e: TouchEvent) => {
     needsHoverCheck = true
   }
 }
-// touchend 检测是否为 tap（非滑动），触发点击
 const handleTouchEnd = (e: TouchEvent) => {
   if (touchHandled) return
   const touch = e.changedTouches[0]
   if (!touch) return
   const dx = touch.clientX - touchStartX
   const dy = touch.clientY - touchStartY
-  // 移动距离 < 10px 视为 tap
   if (Math.sqrt(dx * dx + dy * dy) < 10) {
     touchHandled = true
     for (let i = 0; i < productStars.length; i++) {
@@ -658,16 +834,12 @@ const closeModal = () => {
 
 const handleProductAction = () => {
   if (!isLoggedIn.value) {
-    // 记住目标页面，登录后跳回
     const target = currentProduct.value?.id === 'cloudweave' ? '/cloudweave' : `/star/${currentProduct.value?.id}`
-    // 双重保存：query param + localStorage（防止 query 丢失）
     localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
   }
   if (!currentProduct.value) return
-  
-  // 关闭 modal，导航到对应页面
   showModal.value = false
   if (currentProduct.value.id === 'cloudweave') {
     router.push('/cloudweave')
@@ -691,6 +863,8 @@ onMounted(() => {
 onUnmounted(() => {
   if (animFrame) cancelAnimationFrame(animFrame)
   window.removeEventListener('resize', handleResize)
+  starTrails = []
+  starTailParticles = []
 })
 </script>
 
@@ -703,7 +877,6 @@ onUnmounted(() => {
   height: 100vh;
   overflow: hidden;
 
-  /* CSS 星云渐变背景 — 深空电影感 */
   background:
     radial-gradient(ellipse 80% 60% at 20% 80%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
     radial-gradient(ellipse 60% 80% at 80% 20%, rgba(129, 140, 248, 0.08) 0%, transparent 50%),
@@ -712,15 +885,8 @@ onUnmounted(() => {
     radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.03) 0%, transparent 35%),
     linear-gradient(180deg, #06060f 0%, #0a0a1a 40%, #0d0d2b 70%, #080818 100%);
 
-  /* 星云旋转层 — 已禁用 */
-  &::before {
-    display: none;
-  }
-
-  /* 流光扫过层 — 已禁用 */
-  &::after {
-    display: none;
-  }
+  &::before { display: none; }
+  &::after { display: none; }
 }
 
 @keyframes nebulaRotate {
@@ -772,31 +938,14 @@ onUnmounted(() => {
 }
 
 @keyframes titlePulse {
-  0%, 100% {
-    filter: drop-shadow(0 0 60px rgba(96,165,250,0.4));
-  }
-  50% {
-    filter: drop-shadow(0 0 100px rgba(167,139,250,0.6));
-  }
+  0%, 100% { filter: drop-shadow(0 0 60px rgba(96,165,250,0.4)); }
+  50% { filter: drop-shadow(0 0 100px rgba(167,139,250,0.6)); }
 }
 
-// ========================================
-// 移动端适配
-// ========================================
 @media (max-width: 767px) {
-  .center-title h1 {
-    font-size: 36px;
-    letter-spacing: 10px;
-  }
-  .center-title .sub {
-    font-size: 12px;
-    letter-spacing: 6px;
-  }
-  .hint {
-    font-size: 14px;
-    letter-spacing: 2px;
-    bottom: 28px;
-  }
+  .center-title h1 { font-size: 36px; letter-spacing: 10px; }
+  .center-title .sub { font-size: 12px; letter-spacing: 6px; }
+  .hint { font-size: 14px; letter-spacing: 2px; bottom: 28px; }
   .modal {
     padding: 32px 24px;
     max-width: 92vw;
@@ -806,10 +955,7 @@ onUnmounted(() => {
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-  .center-title h1 {
-    font-size: 52px;
-    letter-spacing: 14px;
-  }
+  .center-title h1 { font-size: 52px; letter-spacing: 14px; }
 }
 
 .hint {
@@ -869,10 +1015,7 @@ onUnmounted(() => {
     font-size: 24px;
     cursor: pointer;
     transition: color 0.2s;
-    
-    &:hover {
-      color: #fff;
-    }
+    &:hover { color: #fff; }
   }
   
   .star-icon {
@@ -914,7 +1057,6 @@ onUnmounted(() => {
     flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 24px;
-    
     .tag {
       padding: 4px 12px;
       border-radius: 20px;
@@ -937,37 +1079,25 @@ onUnmounted(() => {
     letter-spacing: 2px;
     color: #fff;
     transition: transform 0.2s;
-    
-    &:hover {
-      transform: translateY(-2px);
-    }
+    &:hover { transform: translateY(-2px); }
   }
 }
 
 .modal-enter-active,
 .modal-leave-active {
   transition: opacity 0.4s ease;
-  
-  .modal {
-    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  }
+  .modal { transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
 }
 
 .modal-enter-from,
 .modal-leave-to {
   opacity: 0;
-  
-  .modal {
-    transform: scale(0.9) translateY(20px);
-  }
+  .modal { transform: scale(0.9) translateY(20px); }
 }
 
 .modal-enter-to,
 .modal-leave-from {
   opacity: 1;
-  
-  .modal {
-    transform: scale(1) translateY(0);
-  }
+  .modal { transform: scale(1) translateY(0); }
 }
 </style>
