@@ -112,6 +112,7 @@ const emit = defineEmits<{
   'rename': [node: OutlineNode]
   'ai-outline': [node: OutlineNode]
   'delete-node': [node: OutlineNode]
+  'view-history': [node: OutlineNode]
   'drop': [data: { node: any; target: any; position: string }]
   'toggle-collapse': []
 }>()
