@@ -12,6 +12,11 @@ export class CreateOutlineDto {
   @IsString()
   summary?: string;
 
+  @ApiPropertyOptional({ description: '章节正文内容' })
+  @IsOptional()
+  @IsString()
+  content?: string;
+
   @ApiPropertyOptional({ description: '父节点 ID（不传则为顶层）' })
   @IsOptional()
   @IsUUID()
