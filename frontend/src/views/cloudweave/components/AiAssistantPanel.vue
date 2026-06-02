@@ -417,7 +417,7 @@ async function streamAiChat(
         prompt: params.prompt,
         systemPrompt: params.systemPrompt,
         context: params.context || props.context,
-        history: currentMessages.value.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
+        history: currentMessages.value.slice(0, -1).slice(-20).map(m => ({ role: m.role, content: m.content })),
         model: params.model,
         temperature: params.temperature,
         maxTokens: params.maxTokens,

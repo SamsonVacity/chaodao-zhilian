@@ -28,8 +28,15 @@ export class ModelKeysClientService implements OnModuleInit {
     this.mainBackendUrl = this.config.get('MAIN_BACKEND_URL', 'http://192.168.31.88:9000');
   }
 
-  onModuleInit() {
+  async onModuleInit() {
     this.logger.log(`模型 Key 客户端初始化: 主后端=${this.mainBackendUrl}`);
+    // 预热：初始化时就拉一次 Key，不等首次请求
+    try {
+      await this.fetchFromMainBackend();
+      this.logger.log('模型 Key 预热完成');
+    } catch {
+      this.logger.warn('模型 Key 预热失败，将在首次请求时重试');
+    }
   }
 
   /**
