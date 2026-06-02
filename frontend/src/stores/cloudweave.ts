@@ -13,9 +13,10 @@ import {
   getAgentTasks, createAgentTask,
   startPipeline, getPipelineStatus, pausePipeline, resumePipeline,
   getAgentConfig, saveAgentConfig as apiSaveAgentConfig, getAvailableModels,
+  createPipelineSSE,
   type Project, type OutlineNode, type Chapter,
   type Character, type CharacterRelation, type AgentTask,
-  type PipelineStatus, type StartPipelineParams,
+  type PipelineStatus, type PipelineProgressEvent, type StartPipelineParams,
   type AgentModelConfig, type AvailableModel,
 } from '@/api/cloudweave'
 
@@ -206,7 +207,9 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
 
   // === Pipeline 流水线状态 ===
   const pipelineStatus = ref<PipelineStatus | null>(null)
-  const pipelinePolling = ref<ReturnType<typeof setInterval> | null>(null)
+  const pipelineSSE = ref<EventSource | null>(null)
+  const pipelineSseRetries = ref(0)
+  const PIPELINE_SSE_MAX_RETRIES = 3
 
   const fetchAgentTasks = async (projectId: string) => {
     loadingAgents.value = true
@@ -260,9 +263,38 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
       const data = res?.data || res
       pipelineStatus.value = data
       if (data?.status === 'completed' || data?.status === 'failed') {
-        stopPolling()
+        stopSSE()
       }
     } catch { pipelineStatus.value = null }
+  }
+
+  /** 将 SSE 事件同步到 pipelineStatus */
+  const applySSEEvent = (event: PipelineProgressEvent) => {
+    if (!pipelineStatus.value) return
+    const { stage, event: eventType, progress, message, error } = event
+
+    // 更新各阶段状态
+    if (pipelineStatus.value.stages) {
+      for (const s of pipelineStatus.value.stages) {
+        if (s.id === stage) {
+          if (eventType === 'stage-start') s.status = 'running'
+          else if (eventType === 'stage-complete') s.status = 'completed'
+          else if (eventType === 'failed') s.status = 'failed'
+        }
+      }
+    }
+
+    // 更新整体状态
+    if (eventType === 'completed') {
+      pipelineStatus.value.status = 'completed'
+      stopSSE()
+    } else if (eventType === 'failed') {
+      pipelineStatus.value.status = 'failed'
+      stopSSE()
+    } else if (eventType === 'stage-start') {
+      pipelineStatus.value.status = 'running'
+      pipelineStatus.value.currentStage = stage
+    }
   }
 
   const launchPipeline = async (projectId: string, params?: StartPipelineParams) => {
@@ -279,7 +311,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     }
     const res: any = await startPipeline(projectId, mergedParams)
     pipelineStatus.value = res?.data || res
-    startPolling(projectId)
+    startSSE(projectId)
     return pipelineStatus.value
   }
 
@@ -291,21 +323,38 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const resumeCurrentPipeline = async (projectId: string) => {
     await resumePipeline(projectId)
     await fetchPipelineStatus(projectId)
-    startPolling(projectId)
+    startSSE(projectId)
     return pipelineStatus.value
   }
 
-  const startPolling = (projectId: string) => {
-    stopPolling()
-    pipelinePolling.value = setInterval(() => {
-      fetchPipelineStatus(projectId)
-    }, 3000)
+  /** SSE 实时推送（自动重连，最多 3 次） */
+  const startSSE = (projectId: string) => {
+    stopSSE()
+    pipelineSseRetries.value = 0
+
+    const connect = () => {
+      pipelineSSE.value = createPipelineSSE(
+        projectId,
+        (event) => {
+          pipelineSseRetries.value = 0 // 收到事件时重置重连计数
+          applySSEEvent(event)
+        },
+        () => {
+          // 连接错误：非终态时尝试重连
+          if (pipelineStatus.value?.status === 'running' && pipelineSseRetries.value < PIPELINE_SSE_MAX_RETRIES) {
+            pipelineSseRetries.value++
+            setTimeout(connect, 2000 * pipelineSseRetries.value)
+          }
+        },
+      )
+    }
+    connect()
   }
 
-  const stopPolling = () => {
-    if (pipelinePolling.value !== null) {
-      clearInterval(pipelinePolling.value)
-      pipelinePolling.value = null
+  const stopSSE = () => {
+    if (pipelineSSE.value) {
+      pipelineSSE.value.close()
+      pipelineSSE.value = null
     }
   }
 
@@ -330,9 +379,9 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     agentConfig, availableModels, loadingAgentConfig,
     fetchAgentConfig, saveAgentConfigAction, fetchAvailableModels,
     // Pipeline
-    pipelineStatus, pipelinePolling,
+    pipelineStatus, pipelineSSE,
     fetchPipelineStatus, launchPipeline, pauseCurrentPipeline, resumeCurrentPipeline,
-    startPolling, stopPolling,
+    startSSE, stopSSE,
     // 计算
     totalWordCount,
   }

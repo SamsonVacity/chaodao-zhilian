@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bull';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Project } from '../projects/entities/project.entity';
 import { Chapter } from '../chapters/entities/chapter.entity';
 import { Outline } from '../outlines/entities/outline.entity';
@@ -19,6 +21,14 @@ import { DraftProcessor, ReviseProcessor, PolishProcessor } from './processors';
       { name: 'polish', defaultJobOptions: { attempts: 2, backoff: { type: 'exponential', delay: 5000 } } },
     ),
     AiModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get('JWT_SECRET', 'superlink2026jwt'),
+        signOptions: { expiresIn: config.get('JWT_EXPIRES_IN', '24h') },
+      }),
+    }),
   ],
   controllers: [PipelineController],
   providers: [PipelineService, DraftProcessor, ReviseProcessor, PolishProcessor],

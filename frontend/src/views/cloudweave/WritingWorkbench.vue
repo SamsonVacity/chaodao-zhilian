@@ -231,7 +231,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  cwStore.stopPolling()
+  cwStore.stopSSE()
 })
 </script>
 
