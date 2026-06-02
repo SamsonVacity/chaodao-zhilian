@@ -42,12 +42,12 @@ const routes: RouteRecordRaw[] = [
     name: 'Login',
     component: () => import('@/views/LoginView.vue')
   },
-  // 注册页
-  {
-    path: '/register',
-    name: 'Register',
-    component: () => import('@/views/RegisterView.vue')
-  },
+  // 注册页（已隐藏，恢复时取消注释即可）
+  // {
+  //   path: '/register',
+  //   name: 'Register',
+  //   component: () => import('@/views/RegisterView.vue')
+  // },
   // 个人中心 — 需要登录
   {
     path: '/profile',
@@ -75,7 +75,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresAdmin: true },
     children: [
-      { path: '', redirect: '/admin/users' },
+      { path: '', redirect: '/admin/dashboard' },
+      { path: 'dashboard', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboard.vue') },
       { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
       { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
       { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
