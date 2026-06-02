@@ -276,3 +276,42 @@ export const saveAgentConfig = (projectId: string, config: AgentModelConfig) =>
 
 export const getAvailableModels = () =>
   cloudweaveRequest.get<any>('/ai/available-models')
+
+// === SSE 流水线进度推送 ===
+export interface PipelineProgressEvent {
+  projectId: string
+  stage: string
+  stageName: string
+  event: 'stage-start' | 'stage-progress' | 'stage-complete' | 'completed' | 'failed'
+  progress: Record<string, number>
+  totalChapters?: number
+  completedChapters?: number
+  message?: string
+  error?: string
+}
+
+/** 创建 SSE 连接（浏览器 EventSource 不支持 header，token 通过 query 传递） */
+export function createPipelineSSE(
+  projectId: string,
+  onEvent: (event: PipelineProgressEvent) => void,
+  onError?: (err: Event) => void,
+): EventSource {
+  const token = localStorage.getItem('token') || ''
+  const url = `/cloudweave-api/api/v1/projects/${projectId}/pipeline/stream?token=${encodeURIComponent(token)}`
+  const es = new EventSource(url)
+
+  es.onmessage = (msg) => {
+    try {
+      const data = JSON.parse(msg.data)
+      // 忽略连接确认消息
+      if (data.type === 'connected') return
+      onEvent(data as PipelineProgressEvent)
+    } catch { /* 忽略非 JSON */ }
+  }
+
+  es.onerror = (err) => {
+    onError?.(err)
+  }
+
+  return es
+}

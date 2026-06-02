@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue, Job } from 'bull';
+import { EventEmitter } from 'events';
 import { Project } from '../projects/entities/project.entity';
 import { Chapter } from '../chapters/entities/chapter.entity';
 import { Outline } from '../outlines/entities/outline.entity';
@@ -12,6 +13,18 @@ import { PromptsService } from '../ai/prompts/prompts.service';
 import { DraftJobData } from './processors/draft.processor';
 import { ReviseJobData } from './processors/revise.processor';
 import { PolishJobData } from './processors/polish.processor';
+
+export interface PipelineProgressEvent {
+  projectId: string;
+  stage: string;
+  stageName: string;
+  event: 'stage-start' | 'stage-progress' | 'stage-complete' | 'completed' | 'failed';
+  progress: Record<string, number>;
+  totalChapters?: number;
+  completedChapters?: number;
+  message?: string;
+  error?: string;
+}
 
 type PipelineStage = 'stage-1' | 'stage-2' | 'stage-3' | 'stage-4' | 'stage-5' | 'stage-6' | 'stage-7';
 type PipelineStatus = 'idle' | 'running' | 'paused' | 'completed' | 'failed';
@@ -31,6 +44,7 @@ const STAGE_NAMES: Record<PipelineStage, string> = {
 export class PipelineService {
   private readonly logger = new Logger(PipelineService.name);
   private readonly runningProjects = new Set<string>();
+  private readonly events = new EventEmitter();
 
   constructor(
     @InjectRepository(Project)
@@ -56,6 +70,17 @@ export class PipelineService {
     if (!project) throw new NotFoundException('项目不存在');
     if (project.userId !== userId) throw new ForbiddenException('无权访问该项目');
     return project;
+  }
+
+  /** 订阅某项目的流水线事件（返回取消订阅函数） */
+  subscribe(projectId: string, listener: (event: PipelineProgressEvent) => void): () => void {
+    this.events.on(projectId, listener);
+    return () => this.events.off(projectId, listener);
+  }
+
+  /** 发射流水线进度事件 */
+  private emitProgress(event: PipelineProgressEvent) {
+    this.events.emit(event.projectId, event);
   }
 
   /** 启动流水线 */
@@ -207,6 +232,16 @@ export class PipelineService {
       await this.projectRepo.update(project.id, { pipelineStage: stage });
       this.logger.log(`开始执行阶段: ${stage} (${STAGE_NAMES[stage]})`);
 
+      // 发射阶段开始事件
+      this.emitProgress({
+        projectId: project.id,
+        stage,
+        stageName: STAGE_NAMES[stage],
+        event: 'stage-start',
+        progress: freshProject?.pipelineProgress || {},
+        message: `开始${STAGE_NAMES[stage]}`,
+      });
+
       try {
         switch (stage) {
           case 'stage-1':
@@ -233,12 +268,32 @@ export class PipelineService {
         }
 
         // 更新进度
-        await this.projectRepo.update(project.id, {
-          pipelineProgress: { ...(freshProject?.pipelineProgress || {}), [stage]: 100 },
+        const updatedProgress = { ...(freshProject?.pipelineProgress || {}), [stage]: 100 };
+        await this.projectRepo.update(project.id, { pipelineProgress: updatedProgress });
+
+        // 发射阶段完成事件
+        this.emitProgress({
+          projectId: project.id,
+          stage,
+          stageName: STAGE_NAMES[stage],
+          event: 'stage-complete',
+          progress: updatedProgress,
+          message: `${STAGE_NAMES[stage]}完成`,
         });
       } catch (err: any) {
         this.logger.error(`阶段 ${stage} 执行失败: ${err.message}`);
         await this.projectRepo.update(project.id, { pipelineStatus: 'failed' });
+
+        // 发射失败事件
+        this.emitProgress({
+          projectId: project.id,
+          stage,
+          stageName: STAGE_NAMES[stage],
+          event: 'failed',
+          progress: freshProject?.pipelineProgress || {},
+          error: err.message,
+        });
+
         throw err;
       }
     }
@@ -248,6 +303,16 @@ export class PipelineService {
       pipelineStatus: 'completed',
       status: 'completed',
     });
+
+    this.emitProgress({
+      projectId: project.id,
+      stage: 'stage-7',
+      stageName: STAGE_NAMES['stage-7'],
+      event: 'completed',
+      progress: { 'stage-1': 100, 'stage-2': 100, 'stage-3': 100, 'stage-4': 100, 'stage-5': 100, 'stage-6': 100, 'stage-7': 100 },
+      message: '流水线全部完成',
+    });
+
     this.logger.log(`流水线完成: project=${project.id}`);
   }
 
