@@ -102,7 +102,7 @@ const handleSelectNode = (node: OutlineNode) => {
 // 新增根节点
 const handleAddNode = async () => {
   try {
-    await cwStore.addOutlineNode(projectId.value, { title: '新章节' })
+    await cwStore.addOutlineNode(projectId.value, { title: '新章节', depth: 0 })
     ElMessage.success('已添加')
   } catch { ElMessage.error('添加失败') }
 }
@@ -110,7 +110,7 @@ const handleAddNode = async () => {
 // 新增子节点
 const handleAddChild = async (parent: OutlineNode) => {
   try {
-    await cwStore.addOutlineNode(projectId.value, { title: '新小节', parentId: parent.id })
+    await cwStore.addOutlineNode(projectId.value, { title: '新小节', parentId: parent.id, depth: (parent.depth ?? 0) + 1 })
     ElMessage.success('已添加')
   } catch { ElMessage.error('添加失败') }
 }

@@ -17,11 +17,12 @@ export class CreateOutlineDto {
   @IsUUID()
   parentId?: string;
 
-  @ApiProperty({ description: '层级深度（0=卷, 1=章, 2=节）', example: 0 })
+  @ApiPropertyOptional({ description: '层级深度（0=卷, 1=章, 2=节）', example: 0 })
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(5)
-  depth: number;
+  depth: number = 0;
 
   @ApiPropertyOptional({ description: '排序权重（值越小越靠前）', example: 1 })
   @IsOptional()
