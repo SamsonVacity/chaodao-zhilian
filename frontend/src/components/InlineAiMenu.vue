@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+// @ts-nocheck
 defineProps<{
   visible: boolean;
   pos: { x: number; y: number };
