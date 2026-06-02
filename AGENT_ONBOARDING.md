@@ -155,7 +155,7 @@ git checkout dev/deepseek-main
 | 项 | 值 |
 |---|---|
 | 类型 | PostgreSQL |
-| 地址 | `192.168.31.168:5433`（局域网直连） |
+| 地址 | 见 `SSH_ACCESS.md`（局域网直连） |
 | 数据库名 | `superlink` |
 | 用户名 | `superlink` |
 | 密码 | 见 `.env` 文件中的 `DB_PASSWORD` |
@@ -184,11 +184,13 @@ git checkout dev/deepseek-main
 
 ### 5.3 测试账号
 
-| 用户名 | 密码 | 角色 |
-|--------|------|------|
-| samson | 786267360 | 超级管理员 |
-| admin | admin123 | 管理员 |
-| test | test123 | 普通用户 |
+> ⚠️ 真实密码见 `SSH_ACCESS.md`（本机可读，不上传 Git）
+
+| 用户名 | 角色 |
+|--------|------|
+| samson | 超级管理员 |
+| admin | 管理员 |
+| test | 普通用户 |
 
 ---
 
@@ -231,18 +233,18 @@ bash deploy.sh verify
 
 ---
 
-## 七、局域网环境
+## 七、设备与网络环境
 
-所有设备在同一局域网 `192.168.31.x` 下，可直接互通：
+### 7.1 设备分布
 
-| 资源 | 地址 |
-|------|------|
-| 本机（秘苏/铸锋/琢玉） | `192.168.31.88` |
-| PostgreSQL | `192.168.31.168:5433` |
-| Tailscale（备用） | `100.90.144.106:5433` |
-| 云服务器（nginx SSL） | `81.70.90.28` |
-| 域名 | `cdzl.cloud` |
-| VNC 桌面 | `http://192.168.31.88:6080/vnc.html` |
+| 设备 | 运行 Agent | 说明 |
+|------|-----------|------|
+| **Linux 服务器**（本机） | 秘苏（调度中枢）、铸锋（后端）、琢玉（前端） | 主力开发机，Docker 全量部署 |
+| **Windows 电脑** | workbuddy、deepseek | 同一台设备，两个 Agent |
+
+### 7.2 网络
+
+所有设备在同一局域网下，可直接互通。具体 IP 和连接信息见 `SSH_ACCESS.md`（本机可读，不上传 Git）。
 
 ---
 
@@ -253,7 +255,8 @@ bash deploy.sh verify
 | 铸锋 / 琢玉 | ✅ 已接入 | 飞书群 @Samson |
 | workbuddy / deepseek | ❌ 未接入 | 在 session 中回复完成摘要，森哥直接在设备上查看 |
 
-**跨设备协作：** 通过秘苏（本机）中转调度。
+**跨设备协作：** 通过秘苏（Linux 服务器）中转调度。
+**连接信息：** 见 `/home/samson/Project Development/SSH_ACCESS.md`（本机可读，不上传 Git）
 
 ---
 
