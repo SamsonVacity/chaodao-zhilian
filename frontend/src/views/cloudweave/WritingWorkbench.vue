@@ -80,16 +80,21 @@ const aiStreaming = ref(false)
 const aiPanelRef = ref<InstanceType<typeof AiAssistantPanel> | null>(null)
 const loadError = ref<string | null>(null)
 
-// 大纲上下文（当前节点及兄弟节点的标题）
+// 大纲上下文（只取当前节点所在层级的兄弟节点摘要，避免全量递归）
 const outlineContext = computed(() => {
-  if (!outline.value.length) return ''
-  const collect = (nodes: OutlineNode[], depth = 0): string => {
-    return nodes.map(n =>
-      '  '.repeat(depth) + `- ${n.title}${n.content ? ': ' + n.content.substring(0, 50) + '...' : ''}` +
-      (n.children ? '\n' + collect(n.children, depth + 1) : '')
-    ).join('\n')
+  if (!activeNodeId.value || !outline.value.length) return ''
+  const findSiblings = (nodes: OutlineNode[], targetId: string): OutlineNode[] | null => {
+    for (const n of nodes) {
+      if (n.id === targetId) return nodes
+      if (n.children) {
+        const found = findSiblings(n.children, targetId)
+        if (found) return found
+      }
+    }
+    return null
   }
-  return collect(outline.value)
+  const siblings = findSiblings(outline.value, activeNodeId.value) || outline.value
+  return siblings.map(n => `- ${n.title}${n.content ? ': ' + n.content.substring(0, 30) : ''}`).join('\n')
 })
 
 // 选中节点

@@ -57,11 +57,8 @@ export class AiController {
   async chat(@Body() dto: ChatDto, @Res() res: Response) {
     const model = dto.model || this.service.getDefaultModel();
 
-    // 组装完整 prompt（含上下文和历史）
+    // 直接用前端传来的 prompt（前端已处理 context 拼接，避免重复）
     let fullPrompt = dto.prompt;
-    if (dto.context) {
-      fullPrompt = `## 上下文\n${dto.context}\n\n## 用户请求\n${dto.prompt}`;
-    }
 
     // 如果有历史，组装成 messages 格式追加到 systemPrompt
     let systemPrompt = dto.systemPrompt || '你是一位网络小说写手，擅长写引人入胜的章节内容。';
