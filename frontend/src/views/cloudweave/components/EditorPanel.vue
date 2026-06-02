@@ -98,9 +98,8 @@
   </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import InlineAiMenu from '@/components/InlineAiMenu.vue';
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   EditPen, Upload, Loading, CircleCheck, CircleClose,
   RefreshLeft, RefreshRight,
