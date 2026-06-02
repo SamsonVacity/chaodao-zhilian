@@ -13,7 +13,6 @@ export class OutlinesService {
 
   constructor(
     private readonly projectAccess: ProjectAccessService,
-    private readonly projectAccess: ProjectAccessService,
     @InjectRepository(Outline)
     private readonly outlineRepo: Repository<Outline>,
     @InjectRepository(Character)
