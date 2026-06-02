@@ -129,6 +129,20 @@ interface StarTrail {
 
 let starTrails: StarTrail[] = []
 
+// offscreenCanvas 池，避免每帧在主 canvas 上执行 ctx.filter = 'blur()'
+let _blurOffscreens: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }[] | null = null
+function getBlurOffscreen(width: number, height: number) {
+  if (!_blurOffscreens || _blurOffscreens[0].canvas.width !== width || _blurOffscreens[0].canvas.height !== height) {
+    _blurOffscreens = Array.from({ length: 3 }, () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      return { canvas, ctx: canvas.getContext('2d')! }
+    })
+  }
+  return _blurOffscreens
+}
+
 function updateStarTrail(starObj: ProductStar, starIndex: number) {
   if (!starTrails[starIndex]) starTrails[starIndex] = { points: [] }
   const trail = starTrails[starIndex]
@@ -137,6 +151,16 @@ function updateStarTrail(starObj: ProductStar, starIndex: number) {
 }
 
 function drawStarTrails(c: CanvasRenderingContext2D) {
+  const layers = [
+    { widthMul: 12, alphaMul: 0.04, blur: 20 },
+    { widthMul: 6, alphaMul: 0.08, blur: 10 },
+    { widthMul: 3, alphaMul: 0.15, blur: 4 },
+    { widthMul: 1.5, alphaMul: 0.3, blur: 0 },
+  ]
+
+  // 获取 offscreenCanvas（尺寸与主 canvas 一致）
+  const offscreens = getBlurOffscreen(c.canvas.width, c.canvas.height)
+
   for (let si = 0; si < starTrails.length; si++) {
     const trail = starTrails[si]
     if (!trail || trail.points.length < 3) continue
@@ -144,39 +168,51 @@ function drawStarTrails(c: CanvasRenderingContext2D) {
     const pts = trail.points
     const len = pts.length
 
-    const layers = [
-      { widthMul: 12, alphaMul: 0.04, blur: 20 },
-      { widthMul: 6, alphaMul: 0.08, blur: 10 },
-      { widthMul: 3, alphaMul: 0.15, blur: 4 },
-      { widthMul: 1.5, alphaMul: 0.3, blur: 0 },
-    ]
-
     c.save()
-    for (const layer of layers) {
-      c.beginPath()
-      c.moveTo(pts[0].x, pts[0].y)
-      for (let i = 1; i < len - 1; i++) {
-        const xc = (pts[i].x + pts[i + 1].x) / 2
-        const yc = (pts[i].y + pts[i + 1].y) / 2
-        c.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc)
-      }
-      c.lineTo(pts[len - 1].x, pts[len - 1].y)
+    for (let li = 0; li < layers.length; li++) {
+      const layer = layers[li]
 
+      // 构建路径
+      const buildPath = (ctx: CanvasRenderingContext2D) => {
+        ctx.beginPath()
+        ctx.moveTo(pts[0].x, pts[0].y)
+        for (let i = 1; i < len - 1; i++) {
+          const xc = (pts[i].x + pts[i + 1].x) / 2
+          const yc = (pts[i].y + pts[i + 1].y) / 2
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc)
+        }
+        ctx.lineTo(pts[len - 1].x, pts[len - 1].y)
+      }
+
+      // 渐变
       const grad = c.createLinearGradient(pts[0].x, pts[0].y, pts[len - 1].x, pts[len - 1].y)
       grad.addColorStop(0, 'transparent')
       grad.addColorStop(0.3, product.color2 + Math.round(layer.alphaMul * 80).toString(16).padStart(2, '0'))
       grad.addColorStop(0.7, product.color + Math.round(layer.alphaMul * 160).toString(16).padStart(2, '0'))
       grad.addColorStop(1, product.color + Math.round(layer.alphaMul * 255).toString(16).padStart(2, '0'))
 
-      c.strokeStyle = grad
-      c.lineWidth = layer.widthMul
-      c.lineCap = 'round'
-      c.lineJoin = 'round'
       if (layer.blur > 0) {
-        c.filter = `blur(${layer.blur}px)`
+        // 模糊图层：绘制到 offscreenCanvas，再 drawImage 回主 canvas
+        const off = offscreens[li] // li 0/1/2 对应 blur 20/10/4
+        off.ctx.clearRect(0, 0, c.canvas.width, c.canvas.height)
+        off.ctx.filter = `blur(${layer.blur}px)`
+        off.ctx.strokeStyle = grad
+        off.ctx.lineWidth = layer.widthMul
+        off.ctx.lineCap = 'round'
+        off.ctx.lineJoin = 'round'
+        buildPath(off.ctx)
+        off.ctx.stroke()
+        off.ctx.filter = 'none'
+        c.drawImage(off.canvas, 0, 0)
+      } else {
+        // 无模糊图层：直接绘制
+        c.strokeStyle = grad
+        c.lineWidth = layer.widthMul
+        c.lineCap = 'round'
+        c.lineJoin = 'round'
+        buildPath(c)
+        c.stroke()
       }
-      c.stroke()
-      c.filter = 'none'
     }
     c.restore()
 
