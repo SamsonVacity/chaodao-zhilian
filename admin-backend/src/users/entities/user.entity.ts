@@ -4,7 +4,7 @@
  * 对应表：users
  * 说明：管理后台的用户信息，支持多角色
  */
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
 
 /** 用户角色枚举 */
 export enum UserRole {
@@ -57,4 +57,8 @@ export class User {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /** 软删除时间（非空表示已删除） */
+  @DeleteDateColumn()
+  deletedAt: Date;
 }

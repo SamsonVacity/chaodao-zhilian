@@ -204,6 +204,7 @@
 import { reactive, ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Search, User as UserIcon, Edit, Delete } from '@element-plus/icons-vue'
+import { useDebounceFn } from '@vueuse/core'
 import {
   getAdminUsers, updateAdminUser, updateAdminUserStatus, deleteAdminUser,
   type AdminUser
@@ -279,10 +280,10 @@ const fetchUsers = async () => {
   }
 }
 
-const handleSearch = () => {
+const handleSearch = useDebounceFn(() => {
   filters.page = 1
   fetchUsers()
-}
+}, 300)
 
 const handleToggleStatus = async (user: AdminUser, val: boolean) => {
   try {

@@ -7,6 +7,7 @@
  */
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
@@ -16,40 +17,95 @@ const adminRequest = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-// 请求拦截器 - 复用 auth token
+// 401 自动刷新状态
+let isRefreshing = false
+let refreshQueue: Array<() => void> = []
+
+const processQueue = () => {
+  refreshQueue.forEach(cb => cb())
+  refreshQueue = []
+}
+
+// 请求拦截器 - 通过 authStore 读取 token（logout 后不会残留旧 token）
 adminRequest.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  try {
+    const authStore = useAuthStore()
+    const token = authStore.token
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
+  } catch {
+    const token = localStorage.getItem('token')
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
   }
   return config
 })
 
-// 防止 401 重复重定向
-let isRedirectingToLogin = false
-
-// 响应拦截器
+// 响应拦截器 - 401 自动 refreshToken 刷新
 adminRequest.interceptors.response.use(
   (response) => response.data,
-  (error) => {
-    const message = error.response?.data?.message || error.message || '请求失败'
-    const isLoginRequest = error.config?.url?.includes('/admin/auth/login')
-    
-    // 登录请求返回 401 是正常的（用户名或密码错误），不应触发重定向
-    if (error.response?.status === 401 && !isLoginRequest) {
-      if (!isRedirectingToLogin) {
-        isRedirectingToLogin = true
-        localStorage.removeItem('token')
-        localStorage.removeItem('refreshToken')
-        localStorage.removeItem('user')
+  async (error) => {
+    const originalRequest = error.config
+    const isLoginRequest = originalRequest?.url?.includes('/admin/auth/login')
+
+    // 401 且非登录请求 → 尝试刷新 token
+    if (error.response?.status === 401 && !isLoginRequest && !originalRequest?._retry) {
+      // 已经在刷新中，排队等待
+      if (isRefreshing) {
+        return new Promise(resolve => {
+          refreshQueue.push(() => {
+            resolve(adminRequest(originalRequest))
+          })
+        })
+      }
+
+      originalRequest._retry = true
+      isRefreshing = true
+
+      try {
+        const refreshToken = localStorage.getItem('refreshToken')
+        if (!refreshToken) throw new Error('no refresh token')
+
+        const res = await axios.post('/admin-api/api/v1/admin/auth/refresh', { refreshToken })
+        const { accessToken, refreshToken: newRefreshToken } = res.data
+
+        localStorage.setItem('token', accessToken)
+        if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken)
+
+        try {
+          const authStore = useAuthStore()
+          authStore.token = accessToken
+        } catch { /* Pinia 未初始化 */ }
+
+        processQueue()
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`
+        return adminRequest(originalRequest)
+      } catch (refreshError) {
+        processQueue()
+        // 刷新失败，清除登录态
+        try {
+          const authStore = useAuthStore()
+          authStore.logout()
+        } catch {
+          localStorage.removeItem('token')
+          localStorage.removeItem('refreshToken')
+          localStorage.removeItem('user')
+        }
         ElMessage.error('登录已过期，请重新登录')
         setTimeout(() => {
           window.location.href = '/login'
         }, 500)
+        return Promise.reject(refreshError)
+      } finally {
+        isRefreshing = false
       }
-    } else {
-      ElMessage.error(message)
     }
+
+    // 非 401 或登录请求的 401
+    const message = error.response?.data?.message || error.message || '请求失败'
+    ElMessage.error(message)
     return Promise.reject(error)
   }
 )
