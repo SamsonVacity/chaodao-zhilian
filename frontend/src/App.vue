@@ -4,17 +4,22 @@
 -->
 <template>
   <router-view />
+  <MobileTabBar />
 </template>
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
+import { useThemeStore } from './stores/theme'
+import MobileTabBar from './components/MobileTabBar.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 
 onMounted(() => {
+  themeStore.init()
   appStore.init()
   authStore.init()
 })
