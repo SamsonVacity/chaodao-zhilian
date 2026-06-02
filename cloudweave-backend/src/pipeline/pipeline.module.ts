@@ -9,6 +9,15 @@ import { Outline } from '../outlines/entities/outline.entity';
 import { Character } from '../characters/entities/character.entity';
 import { AiModule } from '../ai/ai.module';
 import { PipelineService } from './pipeline.service';
+import {
+  ConceptStage,
+  CharacterStage,
+  OutlineStage,
+  DraftStage,
+  ReviseStage,
+  PolishStage,
+  CompileStage,
+} from './stages';
 import { PipelineController } from './pipeline.controller';
 import { DraftProcessor, ReviseProcessor, PolishProcessor } from './processors';
 
@@ -31,7 +40,14 @@ import { DraftProcessor, ReviseProcessor, PolishProcessor } from './processors';
     }),
   ],
   controllers: [PipelineController],
-  providers: [PipelineService, DraftProcessor, ReviseProcessor, PolishProcessor],
+  providers: [
+    ConceptStage,
+    CharacterStage,
+    OutlineStage,
+    DraftStage,
+    ReviseStage,
+    PolishStage,
+    CompileStage,PipelineService, DraftProcessor, ReviseProcessor, PolishProcessor],
   exports: [PipelineService],
 })
 export class PipelineModule {}

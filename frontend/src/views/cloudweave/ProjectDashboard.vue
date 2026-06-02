@@ -3,6 +3,22 @@
   项目卡片网格 + 创建项目 + 搜索筛选 + 统计概览
 -->
 <template>
+  <!-- 加载中 -->
+  <div v-if="loadingProjects" class="loading-skeleton">
+    <div class="skeleton-card" v-for="n in 3" :key="n">
+      <div class="skeleton-line w-60"></div>
+      <div class="skeleton-line w-40"></div>
+    </div>
+  </div>
+  <!-- 加载失败 -->
+  <div v-else-if="projectsError" class="error-state">
+    <p>{{ projectsError }}</p>
+    <el-button @click="fetchProjects">重试</el-button>
+  </div>
+  <!-- 空数据 -->
+  <div v-else-if="projects.length === 0" class="empty-state">
+    <p>还没有项目，点击创建你的第一个项目</p>
+  </div>
   <div class="project-dashboard">
     <!-- 统计概览 -->
     <div class="stats-bar">
