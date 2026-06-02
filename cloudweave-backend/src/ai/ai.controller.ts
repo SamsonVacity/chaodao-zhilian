@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { Response } from 'express';
 import { AiService } from './ai.service';
 import { PromptsService } from './prompts/prompts.service';
+import { ModelKeysClientService } from '../model-keys-client/model-keys-client.service';
 import { GenerateDto } from './dto/generate.dto';
 import { ChatDto } from './dto/chat.dto';
 
@@ -13,13 +14,21 @@ export class AiController {
   constructor(
     private readonly service: AiService,
     private readonly prompts: PromptsService,
+    private readonly modelKeysClient: ModelKeysClientService,
   ) {}
 
   @Get('models')
-  @ApiOperation({ summary: '获取可用模型列表' })
+  @ApiOperation({ summary: '获取已注册的模型列表（本地适配器）' })
   @ApiResponse({ status: 200, description: '模型列表' })
   getModels() {
     return this.service.getModels();
+  }
+
+  @Get('available-models')
+  @ApiOperation({ summary: '获取可用模型列表（聚合主后端 API Key 配置，供前端下拉框使用）' })
+  @ApiResponse({ status: 200, description: '可用模型列表 [{ providerName, modelName, baseUrl, isActive }]' })
+  async getAvailableModels() {
+    return this.modelKeysClient.getAvailableModels();
   }
 
   @Get('prompts')

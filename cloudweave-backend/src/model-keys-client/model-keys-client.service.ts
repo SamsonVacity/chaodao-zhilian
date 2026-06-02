@@ -103,6 +103,37 @@ export class ModelKeysClientService implements OnModuleInit {
     }
   }
 
+  /**
+   * 获取所有可用模型（聚合主后端 /model-api-keys/available）
+   * 返回格式：[{ providerName, modelName, baseUrl, isActive }]
+   */
+  async getAvailableModels(): Promise<Array<{ providerName: string; modelName: string; baseUrl: string; isActive: boolean }>> {
+    try {
+      const url = `${this.mainBackendUrl}/api/v1/model-api-keys/available`;
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (!resp.ok) {
+        this.logger.warn(`主后端返回 ${resp.status}，无法获取可用模型列表`);
+        return [];
+      }
+
+      const keys: any[] = await resp.json();
+      return keys.map(k => ({
+        providerName: k.providerName,
+        modelName: k.modelName,
+        baseUrl: k.baseUrl,
+        isActive: k.isActive ?? true,
+      }));
+    } catch (err: any) {
+      this.logger.warn(`无法连接主后端获取模型列表: ${err.message}`);
+      return [];
+    }
+  }
+
   /** 清除缓存（管理员操作后调用） */
   clearCache(providerName?: string) {
     if (providerName) {

@@ -64,6 +64,10 @@ export class PipelineService {
     const startStage = params.startFrom as PipelineStage || 'stage-1';
     const startIndex = STAGES.indexOf(startStage);
 
+    // 确定 agentModels：用户传参 > 项目存储配置 > 统一 model fallback
+    const resolvedAgentModels = params.agentModels
+      || (project.agentModelConfig ? { ...project.agentModelConfig } : undefined);
+
     // 更新项目状态
     project.pipelineStatus = 'running';
     project.pipelineStage = startStage;
@@ -77,7 +81,7 @@ export class PipelineService {
       chapters: params.chapters || 80,
       wordsPerChapter: params.wordsPerChapter || 3000,
       model: params.model || 'deepseek-v4',
-      agentModels: params.agentModels as Record<string, string | undefined> | undefined,
+      agentModels: resolvedAgentModels as Record<string, string | undefined> | undefined,
       startIndex,
     }).catch((err) => {
       this.logger.error(`流水线失败: project=${projectId}, error=${err.message}`);
