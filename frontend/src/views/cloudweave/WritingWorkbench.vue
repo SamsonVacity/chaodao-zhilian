@@ -102,17 +102,35 @@ const handleSelectNode = (node: OutlineNode) => {
 // 新增根节点
 const handleAddNode = async () => {
   try {
-    await cwStore.addOutlineNode(projectId.value, { title: '新章节', depth: 0 })
-    ElMessage.success('已添加')
-  } catch { ElMessage.error('添加失败') }
+    const { value } = await ElMessageBox.prompt('请输入章节名称', '新增章节', {
+      inputValue: '',
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '例如：第一卷 觉醒',
+      inputValidator: (val) => val.trim() ? true : '章节名称不能为空',
+    })
+    if (value?.trim()) {
+      await cwStore.addOutlineNode(projectId.value, { title: value.trim(), depth: 0 })
+      ElMessage.success('已添加')
+    }
+  } catch { /* cancelled */ }
 }
 
 // 新增子节点
 const handleAddChild = async (parent: OutlineNode) => {
   try {
-    await cwStore.addOutlineNode(projectId.value, { title: '新小节', parentId: parent.id, depth: (parent.depth ?? 0) + 1 })
-    ElMessage.success('已添加')
-  } catch { ElMessage.error('添加失败') }
+    const { value } = await ElMessageBox.prompt('请输入子节点名称', '新增子节点', {
+      inputValue: '',
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '例如：第一章 初遇',
+      inputValidator: (val) => val.trim() ? true : '名称不能为空',
+    })
+    if (value?.trim()) {
+      await cwStore.addOutlineNode(projectId.value, { title: value.trim(), parentId: parent.id, depth: (parent.depth ?? 0) + 1 })
+      ElMessage.success('已添加')
+    }
+  } catch { /* cancelled */ }
 }
 
 // 重命名
