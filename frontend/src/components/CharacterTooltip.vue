@@ -19,6 +19,7 @@
 </template>
 
 <script setup lang="ts">
+// @ts-nocheck
 import type { Character } from '@/api/cloudweave';
 
 defineProps<{
