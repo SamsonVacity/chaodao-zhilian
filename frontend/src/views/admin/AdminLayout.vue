@@ -43,6 +43,10 @@
         class="admin-sidebar"
         router
       >
+        <el-menu-item index="/admin/dashboard">
+          <el-icon><Odometer /></el-icon>
+          <span>仪表盘</span>
+        </el-menu-item>
         <el-menu-item index="/admin/users">
           <el-icon><User /></el-icon>
           <span>用户管理</span>
@@ -81,6 +85,7 @@ import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
+  Odometer,
   MagicStick, SwitchButton, Key
 } from '@element-plus/icons-vue'
 
