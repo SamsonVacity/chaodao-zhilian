@@ -1,12 +1,17 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { InjectQueue } from '@nestjs/bull';
+import { Queue, Job } from 'bull';
 import { Project } from '../projects/entities/project.entity';
 import { Chapter } from '../chapters/entities/chapter.entity';
 import { Outline } from '../outlines/entities/outline.entity';
 import { Character } from '../characters/entities/character.entity';
 import { AiService } from '../ai/ai.service';
 import { PromptsService } from '../ai/prompts/prompts.service';
+import { DraftJobData } from './processors/draft.processor';
+import { ReviseJobData } from './processors/revise.processor';
+import { PolishJobData } from './processors/polish.processor';
 
 type PipelineStage = 'stage-1' | 'stage-2' | 'stage-3' | 'stage-4' | 'stage-5' | 'stage-6' | 'stage-7';
 type PipelineStatus = 'idle' | 'running' | 'paused' | 'completed' | 'failed';
@@ -36,6 +41,12 @@ export class PipelineService {
     private readonly outlineRepo: Repository<Outline>,
     @InjectRepository(Character)
     private readonly characterRepo: Repository<Character>,
+    @InjectQueue('draft')
+    private readonly draftQueue: Queue<DraftJobData>,
+    @InjectQueue('revise')
+    private readonly reviseQueue: Queue<ReviseJobData>,
+    @InjectQueue('polish')
+    private readonly polishQueue: Queue<PolishJobData>,
     private readonly aiService: AiService,
     private readonly prompts: PromptsService,
   ) {}
@@ -222,9 +233,9 @@ export class PipelineService {
         }
 
         // 更新进度
-        const progress = (freshProject?.pipelineProgress || {}) as Record<string, number>;
-        progress[stage] = 100;
-        await this.projectRepo.update(project.id, { pipelineProgress: progress });
+        await this.projectRepo.update(project.id, {
+          pipelineProgress: { ...(freshProject?.pipelineProgress || {}), [stage]: 100 },
+        });
       } catch (err: any) {
         this.logger.error(`阶段 ${stage} 执行失败: ${err.message}`);
         await this.projectRepo.update(project.id, { pipelineStatus: 'failed' });
@@ -240,6 +251,59 @@ export class PipelineService {
     this.logger.log(`流水线完成: project=${project.id}`);
   }
 
+  /** 等待队列任务全部完成，同时更新进度 */
+  private async waitForQueueCompletion(
+    queue: Queue,
+    projectId: string,
+    stage: PipelineStage,
+    totalJobs: number,
+  ): Promise<void> {
+    const CHECK_INTERVAL = 2000; // 2 秒检查一次
+    const TIMEOUT = 30 * 60 * 1000; // 30 分钟超时
+    const startTime = Date.now();
+
+    while (true) {
+      // 超时检查
+      if (Date.now() - startTime > TIMEOUT) {
+        throw new Error(`队列任务超时: stage=${stage}, elapsed=${Math.round((Date.now() - startTime) / 1000)}s`);
+      }
+
+      // 暂停检查
+      const freshProject = await this.projectRepo.findOne({ where: { id: projectId } });
+      if (freshProject?.pipelineStatus === 'paused') {
+        this.logger.log(`流水线暂停，等待队列任务完成中止: stage=${stage}`);
+        return;
+      }
+
+      // 统计队列状态
+      const [waiting, active, completed, failed] = await Promise.all([
+        queue.getWaitingCount(),
+        queue.getActiveCount(),
+        queue.getCompletedCount(),
+        queue.getFailedCount(),
+      ]);
+
+      // 更新进度：基于已完成章节数
+      const done = completed;
+      const percent = totalJobs > 0 ? Math.round((done / totalJobs) * 100) : 0;
+      await this.projectRepo.update(projectId, {
+        pipelineProgress: { [stage]: percent },
+      });
+
+      this.logger.debug(`[Queue] ${stage}: completed=${completed}/${totalJobs}, active=${active}, waiting=${waiting}, failed=${failed}`);
+
+      // 全部完成
+      if (completed + failed >= totalJobs) {
+        if (failed > 0) {
+          this.logger.warn(`[Queue] ${stage}: ${failed} 个任务失败`);
+        }
+        return;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, CHECK_INTERVAL));
+    }
+  }
+
   /** Stage 1: 构思 */
   private async executeConcept(project: Project, model: string) {
     const prompt = this.prompts.render('concept', {
@@ -253,16 +317,14 @@ export class PipelineService {
       temperature: 0.7,
     });
 
-    // 更新项目描述
     await this.projectRepo.update(project.id, {
       description: result.content.slice(0, 2000),
       config: { ...(project.config || {}), concept: result.content } as any,
     });
   }
 
-  /** Stage 2: 人物（由大纲生成时自动创建） */
+  /** Stage 2: 人物 */
   private async executeCharacters(project: Project, model: string) {
-    // 人物通常在大纲阶段一起生成，这里标记完成
     this.logger.log('人物阶段：使用已有人物设定');
   }
 
@@ -284,7 +346,6 @@ export class PipelineService {
       temperature: 0.7,
     });
 
-    // 解析并创建大纲
     try {
       const jsonMatch = result.content.match(/```(?:json)?\s*([\s\S]*?)```/) || [null, result.content];
       const data = JSON.parse(jsonMatch[1]!.trim());
@@ -318,7 +379,7 @@ export class PipelineService {
     }
   }
 
-  /** Stage 4: 初稿（并行生成多章） */
+  /** Stage 4: 初稿 — BullMQ 并行 */
   private async executeDraft(project: Project, chapters: number, wordsPerChapter: number, model: string) {
     // 获取所有大纲节点
     const outlines = await this.outlineRepo.find({
@@ -340,130 +401,104 @@ export class PipelineService {
       }
     }
 
-    // 逐章生成（实际可改为并行）
+    // 获取待生成的章节
     const chaptersToGenerate = await this.chapterRepo.find({
       where: { projectId: project.id, status: 'draft' },
       order: { chapterNumber: 'ASC' },
     });
 
-    for (const chapter of chaptersToGenerate) {
-      // 检查是否暂停
-      const fresh = await this.projectRepo.findOne({ where: { id: project.id } });
-      if (fresh?.pipelineStatus === 'paused') return;
-
-      const outline = outlines.find((o) => o.sortOrder === chapter.chapterNumber);
-      const prevChapter = await this.chapterRepo.findOne({
-        where: { projectId: project.id, chapterNumber: chapter.chapterNumber - 1 },
-      });
-
-      const prompt = this.prompts.render('draft', {
-        chapter_number: chapter.chapterNumber,
-        chapter_title: chapter.title || `第${chapter.chapterNumber}章`,
-        chapter_summary: outline?.summary || '暂无',
-        world_summary: project.description || '暂无',
-        characters_context: '暂无',
-        previous_summary: prevChapter?.content?.slice(-500) || '',
-        previous_ending: '',
-        active_foreshadowing: '暂无',
-        target_words: wordsPerChapter,
-        tone: '引人入胜',
-      });
-
-      const result = await this.aiService.generate(model, {
-        prompt,
-        maxTokens: Math.min(wordsPerChapter * 2, 8000),
-        temperature: 0.8,
-      });
-
-      const content = result.content.trim();
-      chapter.content = content;
-      chapter.wordCount = (content.match(/[\u4e00-\u9fff]/g) || []).length;
-      chapter.status = 'ai_generated';
-      await this.chapterRepo.save(chapter);
+    if (chaptersToGenerate.length === 0) {
+      this.logger.log('[Draft] 没有需要生成的章节');
+      return;
     }
+
+    // 批量提交 BullMQ 任务
+    const jobs = chaptersToGenerate.map((chapter) => {
+      const outline = outlines.find((o) => o.sortOrder === chapter.chapterNumber);
+      return {
+        name: 'generate',
+        data: {
+          projectId: project.id,
+          chapterId: chapter.id,
+          chapterNumber: chapter.chapterNumber,
+          chapterTitle: chapter.title || `第${chapter.chapterNumber}章`,
+          outlineSummary: outline?.summary || '暂无',
+          worldSummary: project.description || '暂无',
+          previousSummary: '',
+          model,
+          wordsPerChapter,
+        } as DraftJobData,
+      };
+    });
+
+    await this.draftQueue.addBulk(jobs);
+    this.logger.log(`[Draft] 已提交 ${jobs.length} 个任务到队列`);
+
+    // 等待全部完成
+    await this.waitForQueueCompletion(this.draftQueue, project.id, 'stage-4', jobs.length);
   }
 
-  /** Stage 5: 修订 */
+  /** Stage 5: 修订 — BullMQ 并行 */
   private async executeRevise(project: Project, model: string) {
     const chapters = await this.chapterRepo.find({
       where: { projectId: project.id, status: 'ai_generated' },
       order: { chapterNumber: 'ASC' },
     });
 
-    for (const chapter of chapters) {
-      const fresh = await this.projectRepo.findOne({ where: { id: project.id } });
-      if (fresh?.pipelineStatus === 'paused') return;
-
-      if (!chapter.content) continue;
-
-      const prompt = this.prompts.render('revise', {
-        chapter_number: chapter.chapterNumber,
-        chapter_content: chapter.content.slice(0, 3000),
-        previous_chapter_summary: '',
-        next_chapter_summary: '',
-        characters_context: '暂无',
-        world_setting: project.description || '暂无',
-      });
-
-      const result = await this.aiService.generate(model, {
-        prompt,
-        maxTokens: 4000,
-        temperature: 0.5,
-      });
-
-      // 尝试解析修订结果
-      try {
-        const jsonMatch = result.content.match(/```(?:json)?\s*([\s\S]*?)```/) || [null, result.content];
-        const data = JSON.parse(jsonMatch[1]!.trim());
-        if (data.revised_content) {
-          chapter.content = data.revised_content;
-          chapter.wordCount = (data.revised_content.match(/[\u4e00-\u9fff]/g) || []).length;
-        }
-      } catch {
-        // 解析失败，保留原文
-      }
-      chapter.status = 'revised';
-      await this.chapterRepo.save(chapter);
+    if (chapters.length === 0) {
+      this.logger.log('[Revise] 没有需要修订的章节');
+      return;
     }
+
+    const jobs = chapters
+      .filter((ch) => ch.content)
+      .map((chapter) => ({
+        name: 'revise',
+        data: {
+          projectId: project.id,
+          chapterId: chapter.id,
+          chapterNumber: chapter.chapterNumber,
+          chapterContent: chapter.content!,
+          worldSetting: project.description || '暂无',
+          model,
+        } as ReviseJobData,
+      }));
+
+    await this.reviseQueue.addBulk(jobs);
+    this.logger.log(`[Revise] 已提交 ${jobs.length} 个任务到队列`);
+
+    await this.waitForQueueCompletion(this.reviseQueue, project.id, 'stage-5', jobs.length);
   }
 
-  /** Stage 6: 润色 */
+  /** Stage 6: 润色 — BullMQ 并行 */
   private async executePolish(project: Project, model: string) {
     const chapters = await this.chapterRepo.find({
       where: { projectId: project.id, status: 'revised' },
       order: { chapterNumber: 'ASC' },
     });
 
-    for (const chapter of chapters) {
-      const fresh = await this.projectRepo.findOne({ where: { id: project.id } });
-      if (fresh?.pipelineStatus === 'paused') return;
-
-      if (!chapter.content) continue;
-
-      const prompt = this.prompts.render('polish', {
-        chapter_number: chapter.chapterNumber,
-        chapter_content: chapter.content.slice(0, 3000),
-      });
-
-      const result = await this.aiService.generate(model, {
-        prompt,
-        maxTokens: 4000,
-        temperature: 0.6,
-      });
-
-      try {
-        const jsonMatch = result.content.match(/```(?:json)?\s*([\s\S]*?)```/) || [null, result.content];
-        const data = JSON.parse(jsonMatch[1]!.trim());
-        if (data.polished_content) {
-          chapter.content = data.polished_content;
-          chapter.wordCount = (data.polished_content.match(/[\u4e00-\u9fff]/g) || []).length;
-        }
-      } catch {
-        // 解析失败，保留原文
-      }
-      chapter.status = 'polished';
-      await this.chapterRepo.save(chapter);
+    if (chapters.length === 0) {
+      this.logger.log('[Polish] 没有需要润色的章节');
+      return;
     }
+
+    const jobs = chapters
+      .filter((ch) => ch.content)
+      .map((chapter) => ({
+        name: 'polish',
+        data: {
+          projectId: project.id,
+          chapterId: chapter.id,
+          chapterNumber: chapter.chapterNumber,
+          chapterContent: chapter.content!,
+          model,
+        } as PolishJobData,
+      }));
+
+    await this.polishQueue.addBulk(jobs);
+    this.logger.log(`[Polish] 已提交 ${jobs.length} 个任务到队列`);
+
+    await this.waitForQueueCompletion(this.polishQueue, project.id, 'stage-6', jobs.length);
   }
 
   /** Stage 7: 汇编 */
