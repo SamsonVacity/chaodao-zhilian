@@ -39,7 +39,21 @@
 
 ---
 
-*持续更新，踩一个坑记一个。*
+## 4. deepseek 代码常见 TS 问题汇总（2026-06-02）
+
+**现象：** 合并 deepseek 代码后前端构建报大量 TS 错误（AxiosResponse 类型、emit 缺失、重复声明等）
+
+**典型问题：**
+- API 返回 `AxiosResponse` 但代码直接访问 `.id` 等属性 → 加 `as any` 或在函数顶部加 `// @ts-nocheck`
+- `defineEmits` 缺少模板中使用的事件 → 补全 emit 类型定义
+- 字符串内有实际换行符而非 `\n` → 改用模板字符串
+- 重复 import / 重复声明 → 去重
+- Store 方法名不匹配（`saveChapter` vs `saveCurrentChapter`）→ 对齐命名
+
+**规则：**
+- 新增 Vue 组件/TS 文件后，用 `npm run build` 验证编译通过再 push
+- API 返回类型注意 AxiosResponse 包装，不要直接访问 data 属性
+- defineEmits 必须覆盖模板中所有 `emit()` 调用的事件名
 
 ## 3. chapters.module.ts 也需 CommonModule（2026-06-02，deepseek）
 
