@@ -41,6 +41,9 @@ export class Project {
   @Column({ type: 'jsonb', default: () => "'{}'" })
   config: Record<string, any>;
 
+  @Column({ type: 'jsonb', nullable: true })
+  agentModelConfig: Record<string, string> | null;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   storagePath: string;
 

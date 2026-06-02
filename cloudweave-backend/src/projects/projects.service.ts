@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Project } from './entities/project.entity';
+import { AgentModelConfigDto, DEFAULT_AGENT_MODEL_CONFIG } from './dto/agent-config.dto';
 
 @Injectable()
 export class ProjectsService {
@@ -41,5 +42,19 @@ export class ProjectsService {
   async delete(id: string, userId: string): Promise<void> {
     await this.findOne(id, userId);
     await this.repo.delete(id);
+  }
+
+  async getAgentConfig(id: string, userId: string): Promise<Record<string, string>> {
+    const project = await this.findOne(id, userId);
+    return project.agentModelConfig || { ...DEFAULT_AGENT_MODEL_CONFIG };
+  }
+
+  async saveAgentConfig(id: string, userId: string, dto: AgentModelConfigDto): Promise<Record<string, string>> {
+    const project = await this.findOne(id, userId);
+    // 合并：保留已有配置，只覆盖传入的字段
+    const merged = { ...(project.agentModelConfig || {}), ...dto };
+    project.agentModelConfig = merged;
+    await this.repo.save(project);
+    return merged;
   }
 }

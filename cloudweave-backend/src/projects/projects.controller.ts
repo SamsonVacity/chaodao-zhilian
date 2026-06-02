@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiResponse } from '@ne
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import { AgentModelConfigDto } from './dto/agent-config.dto';
 
 @ApiTags('小说项目')
 @Controller('projects')
@@ -57,5 +58,21 @@ export class ProjectsController {
   @ApiResponse({ status: 404, description: '项目不存在' })
   async delete(@Param('id') id: string, @Req() req: any) {
     await this.service.delete(id, req.user.sub);
+  }
+
+  @Get(':id/agent-config')
+  @ApiOperation({ summary: '获取项目 Agent 模型配置' })
+  @ApiResponse({ status: 200, description: 'Agent 模型配置（未配置时返回默认值）' })
+  @ApiResponse({ status: 404, description: '项目不存在' })
+  getAgentConfig(@Param('id') id: string, @Req() req: any) {
+    return this.service.getAgentConfig(id, req.user.sub);
+  }
+
+  @Put(':id/agent-config')
+  @ApiOperation({ summary: '保存项目 Agent 模型配置' })
+  @ApiResponse({ status: 200, description: '保存成功' })
+  @ApiResponse({ status: 404, description: '项目不存在' })
+  saveAgentConfig(@Param('id') id: string, @Req() req: any, @Body() dto: AgentModelConfigDto) {
+    return this.service.saveAgentConfig(id, req.user.sub, dto);
   }
 }
