@@ -13,13 +13,11 @@ export class GenerateDto {
 
   @ApiPropertyOptional({
     description: '使用的模型',
-    example: 'deepseek-v4',
-    enum: ['mimo-v2.5-pro', 'deepseek-v4', 'gpt-4o', 'minimax'],
-    default: 'deepseek-v4',
+    example: 'deepseek-v4-flash',
+    default: 'deepseek-v4-flash',
   })
   @IsOptional()
   @IsString()
-  @IsIn(['mimo-v2.5-pro', 'deepseek-v4', 'gpt-4o', 'minimax'])
   model?: string;
 
   @ApiPropertyOptional({ description: '最大输出 token 数', example: 2000, default: 2000 })

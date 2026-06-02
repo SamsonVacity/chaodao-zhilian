@@ -54,7 +54,6 @@ export class StartPipelineDto {
   @ApiPropertyOptional({ description: '默认 AI 模型（未指定 agentModels 时统一使用）', example: 'deepseek-v4', default: 'deepseek-v4' })
   @IsOptional()
   @IsString()
-  @IsIn(['deepseek-v4', 'gpt-4o', 'minimax', 'mimo-v2.5-pro'])
   model?: string;
 
   @ApiPropertyOptional({ description: '从指定阶段开始（默认从头）', example: 'stage-1' })
