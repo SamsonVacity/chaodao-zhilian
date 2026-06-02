@@ -22,3 +22,7 @@ export function verifyPassword(input: string, stored: string): boolean {
   }
   return false;
 }
+
+export function isBcryptHash(stored: string): boolean {
+  return stored.startsWith('$2');
+}

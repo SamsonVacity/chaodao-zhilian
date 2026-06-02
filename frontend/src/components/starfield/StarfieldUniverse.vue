@@ -68,6 +68,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useDebounceFn } from '@vueuse/core'
 import { useAuthStore } from '@/stores/auth'
 
 interface Product {
@@ -848,10 +849,10 @@ const handleProductAction = () => {
   }
 }
 
-const handleResize = () => {
+const handleResize = useDebounceFn(() => {
   initCanvas()
   initEffectsCanvas()
-}
+}, 200)
 
 onMounted(() => {
   initCanvas()

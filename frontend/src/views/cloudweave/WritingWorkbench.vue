@@ -44,6 +44,7 @@
         :collapsed="aiPanelCollapsed"
         :streaming="aiStreaming"
         :context="outlineContext"
+        :project-id="projectId"
         @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
         @send="handleAiSend"
         @quick-action="handleQuickAction"
