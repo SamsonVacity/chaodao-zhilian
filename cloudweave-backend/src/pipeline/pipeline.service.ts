@@ -5,6 +5,7 @@ import { EventEmitter } from 'events';
 import { Project } from '../projects/entities/project.entity';
 import { ProjectAccessService } from '../common/project-access.service';
 import { AiService } from '../ai/ai.service';
+import { Logger } from '@nestjs/common';
 import {
   ConceptStage,
   CharacterStage,
@@ -38,6 +39,7 @@ const STAGE_NAMES: Record<PipelineStage, string> = {
 
 @Injectable()
 export class PipelineService {
+  private readonly logger = new Logger(PipelineService.name);
   private readonly logger = new Logger(PipelineService.name);
   private readonly runningProjects = new Set<string>();
   private readonly events = new EventEmitter();
@@ -92,6 +94,7 @@ export class PipelineService {
     project.pipelineStatus = 'running';
 
     this.executePipeline(project, { chapters, wordsPerChapter, model, modelFn, startIndex })
+      .catch(err => this.logger.error('流水线异常: ' + err.message))
       .finally(() => {
         this.runningProjects.delete(projectId);
       });
