@@ -40,3 +40,9 @@
 ---
 
 *持续更新，踩一个坑记一个。*
+
+## 3. chapters.module.ts 也需 CommonModule（2026-06-02，deepseek）
+
+**现象：** chapters.service.ts 注入了 ProjectAccessService，但 module 忘了 import CommonModule。
+
+**规则：** 任何注入 ProjectAccessService 的 service，其对应 module 都必须 import CommonModule。用全局 grep 检查引用，逐个确认 module。
