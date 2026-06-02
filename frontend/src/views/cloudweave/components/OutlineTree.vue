@@ -32,8 +32,14 @@
         @node-drop="handleDrop"
       >
         <template #default="{ node, data }">
-          <div class="tree-node" :class="{ active: data.id === activeId }">
+          <div class="tree-node" :class="{ active: data.id === activeId, generating: data.status === 'writing' }">
+            <span class="node-progress" :class="'status-' + (data.status || 'draft')">
+              <span v-if="data.status === 'done'" class="dot done">✓</span>
+              <span v-else-if="data.status === 'writing'" class="dot writing"></span>
+              <span v-else class="dot pending"></span>
+            </span>
             <span class="node-title">{{ node.label }}</span>
+            <span v-if="data.wordCount" class="node-words">{{ data.wordCount }}字</span>
             <div class="node-actions">
               <el-tag
                 size="small"
@@ -41,7 +47,7 @@
                 class="node-status"
               >{{ tagLabel(data.status) }}</el-tag>
               <el-dropdown trigger="click" @command="(cmd: string) => handleCmd(cmd, data)" @click.stop>
-                <el-icon class="node-more" @click.stop><MoreFilled /></el-icon>
+                <el-icon class="node-more" @click.stop @contextmenu.prevent="(e: MouseEvent) => handleContextMenu(e, data)"><MoreFilled /></el-icon>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="add-child">添加子节点</el-dropdown-item>
@@ -64,10 +70,20 @@
         </el-button>
       </div>
     </div>
+    <!-- 右键菜单 -->
+    <Teleport to="body">
+      <div v-if="contextMenu.visible" class="context-menu" :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }" @click.stop>
+        <button @click="emit('add-child', contextMenu.node!); contextMenu.visible = false">➕ 添加子节点</button>
+        <button @click="emit('regenerate-chapter', contextMenu.node!); contextMenu.visible = false">🔄 重新生成</button>
+        <button @click="emit('view-history', contextMenu.node!); contextMenu.visible = false">📜 查看历史</button>
+        <button class="danger" @click="emit('delete-node', contextMenu.node!); contextMenu.visible = false">🗑 删除</button>
+      </div>
+    </Teleport>
   </aside>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue';
 import { List, Plus, Fold, Expand, MoreFilled } from '@element-plus/icons-vue'
 import type { OutlineNode } from '@/api/cloudweave'
 
@@ -81,6 +97,13 @@ const props = withDefaults(defineProps<Props>(), {
   activeId: null,
   collapsed: false,
 })
+
+const contextMenu = ref<{ visible: boolean; x: number; y: number; node: OutlineNode | null }>({ visible: false, x: 0, y: 0, node: null });
+
+function handleContextMenu(e: MouseEvent, node: OutlineNode) {
+  contextMenu.value = { visible: true, x: e.clientX, y: e.clientY, node };
+  setTimeout(() => { contextMenu.value.visible = false; }, 3000);
+}
 
 const emit = defineEmits<{
   'select-node': [node: OutlineNode]

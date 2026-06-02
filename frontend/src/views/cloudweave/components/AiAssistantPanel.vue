@@ -111,9 +111,19 @@
       </div>
     </div>
   </aside>
-</template>
+  <div v-if="characters?.length" class="char-section">
+      <div class="section-title">📋 角色速查</div>
+      <div class="char-quick-list">
+        <div v-for="ch in characters" :key="ch.id" class="char-quick-item" @click="$emit('insert-content', ch.name)">
+          <span class="char-name">{{ ch.name }}</span>
+          <span class="char-role">{{ ch.role }}</span>
+        </div>
+      </div>
+    </div>
+  </template>
 
 <script setup lang="ts">
+import { ref, computed } from 'vue';
 import { ref, computed, nextTick, watch } from 'vue'
 import {
   MagicStick, Fold, Expand, Promotion, DocumentCopy, CopyDocument,

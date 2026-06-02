@@ -4,6 +4,7 @@
 -->
 <template>
   <div class="workbench">
+    <WritingStats :stats="writingStats" />
     <PipelineProgress
       :status="cwStore.pipelineStatus"
       @pause="cwStore.pauseCurrentPipeline(projectId)"
@@ -29,10 +30,14 @@
         @ai-outline="handleAiOutline"
         @delete-node="handleDeleteNode"
         @drop="handleDrop"
+        @regenerate-chapter="handleRegenerateChapter"
+        @view-history="handleViewHistory"
         @toggle-collapse="outlineCollapsed = !outlineCollapsed"
       />
 
       <EditorPanel
+        ref="editorRef"
+        @ai-action="handleEditorAiAction"
         :node="activeNode"
         :content="editorContent"
         @update:content="editorContent = $event"
@@ -41,6 +46,7 @@
 
       <AiAssistantPanel
         ref="aiPanelRef"
+        :characters="projectCharacters"
         :collapsed="aiPanelCollapsed"
         :streaming="aiStreaming"
         :context="outlineContext"
@@ -50,7 +56,8 @@
         @quick-action="handleQuickAction"
         @insert-content="handleInsertContent"
       />
-    </template>
+      <VersionDiff v-model:visible="historyVisible" :history="chapterHistory" @restore="handleRestoreVersion" />
+  </template>
   </div>
 </template>
 
@@ -65,9 +72,33 @@ import OutlineTree from './components/OutlineTree.vue'
 import EditorPanel from './components/EditorPanel.vue'
 import AiAssistantPanel from './components/AiAssistantPanel.vue'
 import PipelineProgress from './components/PipelineProgress.vue'
+import WritingStats from '@/components/WritingStats.vue'
+import VersionDiff from '@/components/VersionDiff.vue'
+import { useCloudWeaveStore } from '@/stores/cloudweave'
+import type { OutlineNode } from '@/api/cloudweave'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
+
+// 写作统计
+const writingStats = ref<any>(null)
+const fetchStats = async () => {
+  try {
+    const { getWritingStats } = await import('@/api/cloudweave')
+    writingStats.value = await getWritingStats(projectId.value)
+  } catch { writingStats.value = null }
+}
+
+// 版本历史
+const historyVisible = ref(false)
+const chapterHistory = ref<any>(null)
+const historyChapterId = ref<string | null>(null)
+
+// 角色列表（传给 AI 面板）
+const projectCharacters = ref<any[]>([])
+
+// 编辑器引用
+const editorRef = ref<any>(null)
 
 const projectId = computed(() => route.params.projectId as string || route.params.id as string)
 const outline = computed(() => cwStore.outline)
@@ -257,6 +288,76 @@ onMounted(async () => {
 onUnmounted(() => {
   cwStore.stopSSE()
 })
+
+// AI 浮动菜单操作
+async function handleEditorAiAction(payload: { type: string; text: string }) {
+  const { polishChapterStream } = await import('@/api/cloudweave')
+  try {
+    const result = await polishChapterStream(projectId.value, activeNode.value?.id || '', {
+      content: payload.text,
+      action: payload.type,
+    })
+    if (activeNode.value && result) {
+      editorContent.value = result
+    }
+  } catch (e: any) {
+    ElMessage.error('AI 操作失败: ' + (e?.message || '未知错误'))
+  } finally {
+    editorRef.value?.clearAiLoading?.()
+  }
+}
+
+// 单章重生成
+async function handleRegenerateChapter(node: OutlineNode) {
+  try {
+    const { regenerateChapter } = await import('@/api/cloudweave')
+    await regenerateChapter(projectId.value, node.id)
+    ElMessage.success('已开始重新生成: ' + node.title)
+    fetchOutline()
+  } catch (e: any) {
+    ElMessage.error('重生成失败: ' + (e?.message || '未知错误'))
+  }
+}
+
+// 查看版本历史
+async function handleViewHistory(node: OutlineNode) {
+  try {
+    const { getChapterHistory } = await import('@/api/cloudweave')
+    chapterHistory.value = await getChapterHistory(projectId.value, node.id)
+    historyChapterId.value = node.id
+    historyVisible.value = true
+  } catch (e: any) {
+    ElMessage.error('获取历史失败: ' + (e?.message || '未知错误'))
+  }
+}
+
+// 还原版本
+async function handleRestoreVersion(idx: number) {
+  if (!historyChapterId.value) return
+  try {
+    const { restoreChapterVersion } = await import('@/api/cloudweave')
+    await restoreChapterVersion(projectId.value, historyChapterId.value, idx)
+    ElMessage.success('已还原到历史版本')
+    historyVisible.value = false
+  } catch (e: any) {
+    ElMessage.error('还原失败: ' + (e?.message || '未知错误'))
+  }
+}
+
+// 加载角色列表
+async function loadCharacters() {
+  try {
+    const { getCharacters } = await import('@/api/cloudweave')
+    projectCharacters.value = await getCharacters(projectId.value)
+  } catch { projectCharacters.value = [] }
+}
+
+// 初始化
+onMounted(() => {
+  fetchStats()
+  loadCharacters()
+})
+
 </script>
 
 <style lang="scss" scoped>
