@@ -95,4 +95,15 @@ export class PipelineController {
       unsubscribe();
     });
   }
+
+  @Post('cancel')
+  @ApiOperation({ summary: '取消流水线' })
+  @ApiResponse({ status: 200, description: '流水线已取消' })
+  async cancel(
+    @CurrentUser('id') userId: string,
+    @Param('projectId') projectId: string,
+  ) {
+    return this.pipelineService.cancel(projectId, userId);
+  }
+
 }
