@@ -21,6 +21,7 @@ export class UsersService {
   async findAll(query: { page?: number; limit?: number; role?: string; isActive?: boolean; search?: string }) {
     const { page = 1, limit = 20, role, isActive, search } = query;
     const qb = this.repo.createQueryBuilder('user');
+    qb.where('user.deletedAt IS NULL');
 
     if (role) qb.andWhere('user.role = :role', { role });
     if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive });
@@ -81,18 +82,19 @@ export class UsersService {
     return this.repo.save(user);
   }
 
-  /** 删除用户 */
+  /** 删除用户（软删除） */
   async remove(id: string) {
     const user = await this.findOne(id);
-    await this.repo.remove(user);
+    await this.repo.softRemove(user);
     return { deleted: true };
   }
 
   /** 用户统计：返回总数、活跃数、按角色分组 */
   async getStats() {
-    const total = await this.repo.count();
-    const active = await this.repo.count({ where: { isActive: true } });
+    const total = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').getCount();
+    const active = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').andWhere('user.isActive = :active', { active: true }).getCount();
     const byRole = await this.repo.createQueryBuilder('user')
+      .where('user.deletedAt IS NULL')
       .select('user.role', 'role').addSelect('COUNT(*)', 'count')
       .groupBy('user.role').getRawMany();
     return { total, active, byRole };
