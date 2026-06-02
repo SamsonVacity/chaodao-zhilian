@@ -13,6 +13,11 @@ export class UpdateOutlineDto {
   @IsString()
   summary?: string;
 
+  @ApiPropertyOptional({ description: '章节正文内容' })
+  @IsOptional()
+  @IsString()
+  content?: string;
+
   @ApiPropertyOptional({ description: '父节点 ID' })
   @IsOptional()
   @IsUUID()
