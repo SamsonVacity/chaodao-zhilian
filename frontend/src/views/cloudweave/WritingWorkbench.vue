@@ -390,7 +390,7 @@ async function handleRestoreVersion(idx: number) {
 async function loadCharacters() {
   try {
     const { getCharacters } = await import('@/api/cloudweave')
-    projectCharacters.value = await getCharacters(projectId.value)
+    projectCharacters.value = (await getCharacters(projectId.value)) as any
   } catch { projectCharacters.value = [] }
 }
 
