@@ -108,7 +108,7 @@ const stages = computed(() => {
   }))
 })
 
-const overallStatus = computed(() => props.status?.status || 'idle')
+const overallStatus = computed(() => (props.status?.status || 'idle') as string)
 
 const visible = computed(() => overallStatus.value !== 'idle')
 
