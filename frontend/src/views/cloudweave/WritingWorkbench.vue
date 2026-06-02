@@ -93,7 +93,7 @@ const cwStore = useCloudWeaveStore()
 // 自动保存
 const { isDirty, saving, lastSaved, save } = useAutoSave(editorContent, async (content) => {
   if (!activeNode.value?.id) return;
-  await cwStore.saveChapter(projectId.value, activeNode.value.id, content);
+  await cwStore.saveCurrentChapter(projectId.value, activeNode.value.id, content);
 })
 
 // 离开确认
@@ -422,7 +422,7 @@ async function handleNewChapter(content: string) {
       sortOrder: (outline.value?.length || 0) + 1,
     });
     // Save content to new chapter
-    await cwStore.saveChapter(projectId.value, newNode.id, content);
+    await cwStore.saveCurrentChapter(projectId.value, newNode.id, content);
     ElMessage.success('已创建新章节');
     cwStore.fetchOutline(projectId.value);
   } catch (e: any) {
