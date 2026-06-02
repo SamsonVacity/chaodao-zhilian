@@ -259,7 +259,7 @@ const animate = (t: number) => {
       const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
       const drawSize = p.size * 4
       c.globalAlpha = p.alpha
-      c.drawImage(glowCanvas, px - drawSize / 2, py - drawSize / 2, drawSize, drawSize)
+      c.drawImage(glowCanvas!, px - drawSize / 2, py - drawSize / 2, drawSize, drawSize)
     })
     c.restore()
   }
