@@ -8,6 +8,7 @@ import { Chapter } from '../chapters/entities/chapter.entity';
 import { Outline } from '../outlines/entities/outline.entity';
 import { Character } from '../characters/entities/character.entity';
 import { AiModule } from '../ai/ai.module';
+import { CommonModule } from '../common/common.module';
 import { PipelineService } from './pipeline.service';
 import {
   ConceptStage,
@@ -30,6 +31,7 @@ import { DraftProcessor, ReviseProcessor, PolishProcessor } from './processors';
       { name: 'polish', defaultJobOptions: { attempts: 2, backoff: { type: 'exponential', delay: 5000 } } },
     ),
     AiModule,
+    CommonModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
