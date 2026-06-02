@@ -162,22 +162,15 @@ const contextSummary = computed(() => {
 
 function buildContextPrompt(userText: string): string {
   let ctx = '';
-  if (props.context?.title) ctx += '【当前章节】' + props.context.title + '
-';
-  if (props.context?.outline) ctx += '【大纲摘要】' + props.context.outline + '
-';
+  if (props.context?.title) ctx += `【当前章节】${props.context.title}\n`;
+  if (props.context?.outline) ctx += `【大纲摘要】${props.context.outline}\n`;
   if (props.context?.characters?.length) {
-    ctx += '【涉及角色】' + props.context.characters.join('、') + '
-';
+    ctx += `【涉及角色】${props.context.characters.join('、')}\n`;
   }
   if (props.context?.contentSnippet) {
-    ctx += '【当前内容】
-' + props.context.contentSnippet + '
-';
+    ctx += `【当前内容】\n${props.context.contentSnippet}\n`;
   }
-  if (ctx) ctx += '
----
-用户指令：' + userText;
+  if (ctx) ctx += `\n---\n用户指令：${userText}`;
   else ctx = userText;
   return ctx;
 }
