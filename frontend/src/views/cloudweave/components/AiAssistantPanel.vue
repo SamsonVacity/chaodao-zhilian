@@ -471,8 +471,15 @@ defineExpose({ addMessage })
   overflow: hidden;
 
   &.collapsed {
-    width: 0;
-    border-left: none;
+    width: 48px;
+    border-left: 1px solid rgba(255, 255, 255, 0.06);
+
+    .ai-header {
+      padding: 12px 8px;
+      justify-content: center;
+
+      .header-left { display: none; }
+    }
   }
 }
 
