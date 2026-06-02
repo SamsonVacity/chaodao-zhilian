@@ -90,6 +90,7 @@ export interface OutlineNode {
   parentId: string | null
   title: string
   content?: string
+  depth?: number
   sortOrder: number
   status: 'draft' | 'outline' | 'writing' | 'review' | 'done'
   children?: OutlineNode[]
