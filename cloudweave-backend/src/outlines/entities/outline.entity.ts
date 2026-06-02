@@ -32,7 +32,7 @@ export class Outline {
   @Column({ type: 'text', nullable: true })
   summary: string;
 
-  @Column({ type: 'longtext', nullable: true })
+  @Column({ type: 'text', nullable: true })
   content: string;
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
