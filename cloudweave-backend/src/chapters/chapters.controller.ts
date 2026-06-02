@@ -8,6 +8,7 @@ import { CreateChapterDto } from './dto/create-chapter.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { GenerateChapterDto } from './dto/generate-chapter.dto';
 import { PolishChapterDto } from './dto/polish-chapter.dto';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('章节管理')
 @Controller('projects/:projectId/chapters')
