@@ -24,13 +24,15 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   // === 项目列表 ===
   const projects = ref<Project[]>([])
   const loadingProjects = ref(false)
+  const projectsError = ref<string | null>(null)
 
   const fetchProjects = async () => {
     loadingProjects.value = true
     try {
+      projectsError.value = null
       const res: any = await getProjects()
       projects.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
-    } catch { projects.value = [] }
+    } catch (e: any) { projects.value = []; projectsError.value = e?.message || '加载失败' }
     loadingProjects.value = false
   }
 
@@ -360,7 +362,7 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
 
   return {
     // 项目
-    projects, loadingProjects, currentProject, loadingProject,
+    projects, loadingProjects, projectsError, currentProject, loadingProject,
     fetchProjects, fetchProject, addProject, removeProject,
     // 大纲
     outline, loadingOutline, activeNodeId,

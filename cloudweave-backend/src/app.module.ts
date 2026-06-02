@@ -19,6 +19,7 @@ import { RelationsModule } from './relations/relations.module';
 import { AgentsModule } from './agents/agents.module';
 import { HealthModule } from './health/health.module';
 import { ModelKeysClientModule } from './model-keys-client/model-keys-client.module';
+import { CommonModule } from './common/common.module';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { ModelKeysClientModule } from './model-keys-client/model-keys-client.mod
     AgentsModule,
     HealthModule,
     ModelKeysClientModule,
+    CommonModule,
   ],
   providers: [
     // JWT 策略

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { ProjectAccessService } from '../common/project-access.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AgentTask } from '../projects/entities/agent-task.entity';
@@ -7,21 +8,17 @@ import { Project } from '../projects/entities/project.entity';
 @Injectable()
 export class AgentsService {
   constructor(
+    private readonly projectAccess: ProjectAccessService,
     @InjectRepository(AgentTask)
     private readonly taskRepo: Repository<AgentTask>,
     @InjectRepository(Project)
     private readonly projectRepo: Repository<Project>,
   ) {}
 
-  private async validateProject(projectId: string, userId: string): Promise<Project> {
-    const project = await this.projectRepo.findOne({ where: { id: projectId } });
-    if (!project) throw new NotFoundException('项目不存在');
-    if (project.userId !== userId) throw new ForbiddenException('无权访问该项目');
-    return project;
-  }
+
 
   async findAll(projectId: string, userId: string): Promise<AgentTask[]> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     return this.taskRepo.find({
       where: { projectId },
       order: { createdAt: 'DESC' },
@@ -29,7 +26,7 @@ export class AgentsService {
   }
 
   async findOne(projectId: string, taskId: string, userId: string): Promise<AgentTask> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     const task = await this.taskRepo.findOne({
       where: { id: taskId, projectId },
     });
@@ -38,7 +35,7 @@ export class AgentsService {
   }
 
   async create(projectId: string, userId: string, data: Partial<AgentTask>): Promise<AgentTask> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     const task = this.taskRepo.create({
       ...data,
       projectId,
