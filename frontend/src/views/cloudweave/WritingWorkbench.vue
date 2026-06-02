@@ -416,7 +416,7 @@ async function handleNewChapter(content: string) {
   if (!activeNode.value) return;
   try {
     const { createOutlineNode } = await import('@/api/cloudweave');
-    const newNode = await createOutlineNode(projectId.value, {
+    const newNode: any = await createOutlineNode(projectId.value, {
       title: 'AI 生成章节',
       parentId: activeNode.value.parentId || activeNode.value.id,
       sortOrder: (outline.value?.length || 0) + 1,
