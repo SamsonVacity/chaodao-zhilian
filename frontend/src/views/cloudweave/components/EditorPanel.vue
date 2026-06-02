@@ -152,6 +152,7 @@ onUnmounted(() => document.removeEventListener('mouseup', handleTextSelection));
 const emit = defineEmits<{
   'update:content': [content: string]
   'save': [content: string]
+  'ai-action': [data: { type: string; text: string }]
 }>()
 
 const editorRef = ref<HTMLElement | null>(null)
