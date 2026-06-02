@@ -259,4 +259,20 @@ export class PipelineService {
       await new Promise(r => setTimeout(r, 2000));
     }
   }
+
+  /** 取消流水线 — 停止运行并标记为 failed */
+  async cancel(projectId: string, userId: string) {
+    const project = await this.projectAccess.requireOwnership(projectId, userId);
+    if (!this.runningProjects.has(projectId) && project.pipelineStatus !== 'paused') {
+      throw new BadRequestException('没有正在运行的流水线');
+    }
+    this.runningProjects.delete(projectId);
+    await this.projectRepo.update(projectId, {
+      pipelineStatus: 'failed',
+      pipelineProgress: { ...project.pipelineProgress },
+    });
+    this.logger.log('流水线已取消: ' + project.title);
+    return { message: '流水线已取消' };
+  }
+
 }

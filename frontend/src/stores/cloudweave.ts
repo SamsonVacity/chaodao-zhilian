@@ -26,13 +26,18 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const loadingProjects = ref(false)
   const projectsError = ref<string | null>(null)
 
-  const fetchProjects = async () => {
+  const projectsCacheTime = ref(0);
+  const PROJECTS_CACHE_MS = 30_000; // 30秒缓存
+
+  const fetchProjects = async (force = false) => {
+    if (!force && Date.now() - projectsCacheTime.value < PROJECTS_CACHE_MS && projects.value.length > 0) return;
     loadingProjects.value = true
     try {
       projectsError.value = null
       const res: any = await getProjects()
       projects.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch (e: any) { projects.value = []; projectsError.value = e?.message || '加载失败' }
+    projectsCacheTime.value = Date.now();
     loadingProjects.value = false
   }
 
@@ -66,12 +71,18 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const loadingOutline = ref(false)
   const activeNodeId = ref<string | null>(null)
 
-  const fetchOutline = async (projectId: string) => {
+  const outlineCacheKey = ref('');
+  const outlineCacheTime = ref(0);
+
+  const fetchOutline = async (projectId: string, force = false) => {
+    if (!force && outlineCacheKey.value === projectId && Date.now() - outlineCacheTime.value < 30_000) return;
     loadingOutline.value = true
     try {
       const res: any = await getOutline(projectId)
       outline.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
     } catch { outline.value = [] }
+    outlineCacheKey.value = projectId;
+    outlineCacheTime.value = Date.now();
     loadingOutline.value = false
   }
 

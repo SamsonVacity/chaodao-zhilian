@@ -8,7 +8,7 @@ import axios from 'axios'
 
 const cloudweaveRequest = axios.create({
   baseURL: '/cloudweave-api/api/v1',
-  timeout: 15000,
+  timeout: 180000, // 3分钟，兼容 AI 长生成
   headers: { 'Content-Type': 'application/json' },
 })
 

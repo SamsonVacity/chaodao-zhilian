@@ -5,6 +5,11 @@
 <template>
   <div class="workbench">
     <WritingStats :stats="writingStats" />
+    <!-- 自动保存状态 -->
+    <div v-if="lastSaved" class="auto-save-indicator">
+      <span v-if="saving">💾 保存中...</span>
+      <span v-else>✅ 已自动保存 {{ formatSaveTime(lastSaved) }}</span>
+    </div>
     <PipelineProgress
       :status="cwStore.pipelineStatus"
       @pause="cwStore.pauseCurrentPipeline(projectId)"
@@ -63,10 +68,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
+import { useAutoSave } from '@/composables/useAutoSave'
 import type { OutlineNode } from '@/api/cloudweave'
 import OutlineTree from './components/OutlineTree.vue'
 import EditorPanel from './components/EditorPanel.vue'
@@ -79,6 +85,22 @@ import type { OutlineNode } from '@/api/cloudweave'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
+
+// 自动保存
+const { isDirty, saving, lastSaved, save } = useAutoSave(editorContent, async (content) => {
+  if (!activeNode.value?.id) return;
+  await cwStore.saveChapter(projectId.value, activeNode.value.id, content);
+})
+
+// 离开确认
+onBeforeRouteLeave((_to, _from, next) => {
+  if (isDirty.value) {
+    // 有未保存内容，先保存再离开
+    save().finally(() => next())
+  } else {
+    next()
+  }
+})
 
 // 写作统计
 const writingStats = ref<any>(null)
@@ -99,6 +121,14 @@ const projectCharacters = ref<any[]>([])
 
 // 编辑器引用
 const editorRef = ref<any>(null)
+
+function formatSaveTime(d: Date) {
+  const now = new Date();
+  const diff = Math.floor((now.getTime() - d.getTime()) / 1000);
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+  return d.toLocaleTimeString('zh-CN');
+}
 
 const projectId = computed(() => route.params.projectId as string || route.params.id as string)
 const outline = computed(() => cwStore.outline)
