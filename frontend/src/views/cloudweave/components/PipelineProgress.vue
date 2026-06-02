@@ -65,7 +65,11 @@
       </el-button>
     </div>
   </div>
-</template>
+  <div v-if="liveText" class="live-preview">
+      <div class="live-header">⚡ 实时预览</div>
+      <div class="live-content">{{ liveText }}</div>
+    </div>
+  </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
@@ -75,7 +79,7 @@ interface Props {
   status: PipelineStatus | null
 }
 
-const props = defineProps<Props>()
+const props = defineProps<Props & { liveText?: string }>()
 defineEmits<{ pause: []; resume: [] }>()
 
 const STAGE_NAMES: Record<string, string> = {

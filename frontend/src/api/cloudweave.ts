@@ -277,6 +277,29 @@ export const saveAgentConfig = (projectId: string, config: AgentModelConfig) =>
 
 export const getAvailableModels = () =>
   cloudweaveRequest.get<any>('/ai/available-models')
+// === 单章操作 ===
+export const regenerateChapter = (projectId: string, chapterId: string, params?: { model?: string; wordsPerChapter?: number }) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/chapters/${chapterId}/regenerate`, params || {})
+
+export const getChapterHistory = (projectId: string, chapterId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/chapters/${chapterId}/history`)
+
+export const restoreChapterVersion = (projectId: string, chapterId: string, versionIndex: number) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/chapters/${chapterId}/restore/${versionIndex}`)
+
+// === AI 流式编辑 ===
+export const polishChapterStream = (projectId: string, chapterId: string, data: { content: string; action: string }) =>
+  cloudweaveRequest.post<any>(`/projects/${projectId}/chapters/${chapterId}/polish`, data)
+
+// === 写作统计 ===
+export const getWritingStats = (projectId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/stats`)
+
+// === 角色列表 ===
+export const getCharacters = (projectId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/characters`)
+
+
 
 // === SSE 流水线进度推送 ===
 export interface PipelineProgressEvent {
