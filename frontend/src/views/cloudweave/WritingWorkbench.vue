@@ -355,7 +355,7 @@ async function handleRegenerateChapter(node: OutlineNode) {
     const { regenerateChapter } = await import('@/api/cloudweave')
     await regenerateChapter(projectId.value, node.id)
     ElMessage.success('已开始重新生成: ' + node.title)
-    fetchOutline()
+    cwStore.fetchOutline(projectId.value)
   } catch (e: any) {
     ElMessage.error('重生成失败: ' + (e?.message || '未知错误'))
   }
@@ -424,7 +424,7 @@ async function handleNewChapter(content: string) {
     // Save content to new chapter
     await cwStore.saveChapter(projectId.value, newNode.id, content);
     ElMessage.success('已创建新章节');
-    fetchOutline();
+    cwStore.fetchOutline(projectId.value);
   } catch (e: any) {
     ElMessage.error('创建失败: ' + (e?.message || '未知错误'));
   }
