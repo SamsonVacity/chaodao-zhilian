@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|admin|frontend|verify]
+# 用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|verify]
 
 set -e
 
@@ -36,7 +36,11 @@ build_admin_backend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    sg docker -c "docker-compose up -d --build backend" 2>&1 | tail -3
+    # docker-compose v1 ContainerConfig bug workaround
+    sg docker -c "docker stop backend" 2>/dev/null || true
+    sg docker -c "docker rm backend" 2>/dev/null || true
+    sg docker -c "docker-compose build backend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d backend" 2>&1 | tail -3
     log "backend 已重启"
 }
 
@@ -44,7 +48,10 @@ deploy_admin_backend() {
     log "构建并重启 admin-backend..."
     build_admin_backend
     cd "$PROJECT_DIR"
-    sg docker -c "docker-compose up -d --build admin-backend" 2>&1 | tail -3
+    sg docker -c "docker stop admin-backend" 2>/dev/null || true
+    sg docker -c "docker rm admin-backend" 2>/dev/null || true
+    sg docker -c "docker-compose build admin-backend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d admin-backend" 2>&1 | tail -3
     log "admin-backend 已重启"
 }
 
@@ -52,8 +59,22 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    sg docker -c "docker-compose up -d --build frontend" 2>&1 | tail -3
+    sg docker -c "docker stop frontend" 2>/dev/null || true
+    sg docker -c "docker rm frontend" 2>/dev/null || true
+    sg docker -c "docker-compose build frontend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d frontend" 2>&1 | tail -3
     log "frontend 已重启"
+}
+
+deploy_cloudweave() {
+    log "构建并重启 cloudweave-backend..."
+    cd "$PROJECT_DIR"
+    # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
+    sg docker -c "docker stop cloudweave-backend" 2>/dev/null || true
+    sg docker -c "docker rm cloudweave-backend" 2>/dev/null || true
+    sg docker -c "docker-compose build cloudweave-backend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d cloudweave-backend" 2>&1 | tail -3
+    log "cloudweave-backend 已重启"
 }
 
 # ===== 验证 =====
@@ -93,6 +114,15 @@ verify() {
         log "Frontend (8080): ✅ 正常"
     else
         err "Frontend (8080): ❌ HTTP $fe_status"
+        all_ok=false
+    fi
+
+    # CloudWeave Backend
+    local cw_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:3200/api/v1/health 2>&1)
+    if [ "$cw_status" = "200" ]; then
+        log "CloudWeave (3200): ✅ 正常"
+    else
+        err "CloudWeave (3200): ❌ HTTP $cw_status"
         all_ok=false
     fi
 
@@ -138,6 +168,7 @@ case "$SERVICE" in
         deploy_backend
         deploy_admin_backend
         deploy_frontend
+        deploy_cloudweave
         git_push
         verify
         ;;
@@ -153,12 +184,16 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
+    cloudweave)
+        deploy_cloudweave
+        verify
+        ;;
     verify)
         verify
         ;;
     *)
         err "未知服务: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|admin|frontend|verify]"
+        echo "用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|verify]"
         exit 1
         ;;
 esac
