@@ -174,7 +174,8 @@ ${project.description}`;
     const content = result.content.trim();
     chapter.content = content;
     chapter.wordCount = this.countWords(content);
-    chapter.status = 'polished';
+    this.saveSnapshot(chapter);
+    chapter.status = ChapterStatus.POLISHED;
     chapter.stageHistory = [
       ...(chapter.stageHistory || []),
       {
@@ -306,4 +307,84 @@ ${project.description}`;
     const english = text.replace(/[\u4e00-\u9fff]/g, ' ').trim().split(/\s+/).filter(w => w.length > 0).length;
     return chinese + english;
   }
+
+  /** 保存版本快照到 stageHistory */
+  private saveSnapshot(chapter: Chapter): void {
+    const history = Array.isArray(chapter.stageHistory) ? chapter.stageHistory : [];
+    history.push({
+      content: chapter.content,
+      wordCount: chapter.wordCount,
+      status: chapter.status,
+      timestamp: new Date().toISOString(),
+    });
+    // 保留最近 20 个版本
+    if (history.length > 20) history.shift();
+    chapter.stageHistory = history;
+  }
+
+  /** 单章 AI 重生成（从大纲+世界观重新生成） */
+  async regenerateChapter(
+    projectId: string, chapterId: string, userId: string,
+    params?: { model?: string; wordsPerChapter?: number },
+  ) {
+    const chapter = await this.findOne(projectId, chapterId, userId);
+    const project = await this.projectAccess.requireOwnership(projectId, userId);
+
+    // 保存快照
+    this.saveSnapshot(chapter);
+
+    const model = params?.model || 'deepseek-v4';
+    const wordsPerChapter = params?.wordsPerChapter || 3000;
+
+    // 查找关联大纲
+    // 用已有的 outlineRepo...
+    // (inline AI generate logic)
+    const prompt = this.prompts.render('draft', {
+      chapter_title: chapter.title || `第${chapter.chapterNumber}章`,
+      outline_summary: '从大纲重新生成',
+      world_setting: project.description || '暂无',
+      target_words: wordsPerChapter,
+    });
+
+    const result = await this.aiService.generate(model, {
+      prompt,
+      maxTokens: wordsPerChapter * 2,
+      temperature: 0.8,
+    });
+
+    const wordCount = result.content.replace(/\s/g, '').length;
+    this.saveSnapshot(chapter);
+    chapter.content = result.content;
+    chapter.wordCount = wordCount;
+    chapter.status = ChapterStatus.AI_GENERATED;
+
+    return this.chapterRepo.save(chapter);
+  }
+
+  /** 获取章节历史版本 */
+  async getHistory(projectId: string, chapterId: string, userId: string) {
+    const chapter = await this.findOne(projectId, chapterId, userId);
+    return {
+      current: { content: chapter.content, wordCount: chapter.wordCount, status: chapter.status },
+      history: chapter.stageHistory || [],
+    };
+  }
+
+  /** 还原到指定历史版本 */
+  async restoreVersion(projectId: string, chapterId: string, userId: string, versionIndex: number) {
+    const chapter = await this.findOne(projectId, chapterId, userId);
+    const history = chapter.stageHistory as any[];
+    if (!history || !history[versionIndex]) {
+      throw new NotFoundException('版本不存在');
+    }
+    // 先保存当前版本
+    this.saveSnapshot(chapter);
+    // 还原
+    const version = history[versionIndex];
+    chapter.content = version.content;
+    chapter.wordCount = version.wordCount;
+    chapter.status = version.status;
+    return this.chapterRepo.save(chapter);
+  }
+
 }

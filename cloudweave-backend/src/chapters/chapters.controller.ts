@@ -87,4 +87,40 @@ export class ChaptersController {
   async delete(@Param('projectId') projectId: string, @Param('id') id: string, @Req() req: any) {
     await this.service.delete(projectId, id, req.user.sub);
   }
+
+  @Post(':id/regenerate')
+  @ApiOperation({ summary: '单章 AI 重生成（保存历史版本）' })
+  @ApiResponse({ status: 200, description: '重生成成功' })
+  async regenerate(
+    @CurrentUser('id') userId: string,
+    @Param('projectId') projectId: string,
+    @Param('id') chapterId: string,
+    @Body() body: { model?: string; wordsPerChapter?: number },
+  ) {
+    return this.chaptersService.regenerateChapter(projectId, chapterId, userId, body);
+  }
+
+  @Get(':id/history')
+  @ApiOperation({ summary: '获取章节历史版本列表' })
+  @ApiResponse({ status: 200, description: '历史版本列表' })
+  async getHistory(
+    @CurrentUser('id') userId: string,
+    @Param('projectId') projectId: string,
+    @Param('id') chapterId: string,
+  ) {
+    return this.chaptersService.getHistory(projectId, chapterId, userId);
+  }
+
+  @Post(':id/restore/:versionIndex')
+  @ApiOperation({ summary: '还原到指定历史版本' })
+  @ApiResponse({ status: 200, description: '还原成功' })
+  async restoreVersion(
+    @CurrentUser('id') userId: string,
+    @Param('projectId') projectId: string,
+    @Param('id') chapterId: string,
+    @Param('versionIndex') versionIndex: number,
+  ) {
+    return this.chaptersService.restoreVersion(projectId, chapterId, userId, versionIndex);
+  }
+
 }
