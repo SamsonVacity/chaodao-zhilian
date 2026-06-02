@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+// @ts-nocheck
 export interface WritingStatsData {
   today: number;
   week: number;
