@@ -12,9 +12,11 @@ import {
   getRelations, createRelation, deleteRelation,
   getAgentTasks, createAgentTask,
   startPipeline, getPipelineStatus, pausePipeline, resumePipeline,
+  getAgentConfig, saveAgentConfig as apiSaveAgentConfig, getAvailableModels,
   type Project, type OutlineNode, type Chapter,
   type Character, type CharacterRelation, type AgentTask,
   type PipelineStatus, type StartPipelineParams,
+  type AgentModelConfig, type AvailableModel,
 } from '@/api/cloudweave'
 
 export const useCloudWeaveStore = defineStore('cloudweave', () => {
@@ -175,6 +177,33 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const agentTasks = ref<AgentTask[]>([])
   const loadingAgents = ref(false)
 
+  // === Agent 模型配置 ===
+  const agentConfig = ref<AgentModelConfig>({})
+  const availableModels = ref<AvailableModel[]>([])
+  const loadingAgentConfig = ref(false)
+
+  const fetchAgentConfig = async (projectId: string) => {
+    loadingAgentConfig.value = true
+    try {
+      const res: any = await getAgentConfig(projectId)
+      agentConfig.value = res?.data || res || {}
+    } catch { agentConfig.value = {} }
+    loadingAgentConfig.value = false
+  }
+
+  const saveAgentConfigAction = async (projectId: string, config: AgentModelConfig) => {
+    const res: any = await apiSaveAgentConfig(projectId, config)
+    agentConfig.value = res?.data || res || config
+    return agentConfig.value
+  }
+
+  const fetchAvailableModels = async () => {
+    try {
+      const res: any = await getAvailableModels()
+      availableModels.value = Array.isArray(res) ? res : (res?.items || res?.data || [])
+    } catch { availableModels.value = [] }
+  }
+
   // === Pipeline 流水线状态 ===
   const pipelineStatus = ref<PipelineStatus | null>(null)
   const pipelinePolling = ref<ReturnType<typeof setInterval> | null>(null)
@@ -237,7 +266,18 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   }
 
   const launchPipeline = async (projectId: string, params?: StartPipelineParams) => {
-    const res: any = await startPipeline(projectId, params)
+    // 自动注入项目存储的 Agent 模型配置
+    let mergedParams = { ...params }
+    if (!mergedParams.agentModels) {
+      try {
+        const cfg: any = await getAgentConfig(projectId)
+        const config = cfg?.data || cfg
+        if (config && Object.keys(config).length > 0) {
+          mergedParams.agentModels = config
+        }
+      } catch { /* 忽略，后端也有 fallback */ }
+    }
+    const res: any = await startPipeline(projectId, mergedParams)
     pipelineStatus.value = res?.data || res
     startPolling(projectId)
     return pipelineStatus.value
@@ -286,6 +326,9 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     // Agent
     agentTasks, loadingAgents,
     fetchAgentTasks, submitAgentTask,
+    // Agent 模型配置
+    agentConfig, availableModels, loadingAgentConfig,
+    fetchAgentConfig, saveAgentConfigAction, fetchAvailableModels,
     // Pipeline
     pipelineStatus, pipelinePolling,
     fetchPipelineStatus, launchPipeline, pauseCurrentPipeline, resumeCurrentPipeline,

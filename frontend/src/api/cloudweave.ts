@@ -257,3 +257,22 @@ export const pausePipeline = (projectId: string) =>
 
 export const resumePipeline = (projectId: string) =>
   cloudweaveRequest.post<any>(`/projects/${projectId}/pipeline/resume`)
+
+// === Agent 模型配置 ===
+export interface AvailableModel {
+  providerName: string
+  modelName: string
+  baseUrl?: string
+  isActive?: boolean
+}
+
+export type AgentModelConfig = Record<string, string>
+
+export const getAgentConfig = (projectId: string) =>
+  cloudweaveRequest.get<any>(`/projects/${projectId}/agent-config`)
+
+export const saveAgentConfig = (projectId: string, config: AgentModelConfig) =>
+  cloudweaveRequest.put<any>(`/projects/${projectId}/agent-config`, config)
+
+export const getAvailableModels = () =>
+  cloudweaveRequest.get<any>('/ai/available-models')
