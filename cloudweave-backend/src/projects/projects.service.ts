@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { ProjectAccessService } from '../common/project-access.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Project } from './entities/project.entity';
@@ -7,6 +8,7 @@ import { AgentModelConfigDto, DEFAULT_AGENT_MODEL_CONFIG } from './dto/agent-con
 @Injectable()
 export class ProjectsService {
   constructor(
+    private readonly projectAccess: ProjectAccessService,
     @InjectRepository(Project)
     private readonly repo: Repository<Project>,
   ) {}
