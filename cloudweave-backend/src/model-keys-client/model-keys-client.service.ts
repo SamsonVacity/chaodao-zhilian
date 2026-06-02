@@ -85,7 +85,8 @@ export class ModelKeysClientService implements OnModuleInit {
         return [];
       }
 
-      const keys: any[] = await resp.json();
+      const data = await resp.json();
+      const keys: any[] = Array.isArray(data) ? data : (data.items || data.data || data.list || []);
       const cached: CachedKey[] = keys.map(k => ({
         ...k,
         cachedAt: Date.now(),
@@ -121,7 +122,8 @@ export class ModelKeysClientService implements OnModuleInit {
         return [];
       }
 
-      const keys: any[] = await resp.json();
+      const data = await resp.json();
+      const keys: any[] = Array.isArray(data) ? data : (data.items || data.data || data.list || []);
       return keys.map(k => ({
         providerName: k.providerName,
         modelName: k.modelName,
