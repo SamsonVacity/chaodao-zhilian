@@ -89,9 +89,17 @@
       </div>
     </div>
   </main>
-</template>
+  <InlineAiMenu
+      :visible="aiMenuVisible"
+      :pos="aiMenuPos"
+      :loading="aiLoading"
+      @action="handleAiAction"
+    />
+  </template>
 
 <script setup lang="ts">
+import { ref, onMounted, onUnmounted } from 'vue';
+import InlineAiMenu from '@/components/InlineAiMenu.vue';
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   EditPen, Upload, Loading, CircleCheck, CircleClose,
@@ -108,6 +116,38 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   content: '',
 })
+
+const aiMenuVisible = ref(false);
+const aiMenuPos = ref({ x: 0, y: 0 });
+const aiLoading = ref(false);
+const selectedText = ref('');
+
+function handleTextSelection() {
+  const sel = window.getSelection();
+  const text = sel?.toString().trim();
+  if (text && text.length > 0) {
+    selectedText.value = text;
+    const range = sel?.getRangeAt(0);
+    const rect = range?.getBoundingClientRect();
+    if (rect) {
+      aiMenuPos.value = { x: rect.left + rect.width / 2 - 80, y: rect.bottom + 8 };
+      aiMenuVisible.value = true;
+    }
+  } else {
+    aiMenuVisible.value = false;
+  }
+}
+
+function handleAiAction(type: string) {
+  aiLoading.value = true;
+  emit('ai-action', { type, text: selectedText.value });
+  aiMenuVisible.value = false;
+}
+
+function clearAiLoading() { aiLoading.value = false; }
+
+onMounted(() => document.addEventListener('mouseup', handleTextSelection));
+onUnmounted(() => document.removeEventListener('mouseup', handleTextSelection));
 
 const emit = defineEmits<{
   'update:content': [content: string]
