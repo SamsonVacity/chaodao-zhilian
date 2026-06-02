@@ -57,16 +57,21 @@ export class AiController {
   async chat(@Body() dto: ChatDto, @Res() res: Response) {
     const model = dto.model || this.service.getDefaultModel();
 
-    // 直接用前端传来的 prompt（前端已处理 context 拼接，避免重复）
-    let fullPrompt = dto.prompt;
+    // 构建 messages 数组（标准格式）
+    const systemPrompt = dto.systemPrompt || '你是一位专业的小说写作助手，请直接输出内容，不要额外解释。';
 
-    // 如果有历史，组装成 messages 格式追加到 systemPrompt
-    let systemPrompt = dto.systemPrompt || '你是一位网络小说写手，擅长写引人入胜的章节内容。';
+    // 组装完整 prompt：上下文 + 对话历史 + 当前消息
+    let fullPrompt = dto.prompt;
+    if (dto.context) {
+      fullPrompt = '【上下文信息】\n' + dto.context + '\n\n【用户指令】' + dto.prompt;
+    }
+
+    // 对话历史作为 messages 追加
+    let finalSystemPrompt = systemPrompt;
     if (dto.history && dto.history.length > 0) {
-      const historyText = dto.history
-        .map((m) => `[${m.role}]: ${m.content}`)
+      finalSystemPrompt += '\n\n## 对话历史\n' + dto.history
+        .map((m) => m.role + ': ' + m.content)
         .join('\n');
-      systemPrompt += `\n\n## 对话历史\n${historyText}`;
     }
 
     // 设置 SSE headers
@@ -78,19 +83,19 @@ export class AiController {
     try {
       const stream = this.service.generateStream(model, {
         prompt: fullPrompt,
-        systemPrompt,
+        systemPrompt: finalSystemPrompt,
         maxTokens: dto.maxTokens,
         temperature: dto.temperature,
       });
 
       for await (const chunk of stream) {
-        res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+        res.write('data: ' + JSON.stringify({ content: chunk }) + '\n\n');
       }
 
       res.write('data: [DONE]\n\n');
       res.end();
     } catch (err: any) {
-      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+      res.write('data: ' + JSON.stringify({ error: err.message }) + '\n\n');
       res.write('data: [DONE]\n\n');
       res.end();
     }
