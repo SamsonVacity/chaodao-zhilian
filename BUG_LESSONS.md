@@ -27,4 +27,16 @@
 
 ---
 
+## 3. 装饰器导入遗漏（2026-06-02，deepseek）
+
+**现象：** 云织梦后端启动报 `ReferenceError: CurrentUser is not defined`
+
+**原因：** 新增 Controller 方法使用了 `@CurrentUser('id')` 装饰器，但忘了在文件顶部 import。
+
+**规则：**
+- 使用任何自定义装饰器（`@CurrentUser` 等）前，先检查是否已导入
+- 新增 Controller 方法后，检查 import 区是否完整
+
+---
+
 *持续更新，踩一个坑记一个。*
