@@ -26,6 +26,15 @@ export class AuthController {
     return this.svc.login(body.username, body.password);
   }
 
+  /** 刷新 Token */
+  @Post('refresh')
+  @ApiOperation({ summary: '刷新 accessToken' })
+  @ApiResponse({ status: 200, description: '返回新的 accessToken' })
+  @ApiResponse({ status: 401, description: 'RefreshToken 无效或已过期' })
+  refresh(@Body('refreshToken') refreshToken: string) {
+    return this.svc.refreshToken(refreshToken);
+  }
+
   /** 获取当前登录用户信息（需要 Bearer Token） */
   @Get('profile')
   @UseGuards(JwtAuthGuard)

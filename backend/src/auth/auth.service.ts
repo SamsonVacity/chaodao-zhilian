@@ -9,7 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { verifyPassword, hashPassword } from './password-utils';
+import { verifyPassword, hashPassword, isBcryptHash } from './password-utils';
 
 @Injectable()
 export class AuthService {
@@ -59,6 +59,13 @@ export class AuthService {
     if (!ok) throw new UnauthorizedException('用户名或密码错误');
 
     if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
+
+    // bcrypt → pbkdf2 自动迁移
+    if (isBcryptHash(user.password)) {
+      const newHash = hashPassword(dto.password);
+      await this.usersService.update(user.id, { password: newHash });
+      this.logger.log(`用户 ${user.username} 密码已从 bcrypt 迁移为 pbkdf2`);
+    }
 
     await this.usersService.updateLastLogin(user.id);
 

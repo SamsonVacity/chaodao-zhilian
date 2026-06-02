@@ -125,6 +125,7 @@ interface Props {
   loading?: boolean
   streaming?: boolean
   context?: string
+  projectId?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -132,6 +133,7 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
   streaming: false,
   context: '',
+  projectId: '',
 })
 
 const emit = defineEmits<{
@@ -274,6 +276,24 @@ const currentMessages = computed(() => chatHistory.value[selectedAgent.value || 
 const currentQuickActions = computed(() => currentAgent.value?.quickActions || [])
 const currentTemplates = computed(() => currentAgent.value?.templates || [])
 
+// ── localStorage 持久化 ──
+const historyKey = computed(() => props.projectId ? `cw_chat_${props.projectId}` : '')
+
+const saveHistory = () => {
+  if (!historyKey.value) return
+  try { localStorage.setItem(historyKey.value, JSON.stringify(chatHistory.value)) } catch { /* quota */ }
+}
+
+const loadHistory = () => {
+  if (!historyKey.value) return
+  try {
+    const raw = localStorage.getItem(historyKey.value)
+    if (raw) chatHistory.value = JSON.parse(raw)
+    else chatHistory.value = {}
+  } catch { chatHistory.value = {}
+  }
+}
+
 // ── 方法 ──
 const selectAgent = (type: string) => {
   selectedAgent.value = type
@@ -312,8 +332,8 @@ const handleQuickAction = (action: { key: string; label: string }) => {
   streamAiChat(
     { prompt, systemPrompt: currentAgent.value.systemPrompt },
     (chunk) => { assistantMsg.content += chunk; scrollBottom() },
-    () => { isStreaming.value = false; loadingAction.value = null },
-    (err) => { assistantMsg.content = `❌ ${err}`; isStreaming.value = false; loadingAction.value = null },
+    () => { isStreaming.value = false; loadingAction.value = null; saveHistory() },
+    (err) => { assistantMsg.content = `❌ ${err}`; isStreaming.value = false; loadingAction.value = null; saveHistory() },
   )
 }
 
@@ -331,8 +351,8 @@ const handleSend = () => {
   streamAiChat(
     { prompt: text, systemPrompt: currentAgent.value.systemPrompt },
     (chunk) => { assistantMsg.content += chunk; scrollBottom() },
-    () => { isStreaming.value = false; emit('send', text) },
-    (err) => { assistantMsg.content = `❌ 错误：${err}`; isStreaming.value = false },
+    () => { isStreaming.value = false; emit('send', text); saveHistory() },
+    (err) => { assistantMsg.content = `❌ 错误：${err}`; isStreaming.value = false; saveHistory() },
   )
 }
 
@@ -343,6 +363,7 @@ const appendMessage = (role: 'user' | 'assistant', content: string): ChatMsg => 
   }
   const msg: ChatMsg = { role, content, time: Date.now() }
   chatHistory.value[selectedAgent.value].push(msg)
+  saveHistory()
   return msg
 }
 
@@ -455,6 +476,8 @@ const addMessage = (role: 'user' | 'assistant', content: string) => {
 watch(selectedTemplate, (val) => {
   if (val) inputText.value = val
 })
+
+watch(() => props.projectId, () => { loadHistory() }, { immediate: true })
 
 defineExpose({ addMessage })
 </script>

@@ -1,15 +1,15 @@
 <!--
   登录页
-  包含：用户名/密码登录表单 + Canvas 宇宙背景特效，登录成功后跳转首页
+  包含:用户名/密码登录表单 + Canvas 宇宙背景特效,登录成功后跳转首页
 -->
 <template>
   <div class="login-view">
     <!-- Canvas: 银河效果 -->
     <canvas ref="effectsCanvasRef" class="effects-canvas"></canvas>
-    
+
     <!-- Canvas: 背景星星 -->
     <canvas ref="starsCanvasRef" class="stars-canvas"></canvas>
-    
+
     <!-- 登录卡片 -->
     <div class="login-card">
       <!-- 关闭按钮 -->
@@ -23,7 +23,7 @@
         <h1>超导智联</h1>
         <p>开启智慧管理新时代</p>
       </div>
-      
+
       <el-form
         ref="formRef"
         :model="form"
@@ -40,7 +40,7 @@
             class="custom-input"
           />
         </el-form-item>
-        
+
         <el-form-item prop="password">
           <el-input
             v-model="form.password"
@@ -52,12 +52,12 @@
             class="custom-input"
           />
         </el-form-item>
-        
+
         <div class="form-options">
           <el-checkbox v-model="form.remember">记住我</el-checkbox>
           <el-link type="primary" @click="$router.push('/register')">注册账号</el-link>
         </div>
-        
+
         <el-form-item>
           <el-button
             type="primary"
@@ -71,9 +71,9 @@
           </el-button>
         </el-form-item>
       </el-form>
-      
+
     </div>
-    
+
     <!-- 过渡效果层 -->
     <Transition name="fade-out">
       <div v-if="isLoggingIn" class="login-overlay"></div>
@@ -83,11 +83,12 @@
 
 <!--
   登录页
-  包含：用户名/密码登录表单，登录成功后跳转首页
+  包含:用户名/密码登录表单,登录成功后跳转首页
 -->
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useDebounceFn } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -104,10 +105,10 @@ const starsCanvasRef = ref<HTMLCanvasElement | null>(null)
 
 let effectsCtx: CanvasRenderingContext2D | null = null
 let starsCtx: CanvasRenderingContext2D | null = null
-let effectsAnimFrame: number | null = null
-let starsAnimFrame: number | null = null
+let animFrame: number | null = null
 let W = 0
 let H = 0
+let glowCanvas: HTMLCanvasElement | null = null
 
 interface BgStar {
   x: number
@@ -163,14 +164,14 @@ const initCanvases = () => {
   const effectsCanvas = effectsCanvasRef.value
   const starsCanvas = starsCanvasRef.value
   if (!effectsCanvas || !starsCanvas) return
-  
+
   effectsCtx = effectsCanvas.getContext('2d')
   starsCtx = starsCanvas.getContext('2d')
   if (!effectsCtx || !starsCtx) return
-  
+
   W = effectsCanvas.width = starsCanvas.width = window.innerWidth
   H = effectsCanvas.height = starsCanvas.height = window.innerHeight
-  
+
   // 背景星
   bgStars.length = 0
   for (let i = 0; i < 100; i++) {
@@ -183,7 +184,7 @@ const initCanvases = () => {
       phase: Math.random() * Math.PI * 2
     })
   }
-  
+
   // 吸积盘粒子
   accetionParticles.length = 0
   for (let i = 0; i < 40; i++) {
@@ -196,7 +197,7 @@ const initCanvases = () => {
       speed: 0.0001 + Math.random() * 0.00015
     })
   }
-  
+
   // 星尘
   stardusts.length = 0
   for (let i = 0; i < 20; i++) {
@@ -224,61 +225,69 @@ const createStardust = (): Stardust => ({
   maxLife: 100 + Math.random() * 150
 })
 
-const animateEffects = (t: number) => {
-  if (!effectsCtx) return
+const initGlowCanvas = () => {
+  const size = 64
+  glowCanvas = document.createElement('canvas')
+  glowCanvas.width = glowCanvas.height = size
+  const gCtx = glowCanvas.getContext('2d')
+  if (!gCtx) return
+  const half = size / 2
+  const grad = gCtx.createRadialGradient(half, half, 0, half, half, half)
+  grad.addColorStop(0, 'rgba(255,255,255,1)')
+  grad.addColorStop(1, 'rgba(255,255,255,0)')
+  gCtx.fillStyle = grad
+  gCtx.fillRect(0, 0, size, size)
+}
+
+const animate = (t: number) => {
+  if (!effectsCtx || !starsCtx) return
   const c = effectsCtx
   const centerX = W / 2
   const centerY = H / 2
   const accR = Math.min(W, H) * 0.25
-  
+
+  // — effects canvas —
   c.clearRect(0, 0, W, H)
-  
-  // 吸积盘粒子
-  accetionParticles.forEach(p => {
-    p.angle += p.speed * 16.67
-    const px = centerX + Math.cos(p.angle) * accR * p.dist
-    const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
-    
-    const gradient = c.createRadialGradient(px, py, 0, px, py, p.size * 2)
-    gradient.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.alpha})`)
-    gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`)
-    
-    c.beginPath()
-    c.arc(px, py, p.size * 2, 0, Math.PI * 2)
-    c.fillStyle = gradient
-    c.fill()
-  })
-  
+
+  // 吸积盘粒子（预渲染 glow 贴图，避免每帧 createRadialGradient）
+  if (glowCanvas) {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    accetionParticles.forEach(p => {
+      p.angle += p.speed * 16.67
+      const px = centerX + Math.cos(p.angle) * accR * p.dist
+      const py = centerY + Math.sin(p.angle) * accR * p.dist * 0.3
+      const drawSize = p.size * 4
+      c.globalAlpha = p.alpha
+      c.drawImage(glowCanvas, px - drawSize / 2, py - drawSize / 2, drawSize, drawSize)
+    })
+    c.restore()
+  }
+
   // 星尘
   for (let i = stardusts.length - 1; i >= 0; i--) {
     const s = stardusts[i]
     s.x += s.vx
     s.y += s.vy
     s.life++
-    
+
     if (s.life > s.maxLife || s.x < 0 || s.x > W || s.y < 0 || s.y > H) {
       stardusts[i] = createStardust()
       continue
     }
-    
+
     const fadeIn = Math.min(s.life / 30, 1)
     const fadeOut = Math.max((s.maxLife - s.life) / 30, 0)
     const alpha = s.alpha * Math.min(fadeIn, fadeOut)
-    
+
     c.beginPath()
     c.arc(s.x, s.y, s.size, 0, Math.PI * 2)
     c.fillStyle = `rgba(255, 255, 255, ${alpha})`
     c.fill()
   }
-  
-  effectsAnimFrame = requestAnimationFrame(animateEffects)
-}
 
-const animateStars = (t: number) => {
-  if (!starsCtx) return
-  
+  // — stars canvas —
   starsCtx.clearRect(0, 0, W, H)
-  
   bgStars.forEach(star => {
     const a = star.alpha * (0.5 + 0.5 * Math.sin(t * star.speed + star.phase))
     starsCtx!.beginPath()
@@ -286,8 +295,8 @@ const animateStars = (t: number) => {
     starsCtx!.fillStyle = `rgba(255,255,255,${a})`
     starsCtx!.fill()
   })
-  
-  starsAnimFrame = requestAnimationFrame(animateStars)
+
+  animFrame = requestAnimationFrame(animate)
 }
 
 const handleClose = () => {
@@ -300,7 +309,7 @@ const handleClose = () => {
 
 const handleLogin = async () => {
   if (!formRef.value) return
-  
+
   await formRef.value.validate(async (valid) => {
     if (valid) {
       loading.value = true
@@ -309,7 +318,7 @@ const handleLogin = async () => {
         if (success) {
           isLoggingIn.value = true
           await new Promise(resolve => setTimeout(resolve, 600))
-          // 跳转到之前的目标页面（双重读取：query param 优先，localStorage 兜底）
+          // 跳转到之前的目标页面(双重读取:query param 优先,localStorage 兜底)
           const redirect = (router.currentRoute.value.query.redirect as string)
             || localStorage.getItem('loginRedirect')
             || '/'
@@ -325,20 +334,19 @@ const handleLogin = async () => {
   })
 }
 
-const handleResize = () => {
+const handleResize = useDebounceFn(() => {
   initCanvases()
-}
+}, 200)
 
 onMounted(() => {
+  initGlowCanvas()
   initCanvases()
-  animateEffects(0)
-  animateStars(0)
+  animate(0)
   window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
-  if (effectsAnimFrame) cancelAnimationFrame(effectsAnimFrame)
-  if (starsAnimFrame) cancelAnimationFrame(starsAnimFrame)
+  if (animFrame) cancelAnimationFrame(animFrame)
   window.removeEventListener('resize', handleResize)
 })
 </script>
@@ -353,7 +361,7 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
 
-  /* CSS 星云渐变背景 — 替代 blackhole-bg.jpg */
+  /* CSS 星云渐变背景 - 替代 blackhole-bg.jpg */
   background:
     radial-gradient(ellipse at 50% 50%, rgba(96, 165, 250, 0.08) 0%, transparent 50%),
     radial-gradient(ellipse at 30% 70%, rgba(120, 60, 200, 0.06) 0%, transparent 40%),
@@ -465,7 +473,7 @@ onUnmounted(() => {
   margin-bottom: 40px;
   padding-top: 8px;
 
-  
+
   h1 {
     font-size: 36px;
     font-weight: 300;
@@ -476,7 +484,7 @@ onUnmounted(() => {
     background-clip: text;
     margin-bottom: 12px;
   }
-  
+
   p {
     font-size: 14px;
     color: rgba(255, 255, 255, 0.45);
@@ -488,7 +496,7 @@ onUnmounted(() => {
   :deep(.el-form-item) {
     margin-bottom: 24px;
   }
-  
+
   :deep(.el-input__wrapper) {
     padding: 14px 16px;
     border-radius: 12px;
@@ -496,7 +504,7 @@ onUnmounted(() => {
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: none;
     transition: all 0.3s ease;
-    
+
     &:hover {
       background: rgba(255, 255, 255, 0.08);
       border-color: rgba(99, 102, 241, 0.3);
@@ -507,15 +515,15 @@ onUnmounted(() => {
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
     }
   }
-  
+
   :deep(.el-input__inner) {
     color: #fff;
-    
+
     &::placeholder {
       color: rgba(255, 255, 255, 0.4);
     }
   }
-  
+
   :deep(.el-input__prefix) {
     color: rgba(255, 255, 255, 0.4);
   }
@@ -526,14 +534,14 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
-  
+
   :deep(.el-checkbox__label) {
     color: rgba(255, 255, 255, 0.5);
   }
-  
+
   :deep(.el-link) {
     color: #818CF8;
-    
+
     &:hover {
       color: #A5B4FC;
     }
@@ -553,12 +561,12 @@ onUnmounted(() => {
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 4px 20px rgba(99, 102, 241, 0.30);
-  
+
   &:hover {
     transform: translateY(-2px);
     box-shadow: 0 8px 32px rgba(99, 102, 241, 0.40);
   }
-  
+
   &:active {
     transform: translateY(0);
   }
@@ -569,11 +577,11 @@ onUnmounted(() => {
   margin-top: 30px;
   color: rgba(255, 255, 255, 0.5);
   font-size: 14px;
-  
+
   :deep(.el-link) {
     color: #60a5fa;
     margin-left: 4px;
-    
+
     &:hover {
       color: #93c5fd;
     }

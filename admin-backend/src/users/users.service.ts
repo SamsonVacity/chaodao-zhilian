@@ -8,7 +8,7 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from './entities/user.entity';
-import * as bcrypt from 'bcrypt';
+import { hashPassword } from '../auth/password-utils';
 
 @Injectable()
 export class UsersService {
@@ -55,7 +55,7 @@ export class UsersService {
     const exists = await this.repo.findOne({ where: [{ username: data.username }, { email: data.email }] });
     if (exists) throw new ConflictException('用户名或邮箱已存在');
     const user = this.repo.create(data);
-    if (data.password) user.password = await bcrypt.hash(data.password, 10);
+    if (data.password) user.password = hashPassword(data.password);
     return this.repo.save(user);
   }
 
@@ -63,7 +63,7 @@ export class UsersService {
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
     Object.assign(user, data);
-    if (data.password) user.password = await bcrypt.hash(data.password, 10);
+    if (data.password) user.password = hashPassword(data.password);
     return this.repo.save(user);
   }
 
