@@ -134,8 +134,16 @@ const handleCmd = (cmd: string, data: OutlineNode) => {
   overflow: hidden;
 
   &.collapsed {
-    width: 0;
-    border-right: none;
+    width: 48px;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+
+    .tree-header {
+      padding: 12px 8px;
+      justify-content: center;
+
+      .header-left { display: none; }
+      .header-right { flex-direction: column; gap: 4px; }
+    }
   }
 }
 
