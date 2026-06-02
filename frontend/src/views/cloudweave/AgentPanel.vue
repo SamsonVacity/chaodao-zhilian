@@ -4,6 +4,34 @@
 -->
 <template>
   <div class="agent-panel-page">
+    <!-- 全局模型设置 -->
+    <div class="global-model-section">
+      <h3 class="section-title">全局模型设置</h3>
+      <div class="global-model-row">
+        <el-select
+          v-model="globalModel"
+          placeholder="选择全局模型"
+          filterable
+          :loading="loadingModels"
+          class="global-model-select"
+        >
+          <el-option
+            v-for="m in availableModels"
+            :key="m.modelName"
+            :label="`${m.modelName} (${m.providerName})`"
+            :value="m.modelName"
+          />
+        </el-select>
+        <el-button
+          type="primary"
+          :disabled="!globalModel"
+          @click="applyToAll"
+        >
+          应用到全部
+        </el-button>
+      </div>
+    </div>
+
     <!-- Agent 状态卡片 -->
     <div class="agents-section">
       <h2 class="section-title">AI Agent 控制台</h2>
@@ -12,7 +40,11 @@
           v-for="agent in agents"
           :key="agent.type"
           :agent="agent"
+          :model-value="agentModelMap[configKeyMap[agent.type]]"
+          :models="availableModels"
+          :models-loading="loadingModels"
           @toggle="toggleAgent(agent)"
+          @update:model-value="onAgentModelChange(agent.type, $event)"
         />
       </div>
     </div>
@@ -56,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, reactive } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { EditPen, List, Connection, Brush, DataLine } from '@element-plus/icons-vue'
@@ -72,6 +104,30 @@ const projectId = computed(() => route.params.projectId as string || route.param
 
 const activeTab = ref('queue')
 const tasks = computed(() => cwStore.agentTasks)
+const availableModels = computed(() => cwStore.availableModels)
+const loadingModels = ref(false)
+
+// 前端 agent type → 后端 config key 映射
+const configKeyMap: Record<string, string> = {
+  concept: 'concept',
+  character: 'character',
+  outliner: 'outline',
+  writer: 'draft',
+  reviewer: 'revise',
+  polisher: 'polish',
+}
+
+// Agent 模型配置（响应式副本，用于 v-model 绑定）
+const agentModelMap = reactive<Record<string, string>>({
+  concept: '',
+  character: '',
+  outline: '',
+  draft: '',
+  revise: '',
+  polish: '',
+})
+
+const globalModel = ref('')
 
 // Agent 配置
 const agents = ref([
@@ -142,6 +198,47 @@ const quickActions = ref([
   { key: 'full-polish', label: '全文润色', icon: Brush, type: 'info' as const, loading: false },
 ])
 
+// 从后端加载配置，同步到本地 map
+const loadAgentConfig = async () => {
+  if (!projectId.value) return
+  await cwStore.fetchAgentConfig(projectId.value)
+  const cfg = cwStore.agentConfig
+  if (cfg) {
+    for (const key of Object.keys(agentModelMap)) {
+      if (cfg[key]) agentModelMap[key] = cfg[key]
+    }
+  }
+}
+
+// 单个 Agent 模型变更 → 自动保存
+const onAgentModelChange = async (agentType: string, model: string) => {
+  const configKey = configKeyMap[agentType]
+  agentModelMap[configKey] = model
+  if (!projectId.value) return
+  try {
+    await cwStore.saveAgentConfigAction(projectId.value, { [configKey]: model })
+    ElMessage.success(`已保存：${agentType} → ${model}`)
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
+
+// 应用到全部
+const applyToAll = async () => {
+  if (!globalModel.value || !projectId.value) return
+  const config: Record<string, string> = {}
+  for (const key of Object.keys(agentModelMap)) {
+    agentModelMap[key] = globalModel.value
+    config[key] = globalModel.value
+  }
+  try {
+    await cwStore.saveAgentConfigAction(projectId.value, config)
+    ElMessage.success(`已将全部 Agent 设为 ${globalModel.value}`)
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
+
 const toggleAgent = (agent: typeof agents.value[0]) => {
   agent.status = agent.status === 'running' ? 'idle' : 'running'
   ElMessage.success(`${agent.name} 已${agent.status === 'running' ? '启动' : '停止'}`)
@@ -152,7 +249,6 @@ const refreshTasks = () => {
 }
 
 const handleInsert = (content: string) => {
-  // 跳转到工作台并插入内容
   ElMessage.success('内容已准备插入编辑器（需在工作台页面操作）')
 }
 
@@ -194,7 +290,15 @@ const handleQuickAction = async (action: typeof quickActions.value[0]) => {
   action.loading = false
 }
 
-onMounted(refreshTasks)
+onMounted(async () => {
+  loadingModels.value = true
+  await Promise.all([
+    cwStore.fetchAvailableModels(),
+    loadAgentConfig(),
+    refreshTasks(),
+  ])
+  loadingModels.value = false
+})
 </script>
 
 <style lang="scss" scoped>
@@ -214,9 +318,45 @@ onMounted(refreshTasks)
   margin: 0 0 20px;
 }
 
+.global-model-section {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 20px;
+
+  .section-title {
+    font-size: 16px;
+    margin: 0 0 14px;
+  }
+}
+
+.global-model-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.global-model-select {
+  width: 300px;
+
+  :deep(.el-input__wrapper) {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+
+    &:hover {
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+  }
+
+  :deep(.el-input__inner) {
+    color: rgba(255, 255, 255, 0.85);
+  }
+}
+
 .agent-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 16px;
 }
 
@@ -249,5 +389,7 @@ onMounted(refreshTasks)
   .agent-panel-page { padding: 16px; gap: 24px; }
   .agent-grid { grid-template-columns: 1fr; }
   .quick-grid { flex-direction: column; .el-button { width: 100%; } }
+  .global-model-row { flex-direction: column; }
+  .global-model-select { width: 100%; }
 }
 </style>

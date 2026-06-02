@@ -11,6 +11,25 @@
         <el-tag :type="statusType" size="small" effect="dark">{{ statusLabel }}</el-tag>
         <span class="task-count" v-if="taskCount > 0">{{ taskCount }} 个任务</span>
       </div>
+      <!-- 模型选择下拉框 -->
+      <div class="agent-model-select">
+        <el-select
+          :model-value="modelValue"
+          @update:model-value="$emit('update:modelValue', $event)"
+          placeholder="选择模型"
+          size="small"
+          filterable
+          :loading="modelsLoading"
+          class="model-select"
+        >
+          <el-option
+            v-for="m in models"
+            :key="m.modelName"
+            :label="`${m.modelName} (${m.providerName})`"
+            :value="m.modelName"
+          />
+        </el-select>
+      </div>
     </div>
     <div class="agent-actions">
       <el-button
@@ -26,6 +45,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { AvailableModel } from '@/api/cloudweave'
 
 interface Agent {
   type: string
@@ -37,8 +57,13 @@ interface Agent {
   taskCount?: number
 }
 
-const props = defineProps<{ agent: Agent }>()
-defineEmits<{ toggle: [] }>()
+const props = defineProps<{
+  agent: Agent
+  modelValue?: string
+  models: AvailableModel[]
+  modelsLoading?: boolean
+}>()
+defineEmits<{ toggle: []; 'update:modelValue': [value: string] }>()
 
 const name = computed(() => props.agent.name)
 const description = computed(() => props.agent.description)
@@ -113,11 +138,34 @@ const statusLabel = computed(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 10px;
 }
 
 .task-count {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.35);
+}
+
+.agent-model-select {
+  .model-select {
+    width: 100%;
+    max-width: 220px;
+
+    :deep(.el-input__wrapper) {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.1);
+      box-shadow: none;
+
+      &:hover {
+        border-color: rgba(255, 255, 255, 0.2);
+      }
+    }
+
+    :deep(.el-input__inner) {
+      color: rgba(255, 255, 255, 0.8);
+      font-size: 12px;
+    }
+  }
 }
 
 .agent-actions {
