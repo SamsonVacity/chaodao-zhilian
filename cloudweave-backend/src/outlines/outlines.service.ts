@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
+import { ProjectAccessService } from '../common/project-access.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Outline } from './entities/outline.entity';
-import { Project } from '../projects/entities/project.entity';
 import { Character } from '../characters/entities/character.entity';
 import { AiService } from '../ai/ai.service';
 import { PromptsService } from '../ai/prompts/prompts.service';
@@ -12,26 +12,21 @@ export class OutlinesService {
   private readonly logger = new Logger(OutlinesService.name);
 
   constructor(
+    private readonly projectAccess: ProjectAccessService,
+    private readonly projectAccess: ProjectAccessService,
     @InjectRepository(Outline)
     private readonly outlineRepo: Repository<Outline>,
-    @InjectRepository(Project)
-    private readonly projectRepo: Repository<Project>,
     @InjectRepository(Character)
     private readonly characterRepo: Repository<Character>,
     private readonly aiService: AiService,
     private readonly prompts: PromptsService,
   ) {}
 
-  private async validateProject(projectId: string, userId: string): Promise<Project> {
-    const project = await this.projectRepo.findOne({ where: { id: projectId } });
-    if (!project) throw new NotFoundException('项目不存在');
-    if (project.userId !== userId) throw new ForbiddenException('无权访问该项目');
-    return project;
-  }
+
 
   /** 获取大纲树（嵌套结构） */
   async findTree(projectId: string, userId: string) {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     const all = await this.outlineRepo.find({
       where: { projectId },
       order: { sortOrder: 'ASC', createdAt: 'ASC' },
@@ -49,7 +44,7 @@ export class OutlinesService {
   }
 
   async findOne(projectId: string, outlineId: string, userId: string): Promise<Outline> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     const outline = await this.outlineRepo.findOne({
       where: { id: outlineId, projectId },
     });
@@ -58,7 +53,7 @@ export class OutlinesService {
   }
 
   async create(projectId: string, userId: string, data: Partial<Outline>): Promise<Outline> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
 
     if (data.parentId) {
       const parent = await this.outlineRepo.findOne({
@@ -88,7 +83,7 @@ export class OutlinesService {
     userId: string,
     params: { chapters?: number; wordsPerChapter?: number; model?: string },
   ) {
-    const project = await this.validateProject(projectId, userId);
+    const project = await this.projectAccess.requireOwnership(projectId, userId);
     const chapters = params.chapters || 80;
     const wordsPerChapter = params.wordsPerChapter || 3000;
     const model = params.model || 'deepseek-v4';

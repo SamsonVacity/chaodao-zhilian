@@ -3,6 +3,7 @@ import {
   ManyToOne, JoinColumn,
 } from 'typeorm';
 import { Project } from '../../projects/entities/project.entity';
+import { ChapterStatus } from '../../common/chapter-status';
 
 @Entity('cw_chapters')
 export class Chapter {
@@ -28,8 +29,8 @@ export class Chapter {
   @Column({ type: 'int', default: 0 })
   wordCount: number;
 
-  @Column({ type: 'varchar', length: 20, default: 'draft' })
-  status: string;
+  @Column({ type: 'varchar', length: 20, default: ChapterStatus.DRAFT })
+  status: ChapterStatus;
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
   stageHistory: any[];
