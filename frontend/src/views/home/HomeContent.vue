@@ -58,7 +58,7 @@
               @click="handleFabAction(item)"
             >
               <span class="fab-item-icon">{{ item.icon }}</span>
-              <span class="fab-item-label">{{ item.label }}</span>
+              <span class="fab-item-label">{{ item.name }}</span>
             </button>
           </div>
         </Transition>
