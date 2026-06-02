@@ -55,7 +55,8 @@
 
         <div class="form-options">
           <el-checkbox v-model="form.remember">记住我</el-checkbox>
-          <el-link type="primary" @click="$router.push('/register')">注册账号</el-link>
+          <!-- 隐藏注册入口，恢复时取消注释即可 -->
+          <!-- <el-link type="primary" @click="$router.push('/register')">注册账号</el-link> -->
         </div>
 
         <el-form-item>

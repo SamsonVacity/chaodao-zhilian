@@ -1,0 +1,30 @@
+# BUG_LESSONS.md — 踩坑记录
+
+> 所有 Agent 开发前必读。记录已发生的 bug 和教训，避免重蹈覆辙。
+
+---
+
+## 1. NestJS 模块注入遗漏（2026-06-02，deepseek）
+
+**现象：** 云织梦后端启动报 `UnknownDependenciesException: Nest can't resolve dependencies of the AgentsService`
+
+**原因：** 重构时给 Service 构造函数注入了 `ProjectAccessService`，但忘了在对应 Module 的 `imports` 里加 `CommonModule`。
+
+**规则：**
+- 给 Service 注入 `ProjectAccessService` → 对应 Module 必须 `imports: [..., CommonModule]`
+- 给 Service 注入 `@InjectRepository(XxxEntity)` → 对应 Module 必须 `TypeOrmModule.forFeature([..., XxxEntity])`
+- 改完后用 `npm run build` 验证编译通过再 push
+
+---
+
+## 2. 构造函数重复参数名（2026-06-02，deepseek）
+
+**现象：** 容器启动报 `SyntaxError: Duplicate parameter name not allowed in this context`
+
+**原因：** `OutlinesService` 构造函数写了两个 `private readonly projectAccess: ProjectAccessService`。
+
+**规则：** 构造函数参数名不能重复，合并代码后检查一遍构造函数。
+
+---
+
+*持续更新，踩一个坑记一个。*

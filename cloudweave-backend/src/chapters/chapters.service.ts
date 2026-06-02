@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
+import { ProjectAccessService } from '../common/project-access.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Chapter } from './entities/chapter.entity';
+import { ChapterStatus } from '../common/chapter-status';
 import { Project } from '../projects/entities/project.entity';
 import { Outline } from '../outlines/entities/outline.entity';
 import { Character } from '../characters/entities/character.entity';
@@ -13,6 +15,7 @@ export class ChaptersService {
   private readonly logger = new Logger(ChaptersService.name);
 
   constructor(
+    private readonly projectAccess: ProjectAccessService,
     @InjectRepository(Chapter)
     private readonly chapterRepo: Repository<Chapter>,
     @InjectRepository(Project)
@@ -25,15 +28,10 @@ export class ChaptersService {
     private readonly prompts: PromptsService,
   ) {}
 
-  private async validateProject(projectId: string, userId: string): Promise<Project> {
-    const project = await this.projectRepo.findOne({ where: { id: projectId } });
-    if (!project) throw new NotFoundException('项目不存在');
-    if (project.userId !== userId) throw new ForbiddenException('无权访问该项目');
-    return project;
-  }
+
 
   async findAll(projectId: string, userId: string): Promise<Chapter[]> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     return this.chapterRepo.find({
       where: { projectId },
       order: { chapterNumber: 'ASC' },
@@ -41,7 +39,7 @@ export class ChaptersService {
   }
 
   async findOne(projectId: string, chapterId: string, userId: string): Promise<Chapter> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
     const chapter = await this.chapterRepo.findOne({
       where: { id: chapterId, projectId },
     });
@@ -54,7 +52,7 @@ export class ChaptersService {
     title?: string;
     content?: string;
   }): Promise<Chapter> {
-    await this.validateProject(projectId, userId);
+    await this.projectAccess.requireOwnership(projectId, userId);
 
     const existing = await this.chapterRepo.findOne({
       where: { projectId, chapterNumber: data.chapterNumber },
@@ -109,7 +107,7 @@ export class ChaptersService {
     userId: string,
     params: { instruction?: string; model?: string },
   ) {
-    const project = await this.validateProject(projectId, userId);
+    const project = await this.projectAccess.requireOwnership(projectId, userId);
     const chapter = await this.findOne(projectId, chapterId, userId);
     const model = params.model || 'mimo-v2.5-pro';
 
@@ -211,7 +209,7 @@ ${project.description}`;
     userId: string,
     params: { targetWords?: number; model?: string },
   ) {
-    const project = await this.validateProject(projectId, userId);
+    const project = await this.projectAccess.requireOwnership(projectId, userId);
     const chapter = await this.findOne(projectId, chapterId, userId);
     const targetWords = params.targetWords || 3000;
     const model = params.model || 'deepseek-v4';

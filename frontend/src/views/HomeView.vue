@@ -6,6 +6,9 @@
   <div class="home-view">
     <!-- 主内容：万千星辰 -->
     <StarfieldUniverse />
+
+    <!-- 首页内容层 -->
+    <HomeContent />
     
     <!-- 顶部导航栏 -->
     <header class="app-header">
@@ -17,6 +20,14 @@
       </div>
       
       <div class="header-right">
+        <!-- 主题切换 -->
+        <button class="theme-toggle" @click="themeStore.toggle()" :title="themeStore.mode === 'dark' ? '切换亮色' : '切换暗色'">
+          <el-icon :size="18">
+            <Sunny v-if="themeStore.mode === 'dark'" />
+            <Moon v-else />
+          </el-icon>
+        </button>
+
         <!-- 登录/用户菜单 -->
         <template v-if="isLoggedIn">
           <el-dropdown @command="handleUserCommand">
@@ -63,13 +74,16 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
   Connection, Key, User, UserFilled, 
-  Setting, SwitchButton, MagicStick
+  Setting, SwitchButton, MagicStick, Sunny, Moon
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
+import HomeContent from '@/views/home/HomeContent.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const user = computed(() => authStore.user)
@@ -168,7 +182,26 @@ const handleUserCommand = async (command: string) => {
     display: flex;
     align-items: center;
     gap: 16px;
-    
+
+    .theme-toggle {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.6);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #FBBF24;
+      }
+    }
+
     .user-info {
       display: flex;
       align-items: center;
