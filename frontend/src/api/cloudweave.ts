@@ -357,8 +357,6 @@ export const getWritingStats = (projectId: string) =>
   cloudweaveRequest.get<any>(`/projects/${projectId}/stats`)
 
 // === 角色列表 ===
-export const getCharacters = (projectId: string) =>
-  cloudweaveRequest.get<any>(`/projects/${projectId}/characters`)
 
 
 
