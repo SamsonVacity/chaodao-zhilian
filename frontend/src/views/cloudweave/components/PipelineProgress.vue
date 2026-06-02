@@ -43,6 +43,7 @@
     <!-- 底部操作 -->
     <div class="pipeline-footer">
       <span v-if="overallStatus === 'completed'" class="footer-status completed">✅ 全部完成</span>
+      <el-button v-if="overallStatus === 'running' || overallStatus === 'paused'" size="small" type="danger" text @click="$emit('cancel')">⏹ 取消</el-button>
       <span v-else-if="overallStatus === 'failed'" class="footer-status failed">❌ 流水线失败，请检查日志</span>
       <span v-else-if="overallStatus === 'running'" class="footer-status running">流水线运行中...</span>
       <span v-else-if="overallStatus === 'paused'" class="footer-status paused">⏸ 已暂停</span>
@@ -80,7 +81,7 @@ interface Props {
 }
 
 const props = defineProps<Props & { liveText?: string }>()
-defineEmits<{ pause: []; resume: [] }>()
+defineEmits<{ pause: []; resume: []; cancel: [] }>()
 
 const STAGE_NAMES: Record<string, string> = {
   'stage-1': '构思',

@@ -1,3 +1,64 @@
+
+
+// === AI 流式聊天（多轮对话 + 自动上下文） ===
+export async function* chatStream(projectId: string, params: {
+  prompt: string;
+  history?: Array<{ role: string; content: string }>;
+  model?: string;
+  maxTokens?: number;
+  temperature?: number;
+}): AsyncGenerator<string> {
+  const token = localStorage.getItem('token');
+  const response = await fetch('/cloudweave-api/ai/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token ? 'Bearer ' + token : '',
+    },
+    body: JSON.stringify({
+      prompt: params.prompt,
+      history: params.history || [],
+      model: params.model || 'deepseek-v4',
+      maxTokens: params.maxTokens || 2000,
+      temperature: params.temperature ?? 0.8,
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.text();
+    throw new Error('AI 请求失败: ' + response.status);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('不支持流式读取');
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+
+    for (const line of lines) {
+      if (line.startsWith('data: ')) {
+        const data = line.slice(6).trim();
+        if (data === '[DONE]') return;
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.content) yield parsed.content;
+        } catch {
+          // skip malformed chunks
+        }
+      }
+    }
+  }
+}
+
 /**
  * 云织梦 API
  * 封装所有云织梦后端请求
@@ -8,7 +69,7 @@ import axios from 'axios'
 
 const cloudweaveRequest = axios.create({
   baseURL: '/cloudweave-api/api/v1',
-  timeout: 15000,
+  timeout: 180000, // 3分钟，兼容 AI 长生成
   headers: { 'Content-Type': 'application/json' },
 })
 

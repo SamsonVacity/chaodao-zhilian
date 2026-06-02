@@ -5,6 +5,11 @@
 <template>
   <div class="workbench">
     <WritingStats :stats="writingStats" />
+    <!-- 自动保存状态 -->
+    <div v-if="lastSaved" class="auto-save-indicator">
+      <span v-if="saving">💾 保存中...</span>
+      <span v-else>✅ 已自动保存 {{ formatSaveTime(lastSaved) }}</span>
+    </div>
     <PipelineProgress
       :status="cwStore.pipelineStatus"
       @pause="cwStore.pauseCurrentPipeline(projectId)"
@@ -51,10 +56,14 @@
         :streaming="aiStreaming"
         :context="outlineContext"
         :project-id="projectId"
+        :context="aiContext"
         @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
         @send="handleAiSend"
         @quick-action="handleQuickAction"
         @insert-content="handleInsertContent"
+        @replace-selection="handleReplaceSelection"
+        @append-chapter="handleAppendChapter"
+        @new-chapter="handleNewChapter"
       />
       <VersionDiff v-model:visible="historyVisible" :history="chapterHistory" @restore="handleRestoreVersion" />
   </template>
@@ -63,10 +72,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
+import { useAutoSave } from '@/composables/useAutoSave'
 import type { OutlineNode } from '@/api/cloudweave'
 import OutlineTree from './components/OutlineTree.vue'
 import EditorPanel from './components/EditorPanel.vue'
@@ -79,6 +89,22 @@ import type { OutlineNode } from '@/api/cloudweave'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
+
+// 自动保存
+const { isDirty, saving, lastSaved, save } = useAutoSave(editorContent, async (content) => {
+  if (!activeNode.value?.id) return;
+  await cwStore.saveChapter(projectId.value, activeNode.value.id, content);
+})
+
+// 离开确认
+onBeforeRouteLeave((_to, _from, next) => {
+  if (isDirty.value) {
+    // 有未保存内容，先保存再离开
+    save().finally(() => next())
+  } else {
+    next()
+  }
+})
 
 // 写作统计
 const writingStats = ref<any>(null)
@@ -97,8 +123,24 @@ const historyChapterId = ref<string | null>(null)
 // 角色列表（传给 AI 面板）
 const projectCharacters = ref<any[]>([])
 
+// AI 上下文
+const aiContext = computed(() => ({
+  title: activeNode.value?.title || '',
+  outline: outline.value.slice(0, 3).map((n: any) => n.title).join(' → '),
+  characters: projectCharacters.value?.map((c: any) => c.name) || [],
+  contentSnippet: editorContent.value?.substring(0, 500) || '',
+}))
+
 // 编辑器引用
 const editorRef = ref<any>(null)
+
+function formatSaveTime(d: Date) {
+  const now = new Date();
+  const diff = Math.floor((now.getTime() - d.getTime()) / 1000);
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+  return d.toLocaleTimeString('zh-CN');
+}
 
 const projectId = computed(() => route.params.projectId as string || route.params.id as string)
 const outline = computed(() => cwStore.outline)
@@ -353,10 +395,40 @@ async function loadCharacters() {
 }
 
 // 初始化
-onMounted(() => {
+onMounted(async () => {
   fetchStats()
   loadCharacters()
 })
+
+
+// AI 落地操作
+function handleReplaceSelection(content: string) {
+  editorContent.value = content;
+  ElMessage.success('已替换选中内容');
+}
+
+async function handleAppendChapter(content: string) {
+  editorContent.value = (editorContent.value || '') + '\n\n' + content;
+  ElMessage.success('已追加到章末');
+}
+
+async function handleNewChapter(content: string) {
+  if (!activeNode.value) return;
+  try {
+    const { createOutlineNode } = await import('@/api/cloudweave');
+    const newNode = await createOutlineNode(projectId.value, {
+      title: 'AI 生成章节',
+      parentId: activeNode.value.parentId || activeNode.value.id,
+      sortOrder: (outline.value?.length || 0) + 1,
+    });
+    // Save content to new chapter
+    await cwStore.saveChapter(projectId.value, newNode.id, content);
+    ElMessage.success('已创建新章节');
+    fetchOutline();
+  } catch (e: any) {
+    ElMessage.error('创建失败: ' + (e?.message || '未知错误'));
+  }
+}
 
 </script>
 
