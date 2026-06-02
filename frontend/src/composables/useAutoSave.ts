@@ -1,4 +1,4 @@
-import { ref, watch, onUnmounted } from 'vue';
+import { ref, watch, onUnmounted, type Ref } from 'vue';
 
 /**
  * 自动保存 — 内容变化后 debounce 自动保存
