@@ -56,10 +56,14 @@
         :streaming="aiStreaming"
         :context="outlineContext"
         :project-id="projectId"
+        :context="aiContext"
         @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
         @send="handleAiSend"
         @quick-action="handleQuickAction"
         @insert-content="handleInsertContent"
+        @replace-selection="handleReplaceSelection"
+        @append-chapter="handleAppendChapter"
+        @new-chapter="handleNewChapter"
       />
       <VersionDiff v-model:visible="historyVisible" :history="chapterHistory" @restore="handleRestoreVersion" />
   </template>
@@ -118,6 +122,14 @@ const historyChapterId = ref<string | null>(null)
 
 // 角色列表（传给 AI 面板）
 const projectCharacters = ref<any[]>([])
+
+// AI 上下文
+const aiContext = computed(() => ({
+  title: activeNode.value?.title || '',
+  outline: outline.value.slice(0, 3).map((n: any) => n.title).join(' → '),
+  characters: projectCharacters.value?.map((c: any) => c.name) || [],
+  contentSnippet: editorContent.value?.substring(0, 500) || '',
+}))
 
 // 编辑器引用
 const editorRef = ref<any>(null)
@@ -383,10 +395,40 @@ async function loadCharacters() {
 }
 
 // 初始化
-onMounted(() => {
+onMounted(async () => {
   fetchStats()
   loadCharacters()
 })
+
+
+// AI 落地操作
+function handleReplaceSelection(content: string) {
+  editorContent.value = content;
+  ElMessage.success('已替换选中内容');
+}
+
+async function handleAppendChapter(content: string) {
+  editorContent.value = (editorContent.value || '') + '\n\n' + content;
+  ElMessage.success('已追加到章末');
+}
+
+async function handleNewChapter(content: string) {
+  if (!activeNode.value) return;
+  try {
+    const { createOutlineNode } = await import('@/api/cloudweave');
+    const newNode = await createOutlineNode(projectId.value, {
+      title: 'AI 生成章节',
+      parentId: activeNode.value.parentId || activeNode.value.id,
+      sortOrder: (outline.value?.length || 0) + 1,
+    });
+    // Save content to new chapter
+    await cwStore.saveChapter(projectId.value, newNode.id, content);
+    ElMessage.success('已创建新章节');
+    fetchOutline();
+  } catch (e: any) {
+    ElMessage.error('创建失败: ' + (e?.message || '未知错误'));
+  }
+}
 
 </script>
 
