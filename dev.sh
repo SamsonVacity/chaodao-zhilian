@@ -58,7 +58,7 @@ start_frontend() {
     local port=8000
     if check_port $port; then
         info "启动 Frontend (Vite, port $port)..."
-        cd "$PROJECT_DIR/frontend"
+        cd "$PROJECT_DIR/cdzl-frontend"
         nohup npm run dev > "$LOG_DIR/frontend.log" 2>&1 &
         echo $! > "$PID_DIR/frontend.pid"
         log "Frontend 已启动 → http://localhost:$port"
@@ -162,9 +162,9 @@ case "$SERVICE" in
         echo "=============================="
         echo ""
         start_frontend
-        start_backend "backend" 9000 "backend" "$PROJECT_DIR/backend/.env"
-        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/admin-backend/.env"
-        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cloudweave-backend/.env"
+        start_backend "backend" 9000 "backend" "$PROJECT_DIR/cdzl-backend/.env"
+        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
+        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
         echo ""
         log "全部启动完成 ✅"
         echo ""
@@ -184,15 +184,15 @@ case "$SERVICE" in
         ;;
     backend)
         kill_if_running "backend"
-        start_backend "backend" 9000 "backend" "$PROJECT_DIR/backend/.env"
+        start_backend "backend" 9000 "backend" "$PROJECT_DIR/cdzl-backend/.env"
         ;;
     admin)
         kill_if_running "admin-backend"
-        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/admin-backend/.env"
+        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
         ;;
     cloudweave)
         kill_if_running "cloudweave-backend"
-        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cloudweave-backend/.env"
+        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
         ;;
     stop)
         stop_all

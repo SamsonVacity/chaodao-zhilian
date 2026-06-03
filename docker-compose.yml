@@ -1,9 +1,18 @@
 version: '3.8'
 
 services:
+  frontend:
+    image: nginx:alpine
+    container_name: superlink-frontend
+    restart: always
+    network_mode: host
+    volumes:
+      - ./cdzl-frontend/dist:/usr/share/nginx/html
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+
   backend:
     build:
-      context: ./backend
+      context: ./cdzl-backend
       dockerfile: Dockerfile
     image: superlink-backend:latest
     container_name: superlink-backend
@@ -26,7 +35,7 @@ services:
 
   admin-backend:
     build:
-      context: ./admin-backend
+      context: ./cdzl-admin-backend
       dockerfile: Dockerfile
     image: superlink-admin:latest
     container_name: superlink-admin
@@ -48,7 +57,7 @@ services:
 
   cloudweave-backend:
     build:
-      context: ./cloudweave-backend
+      context: ./cdzl-cloudweave-backend
       dockerfile: Dockerfile
     image: cloudweave-backend:latest
     container_name: cloudweave-backend
@@ -69,12 +78,3 @@ services:
       - MAIN_BACKEND_URL=http://superlink-backend:9000
     volumes:
       - ~/cloudweave-data:/data/cloudweave
-
-  frontend:
-    image: nginx:alpine
-    container_name: superlink-frontend
-    restart: always
-    network_mode: host
-    volumes:
-      - ./frontend/dist:/usr/share/nginx/html
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf
