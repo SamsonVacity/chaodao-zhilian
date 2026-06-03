@@ -20,14 +20,14 @@ err()  { echo -e "${RED}[✗]${NC} $1"; }
 # ===== 本地构建 =====
 build_frontend() {
     log "构建前端..."
-    cd "$PROJECT_DIR/frontend"
+    cd "$PROJECT_DIR/cdzl-frontend"
     npm run build 2>&1 | tail -1
     log "前端构建完成 ($(date '+%H:%M:%S'))"
 }
 
 build_admin_backend() {
     log "构建管理后端..."
-    cd "$PROJECT_DIR/admin-backend"
+    cd "$PROJECT_DIR/cdzl-admin-backend"
     npm run build 2>&1 | tail -1
     log "管理后端构建完成 ($(date '+%H:%M:%S'))"
 }
