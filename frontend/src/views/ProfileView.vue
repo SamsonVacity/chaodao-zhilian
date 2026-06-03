@@ -5,6 +5,10 @@
 <template>
   <div class="profile-page">
     <div class="page-header">
+      <el-button link class="back-btn" @click="$router.push('/')">
+        <el-icon><ArrowLeft /></el-icon>
+        返回首页
+      </el-button>
       <h1>个人中心</h1>
       <p class="subtitle">{{ user?.username }} · {{ user?.role === 'admin' ? '管理员' : '用户' }}</p>
     </div>
@@ -162,7 +166,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { Plus, DataAnalysis, User, UserFilled, Monitor, Document } from '@element-plus/icons-vue'
+import { Plus, DataAnalysis, User, UserFilled, Monitor, Document, ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
@@ -298,6 +302,18 @@ onMounted(async () => {
 
 .page-header {
   margin-bottom: 28px;
+
+  .back-btn {
+    color: rgba(255, 255, 255, 0.55);
+    margin-bottom: 12px;
+    font-size: 14px;
+    transition: color 0.2s;
+
+    &:hover {
+      color: #a5b4fc;
+    }
+  }
+
   h1 {
     font-size: 24px;
     font-weight: 600;
