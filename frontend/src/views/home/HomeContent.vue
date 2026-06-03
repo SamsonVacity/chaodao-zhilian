@@ -1,35 +1,17 @@
 <!--
   首页内容层
-  悬浮在 StarfieldUniverse 之上，包含：服务入口卡片、快速操作 FAB、最近活动时间线
+  悬浮在 StarfieldUniverse 之上，包含：欢迎区、最近活动时间线（管理员可见）
 -->
 <template>
   <div class="home-content">
-    <!-- 欢迎区 -->
+    <!-- 欢迎区 — 页面正顶端居中 -->
     <div class="welcome-section">
       <h2 class="welcome-text">{{ greeting }}，{{ user?.nickname || user?.username || '访客' }}</h2>
       <p class="welcome-sub">探索你的超级系统</p>
     </div>
 
-    <!-- 服务入口卡片网格 -->
-    <div class="service-grid">
-      <div
-        v-for="svc in visibleServices"
-        :key="svc.id"
-        class="service-card"
-        :style="{ '--accent': svc.color }"
-        @click="$router.push(svc.route)"
-      >
-        <div class="card-icon">{{ svc.icon }}</div>
-        <div class="card-info">
-          <h3>{{ svc.name }}</h3>
-          <p>{{ svc.desc }}</p>
-        </div>
-        <div class="card-arrow">→</div>
-      </div>
-    </div>
-
-    <!-- 最近活动时间线 -->
-    <div class="activity-section" v-if="isLoggedIn && recentActivities.length > 0">
+    <!-- 最近活动时间线 — 右下角固定定位，仅管理员可见 -->
+    <div class="activity-section" v-if="isAdmin && recentActivities.length > 0">
       <h3 class="section-title">最近活动</h3>
       <div class="activity-timeline">
         <div v-for="(act, i) in recentActivities" :key="i" class="activity-item">
@@ -41,42 +23,14 @@
         </div>
       </div>
     </div>
-
-    <!-- 快速操作 FAB -->
-    <div class="fab-container" v-if="isLoggedIn">
-      <Transition name="fab-menu">
-        <div v-if="fabOpen" class="fab-backdrop" @click="fabOpen = false"></div>
-      </Transition>
-      <div class="fab-wrapper">
-        <Transition name="fab-item">
-          <div v-if="fabOpen" class="fab-items">
-            <button
-              v-for="(item, i) in fabActions"
-              :key="item.id"
-              class="fab-item"
-              :style="{ transitionDelay: `${i * 50}ms` }"
-              @click="handleFabAction(item)"
-            >
-              <span class="fab-item-icon">{{ item.icon }}</span>
-              <span class="fab-item-label">{{ item.label }}</span>
-            </button>
-          </div>
-        </Transition>
-        <button class="fab-btn" :class="{ open: fabOpen }" @click="fabOpen = !fabOpen">
-          <span class="fab-plus">+</span>
-        </button>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { getAuditLogs } from '@/api/admin'
 
-const router = useRouter()
 const authStore = useAuthStore()
 
 const isLoggedIn = computed(() => authStore.isLoggedIn)
@@ -91,41 +45,6 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
-
-// 服务入口
-interface ServiceEntry {
-  id: string
-  name: string
-  desc: string
-  icon: string
-  color: string
-  route: string
-  adminOnly?: boolean
-}
-
-const allServices: ServiceEntry[] = [
-  { id: 'star', name: '星辰宇宙', desc: '探索产品星辰', icon: '✨', color: '#818CF8', route: '/star/quantum-core' },
-  { id: 'cloudweave', name: '云织梦', desc: 'AI 辅助创作', icon: '🪄', color: '#A78BFA', route: '/cloudweave' },
-  { id: 'profile', name: '个人中心', desc: '账户与设置', icon: '👤', color: '#60A5FA', route: '/profile' },
-  { id: 'admin', name: '管理后台', desc: '用户与服务管理', icon: '⚙️', color: '#F472B6', route: '/admin', adminOnly: true },
-]
-
-const visibleServices = computed(() =>
-  allServices.filter(s => !s.adminOnly || isAdmin.value)
-)
-
-// FAB
-const fabOpen = ref(false)
-const fabActions = [
-  { id: 'new-cw', name: '新建云织梦项目', icon: '📝', route: '/cloudweave' },
-  { id: 'stars', name: '浏览星辰', icon: '⭐', route: '/star/quantum-core' },
-  { id: 'profile', name: '个人中心', icon: '👤', route: '/profile' },
-]
-
-const handleFabAction = (item: typeof fabActions[0]) => {
-  fabOpen.value = false
-  router.push(item.route)
-}
 
 // 最近活动
 interface ActivityItem {
@@ -156,7 +75,7 @@ const timeAgo = (dateStr: string): string => {
 }
 
 const fetchActivities = async () => {
-  if (!isLoggedIn.value) return
+  if (!isLoggedIn.value || !isAdmin.value) return
   try {
     const res = await getAuditLogs({ page: 1, limit: 5 }) as any
     const logs = res?.data || res?.items || []
@@ -193,10 +112,15 @@ onMounted(fetchActivities)
   }
 }
 
-// 欢迎区
+// 欢迎区 — 固定在页面顶部居中
 .welcome-section {
+  position: fixed;
+  top: 80px;
+  left: 0;
+  right: 0;
   text-align: center;
-  margin-bottom: 40px;
+  z-index: 10;
+  pointer-events: auto;
 
   .welcome-text {
     font-size: 28px;
@@ -214,80 +138,16 @@ onMounted(fetchActivities)
   }
 }
 
-// 服务卡片网格
-.service-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-  max-width: 1000px;
-  margin: 0 auto 40px;
-}
-
-.service-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 20px 24px;
-  border-radius: 16px;
-  background: rgba(20, 20, 40, 0.6);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-
-  &:hover {
-    background: rgba(30, 30, 60, 0.8);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-    transform: translateY(-4px);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 20px color-mix(in srgb, var(--accent) 15%, transparent);
-  }
-
-  .card-icon {
-    font-size: 32px;
-    width: 48px;
-    height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    flex-shrink: 0;
-  }
-
-  .card-info {
-    flex: 1;
-    min-width: 0;
-
-    h3 {
-      font-size: 16px;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.9);
-      margin: 0 0 4px;
-    }
-
-    p {
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.4);
-      margin: 0;
-    }
-  }
-
-  .card-arrow {
-    font-size: 18px;
-    color: rgba(255, 255, 255, 0.2);
-    transition: all 0.3s;
-  }
-
-  &:hover .card-arrow {
-    color: var(--accent);
-    transform: translateX(4px);
-  }
-}
-
-// 最近活动
+// 最近活动 — 右下角固定定位
 .activity-section {
-  max-width: 1000px;
-  margin: 0 auto;
+  position: fixed;
+  bottom: 32px;
+  right: 32px;
+  width: 320px;
+  max-height: 40vh;
+  overflow-y: auto;
+  z-index: 10;
+  pointer-events: auto;
 
   .section-title {
     font-size: 16px;
@@ -310,9 +170,9 @@ onMounted(fetchActivities)
   gap: 12px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: rgba(20, 20, 40, 0.4);
-  backdrop-filter: blur(4px);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(20, 20, 40, 0.6);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 
   .activity-dot {
     width: 8px;
@@ -341,129 +201,24 @@ onMounted(fetchActivities)
   }
 }
 
-// FAB
-.fab-container {
-  position: fixed;
-  bottom: 32px;
-  right: 32px;
-  z-index: 100;
-}
-
-.fab-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.3);
-  z-index: 99;
-}
-
-.fab-wrapper {
-  position: relative;
-  z-index: 101;
-}
-
-.fab-items {
-  position: absolute;
-  bottom: 64px;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.fab-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: rgba(30, 30, 60, 0.9);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.85);
-  cursor: pointer;
-  white-space: nowrap;
-  font-size: 14px;
-  transition: all 0.2s;
-
-  &:hover {
-    background: rgba(50, 50, 80, 0.95);
-    border-color: rgba(129, 140, 248, 0.4);
-    transform: translateX(-4px);
-  }
-
-  .fab-item-icon {
-    font-size: 18px;
-  }
-}
-
-.fab-btn {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #818CF8 0%, #A78BFA 100%);
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 20px rgba(129, 140, 248, 0.4);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-
-  .fab-plus {
-    font-size: 28px;
-    color: #fff;
-    line-height: 1;
-    transition: transform 0.3s;
-  }
-
-  &:hover {
-    transform: scale(1.1);
-    box-shadow: 0 6px 28px rgba(129, 140, 248, 0.5);
-  }
-
-  &.open .fab-plus {
-    transform: rotate(45deg);
-  }
-}
-
-// 过渡动画
-.fab-menu-enter-active,
-.fab-menu-leave-active {
-  transition: opacity 0.2s;
-}
-.fab-menu-enter-from,
-.fab-menu-leave-to {
-  opacity: 0;
-}
-
-.fab-item-enter-active,
-.fab-item-leave-active {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.fab-item-enter-from,
-.fab-item-leave-to {
-  opacity: 0;
-  transform: translateY(10px) scale(0.9);
-}
-
 // 移动端适配
 @media (max-width: 767px) {
   .home-content {
     padding: 68px 16px 100px;
   }
 
-  .welcome-section .welcome-text {
-    font-size: 22px;
+  .welcome-section {
+    top: 68px;
+
+    .welcome-text {
+      font-size: 22px;
+    }
   }
 
-  .service-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .fab-container {
+  .activity-section {
+    right: 16px;
     bottom: 80px;
-    right: 20px;
+    width: 280px;
   }
 }
 </style>
