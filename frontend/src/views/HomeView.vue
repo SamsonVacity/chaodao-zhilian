@@ -148,7 +148,7 @@ const handleUserCommand = async (command: string) => {
   
   .header-left {
     .app-logo {
-      height: 36px;
+      height: 52px;
       width: auto;
       cursor: pointer;
       transition: all 0.3s;
@@ -204,7 +204,7 @@ const handleUserCommand = async (command: string) => {
     height: 52px;
 
     .header-left .app-logo {
-      height: 28px;
+      height: 38px;
     }
 
     .header-right {
