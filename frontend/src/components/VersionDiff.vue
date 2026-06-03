@@ -1,5 +1,5 @@
 <template>
-  <el-drawer v-model="visible" title="版本历史" direction="rtl" size="500px">
+  <el-drawer :model-value="visible" @update:model-value="$emit('update:visible', $event)" title="版本历史" direction="rtl" size="500px">
     <div class="version-list">
       <!-- 当前版本 -->
       <div class="version-item current">
