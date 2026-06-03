@@ -13,7 +13,6 @@
     <!-- 顶部导航栏 -->
     <header class="app-header">
       <div class="header-left">
-        <img src="/logo.svg" alt="超导智联" class="app-logo" />
       </div>
       
       <div class="header-right">
