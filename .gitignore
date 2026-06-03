@@ -6,15 +6,15 @@ dist/
 !.env.example
 
 # Allow tracked assets in public/
-!frontend/public/*.jpg
-!frontend/public/*.jpeg
-!frontend/public/*.png
-!frontend/public/*.svg
-!frontend/public/*.ico
-backend/.env
-backend/.env.dev
-backend/.env.pg
-admin-backend/.env
+!cdzl-frontend/public/*.jpg
+!cdzl-frontend/public/*.jpeg
+!cdzl-frontend/public/*.png
+!cdzl-frontend/public/*.svg
+!cdzl-frontend/public/*.ico
+cdzl-backend/.env
+cdzl-backend/.env.dev
+cdzl-backend/.env.pg
+cdzl-admin-backend/.env
 *.env
 !.env.example
 !.env.dev
