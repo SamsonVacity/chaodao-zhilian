@@ -116,7 +116,7 @@ onMounted(fetchActivities)
 // 欢迎区 — 固定在页面顶部居中
 .welcome-section {
   position: fixed;
-  top: 80px;
+  top: 40px;
   left: 0;
   right: 0;
   text-align: center;
@@ -209,7 +209,7 @@ onMounted(fetchActivities)
   }
 
   .welcome-section {
-    top: 68px;
+    top: 40px;
 
     .welcome-text {
       font-size: 22px;
