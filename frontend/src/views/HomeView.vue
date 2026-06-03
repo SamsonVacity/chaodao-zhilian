@@ -141,6 +141,7 @@ const handleUserCommand = async (command: string) => {
   justify-content: space-between;
   padding: 0 32px;
   height: 64px;
+  overflow: visible;
   background: linear-gradient(180deg, rgba(10, 10, 26, 0.5) 0%, rgba(10, 10, 26, 0.1) 70%, transparent 100%);
   border-bottom: none;
   box-shadow: none;
@@ -148,7 +149,7 @@ const handleUserCommand = async (command: string) => {
   
   .header-left {
     .app-logo {
-      height: 52px;
+      height: 156px;
       width: auto;
       cursor: pointer;
       transition: all 0.3s;
@@ -204,7 +205,7 @@ const handleUserCommand = async (command: string) => {
     height: 52px;
 
     .header-left .app-logo {
-      height: 38px;
+      height: 100px;
     }
 
     .header-right {
