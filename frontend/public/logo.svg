@@ -8,55 +8,118 @@
       <stop offset="0%" stop-color="#A78BFA"/>
       <stop offset="100%" stop-color="#818CF8"/>
     </radialGradient>
+    <style>
+      @keyframes spin-slow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes spin-reverse {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.9; transform: scale(1); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+      @keyframes twinkle {
+        0%, 100% { opacity: 0.3; }
+        50% { opacity: 0.8; }
+      }
+      .center-core {
+        animation: pulse 3s ease-in-out infinite;
+        transform-origin: 0 -15px;
+      }
+      .arm-1 {
+        animation: spin-slow 12s linear infinite;
+        transform-origin: 0 -15px;
+      }
+      .arm-2 {
+        animation: spin-reverse 15s linear infinite;
+        transform-origin: 0 -15px;
+      }
+      .arm-3 {
+        animation: spin-slow 18s linear infinite;
+        transform-origin: 0 -15px;
+      }
+      .connection-lines {
+        animation: spin-slow 20s linear infinite;
+        transform-origin: 0 -15px;
+      }
+      .outer-stars circle:nth-child(odd) {
+        animation: twinkle 4s ease-in-out infinite;
+      }
+      .outer-stars circle:nth-child(even) {
+        animation: twinkle 5s ease-in-out infinite 1s;
+      }
+      .scattered-stars circle:nth-child(1) { animation: twinkle 3s ease-in-out infinite; }
+      .scattered-stars circle:nth-child(2) { animation: twinkle 4s ease-in-out infinite 0.5s; }
+      .scattered-stars circle:nth-child(3) { animation: twinkle 3.5s ease-in-out infinite 1s; }
+      .scattered-stars circle:nth-child(4) { animation: twinkle 4.5s ease-in-out infinite 1.5s; }
+      .scattered-stars circle:nth-child(5) { animation: twinkle 3.8s ease-in-out infinite 0.8s; }
+    </style>
   </defs>
   <!-- Background -->
   <rect width="400" height="400" fill="#0a0a1a" rx="20"/>
   <!-- Vortex spiral of connected agents -->
   <g transform="translate(200,185)">
-    <!-- Spiral arms (3 arms, 120° apart) -->
-    <!-- Arm 1 -->
-    <path d="M0,-15 Q-10,-40 -35,-55 Q-60,-70 -90,-60" fill="none" stroke="#818CF8" stroke-width="2" opacity="0.4"/>
-    <path d="M0,-15 Q15,-35 10,-65 Q5,-95 -20,-110" fill="none" stroke="#818CF8" stroke-width="1.5" opacity="0.25"/>
-    <!-- Arm 2 -->
-    <path d="M0,-15 Q25,10 50,30 Q75,50 85,80" fill="none" stroke="#A78BFA" stroke-width="2" opacity="0.4"/>
-    <path d="M0,-15 Q-5,30 20,55 Q45,80 75,90" fill="none" stroke="#A78BFA" stroke-width="1.5" opacity="0.25"/>
-    <!-- Arm 3 -->
-    <path d="M0,-15 Q-25,5 -45,25 Q-65,45 -70,75" fill="none" stroke="#C084FC" stroke-width="2" opacity="0.4"/>
-    <path d="M0,-15 Q10,25 -10,50 Q-30,75 -55,85" fill="none" stroke="#C084FC" stroke-width="1.5" opacity="0.25"/>
-    <!-- Agent nodes - outer ring -->
-    <circle cx="-90" cy="-60" r="6" fill="#818CF8" opacity="0.8"/>
-    <circle cx="-90" cy="-60" r="3" fill="#fff" opacity="0.7"/>
-    <circle cx="85" cy="80" r="6" fill="#A78BFA" opacity="0.8"/>
-    <circle cx="85" cy="80" r="3" fill="#fff" opacity="0.7"/>
-    <circle cx="-70" cy="75" r="6" fill="#C084FC" opacity="0.8"/>
-    <circle cx="-70" cy="75" r="3" fill="#fff" opacity="0.7"/>
-    <!-- Agent nodes - mid ring -->
-    <circle cx="-20" cy="-110" r="5" fill="#818CF8" opacity="0.6"/>
-    <circle cx="-20" cy="-110" r="2.5" fill="#fff" opacity="0.5"/>
-    <circle cx="75" cy="90" r="5" fill="#A78BFA" opacity="0.6"/>
-    <circle cx="75" cy="90" r="2.5" fill="#fff" opacity="0.5"/>
-    <circle cx="-55" cy="85" r="5" fill="#C084FC" opacity="0.6"/>
-    <circle cx="-55" cy="85" r="2.5" fill="#fff" opacity="0.5"/>
+    <!-- Spiral arms (3 arms, 120° apart) with independent rotation -->
+    <g class="arm-1">
+      <path d="M0,-15 Q-10,-40 -35,-55 Q-60,-70 -90,-60" fill="none" stroke="#818CF8" stroke-width="2" opacity="0.4"/>
+      <path d="M0,-15 Q15,-35 10,-65 Q5,-95 -20,-110" fill="none" stroke="#818CF8" stroke-width="1.5" opacity="0.25"/>
+    </g>
+    <g class="arm-2">
+      <path d="M0,-15 Q25,10 50,30 Q75,50 85,80" fill="none" stroke="#A78BFA" stroke-width="2" opacity="0.4"/>
+      <path d="M0,-15 Q-5,30 20,55 Q45,80 75,90" fill="none" stroke="#A78BFA" stroke-width="1.5" opacity="0.25"/>
+    </g>
+    <g class="arm-3">
+      <path d="M0,-15 Q-25,5 -45,25 Q-65,45 -70,75" fill="none" stroke="#C084FC" stroke-width="2" opacity="0.4"/>
+      <path d="M0,-15 Q10,25 -10,50 Q-30,75 -55,85" fill="none" stroke="#C084FC" stroke-width="1.5" opacity="0.25"/>
+    </g>
+    <!-- Agent nodes - outer ring (rotate with arms) -->
+    <g class="arm-1">
+      <circle cx="-90" cy="-60" r="6" fill="#818CF8" opacity="0.8"/>
+      <circle cx="-90" cy="-60" r="3" fill="#fff" opacity="0.7"/>
+    </g>
+    <g class="arm-2">
+      <circle cx="85" cy="80" r="6" fill="#A78BFA" opacity="0.8"/>
+      <circle cx="85" cy="80" r="3" fill="#fff" opacity="0.7"/>
+    </g>
+    <g class="arm-3">
+      <circle cx="-70" cy="75" r="6" fill="#C084FC" opacity="0.8"/>
+      <circle cx="-70" cy="75" r="3" fill="#fff" opacity="0.7"/>
+    </g>
+    <!-- Agent nodes - mid ring (rotate with arms) -->
+    <g class="arm-1">
+      <circle cx="-20" cy="-110" r="5" fill="#818CF8" opacity="0.6"/>
+      <circle cx="-20" cy="-110" r="2.5" fill="#fff" opacity="0.5"/>
+    </g>
+    <g class="arm-2">
+      <circle cx="75" cy="90" r="5" fill="#A78BFA" opacity="0.6"/>
+      <circle cx="75" cy="90" r="2.5" fill="#fff" opacity="0.5"/>
+    </g>
+    <g class="arm-3">
+      <circle cx="-55" cy="85" r="5" fill="#C084FC" opacity="0.6"/>
+      <circle cx="-55" cy="85" r="2.5" fill="#fff" opacity="0.5"/>
+    </g>
     <!-- Connection lines from outer to center -->
-    <line x1="-90" y1="-60" x2="0" y2="-15" stroke="#818CF8" stroke-width="1" opacity="0.2"/>
-    <line x1="85" y1="80" x2="0" y2="-15" stroke="#A78BFA" stroke-width="1" opacity="0.2"/>
-    <line x1="-70" y1="75" x2="0" y2="-15" stroke="#C084FC" stroke-width="1" opacity="0.2"/>
-    <!-- Center core - the "intelligence hub" -->
-    <circle cx="0" cy="-15" r="18" fill="url(#g4center)" opacity="0.9"/>
-    <circle cx="0" cy="-15" r="10" fill="#fff" opacity="0.15"/>
-    <circle cx="0" cy="-15" r="5" fill="#fff" opacity="0.8"/>
+    <g class="connection-lines">
+      <line x1="-90" y1="-60" x2="0" y2="-15" stroke="#818CF8" stroke-width="1" opacity="0.2"/>
+      <line x1="85" y1="80" x2="0" y2="-15" stroke="#A78BFA" stroke-width="1" opacity="0.2"/>
+      <line x1="-70" y1="75" x2="0" y2="-15" stroke="#C084FC" stroke-width="1" opacity="0.2"/>
+    </g>
+    <!-- Center core - the "intelligence hub" (fixed point rotation) -->
+    <g class="center-core">
+      <circle cx="0" cy="-15" r="18" fill="url(#g4center)" opacity="0.9"/>
+      <circle cx="0" cy="-15" r="10" fill="#fff" opacity="0.15"/>
+      <circle cx="0" cy="-15" r="5" fill="#fff" opacity="0.8"/>
+    </g>
     <!-- Additional scattered small stars -->
-    <circle cx="-120" cy="-30" r="2" fill="#818CF8" opacity="0.3"/>
-    <circle cx="110" cy="-50" r="1.5" fill="#A78BFA" opacity="0.25"/>
-    <circle cx="100" cy="40" r="2" fill="#C084FC" opacity="0.3"/>
-    <circle cx="-110" cy="50" r="1.5" fill="#818CF8" opacity="0.2"/>
-    <circle cx="30" cy="-100" r="1.5" fill="#A78BFA" opacity="0.2"/>
+    <g class="scattered-stars outer-stars">
+      <circle cx="-120" cy="-30" r="2" fill="#818CF8" opacity="0.3"/>
+      <circle cx="110" cy="-50" r="1.5" fill="#A78BFA" opacity="0.25"/>
+      <circle cx="100" cy="40" r="2" fill="#C084FC" opacity="0.3"/>
+      <circle cx="-110" cy="50" r="1.5" fill="#818CF8" opacity="0.2"/>
+      <circle cx="30" cy="-100" r="1.5" fill="#A78BFA" opacity="0.2"/>
+    </g>
   </g>
-  <!-- Text -->
-  <text x="200" y="330" text-anchor="middle" font-family="'PingFang SC','Microsoft YaHei',sans-serif" 
-    font-size="28" font-weight="600" fill="rgba(255,255,255,0.9)" letter-spacing="6">超导智联</text>
-  <text x="200" y="355" text-anchor="middle" font-family="'SF Pro Display','Helvetica Neue',sans-serif" 
-    font-size="12" fill="rgba(255,255,255,0.4)" letter-spacing="4">SUPERLINK</text>
-  <text x="200" y="378" text-anchor="middle" font-family="'SF Pro Display','Helvetica Neue',sans-serif" 
-    font-size="11" fill="rgba(129,140,248,0.5)" letter-spacing="2">多Agent · 智慧协同</text>
 </svg>
