@@ -29,6 +29,21 @@
 
 ---
 
+## 4. Docker 构建不从 GitHub 拉前端代码（2026-06-03）
+**发现：** 云织梦前端代码在 Docker 构建时从本地文件系统复制
+**影响：** 任何前端改动需要服务器上 `git pull + docker-compose build + up` 才能生效
+
+---
+
+=======
+## 第 4 条：Docker 构建不从 GitHub 拉前端代码
+**日期：** 2026-06-03
+**发现：** 云织梦前端代码在 Docker 构建时从本地文件系统复制，而非从 GitHub 拉取。这意味着 GitHub 上的前端文件修改不会自动同步到运行的容器。
+**影响：** 任何前端改动需要服务器上 `git pull + docker-compose build + up` 才能生效。
+**原则：** 推送前端改动后，告知用户需要在服务器上重建容器。
+
+---
+
 ## 3. 装饰器导入遗漏（2026-06-02，deepseek）
 
 **现象：** 云织梦后端启动报 `ReferenceError: CurrentUser is not defined`
@@ -57,16 +72,8 @@
 - API 返回类型注意 AxiosResponse 包装，不要直接访问 data 属性
 - defineEmits 必须覆盖模板中所有 `emit()` 调用的事件名
 
-## 5. chapters.module.ts 也需 CommonModule（2026-06-02，deepseek）
+## 3. chapters.module.ts 也需 CommonModule（2026-06-02，deepseek）
 
 **现象：** chapters.service.ts 注入了 ProjectAccessService，但 module 忘了 import CommonModule。
 
 **规则：** 任何注入 ProjectAccessService 的 service，其对应 module 都必须 import CommonModule。用全局 grep 检查引用，逐个确认 module。
-
----
-
-## 6. Docker 构建不从 GitHub 拉前端代码（2026-06-03，deepseek）
-
-**发现：** 云织梦前端代码在 Docker 构建时从本地文件系统复制，而非从 GitHub 拉取。
-**影响：** 任何前端改动需要服务器上 `git pull + docker-compose build + up` 才能生效。
-**原则：** 推送前端改动后，告知用户需要在服务器上重建容器。
