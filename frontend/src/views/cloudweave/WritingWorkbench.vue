@@ -54,9 +54,8 @@
         :characters="projectCharacters"
         :collapsed="aiPanelCollapsed"
         :streaming="aiStreaming"
-        :context="outlineContext"
-        :project-id="projectId"
         :context="aiContext"
+        :project-id="projectId"
         @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
         @send="handleAiSend"
         @quick-action="handleQuickAction"
@@ -85,8 +84,6 @@ import AiAssistantPanel from './components/AiAssistantPanel.vue'
 import PipelineProgress from './components/PipelineProgress.vue'
 import WritingStats from '@/components/WritingStats.vue'
 import VersionDiff from '@/components/VersionDiff.vue'
-import { useCloudWeaveStore } from '@/stores/cloudweave'
-import type { OutlineNode } from '@/api/cloudweave'
 
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
