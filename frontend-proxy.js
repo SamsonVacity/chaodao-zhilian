@@ -2,7 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const DIST = path.join(__dirname, 'frontend/dist');
+const DIST = path.join(__dirname, 'cdzl-frontend/dist');
 const PORT = 8081;
 const ADMIN_API = 'http://localhost:3100';
 
