@@ -137,10 +137,10 @@ const handleUserCommand = async (command: string) => {
   left: 0;
   right: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   padding: 0 32px;
-  height: 64px;
+  min-height: 64px;
   overflow: visible;
   background: linear-gradient(180deg, rgba(10, 10, 26, 0.5) 0%, rgba(10, 10, 26, 0.1) 70%, transparent 100%);
   border-bottom: none;
