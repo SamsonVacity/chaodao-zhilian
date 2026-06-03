@@ -28,9 +28,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { getAuditLogs } from '@/api/admin'
+import { wsManager } from '@/utils/websocket'
+import type { Socket } from 'socket.io-client'
 
 const authStore = useAuthStore()
 
@@ -55,6 +57,7 @@ interface ActivityItem {
 }
 
 const recentActivities = ref<ActivityItem[]>([])
+let auditSocket: Socket | null = null
 
 const actionLabels: Record<string, { label: string; color: string }> = {
   login: { label: '登录系统', color: '#67C23A' },
@@ -75,25 +78,67 @@ const timeAgo = (dateStr: string): string => {
   return new Date(dateStr).toLocaleDateString('zh-CN')
 }
 
+const formatActivity = (log: any): ActivityItem => {
+  const meta = actionLabels[log.action] || { label: log.action, color: '#909399' }
+  return {
+    label: `${log.user?.nickname || log.user?.username || '用户'} ${meta.label}`,
+    timeAgo: timeAgo(log.createdAt || log.timestamp),
+    color: meta.color,
+  }
+}
+
 const fetchActivities = async () => {
   if (!isLoggedIn.value || !isAdmin.value) return
   try {
     const res = await getAuditLogs({ page: 1, limit: 5 }) as any
     const logs = res?.data || res?.items || []
-    recentActivities.value = logs.map((log: any) => {
-      const meta = actionLabels[log.action] || { label: log.action, color: '#909399' }
-      return {
-        label: `${log.user?.nickname || log.user?.username || '用户'} ${meta.label}`,
-        timeAgo: timeAgo(log.createdAt),
-        color: meta.color,
-      }
-    })
+    recentActivities.value = logs.map(formatActivity)
   } catch {
     // 无权限或接口异常，静默处理
   }
 }
 
-onMounted(fetchActivities)
+const setupWebSocket = () => {
+  if (!isLoggedIn.value || !isAdmin.value) return
+  
+  const token = authStore.token || localStorage.getItem('token')
+  auditSocket = wsManager.connect('/audit', token)
+  
+  auditSocket.on('newLog', (log: any) => {
+    // 将新日志添加到列表开头
+    const newActivity = formatActivity(log)
+    recentActivities.value.unshift(newActivity)
+    // 只保留最近 5 条
+    if (recentActivities.value.length > 5) {
+      recentActivities.value = recentActivities.value.slice(0, 5)
+    }
+  })
+}
+
+// FAB 相关
+const fabOpen = ref(false)
+const fabActions = ref([
+  { id: 'new-chat', name: '新建对话', icon: '💬' },
+  { id: 'new-doc', name: '新建文档', icon: '📄' },
+  { id: 'new-task', name: '新建任务', icon: '✅' },
+])
+
+const handleFabAction = (item: any) => {
+  fabOpen.value = false
+  // TODO: 处理 FAB 动作
+}
+
+onMounted(() => {
+  fetchActivities()
+  setupWebSocket()
+})
+
+onUnmounted(() => {
+  if (auditSocket) {
+    wsManager.disconnect('/audit')
+    auditSocket = null
+  }
+})
 </script>
 
 <style lang="scss" scoped>
