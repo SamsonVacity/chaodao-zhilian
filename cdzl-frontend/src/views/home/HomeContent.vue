@@ -101,7 +101,7 @@ const fetchActivities = async () => {
 const setupWebSocket = () => {
   if (!isLoggedIn.value || !isAdmin.value) return
   
-  const token = authStore.token || localStorage.getItem('token')
+  const token = authStore.token || localStorage.getItem('token') || undefined
   auditSocket = wsManager.connect('/audit', token)
   
   auditSocket.on('newLog', (log: any) => {
