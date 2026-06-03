@@ -13,10 +13,7 @@
     <!-- 顶部导航栏 -->
     <header class="app-header">
       <div class="header-left">
-        <h1 class="app-title">
-          <el-icon class="title-icon"><Connection /></el-icon>
-          个人超级系统
-        </h1>
+        <img src="/logo.svg" alt="超导智联" class="app-logo" />
       </div>
       
       <div class="header-right">
@@ -65,7 +62,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
-  Connection, Key, User, UserFilled, 
+  Key, User, UserFilled, 
   Setting, SwitchButton, MagicStick
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -150,19 +147,14 @@ const handleUserCommand = async (command: string) => {
   z-index: 1000;
   
   .header-left {
-    .app-title {
-      font-size: 18px;
-      font-weight: 600;
-      color: #fff;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      letter-spacing: 1px;
-      
-      .title-icon {
-        color: #818CF8;
-        font-size: 24px;
-        filter: drop-shadow(0 0 12px rgba(99, 102, 241, 0.5));
+    .app-logo {
+      height: 36px;
+      width: auto;
+      cursor: pointer;
+      transition: all 0.3s;
+
+      &:hover {
+        filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.5));
       }
     }
   }
@@ -211,11 +203,8 @@ const handleUserCommand = async (command: string) => {
     padding: 0 16px;
     height: 52px;
 
-    .header-left .app-title {
-      font-size: 15px;
-      gap: 6px;
-      
-      .title-icon { font-size: 20px; }
+    .header-left .app-logo {
+      height: 28px;
     }
 
     .header-right {
