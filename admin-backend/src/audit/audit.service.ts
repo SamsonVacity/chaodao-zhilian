@@ -7,13 +7,22 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
+import { AuditGateway } from './gateways/audit.gateway';
 
 @Injectable()
 export class AuditService {
-  constructor(@InjectRepository(AuditLog) private repo: Repository<AuditLog>) {}
+  constructor(
+    @InjectRepository(AuditLog) private repo: Repository<AuditLog>,
+    private auditGateway: AuditGateway,
+  ) {}
 
   /** 记录操作日志 */
-  async log(data: Partial<AuditLog>) { return this.repo.save(this.repo.create(data)); }
+  async log(data: Partial<AuditLog>) {
+    const log = await this.repo.save(this.repo.create(data));
+    // 广播新日志给所有连接的客户端
+    this.auditGateway.broadcastNewLog(log);
+    return log;
+  }
 
   /** 分页查询操作日志（支持按用户、操作类型、资源类型筛选） */
   async findAll(query: { page?: number; limit?: number; userId?: string; action?: string; resource?: string }) {
