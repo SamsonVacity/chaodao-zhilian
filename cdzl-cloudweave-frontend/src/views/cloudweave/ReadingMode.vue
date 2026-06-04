@@ -31,9 +31,9 @@
               {{ node.title }}
             </div>
             <div v-if="flatOutline.length === 0" class="toc-empty">
-              <p>暂无章节</p>
+              <p>暂无章节内容</p>
               <router-link v-if="projectId" :to="`/${projectId}`" class="toc-go-workbench">
-                去工作台创建章节 →
+                回到工作台创建你的第一个章节 →
               </router-link>
             </div>
           </div>
