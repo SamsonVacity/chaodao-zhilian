@@ -17,7 +17,7 @@
           <el-icon v-else-if="saveState === 'error'"><CircleClose /></el-icon>
           {{ saveLabel }}
         </span>
-        <el-button size="small" @click="handleSave" :loading="saveState === 'saving'">
+        <el-button v-if="node" size="small" @click="handleSave" :loading="saveState === 'saving'">
           <el-icon><Upload /></el-icon> 保存
         </el-button>
       </div>
