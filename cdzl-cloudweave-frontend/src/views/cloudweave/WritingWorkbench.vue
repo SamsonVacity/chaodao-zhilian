@@ -88,6 +88,9 @@ import VersionDiff from '@/components/VersionDiff.vue'
 const route = useRoute()
 const cwStore = useCloudWeaveStore()
 
+// 编辑器内容（必须在 useAutoSave 之前定义）
+const editorContent = ref('')
+
 // 自动保存
 const { isDirty, saving, lastSaved, save } = useAutoSave(editorContent, async (content) => {
   if (!activeNode.value?.id) return;
@@ -144,7 +147,6 @@ const projectId = computed(() => route.params.projectId as string || route.param
 const outline = computed(() => cwStore.outline)
 const activeNodeId = ref<string | null>(null)
 const activeNode = ref<OutlineNode | null>(null)
-const editorContent = ref('')
 const outlineCollapsed = ref(false)
 const aiPanelCollapsed = ref(false)
 const aiStreaming = ref(false)
