@@ -92,7 +92,8 @@ const products: Product[] = [
   { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', size: 2.3, description: '超高拟真语音合成与识别引擎。支持 50+ 语言、情感表达、方言适配。让机器开口说话，让声音变为指令。', tags: ['TTS', 'STT', '50+语言', '情感语音'] },
   { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', size: 2.6, description: '计算机视觉全流程平台。从标注、训练到部署，一站式搞定。支持目标检测、语义分割、姿态估计。', tags: ['计算机视觉', '目标检测', '端到端', '自动标注'] },
   { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', size: 3.3, description: 'AI 原生开发助手。理解需求、生成代码、自动测试、持续优化。不是补全，是真正的编程伙伴。', tags: ['AI编程', '代码生成', '自动测试', '需求理解'] },
-  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] }
+  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] },
+  { id: 'cloudweave', name: '云织梦', subtitle: 'AI Novel Pipeline', icon: '✍️', color: '#6366f1', color2: '#818cf8', size: 3.2, description: '多 Agent 群体智能协作的 AI 小说流水生产线——构思、人物、大纲、写作、审阅、润色、汇编，七阶段全自动推进。', tags: ['AI写作', '多Agent', '小说创作', '流水线'] }
 ]
 
 const router = useRouter()
@@ -870,14 +871,18 @@ const closeModal = () => {
 
 const handleProductAction = () => {
   if (!isLoggedIn.value) {
-    const target = `/star/${currentProduct.value?.id}`
+    const target = currentProduct.value?.id === 'cloudweave' ? '/cloudweave' : `/star/${currentProduct.value?.id}`
     localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
   }
   if (!currentProduct.value) return
   showModal.value = false
-  router.push(`/star/${currentProduct.value.id}`)
+  if (currentProduct.value.id === 'cloudweave') {
+    router.push('/cloudweave')
+  } else {
+    router.push(`/star/${currentProduct.value.id}`)
+  }
 }
 
 const handleResize = useDebounceFn(() => {

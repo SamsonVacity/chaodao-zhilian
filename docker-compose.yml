@@ -3,7 +3,7 @@ version: '3.8'
 services:
   frontend:
     image: nginx:alpine
-    container_name: superlink-frontend
+    container_name: cdzl-frontend
     restart: always
     network_mode: host
     volumes:
@@ -14,8 +14,8 @@ services:
     build:
       context: ./cdzl-backend
       dockerfile: Dockerfile
-    image: superlink-backend:latest
-    container_name: superlink-backend
+    image: cdzl-backend:latest
+    container_name: cdzl-backend
     restart: always
     ports:
       - "9000:9000"
@@ -37,8 +37,8 @@ services:
     build:
       context: ./cdzl-admin-backend
       dockerfile: Dockerfile
-    image: superlink-admin:latest
-    container_name: superlink-admin
+    image: cdzl-admin:latest
+    container_name: cdzl-admin
     restart: always
     ports:
       - "3100:3100"
@@ -59,8 +59,8 @@ services:
     build:
       context: ./cdzl-cloudweave-backend
       dockerfile: Dockerfile
-    image: cloudweave-backend:latest
-    container_name: cloudweave-backend
+    image: cdzl-cloudweave-backend:latest
+    container_name: cdzl-cloudweave-backend
     restart: always
     ports:
       - "3200:3200"
