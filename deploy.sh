@@ -81,8 +81,8 @@ deploy_cloudweave_frontend() {
     log "构建并重启 cloudweave-frontend..."
     cd "$PROJECT_DIR"
     # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
-    sg docker -c "docker stop cloudweave-frontend" 2>/dev/null || true
-    sg docker -c "docker rm cloudweave-frontend" 2>/dev/null || true
+    sg docker -c "docker stop cdzl-cloudweave-frontend" 2>/dev/null || true
+    sg docker -c "docker rm cdzl-cloudweave-frontend" 2>/dev/null || true
     sg docker -c "docker-compose build cloudweave-frontend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d cloudweave-frontend" 2>&1 | tail -3
     log "cloudweave-frontend 已重启"

@@ -32,7 +32,7 @@
             </div>
             <div v-if="flatOutline.length === 0" class="toc-empty">
               <p>暂无章节</p>
-              <router-link v-if="projectId" :to="`/cloudweave/project/${projectId}/workbench`" class="toc-go-workbench">
+              <router-link v-if="projectId" :to="`/${projectId}`" class="toc-go-workbench">
                 去工作台创建章节 →
               </router-link>
             </div>
