@@ -90,7 +90,7 @@ export class ChaptersService {
       chapter.content = data.content;
       chapter.wordCount = this.countWords(data.content);
     }
-    if (data.status !== undefined) chapter.status = data.status;
+    if (data.status !== undefined) chapter.status = data.status as ChapterStatus;
 
     return this.chapterRepo.save(chapter);
   }
@@ -268,7 +268,7 @@ ${project.description}`;
     const content = result.content.trim();
     chapter.content = content;
     chapter.wordCount = this.countWords(content);
-    chapter.status = 'ai_generated';
+    chapter.status = ChapterStatus.AI_GENERATED;
     chapter.stageHistory = [
       ...(chapter.stageHistory || []),
       {

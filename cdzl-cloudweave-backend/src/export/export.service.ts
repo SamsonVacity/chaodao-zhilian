@@ -20,6 +20,7 @@ export class ExportService {
   private readonly storagePath: string;
   private readonly strategies: Map<string, ExportStrategy>;
 
+
   constructor(
     @InjectRepository(Export)
     private readonly exportRepo: Repository<Export>,
@@ -31,7 +32,7 @@ export class ExportService {
     this.storagePath = this.config.get('STORAGE_PATH', path.join(process.cwd(), '.cloudweave'));
 
     // 注册所有导出策略 — 新增格式只需在这里加一行
-    this.strategies = new Map([
+    this.strategies = new Map<string, ExportStrategy>([
       [TxtExporter.prototype.format, new TxtExporter()],
       [EpubExporter.prototype.format, new EpubExporter()],
       [PdfExporter.prototype.format, new PdfExporter()],
