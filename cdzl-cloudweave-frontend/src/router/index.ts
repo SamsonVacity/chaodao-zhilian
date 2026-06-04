@@ -1,20 +1,23 @@
 /**
  * 云织梦前端路由配置
  *
+ * 注意：nginx proxy_pass 会剥掉 /cloudweave/ 前缀，
+ * 所以路由不需要 /cloudweave 前缀。
+ *
  * 路由结构：
- *   /cloudweave             — 项目仪表盘
- *   /cloudweave/:projectId  — 创作工作台
- *   /cloudweave/:projectId/world   — 世界观管理
- *   /cloudweave/:projectId/agents  — AI Agent 面板
- *   /cloudweave/:projectId/read    — 阅读模式
- *   /cloudweave/:projectId/export  — 导出中心
+ *   /             — 项目仪表盘
+ *   /:projectId   — 创作工作台
+ *   /:projectId/world   — 世界观管理
+ *   /:projectId/agents  — AI Agent 面板
+ *   /:projectId/read    — 阅读模式
+ *   /:projectId/export  — 导出中心
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
   {
-    path: '/cloudweave',
+    path: '/',
     component: () => import('@/views/cloudweave/CloudWeaveLayout.vue'),
     children: [
       { path: '', name: 'CloudWeaveDashboard', component: () => import('@/views/cloudweave/ProjectDashboard.vue') },
@@ -28,7 +31,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 const router = createRouter({
-  history: createWebHistory('/cloudweave/'),
+  history: createWebHistory('/'),
   routes
 })
 
