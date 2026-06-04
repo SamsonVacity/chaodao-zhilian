@@ -38,7 +38,9 @@ import { ModelApiKeysModule } from './model-api-keys/model-api-keys.module';
         password: config.get('DB_PASSWORD', ''),
         database: config.get('DB_DATABASE', 'superlink'),
         autoLoadEntities: true,   // 自动加载实体
-        synchronize: true,        // 自动同步表结构（生产环境建议关闭）
+        synchronize: false,       // 关闭自动同步，改用 migration
+        migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
+        migrationsRun: true,      // 启动时自动执行 migration
         logging: config.get('LOG_LEVEL') === 'debug',
       }),
     }),

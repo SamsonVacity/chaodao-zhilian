@@ -40,7 +40,9 @@ import { PermissionsModule } from './permissions/permissions.module';
             type: 'better-sqlite3',
             database: config.get<string>('DB_PATH', './data/superlink.db'),
             autoLoadEntities: true,
-            synchronize: true,
+            synchronize: false,
+            migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
+            migrationsRun: true,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           } as TypeOrmModuleOptions;
         }
@@ -55,7 +57,9 @@ import { PermissionsModule } from './permissions/permissions.module';
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
             autoLoadEntities: true,
-            synchronize: true,
+            synchronize: false,
+            migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
+            migrationsRun: true,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           } as TypeOrmModuleOptions;
         }
@@ -69,7 +73,9 @@ import { PermissionsModule } from './permissions/permissions.module';
           password: config.get<string>('DB_PASSWORD', ''),
           database: config.get<string>('DB_DATABASE', 'superlink'),
           autoLoadEntities: true,
-          synchronize: true,
+          synchronize: false,
+          migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
+          migrationsRun: true,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           charset: 'utf8mb4',
           timezone: '+00:00',
