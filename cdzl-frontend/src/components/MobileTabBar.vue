@@ -35,7 +35,6 @@ interface Tab {
 const tabs: Tab[] = [
   { id: 'home', label: '首页', icon: HomeFilled, route: '/', matchPaths: ['/'] },
   { id: 'star', label: '星辰', icon: Star, route: '/star/quantum-core', matchPaths: ['/star'] },
-  { id: 'cw', label: '云织梦', icon: MagicStick, route: '/cloudweave', matchPaths: ['/cloudweave'] },
   { id: 'profile', label: '我的', icon: User, route: '/profile', matchPaths: ['/profile', '/settings'] },
 ]
 

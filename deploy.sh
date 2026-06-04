@@ -77,6 +77,17 @@ deploy_cloudweave() {
     log "cloudweave-backend 已重启"
 }
 
+deploy_cloudweave_frontend() {
+    log "构建并重启 cloudweave-frontend..."
+    cd "$PROJECT_DIR"
+    # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
+    sg docker -c "docker stop cloudweave-frontend" 2>/dev/null || true
+    sg docker -c "docker rm cloudweave-frontend" 2>/dev/null || true
+    sg docker -c "docker-compose build cloudweave-frontend" 2>&1 | tail -3
+    sg docker -c "docker-compose up -d cloudweave-frontend" 2>&1 | tail -3
+    log "cloudweave-frontend 已重启"
+}
+
 # ===== 验证 =====
 verify() {
     log "验证服务..."
@@ -126,6 +137,15 @@ verify() {
         all_ok=false
     fi
 
+    # CloudWeave Frontend
+    local cwfe_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:8081/ 2>&1)
+    if [ "$cwfe_status" = "200" ]; then
+        log "CloudWeave Frontend (8081): ✅ 正常"
+    else
+        err "CloudWeave Frontend (8081): ❌ HTTP $cwfe_status"
+        all_ok=false
+    fi
+
     # 容器状态
     log "容器状态:"
     cd "$PROJECT_DIR"
@@ -169,6 +189,7 @@ case "$SERVICE" in
         deploy_admin_backend
         deploy_frontend
         deploy_cloudweave
+        deploy_cloudweave_frontend
         git_push
         verify
         ;;
@@ -188,12 +209,16 @@ case "$SERVICE" in
         deploy_cloudweave
         verify
         ;;
+    cloudweave-frontend)
+        deploy_cloudweave_frontend
+        verify
+        ;;
     verify)
         verify
         ;;
     *)
         err "未知服务: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|verify]"
+        echo "用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|cloudweave-frontend|verify]"
         exit 1
         ;;
 esac

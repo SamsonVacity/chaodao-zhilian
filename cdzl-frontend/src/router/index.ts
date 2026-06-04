@@ -16,13 +16,6 @@
  *   /star/:starId      — 星辰详情
  *     /star/:starId/        — 星辰概览
  *     /star/:starId/lumenx  — LumenX 子项目
- *   /cloudweave           — 云织梦（AI小说流水线）
- *     /cloudweave             — 项目仪表盘
- *     /cloudweave/:id         — 创作工作台
- *     /cloudweave/:id/world   — 世界观管理
- *     /cloudweave/:id/agents  — AI Agent 面板
- *     /cloudweave/:id/read    — 阅读模式
- *     /cloudweave/:id/export  — 导出中心
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
@@ -105,20 +98,6 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: 'StarOverview', component: () => import('@/views/star/StarOverview.vue') },
       { path: 'lumenx', name: 'LumenX', component: () => import('@/views/star/CloudForgeLumenX.vue') }
-    ]
-  },
-  // 云织梦 — AI 小说流水生产线（需登录）
-  {
-    path: '/cloudweave',
-    component: () => import('@/views/cloudweave/CloudWeaveLayout.vue'),
-    meta: { requiresAuth: true },
-    children: [
-      { path: '', name: 'CloudWeaveDashboard', component: () => import('@/views/cloudweave/ProjectDashboard.vue') },
-      { path: ':projectId', name: 'CloudWeaveWorkbench', component: () => import('@/views/cloudweave/WritingWorkbench.vue') },
-      { path: ':projectId/world', name: 'CloudWeaveWorld', component: () => import('@/views/cloudweave/WorldBuilding.vue') },
-      { path: ':projectId/agents', name: 'CloudWeaveAgents', component: () => import('@/views/cloudweave/AgentPanel.vue') },
-      { path: ':projectId/read', name: 'CloudWeaveRead', component: () => import('@/views/cloudweave/ReadingMode.vue') },
-      { path: ':projectId/export', name: 'CloudWeaveExport', component: () => import('@/views/cloudweave/ExportCenter.vue') }
     ]
   }
 ]
