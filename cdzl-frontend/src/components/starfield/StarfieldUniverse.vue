@@ -85,7 +85,6 @@ interface Product {
 
 const products: Product[] = [
   { id: 'quantum-core', name: '量子内核', subtitle: 'Quantum Core Engine', icon: '⚛️', color: '#60a5fa', color2: '#3b82f6', size: 3.5, description: '下一代分布式计算引擎，基于量子启发算法实现毫秒级任务调度。支持百万级并发，智能负载均衡，故障自愈。', tags: ['分布式', '高并发', '自愈', '量子算法'] },
-  { id: 'cloudweave', name: '云织梦', subtitle: 'AI Novel Pipeline', icon: '✍️', color: '#6366f1', color2: '#818cf8', size: 3.2, description: '多 Agent 群体智能协作的 AI 小说流水生产线——构思、人物、大纲、写作、审阅、润色、汇编，七阶段全自动推进。', tags: ['AI写作', '多Agent', '小说创作', '流水线'] },
   { id: 'data-river', name: '数据长河', subtitle: 'Data River Pipeline', icon: '🌊', color: '#2dd4bf', color2: '#14b8a6', size: 2.8, description: '实时数据流处理平台，支持 TB/s 级吞吐。内置 200+ 数据连接器，从源头到洞察全程自动化。', tags: ['实时流', 'TB/s', '自动化', '数据连接器'] },
   { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', size: 2.5, description: '企业级零信任安全架构，基于区块链的可验证凭证系统。每次访问、每次调用，全程可审计。', tags: ['零信任', '区块链', '可审计', '安全'] },
   { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', size: 3.0, description: '一键部署全球基础设施。从代码到上线只需 90 秒。自动扩缩容、多云编排，成本优化一站搞定。', tags: ['一键部署', '90秒上线', '多云', '自动扩缩'] },
@@ -871,18 +870,14 @@ const closeModal = () => {
 
 const handleProductAction = () => {
   if (!isLoggedIn.value) {
-    const target = currentProduct.value?.id === 'cloudweave' ? '/cloudweave' : `/star/${currentProduct.value?.id}`
+    const target = `/star/${currentProduct.value?.id}`
     localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
   }
   if (!currentProduct.value) return
   showModal.value = false
-  if (currentProduct.value.id === 'cloudweave') {
-    router.push('/cloudweave')
-  } else {
-    router.push(`/star/${currentProduct.value.id}`)
-  }
+  router.push(`/star/${currentProduct.value.id}`)
 }
 
 const handleResize = useDebounceFn(() => {

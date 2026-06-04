@@ -78,3 +78,13 @@ services:
       - MAIN_BACKEND_URL=http://superlink-backend:9000
     volumes:
       - ~/cloudweave-data:/data/cloudweave
+
+  cloudweave-frontend:
+    build:
+      context: ./cdzl-cloudweave-frontend
+      dockerfile: Dockerfile
+    image: cdzl-cloudweave-frontend:latest
+    container_name: cdzl-cloudweave-frontend
+    restart: always
+    ports:
+      - "8081:80"

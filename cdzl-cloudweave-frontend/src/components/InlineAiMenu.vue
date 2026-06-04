@@ -1,51 +1,64 @@
 <template>
   <Teleport to="body">
-    <div class="inline-ai-menu" :style="menuStyle" v-if="visible" @click.stop>
-      <div class="menu-item" @click="$emit('action', 'polish')">✨ 润色</div>
-      <div class="menu-item" @click="$emit('action', 'expand')">📝 扩写</div>
-      <div class="menu-item" @click="$emit('action', 'shorten')">📄 缩写</div>
-      <div class="menu-item" @click="$emit('action', 'continue')">▶ 续写</div>
+    <div
+      v-if="visible"
+      class="inline-ai-menu"
+      :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
+    >
+      <button @click="$emit('action', 'polish')" :disabled="loading">
+        ✨ 润色
+      </button>
+      <button @click="$emit('action', 'expand')" :disabled="loading">
+        📝 扩写
+      </button>
+      <button @click="$emit('action', 'shorten')" :disabled="loading">
+        📄 缩写
+      </button>
+      <button @click="$emit('action', 'continue')" :disabled="loading">
+        ▶ 续写
+      </button>
+      <span v-if="loading" class="loading-hint">AI 处理中...</span>
     </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
-
-const props = defineProps<{
-  selectedText: string;
-  position: { x: number; y: number };
+// @ts-nocheck
+defineProps<{
+  visible: boolean;
+  pos: { x: number; y: number };
+  loading?: boolean;
 }>();
-const emit = defineEmits(['action', 'close']);
 
-const visible = computed(() => props.selectedText.length > 0);
-
-const menuStyle = computed(() => ({
-  position: 'fixed' as const,
-  left: Math.min(props.position.x + 10, window.innerWidth - 140) + 'px',
-  top: Math.min(props.position.y + 10, window.innerHeight - 180) + 'px',
-  zIndex: 9999,
-}));
-
-const handleClickOutside = () => emit('close');
-onMounted(() => document.addEventListener('click', handleClickOutside));
-onUnmounted(() => document.removeEventListener('click', handleClickOutside));
+defineEmits<{
+  action: [type: 'polish' | 'expand' | 'shorten' | 'continue'];
+}>();
 </script>
 
 <style scoped>
 .inline-ai-menu {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-  padding: 4px 0;
-  min-width: 120px;
+  position: fixed; z-index: 9999;
+  background: #1f2937; border: 1px solid #374151;
+  border-radius: 10px; padding: 6px;
+  display: flex; gap: 2px; align-items: center;
+  box-shadow: 0 8px 30px rgba(0,0,0,.4);
+  animation: slideUp .15s ease-out;
 }
-.menu-item {
-  padding: 8px 16px;
-  cursor: pointer;
-  font-size: 14px;
-  transition: background 0.15s;
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-.menu-item:hover { background: #ecf5ff; color: #409eff; }
+.inline-ai-menu button {
+  background: transparent; color: #d1d5db; border: none;
+  padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  font-size: 13px; white-space: nowrap;
+  transition: background .15s;
+}
+.inline-ai-menu button:hover { background: #374151; color: #fff; }
+.inline-ai-menu button:disabled { opacity: .5; cursor: not-allowed; }
+.loading-hint {
+  color: #9ca3af; font-size: 12px; margin-left: 8px;
+  animation: pulse 1s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
 </style>
