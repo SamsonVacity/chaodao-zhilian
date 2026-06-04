@@ -100,10 +100,10 @@ export class PipelineController {
   @ApiOperation({ summary: '取消流水线' })
   @ApiResponse({ status: 200, description: '流水线已取消' })
   async cancel(
-    @CurrentUser('id') userId: string,
+    @Req() req: any,
     @Param('projectId') projectId: string,
   ) {
-    return this.service.cancel(projectId, userId);
+    return this.service.cancel(projectId, req.user.sub);
   }
 
 }

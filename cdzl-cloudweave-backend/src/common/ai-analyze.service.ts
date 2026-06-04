@@ -27,13 +27,13 @@ export class AiAnalyzeService {
   ) {}
 
   async analyzeConsistency(projectId: string): Promise<ConsistencyIssue[]> {
-    const chapters = await this.chapterRepo.find({ where: { projectId }, order: { orderIndex: 'ASC' } });
+    const chapters = await this.chapterRepo.find({ where: { projectId }, order: { chapterNumber: 'ASC' } });
     const characters = await this.characterRepo.find({ where: { projectId } });
     if (chapters.length < 2) return [];
 
     const charSummary = characters.map(c => `${c.name}（${c.role}）: ${c.personality}`).join('；');
     const chapterSummary = chapters.map(c =>
-      `第${c.orderIndex}章《${c.title}》：${(c.content || '').substring(0, 300)}`
+      `第${c.chapterNumber}章《${c.title}》：${(c.content || '').substring(0, 300)}`
     ).join('\n');
 
     const prompt = `你是专业小说编辑。检查以下小说的角色一致性和情节连贯性。
@@ -48,7 +48,7 @@ ${chapterSummary}
 [{"type":"character|plot|setting","severity":"high|medium|low","chapterIndex":数字,"chapterTitle":"章名","description":"问题描述","suggestion":"修改建议"}]
 没有问题返回空数组 []。`;
 
-    const res = await this.aiService.generate({ model: 'deepseek', prompt, maxTokens: 1200 });
+    const res = await this.aiService.generate('deepseek', { prompt, maxTokens: 1200 });
     try {
       const raw = res.content.replace(/```json\n?/g, '').replace(/```/g, '').trim();
       return JSON.parse(raw);

@@ -6,7 +6,7 @@ import { Chapter } from '../chapters/entities/chapter.entity';
 import { Outline } from '../outlines/entities/outline.entity';
 import { Character } from '../characters/entities/character.entity';
 import { AiService } from '../ai/ai.service';
-import { ChapterStatus } from '../../../common/chapter-status';
+import { ChapterStatus } from './chapter-status';
 
 interface QuickStartInput {
   idea: string;
@@ -36,7 +36,7 @@ export class QuickStartService {
 
 用户想法：${input.idea}`;
 
-    const metaRes = await this.aiService.generate({ model: 'deepseek', prompt: metaPrompt, maxTokens: 500 });
+    const metaRes = await this.aiService.generate('deepseek', { prompt: metaPrompt, maxTokens: 500 });
     let metaContent = metaRes.content;
     metaContent = metaContent.replace(/```json\n?/g, '').replace(/```/g, '').trim();
     const meta = JSON.parse(metaContent);
@@ -50,14 +50,14 @@ export class QuickStartService {
     await this.projectRepo.save(project);
 
     const outlinePrompt = `为小说《${project.title}》生成5章大纲。简介：${meta.description || '暂无'}。每章含标题和80字摘要。纯JSON数组：[{"title":"...","summary":"..."}]`;
-    const outlineRes = await this.aiService.generate({ model: 'deepseek', prompt: outlinePrompt, maxTokens: 800 });
+    const outlineRes = await this.aiService.generate('deepseek', { prompt: outlinePrompt, maxTokens: 800 });
     let outlineContent = outlineRes.content.replace(/```json\n?/g, '').replace(/```/g, '').trim();
     const outlineItems = JSON.parse(outlineContent);
-    const outline = this.outlineRepo.create({ projectId: project.id, items: outlineItems });
+    const outline = this.outlineRepo.create({ projectId: project.id, plotPoints: outlineItems, title: project.title, depth: 0 });
     await this.outlineRepo.save(outline);
 
     const charPrompt = `为小说《${project.title}》设计3个主要角色。纯JSON数组：[{"name":"角色名","role":"主角/反派/配角","personality":"性格特征（20字内）","background":"背景简介（50字内）"}]`;
-    const charRes = await this.aiService.generate({ model: 'deepseek', prompt: charPrompt, maxTokens: 600 });
+    const charRes = await this.aiService.generate('deepseek', { prompt: charPrompt, maxTokens: 600 });
     let charContent = charRes.content.replace(/```json\n?/g, '').replace(/```/g, '').trim();
     const charItems = JSON.parse(charContent);
     const characters = [];
@@ -71,10 +71,10 @@ export class QuickStartService {
     }
 
     const chapPrompt = `写小说《${project.title}》的第一章正文。类型：${project.genre || '未知'}。章名：${outlineItems[0].title}。摘要：${outlineItems[0].summary}。角色：${charItems.map(c => c.name + '(' + c.personality + ')').join('、')}。要求1500-2500字，有画面感，情节紧凑。直接输出正文，不要章节标题。`;
-    const chapRes = await this.aiService.generate({ model: 'deepseek', prompt: chapPrompt, maxTokens: 3000 });
+    const chapRes = await this.aiService.generate('deepseek', { prompt: chapPrompt, maxTokens: 3000 });
     const chapter = this.chapterRepo.create({
       projectId: project.id, title: outlineItems[0].title,
-      content: chapRes.content, orderIndex: 1,
+      content: chapRes.content, chapterNumber: 1,
       status: ChapterStatus.AI_GENERATED,
     });
     await this.chapterRepo.save(chapter);
