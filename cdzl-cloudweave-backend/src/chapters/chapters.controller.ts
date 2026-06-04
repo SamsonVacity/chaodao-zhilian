@@ -98,7 +98,7 @@ export class ChaptersController {
     @Param('id') chapterId: string,
     @Body() body: { model?: string; wordsPerChapter?: number },
   ) {
-    return this.chaptersService.regenerateChapter(projectId, chapterId, userId, body);
+    return this.service.regenerateChapter(projectId, chapterId, userId, body);
   }
 
   @Get(':id/history')
@@ -109,7 +109,7 @@ export class ChaptersController {
     @Param('projectId') projectId: string,
     @Param('id') chapterId: string,
   ) {
-    return this.chaptersService.getHistory(projectId, chapterId, userId);
+    return this.service.getHistory(projectId, chapterId, userId);
   }
 
   @Post(':id/restore/:versionIndex')
@@ -121,7 +121,7 @@ export class ChaptersController {
     @Param('id') chapterId: string,
     @Param('versionIndex') versionIndex: number,
   ) {
-    return this.chaptersService.restoreVersion(projectId, chapterId, userId, versionIndex);
+    return this.service.restoreVersion(projectId, chapterId, userId, versionIndex);
   }
 
 }

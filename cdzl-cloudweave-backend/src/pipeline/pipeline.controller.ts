@@ -103,7 +103,7 @@ export class PipelineController {
     @CurrentUser('id') userId: string,
     @Param('projectId') projectId: string,
   ) {
-    return this.pipelineService.cancel(projectId, userId);
+    return this.service.cancel(projectId, userId);
   }
 
 }
