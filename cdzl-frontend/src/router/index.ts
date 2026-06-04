@@ -62,6 +62,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/settings/PermissionsView.vue'),
     meta: { requiresAuth: true, requiresAdmin: true }
   },
+  // 设置页 — 重定向到用户管理
+  {
+    path: '/settings',
+    redirect: '/settings/users'
+  },
   // 管理后台 — 需要管理员权限，使用 AdminLayout 侧边栏布局
   {
     path: '/admin',
