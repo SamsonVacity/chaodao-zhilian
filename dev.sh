@@ -162,9 +162,9 @@ case "$SERVICE" in
         echo "=============================="
         echo ""
         start_frontend
-        start_backend "backend" 9000 "backend" "$PROJECT_DIR/cdzl-backend/.env"
-        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
-        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
+        start_backend "backend" 9000 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
+        start_backend "admin-backend" 3100 "cdzl-admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
+        start_backend "cloudweave-backend" 3200 "cdzl-cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
         echo ""
         log "全部启动完成 ✅"
         echo ""
@@ -184,15 +184,15 @@ case "$SERVICE" in
         ;;
     backend)
         kill_if_running "backend"
-        start_backend "backend" 9000 "backend" "$PROJECT_DIR/cdzl-backend/.env"
+        start_backend "backend" 9000 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
         ;;
     admin)
         kill_if_running "admin-backend"
-        start_backend "admin-backend" 3100 "admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
+        start_backend "admin-backend" 3100 "cdzl-admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
         ;;
     cloudweave)
         kill_if_running "cloudweave-backend"
-        start_backend "cloudweave-backend" 3200 "cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
+        start_backend "cloudweave-backend" 3200 "cdzl-cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
         ;;
     stop)
         stop_all
