@@ -37,8 +37,8 @@ deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
     # docker-compose v1 ContainerConfig bug workaround
-    sg docker -c "docker stop backend" 2>/dev/null || true
-    sg docker -c "docker rm backend" 2>/dev/null || true
+    sg docker -c "docker stop cdzl-backend" 2>/dev/null || true
+    sg docker -c "docker rm cdzl-backend" 2>/dev/null || true
     sg docker -c "docker-compose build backend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d backend" 2>&1 | tail -3
     log "backend 已重启"
@@ -48,8 +48,8 @@ deploy_admin_backend() {
     log "构建并重启 admin-backend..."
     build_admin_backend
     cd "$PROJECT_DIR"
-    sg docker -c "docker stop admin-backend" 2>/dev/null || true
-    sg docker -c "docker rm admin-backend" 2>/dev/null || true
+    sg docker -c "docker stop cdzl-admin" 2>/dev/null || true
+    sg docker -c "docker rm cdzl-admin" 2>/dev/null || true
     sg docker -c "docker-compose build admin-backend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d admin-backend" 2>&1 | tail -3
     log "admin-backend 已重启"
@@ -59,8 +59,8 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    sg docker -c "docker stop frontend" 2>/dev/null || true
-    sg docker -c "docker rm frontend" 2>/dev/null || true
+    sg docker -c "docker stop cdzl-frontend" 2>/dev/null || true
+    sg docker -c "docker rm cdzl-frontend" 2>/dev/null || true
     sg docker -c "docker-compose build frontend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d frontend" 2>&1 | tail -3
     log "frontend 已重启"
@@ -70,8 +70,8 @@ deploy_cloudweave() {
     log "构建并重启 cloudweave-backend..."
     cd "$PROJECT_DIR"
     # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
-    sg docker -c "docker stop cloudweave-backend" 2>/dev/null || true
-    sg docker -c "docker rm cloudweave-backend" 2>/dev/null || true
+    sg docker -c "docker stop cdzl-cloudweave-backend" 2>/dev/null || true
+    sg docker -c "docker rm cdzl-cloudweave-backend" 2>/dev/null || true
     sg docker -c "docker-compose build cloudweave-backend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d cloudweave-backend" 2>&1 | tail -3
     log "cloudweave-backend 已重启"
