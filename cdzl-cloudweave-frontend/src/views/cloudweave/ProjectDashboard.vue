@@ -20,8 +20,8 @@
     <p>还没有项目，点击创建你的第一个项目</p>
   </div>
   <div class="project-dashboard">
-    <!-- 统计概览 -->
-    <div class="stats-bar">
+    <!-- 统计概览 - 有项目时才显示 -->
+    <div class="stats-bar" v-if="projects.length > 0">
       <div class="stat-card glass-card">
         <span class="stat-number">{{ projects.length }}</span>
         <span class="stat-label">小说项目</span>
@@ -48,6 +48,7 @@
       </div>
       <div class="header-actions">
         <el-input
+          v-if="projects.length > 0"
           v-model="searchQuery"
           placeholder="搜索项目名称..."
           clearable
@@ -55,11 +56,11 @@
         >
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <el-select v-model="filterGenre" placeholder="类型筛选" clearable class="genre-filter">
+        <el-select v-if="projects.length > 0" v-model="filterGenre" placeholder="类型筛选" clearable class="genre-filter">
           <el-option label="全部" value="" />
           <el-option v-for="g in genres" :key="g" :label="g" :value="g" />
         </el-select>
-        <el-select v-model="filterStatus" placeholder="状态" clearable class="status-filter">
+        <el-select v-if="projects.length > 0" v-model="filterStatus" placeholder="状态" clearable class="status-filter">
           <el-option label="全部" value="" />
           <el-option label="草稿" value="draft" />
           <el-option label="写作中" value="writing" />
@@ -134,7 +135,6 @@
         <el-icon :size="48"><Document /></el-icon>
         <p v-if="searchQuery || filterGenre || filterStatus">没有匹配的项目</p>
         <p v-else>还没有小说项目</p>
-        <el-button type="primary" @click="showCreate = true">创建第一个项目</el-button>
       </div>
     </div>
 
@@ -201,7 +201,7 @@ const filterGenre = ref('')
 const filterStatus = ref('')
 const showCreate = ref(false)
 const creating = ref(false)
-const createForm = reactive({ title: '', description: '', genre: '', targetWords: 200000 })
+const createForm = reactive({ title: '', description: '', genre: '其他', targetWords: 200000 })
 
 const genres = ['玄幻', '都市', '科幻', '言情', '悬疑', '历史', '奇幻', '仙侠', '武侠', '游戏', '其他']
 
