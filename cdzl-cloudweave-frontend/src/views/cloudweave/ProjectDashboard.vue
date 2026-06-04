@@ -259,7 +259,7 @@ const formatTime = (dateStr?: string) => {
 
 const openProject = (id: string) => {
   cwStore.fetchProject(id)
-  router.push(`/cloudweave/${id}`)
+  router.push(`/${id}`)
 }
 
 const handleCardAction = async (cmd: string, project: any) => {
@@ -285,7 +285,7 @@ const handleCreate = async () => {
     ElMessage.success('项目创建成功')
     showCreate.value = false
     Object.assign(createForm, { title: '', description: '', genre: '', targetWords: 200000 })
-    router.push(`/cloudweave/${proj.id}`)
+    router.push(`/${proj.id}`)
   } catch (e: any) {
     ElMessage.error(e?.message || '创建失败')
   }

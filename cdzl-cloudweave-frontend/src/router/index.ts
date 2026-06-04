@@ -1,20 +1,21 @@
 /**
  * 云织梦前端路由配置
  *
- * 路由结构：
- *   /cloudweave             — 项目仪表盘
- *   /cloudweave/:projectId  — 创作工作台
- *   /cloudweave/:projectId/world   — 世界观管理
- *   /cloudweave/:projectId/agents  — AI Agent 面板
- *   /cloudweave/:projectId/read    — 阅读模式
- *   /cloudweave/:projectId/export  — 导出中心
+ * vite base: '/cloudweave/' 使所有静态资源路径以 /cloudweave/ 开头。
+ * vue-router history base: '/cloudweave/' 会从浏览器 URL 中剥离此前缀。
+ * 因此路由定义中不需要 /cloudweave 前缀。
+ *
+ * 浏览器 URL → 内部路由：
+ *   /cloudweave/             → /
+ *   /cloudweave/:projectId   → /:projectId
+ *   /cloudweave/:projectId/world → /:projectId/world
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
   {
-    path: '/cloudweave',
+    path: '/',
     component: () => import('@/views/cloudweave/CloudWeaveLayout.vue'),
     children: [
       { path: '', name: 'CloudWeaveDashboard', component: () => import('@/views/cloudweave/ProjectDashboard.vue') },
@@ -28,7 +29,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory('/cloudweave/'),
   routes
 })
 

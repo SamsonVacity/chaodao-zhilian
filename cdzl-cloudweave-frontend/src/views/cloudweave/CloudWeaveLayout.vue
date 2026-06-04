@@ -6,12 +6,12 @@
   <div class="cloudweave-layout">
     <header class="cw-header">
       <div class="header-left">
-        <el-button link class="back-btn" @click="$router.push('/')">
+        <el-button link class="back-btn" @click="goHome">
           <el-icon><ArrowLeft /></el-icon>
           超导智联
         </el-button>
         <el-divider direction="vertical" />
-        <h1 class="cw-title" @click="$router.push('/cloudweave')">
+        <h1 class="cw-title" @click="$router.push('/')">
           ☁️ 云织梦
         </h1>
         <template v-if="currentProject">
@@ -75,21 +75,25 @@ const projectNavs = computed(() => {
   const id = projectId.value
   if (!id) return []
   return [
-    { path: `/cloudweave/${id}`, label: '工作台', icon: Edit },
-    { path: `/cloudweave/${id}/world`, label: '世界观', icon: SetUp },
-    { path: `/cloudweave/${id}/agents`, label: 'Agent', icon: DataLine },
-    { path: `/cloudweave/${id}/read`, label: '阅读', icon: Reading },
-    { path: `/cloudweave/${id}/export`, label: '导出', icon: Download },
+    { path: `/${id}`, label: '工作台', icon: Edit },
+    { path: `/${id}/world`, label: '世界观', icon: SetUp },
+    { path: `/${id}/agents`, label: 'Agent', icon: DataLine },
+    { path: `/${id}/read`, label: '阅读', icon: Reading },
+    { path: `/${id}/export`, label: '导出', icon: Download },
   ]
 })
 
 const isActive = (path: string) => route.path === path
 
+const goHome = () => {
+  window.location.href = '/'
+}
+
 const handleCommand = (cmd: string) => {
-  if (cmd === 'profile') router.push('/profile')
+  if (cmd === 'profile') window.location.href = '/profile'
   if (cmd === 'logout') {
     authStore.logout()
-    router.push('/login')
+    window.location.href = '/login'
   }
 }
 </script>
