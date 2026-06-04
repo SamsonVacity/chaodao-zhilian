@@ -72,7 +72,7 @@
 <script setup lang="ts">
 // @ts-nocheck
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
 import { useCloudWeaveStore } from '@/stores/cloudweave'
@@ -86,6 +86,7 @@ import WritingStats from '@/components/WritingStats.vue'
 import VersionDiff from '@/components/VersionDiff.vue'
 
 const route = useRoute()
+const router = useRouter()
 const cwStore = useCloudWeaveStore()
 
 // 编辑器内容（必须在 useAutoSave 之前定义）
@@ -321,6 +322,11 @@ const loadData = async () => {
 }
 
 onMounted(async () => {
+  // 如果没有有效的 projectId，重定向到仪表盘
+  if (!projectId.value || projectId.value === 'cloudweave') {
+    router.replace('/')
+    return
+  }
   await loadData()
   if (projectId.value) {
     cwStore.fetchPipelineStatus(projectId.value)
