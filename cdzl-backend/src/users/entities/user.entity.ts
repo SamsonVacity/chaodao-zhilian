@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  DeleteDateColumn,
   Index,
 } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
@@ -68,4 +69,8 @@ export class User {
   @ApiProperty({ description: '更新时间' })
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @ApiProperty({ description: '删除时间（软删除）' })
+  @DeleteDateColumn()
+  deletedAt: Date;
 }
