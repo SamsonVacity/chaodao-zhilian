@@ -115,7 +115,7 @@ let mouseY = -999
 let needsHoverCheck = false
 
 // ====== 尾迹历史系统 ======
-const TAIL_HISTORY_LENGTH = 35
+const TAIL_HISTORY_LENGTH = 8
 
 interface TrailPoint {
   x: number
@@ -151,10 +151,9 @@ function updateStarTrail(starObj: ProductStar, starIndex: number) {
 
 function drawStarTrails(c: CanvasRenderingContext2D) {
   const layers = [
-    { widthMul: 12, alphaMul: 0.04, blur: 20 },
-    { widthMul: 6, alphaMul: 0.08, blur: 10 },
-    { widthMul: 3, alphaMul: 0.15, blur: 4 },
-    { widthMul: 1.5, alphaMul: 0.3, blur: 0 },
+    { widthMul: 4, alphaMul: 0.02, blur: 10 },
+    { widthMul: 2, alphaMul: 0.04, blur: 4 },
+    { widthMul: 1, alphaMul: 0.08, blur: 0 },
   ]
 
   // 获取 offscreenCanvas（尺寸与主 canvas 一致）
@@ -226,8 +225,8 @@ function drawStarTrails(c: CanvasRenderingContext2D) {
     c.lineTo(pts[len - 1].x, pts[len - 1].y)
     const innerGrad = c.createLinearGradient(pts[0].x, pts[0].y, pts[len - 1].x, pts[len - 1].y)
     innerGrad.addColorStop(0, 'transparent')
-    innerGrad.addColorStop(0.5, 'rgba(255,255,255,0.05)')
-    innerGrad.addColorStop(1, 'rgba(255,255,255,0.15)')
+    innerGrad.addColorStop(0.5, 'rgba(255,255,255,0.02)')
+    innerGrad.addColorStop(1, 'rgba(255,255,255,0.06)')
     c.strokeStyle = innerGrad
     c.lineWidth = 0.8
     c.stroke()
@@ -317,7 +316,7 @@ function updateAndDrawTails(c: CanvasRenderingContext2D) {
       p.y += p.vy
 
       p.trail.push({ x: p.x, y: p.y })
-      if (p.trail.length > 8) p.trail.shift()
+      if (p.trail.length > 3) p.trail.shift()
 
       const lifeRatio = p.life / p.maxLife
       const fade = lifeRatio < 0.15 ? lifeRatio / 0.15 : Math.max(0, 1 - (lifeRatio - 0.15) / 0.85)
