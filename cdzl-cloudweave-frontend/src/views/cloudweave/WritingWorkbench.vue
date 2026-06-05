@@ -313,6 +313,16 @@ const loadData = async () => {
     if (!cwStore.currentProject) {
       loadError.value = '项目不存在或无权访问'
     }
+    // P1: 初始化写手章节序号 = 大纲中章节数 + 1
+    const countChapters = (nodes: any[]): number => {
+      let count = 0
+      for (const n of nodes) {
+        if (n.depth === 1 || (!n.children?.length && n.depth !== 0)) count++
+        if (n.children) count += countChapters(n.children)
+      }
+      return count
+    }
+    cwStore.currentChapterIndex = countChapters(cwStore.outline) + 1
   } catch (e: any) {
     loadError.value = e?.message || '加载失败，请检查网络连接'
   }
@@ -382,14 +392,24 @@ async function handleEditorAiAction(payload: { type: string; text: string }) {
 }
 
 // === P0: Agent 操作 ===
-async function handleAgentSend(data: { agent: string; input: string }) {
+async function handleAgentSend(data: { agent: string; input: string; scope?: string }) {
   agentSending.value = true
   cwStore.setAgentLoading(true)
+
+  // P1: 写手 Agent 自动递增章节序号
+  let promptPrefix = `【${data.agent}Agent】`
+  if (data.agent === 'writer') {
+    promptPrefix = `【写手Agent · 第${cwStore.currentChapterIndex}章】`
+  }
+  // P1: 审阅/润色 scope 信息
+  const scopeLabel = data.scope === 'all' ? '全部内容' : '当前章节'
+  const scopeInfo = data.scope ? `（范围：${scopeLabel}）` : ''
+
   try {
     const { chatStream } = await import('@/api/cloudweave')
     let result = ''
     const stream = chatStream(projectId.value, {
-      prompt: `【${data.agent}Agent】${data.input}`,
+      prompt: `${promptPrefix}${data.input}${scopeInfo}`,
       model: 'deepseek-v4',
       maxTokens: 3000,
     })
@@ -398,6 +418,11 @@ async function handleAgentSend(data: { agent: string; input: string }) {
       result += chunk
     }
     cwStore.setAgentOutput(data.agent, result)
+
+    // P1: 写手生成成功后自动递增
+    if (data.agent === 'writer') {
+      cwStore.currentChapterIndex++
+    }
   } catch (e: any) {
     ElMessage.error('Agent 请求失败: ' + (e?.message || '未知错误'))
     cwStore.setAgentLoading(false)
