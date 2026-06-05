@@ -64,6 +64,15 @@
         @append-chapter="handleAppendChapter"
         @new-chapter="handleNewChapter"
       />
+      <!-- 折叠时的展开按钮 -->
+      <button
+        v-if="aiPanelCollapsed"
+        class="ai-expand-btn"
+        @click="aiPanelCollapsed = false"
+        title="展开 AI 助手"
+      >
+        🤖
+      </button>
       <VersionDiff v-model:visible="historyVisible" :history="chapterHistory" @restore="handleRestoreVersion" />
   </template>
   </div>
@@ -467,6 +476,34 @@ async function handleNewChapter(content: string) {
   .workbench {
     flex-direction: column;
     height: calc(100vh - 48px);
+  }
+}
+
+.ai-expand-btn {
+  position: fixed;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 15, 35, 0.85);
+  backdrop-filter: blur(12px);
+  color: #e5e7eb;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  transition: all 0.2s;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+
+  &:hover {
+    background: rgba(99, 102, 241, 0.3);
+    border-color: rgba(99, 102, 241, 0.5);
+    transform: translateY(-50%) scale(1.1);
   }
 }
 </style>
