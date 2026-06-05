@@ -67,7 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const fetchProfile = async () => {
     try {
-      const res: any = await adminRequest.get('/admin/auth/profile')
+      const res: any = await adminRequest.get('/admin/auth/profile', { silentError: true } as any)
       // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
       // 后端可能返回 { data: {...} } 或直接返回用户对象
       const profileData = res?.data || res
@@ -76,7 +76,9 @@ export const useAuthStore = defineStore('auth', () => {
         localStorage.setItem('user', JSON.stringify(profileData))
       }
     } catch (error) {
-      console.error('[AuthStore] Fetch profile failed:', error)
+      // 静默失败：登录时已存储 user 数据，fetchProfile 只是刷新补充字段
+      // 网络异常或后端暂不可用时不影响页面展示
+      console.warn('[AuthStore] Fetch profile failed, using cached user data:', error)
     }
   }
 

@@ -104,8 +104,11 @@ adminRequest.interceptors.response.use(
     }
 
     // 非 401 或登录请求的 401
-    const message = error.response?.data?.message || error.message || '请求失败'
-    ElMessage.error(message)
+    // silentError 标记的请求不弹 toast（如 fetchProfile 静默降级）
+    if (!originalRequest?.silentError) {
+      const message = error.response?.data?.message || error.message || '请求失败'
+      ElMessage.error(message)
+    }
     return Promise.reject(error)
   }
 )

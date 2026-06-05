@@ -170,7 +170,7 @@ onUnmounted(() => {
 // 欢迎区 — 固定在页面顶部居中
 .welcome-section {
   position: fixed;
-  top: 40px;
+  top: 20px;
   left: 0;
   right: 0;
   text-align: center;
@@ -358,7 +358,7 @@ onUnmounted(() => {
   }
 
   .welcome-section {
-    top: 40px;
+    top: 16px;
 
     .welcome-text {
       font-size: 22px;
