@@ -138,7 +138,7 @@ const handleUserCommand = async (command: string) => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 0 32px;
+  padding: 12px 32px 0;
   min-height: 64px;
   overflow: visible;
   background: linear-gradient(180deg, rgba(10, 10, 26, 0.5) 0%, rgba(10, 10, 26, 0.1) 70%, transparent 100%);
@@ -200,7 +200,7 @@ const handleUserCommand = async (command: string) => {
 // ========================================
 @media (max-width: 767px) {
   .app-header {
-    padding: 0 16px;
+    padding: 10px 16px 0;
     height: 52px;
 
     .header-left .app-logo {
