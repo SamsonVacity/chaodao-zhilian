@@ -55,7 +55,7 @@ kill_if_running() {
 
 # 启动前端（Vite dev server）
 start_frontend() {
-    local port=8000
+    local port=8080
     if check_port $port; then
         info "启动 Frontend (Vite, port $port)..."
         cd "$PROJECT_DIR/cdzl-frontend"
@@ -140,7 +140,7 @@ show_status() {
 
     # 显示端口监听
     echo -e "  ${CYAN}端口监听:${NC}"
-    for port in 8000 9000 3100 3200; do
+    for port in 8080 9000 3100 3200; do
         local proc=$(lsof -i :"$port" -t -sTCP:LISTEN 2>/dev/null | head -1)
         if [ -n "$proc" ]; then
             local cmd=$(ps -p "$proc" -o comm= 2>/dev/null || echo "?")
@@ -168,7 +168,7 @@ case "$SERVICE" in
         echo ""
         log "全部启动完成 ✅"
         echo ""
-        echo -e "  前端:       http://localhost:8000"
+        echo -e "  前端:       http://localhost:8080"
         echo -e "  Backend:    http://localhost:9000"
         echo -e "  Admin:      http://localhost:3100"
         echo -e "  CloudWeave: http://localhost:3200"

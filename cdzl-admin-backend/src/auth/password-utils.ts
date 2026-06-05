@@ -9,7 +9,7 @@ export function hashPassword(password: string): string {
 export function verifyPassword(input: string, stored: string): boolean {
   if (stored.startsWith('$2')) {
     try {
-      const bcrypt = require('bcrypt');
+      const bcrypt = require('bcryptjs');
       return bcrypt.compareSync(input, stored);
     } catch {
       return false;
