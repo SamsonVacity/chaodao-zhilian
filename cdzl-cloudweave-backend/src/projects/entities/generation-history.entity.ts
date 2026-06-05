@@ -3,7 +3,7 @@ import {
   ManyToOne, JoinColumn,
 } from 'typeorm';
 import { Project } from './project.entity';
-import { Chapter } from './chapter.entity';
+import { Chapter } from '../../chapters/entities/chapter.entity';
 
 @Entity('cw_generation_history')
 export class GenerationHistory {
