@@ -76,6 +76,44 @@ export class OutlinesService {
     await this.outlineRepo.delete(outlineId);
   }
 
+  /** 批量保存大纲（先删后插） */
+  async batchSave(projectId: string, userId: string, outlines: any[]) {
+    await this.projectAccess.requireOwnership(projectId, userId);
+
+    // 先删除该项目所有旧的 outline 数据
+    await this.outlineRepo.delete({ projectId });
+
+    const created: Outline[] = [];
+
+    // 递归插入
+    const insertNodes = async (nodes: any[], parentId: string | null) => {
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const outline = this.outlineRepo.create({
+          projectId,
+          title: node.title,
+          summary: node.summary || '',
+          depth: node.depth ?? 0,
+          sortOrder: node.sortOrder ?? i,
+          parentId,
+        });
+        const saved = await this.outlineRepo.save(outline);
+        created.push(saved);
+
+        if (node.children && node.children.length > 0) {
+          await insertNodes(node.children, saved.id);
+        }
+      }
+    };
+
+    await insertNodes(outlines, null);
+
+    this.logger.log(`批量保存大纲完成: ${created.length} 个节点`);
+
+    // 返回保存后的 outline 树
+    return this.findTree(projectId, userId);
+  }
+
   /** AI 生成大纲 */
   async generateOutline(
     projectId: string,

@@ -7,6 +7,7 @@ import { OutlinesService } from './outlines.service';
 import { CreateOutlineDto } from './dto/create-outline.dto';
 import { UpdateOutlineDto } from './dto/update-outline.dto';
 import { GenerateOutlineDto } from './dto/generate-outline.dto';
+import { BatchSaveOutlineDto } from './dto/batch-save-outline.dto';
 
 @ApiTags('大纲管理')
 @Controller('projects/:projectId/outlines')
@@ -34,6 +35,17 @@ export class OutlinesController {
   @ApiResponse({ status: 201, description: '创建成功' })
   create(@Param('projectId') projectId: string, @Req() req: any, @Body() dto: CreateOutlineDto) {
     return this.service.create(projectId, req.user.sub, dto);
+  }
+
+  @Post('batch')
+  @ApiOperation({ summary: '批量保存大纲（先删后插，返回完整树）' })
+  @ApiResponse({ status: 201, description: '保存成功，返回大纲树' })
+  async batchSave(
+    @Param('projectId') projectId: string,
+    @Req() req: any,
+    @Body() dto: BatchSaveOutlineDto,
+  ) {
+    return this.service.batchSave(projectId, req.user.sub, dto.outlines);
   }
 
   @Post('generate')

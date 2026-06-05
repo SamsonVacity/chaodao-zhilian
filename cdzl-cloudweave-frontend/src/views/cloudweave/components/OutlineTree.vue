@@ -7,16 +7,25 @@
     <div class="tree-header">
       <div class="header-left">
         <el-icon><List /></el-icon>
-        <span>大纲</span>
+        <span>大纲师</span>
       </div>
       <div class="header-right">
-        <el-button link size="small" title="新增章节" @click="$emit('add-node')">
-          <el-icon><Plus /></el-icon>
-        </el-button>
         <el-button link size="small" @click="$emit('toggle-collapse')">
           <el-icon><component :is="collapsed ? 'Expand' : 'Fold'" /></el-icon>
         </el-button>
       </div>
+    </div>
+    <!-- 生成/修改/保存 按钮栏 -->
+    <div class="tree-toolbar" v-show="!collapsed">
+      <el-button size="small" type="primary" @click="$emit('generate')">
+        <el-icon><MagicStick /></el-icon> 生成
+      </el-button>
+      <el-button size="small" @click="$emit('toggle-edit')">
+        <el-icon><Edit /></el-icon> 修改
+      </el-button>
+      <el-button size="small" type="success" @click="$emit('save-outline')">
+        <el-icon><Check /></el-icon> 保存
+      </el-button>
     </div>
 
     <div class="tree-body" v-show="!collapsed">
@@ -38,7 +47,19 @@
               <span v-else-if="data.status === 'writing'" class="dot writing"></span>
               <span v-else class="dot pending"></span>
             </span>
-            <span class="node-title">{{ node.label }}</span>
+            <!-- 显示模式 -->
+            <span v-if="!editNodeId || editNodeId !== data.id" class="node-title" @dblclick="startEdit(data)">{{ node.label }}</span>
+            <!-- 编辑模式 -->
+            <input
+              v-else
+              ref="editInputRef"
+              v-model="editText"
+              class="node-edit-input"
+              @blur="finishEdit(data)"
+              @keydown.enter="finishEdit(data)"
+              @keydown.escape="cancelEdit"
+              @click.stop
+            />
             <span v-if="data.wordCount" class="node-words">{{ data.wordCount }}字</span>
             <div class="node-actions">
               <el-tag
@@ -83,8 +104,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
-import { List, Plus, Fold, Expand, MoreFilled } from '@element-plus/icons-vue'
+import { ref, nextTick } from 'vue';
+import { List, Plus, Fold, Expand, MoreFilled, MagicStick, Edit, Check } from '@element-plus/icons-vue'
 import type { OutlineNode } from '@/api/cloudweave'
 
 interface Props {
@@ -105,17 +126,42 @@ function handleContextMenu(e: MouseEvent, node: OutlineNode) {
   setTimeout(() => { contextMenu.value.visible = false; }, 3000);
 }
 
+const editNodeId = ref<string | null>(null)
+const editText = ref('')
+const editInputRef = ref<HTMLInputElement | null>(null)
+
+function startEdit(data: OutlineNode) {
+  editNodeId.value = data.id
+  editText.value = data.title
+  nextTick(() => editInputRef.value?.focus())
+}
+
+function finishEdit(data: OutlineNode) {
+  if (editText.value.trim() && editText.value.trim() !== data.title) {
+    emit('rename-inline', { id: data.id, title: editText.value.trim() })
+  }
+  editNodeId.value = null
+}
+
+function cancelEdit() {
+  editNodeId.value = null
+}
+
 const emit = defineEmits<{
   'select-node': [node: OutlineNode]
   'add-node': []
   'add-child': [node: OutlineNode]
   'rename': [node: OutlineNode]
+  'rename-inline': [data: { id: string; title: string }]
   'ai-outline': [node: OutlineNode]
   'delete-node': [node: OutlineNode]
   'view-history': [node: OutlineNode]
   'regenerate-chapter': [node: OutlineNode]
   'drop': [data: { node: any; target: any; position: string }]
   'toggle-collapse': []
+  'generate': []
+  'toggle-edit': []
+  'save-outline': []
 }>()
 
 const tagType = (s?: string) => {
@@ -190,6 +236,14 @@ const handleCmd = (cmd: string, data: OutlineNode) => {
   }
 }
 
+.tree-toolbar {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
 .tree-body {
   flex: 1;
   overflow-y: auto;
@@ -244,6 +298,25 @@ const handleCmd = (cmd: string, data: OutlineNode) => {
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+  cursor: text;
+}
+
+.node-edit-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid rgba(99, 102, 241, 0.5);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  padding: 0 6px;
+  outline: none;
+
+  &:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+  }
 }
 
 .node-actions {

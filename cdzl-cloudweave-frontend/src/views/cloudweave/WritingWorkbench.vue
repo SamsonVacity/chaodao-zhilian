@@ -1,21 +1,10 @@
 <!--
-  云织梦 — 创作工作台
-  三栏布局：左侧大纲树 + 中间编辑器 + 右侧AI助手
+  云织梦 — 创作工作台 P0
+  三栏+底部布局：
+  左：大纲树（C） | 中：编辑区 + 底部 Agent 输入 | 右上：产出区（A） + 右下：预留（B）
 -->
 <template>
   <div class="workbench">
-    <WritingStats :stats="writingStats" />
-    <!-- 自动保存状态 -->
-    <div v-if="lastSaved" class="auto-save-indicator">
-      <span v-if="saving">💾 保存中...</span>
-      <span v-else>✅ 已自动保存 {{ formatSaveTime(lastSaved) }}</span>
-    </div>
-    <PipelineProgress
-      :status="cwStore.pipelineStatus"
-      @pause="cwStore.pauseCurrentPipeline(projectId)"
-      @resume="cwStore.resumeCurrentPipeline(projectId)"
-    />
-
     <!-- 加载失败提示 -->
     <div v-if="loadError" class="workbench-error">
       <el-icon :size="48"><WarningFilled /></el-icon>
@@ -24,6 +13,7 @@
     </div>
 
     <template v-else>
+      <!-- 左栏 C：大纲树 -->
       <OutlineTree
         :nodes="outline"
         :active-id="activeNodeId"
@@ -32,49 +22,69 @@
         @add-node="handleAddNode"
         @add-child="handleAddChild"
         @rename="handleRename"
+        @rename-inline="handleRenameInline"
         @ai-outline="handleAiOutline"
         @delete-node="handleDeleteNode"
         @drop="handleDrop"
         @regenerate-chapter="handleRegenerateChapter"
         @view-history="handleViewHistory"
         @toggle-collapse="outlineCollapsed = !outlineCollapsed"
+        @generate="handleOutlineGenerate"
+        @toggle-edit="cwStore.outlineEditState = !cwStore.outlineEditState"
+        @save-outline="handleOutlineSave"
       />
 
-      <EditorPanel
-        ref="editorRef"
-        @ai-action="handleEditorAiAction"
-        :node="activeNode"
-        :content="editorContent"
-        @update:content="editorContent = $event"
-        @save="handleSave"
-      />
+      <!-- 中间列：编辑区 + 底部 Agent 输入 -->
+      <div class="center-column">
+        <!-- 位置信息栏 -->
+        <div class="position-bar" v-if="activeNode">
+          <span class="pos-item">{{ currentVolumeName }}</span>
+          <span class="pos-sep">/</span>
+          <span class="pos-item">{{ activeNode.title }}</span>
+          <span class="pos-sep">|</span>
+          <span class="pos-item pos-words">{{ editorWordCount }} 字</span>
+        </div>
 
-      <AiAssistantPanel
-        ref="aiPanelRef"
-        :characters="projectCharacters"
-        :collapsed="aiPanelCollapsed"
-        :streaming="aiStreaming"
-        :context="aiContext"
-        :project-id="projectId"
-        @toggle-collapse="aiPanelCollapsed = !aiPanelCollapsed"
-        @send="handleAiSend"
-        @quick-action="handleQuickAction"
-        @insert-content="handleInsertContent"
-        @replace-selection="handleReplaceSelection"
-        @append-chapter="handleAppendChapter"
-        @new-chapter="handleNewChapter"
-      />
-      <!-- 折叠时的展开按钮 -->
-      <button
-        v-if="aiPanelCollapsed"
-        class="ai-expand-btn"
-        @click="aiPanelCollapsed = false"
-        title="展开 AI 助手"
-      >
-        🤖
-      </button>
+        <!-- 编辑区 -->
+        <EditorPanel
+          ref="editorRef"
+          @ai-action="handleEditorAiAction"
+          :node="activeNode"
+          :content="editorContent"
+          @update:content="editorContent = $event"
+          @save="handleSave"
+        />
+
+        <!-- 底部 Agent 输入区 -->
+        <AgentInput
+          v-model="cwStore.currentAgent"
+          :sending="agentSending"
+          @send="handleAgentSend"
+        />
+      </div>
+
+      <!-- 右栏 -->
+      <div class="right-column">
+        <!-- A 区：Agent 产出 -->
+        <AgentOutput
+          :type="cwStore.agentOutput.type"
+          :content="cwStore.agentOutput.content"
+          :loading="cwStore.agentOutput.loading"
+          @save="handleAgentSave"
+          @insert-chapter="handleAgentInsertChapter"
+          @update:content="handleAgentUpdateContent"
+        />
+        <!-- B 区：预留 -->
+        <div class="section-b">
+          <div class="b-placeholder">
+            <span>💬</span>
+            <p>对话区（预留）</p>
+          </div>
+        </div>
+      </div>
+
       <VersionDiff v-model:visible="historyVisible" :history="chapterHistory" @restore="handleRestoreVersion" />
-  </template>
+    </template>
   </div>
 </template>
 
@@ -89,9 +99,8 @@ import { useAutoSave } from '@/composables/useAutoSave'
 import type { OutlineNode } from '@/api/cloudweave'
 import OutlineTree from './components/OutlineTree.vue'
 import EditorPanel from './components/EditorPanel.vue'
-import AiAssistantPanel from './components/AiAssistantPanel.vue'
-import PipelineProgress from './components/PipelineProgress.vue'
-import WritingStats from '@/components/WritingStats.vue'
+import AgentInput from './components/AgentInput.vue'
+import AgentOutput from './components/AgentOutput.vue'
 import VersionDiff from '@/components/VersionDiff.vue'
 
 const route = useRoute()
@@ -100,6 +109,7 @@ const cwStore = useCloudWeaveStore()
 
 // 编辑器内容（必须在 useAutoSave 之前定义）
 const editorContent = ref('')
+const agentSending = ref(false)
 
 // 自动保存
 const { isDirty, saving, lastSaved, save } = useAutoSave(editorContent, async (content) => {
@@ -117,14 +127,7 @@ onBeforeRouteLeave((_to, _from, next) => {
   }
 })
 
-// 写作统计
-const writingStats = ref<any>(null)
-const fetchStats = async () => {
-  try {
-    const { getWritingStats } = await import('@/api/cloudweave')
-    writingStats.value = await getWritingStats(projectId.value)
-  } catch { writingStats.value = null }
-}
+
 
 // 版本历史
 const historyVisible = ref(false)
@@ -134,16 +137,35 @@ const historyChapterId = ref<string | null>(null)
 // 角色列表（传给 AI 面板）
 const projectCharacters = ref<any[]>([])
 
-// AI 上下文
-const aiContext = computed(() => ({
-  title: activeNode.value?.title || '',
-  outline: outline.value.slice(0, 3).map((n: any) => n.title).join(' → '),
-  characters: projectCharacters.value?.map((c: any) => c.name) || [],
-  contentSnippet: editorContent.value?.substring(0, 500) || '',
-}))
-
 // 编辑器引用
 const editorRef = ref<any>(null)
+
+// 当前卷名
+const currentVolumeName = computed(() => {
+  if (!activeNode.value) return ''
+  // 找父节点（depth 0）
+  const findParent = (nodes: OutlineNode[], targetId: string): OutlineNode | null => {
+    for (const n of nodes) {
+      if (n.id === targetId) return null
+      if (n.children) {
+        for (const c of n.children) {
+          if (c.id === targetId) return n
+        }
+        const found = findParent(n.children, targetId)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  const parent = findParent(outline.value, activeNode.value.id)
+  return parent ? parent.title : (activeNode.value.depth === 0 ? activeNode.value.title : '')
+})
+
+// 编辑器字数
+const editorWordCount = computed(() => {
+  const text = editorContent.value || ''
+  return text.replace(/<[^>]*>/g, '').replace(/\s/g, '').length
+})
 
 function formatSaveTime(d: Date) {
   const now = new Date();
@@ -158,9 +180,8 @@ const outline = computed(() => cwStore.outline)
 const activeNodeId = ref<string | null>(null)
 const activeNode = ref<OutlineNode | null>(null)
 const outlineCollapsed = ref(false)
-const aiPanelCollapsed = ref(false)
-const aiStreaming = ref(false)
-const aiPanelRef = ref<InstanceType<typeof AiAssistantPanel> | null>(null)
+
+
 const loadError = ref<string | null>(null)
 
 // 大纲上下文（只取当前节点所在层级的兄弟节点摘要，避免全量递归）
@@ -239,11 +260,7 @@ const handleRename = async (node: OutlineNode) => {
 
 // AI 生成大纲
 const handleAiOutline = (node: OutlineNode) => {
-  if (aiPanelRef.value) {
-    aiPanelRef.value.addMessage('user', `请为「${node.title}」生成详细大纲`)
-    aiPanelRef.value.addMessage('assistant', `好的，我将为「${node.title}」生成大纲。请稍候...\n\n（此功能需要接入 AI 后端）`)
-  }
-  aiPanelCollapsed.value = false
+  handleOutlineGenerate()
 }
 
 // 删除节点
@@ -274,36 +291,7 @@ const handleSave = async (content: string) => {
   } catch { ElMessage.error('保存失败') }
 }
 
-// AI 发送消息
-const handleAiSend = (message: string) => {
-  aiStreaming.value = true
-  // TODO: 接入 AI 后端流式响应
-  setTimeout(() => {
-    aiPanelRef.value?.addMessage('assistant', `收到：「${message}」\n\n（AI 流式响应待接入后端）`)
-    aiStreaming.value = false
-  }, 1000)
-}
 
-// AI 快捷操作
-const handleQuickAction = (action: string) => {
-  aiStreaming.value = true
-  const labels: Record<string, string> = {
-    outline: '生成大纲',
-    write: '写本章',
-    continue: '续写',
-    polish: '润色',
-  }
-  setTimeout(() => {
-    aiPanelRef.value?.addMessage('assistant', `执行「${labels[action] || action}」...\n\n（AI 功能待接入后端）`)
-    aiStreaming.value = false
-  }, 800)
-}
-
-// 插入内容到编辑器
-const handleInsertContent = (content: string) => {
-  editorContent.value += '\n\n' + content
-  ElMessage.success('已插入编辑器')
-}
 
 // 重试加载
 const retryLoad = () => {
@@ -331,19 +319,48 @@ const loadData = async () => {
 }
 
 onMounted(async () => {
-  // 如果没有有效的 projectId，重定向到仪表盘
   if (!projectId.value || projectId.value === 'cloudweave') {
     router.replace('/')
     return
   }
   await loadData()
-  if (projectId.value) {
-    cwStore.fetchPipelineStatus(projectId.value)
-  }
 })
 
 onUnmounted(() => {
   cwStore.stopSSE()
+})
+
+// AI 落地操作
+function handleReplaceSelection(content: string) {
+  editorContent.value = content
+  ElMessage.success('已替换选中内容')
+}
+
+async function handleAppendChapter(content: string) {
+  editorContent.value = (editorContent.value || '') + '\n\n' + content
+  ElMessage.success('已追加到章末')
+}
+
+async function handleNewChapter(content: string) {
+  if (!activeNode.value) return
+  try {
+    const { createOutlineNode } = await import('@/api/cloudweave')
+    const newNode: any = await createOutlineNode(projectId.value, {
+      title: 'AI 生成章节',
+      parentId: activeNode.value.parentId || activeNode.value.id,
+      sortOrder: (outline.value?.length || 0) + 1,
+    })
+    await cwStore.saveCurrentChapter(projectId.value, newNode.id, content)
+    ElMessage.success('已创建新章节')
+    cwStore.fetchOutline(projectId.value)
+  } catch (e: any) {
+    ElMessage.error('创建失败: ' + (e?.message || '未知错误'))
+  }
+}
+
+// 初始化
+onMounted(async () => {
+  loadCharacters()
 })
 
 // AI 浮动菜单操作
@@ -362,6 +379,79 @@ async function handleEditorAiAction(payload: { type: string; text: string }) {
   } finally {
     editorRef.value?.clearAiLoading?.()
   }
+}
+
+// === P0: Agent 操作 ===
+async function handleAgentSend(data: { agent: string; input: string }) {
+  agentSending.value = true
+  cwStore.setAgentLoading(true)
+  try {
+    const { chatStream } = await import('@/api/cloudweave')
+    let result = ''
+    const stream = chatStream(projectId.value, {
+      prompt: `【${data.agent}Agent】${data.input}`,
+      model: 'deepseek-v4',
+      maxTokens: 3000,
+    })
+    for await (const chunk of stream) {
+      if (chunk === '[DONE]') break
+      result += chunk
+    }
+    cwStore.setAgentOutput(data.agent, result)
+  } catch (e: any) {
+    ElMessage.error('Agent 请求失败: ' + (e?.message || '未知错误'))
+    cwStore.setAgentLoading(false)
+  } finally {
+    agentSending.value = false
+  }
+}
+
+function handleAgentSave() {
+  // 保存产出到世界观/角色/大纲
+  ElMessage.success('已保存（待接入入库 API）')
+}
+
+function handleAgentInsertChapter() {
+  if (cwStore.agentOutput.content) {
+    editorContent.value = (editorContent.value || '') + '\n\n' + cwStore.agentOutput.content
+    ElMessage.success('已插入章节')
+  }
+}
+
+function handleAgentUpdateContent(content: string) {
+  cwStore.agentOutput.content = content
+}
+
+// === P0: 大纲师操作 ===
+async function handleOutlineGenerate() {
+  ElMessage.info('大纲生成中...')
+  cwStore.setAgentLoading(true)
+  try {
+    const { chatStream } = await import('@/api/cloudweave')
+    let result = ''
+    const stream = chatStream(projectId.value, {
+      prompt: '请根据当前项目的世界观和角色，生成卷→章两级大纲结构。',
+      model: 'deepseek-v4',
+      maxTokens: 3000,
+    })
+    for await (const chunk of stream) {
+      if (chunk === '[DONE]') break
+      result += chunk
+    }
+    cwStore.setAgentOutput('outliner', result)
+    ElMessage.success('大纲已生成，请查看产出区')
+  } catch (e: any) {
+    ElMessage.error('大纲生成失败: ' + (e?.message || '未知错误'))
+    cwStore.setAgentLoading(false)
+  }
+}
+
+function handleOutlineSave() {
+  ElMessage.success('大纲已保存（待接入批量保存 API）')
+}
+
+function handleRenameInline(data: { id: string; title: string }) {
+  cwStore.updateNode(projectId.value, data.id, { title: data.title })
 }
 
 // 单章重生成
@@ -410,40 +500,7 @@ async function loadCharacters() {
 }
 
 // 初始化
-onMounted(async () => {
-  fetchStats()
-  loadCharacters()
-})
 
-
-// AI 落地操作
-function handleReplaceSelection(content: string) {
-  editorContent.value = content;
-  ElMessage.success('已替换选中内容');
-}
-
-async function handleAppendChapter(content: string) {
-  editorContent.value = (editorContent.value || '') + '\n\n' + content;
-  ElMessage.success('已追加到章末');
-}
-
-async function handleNewChapter(content: string) {
-  if (!activeNode.value) return;
-  try {
-    const { createOutlineNode } = await import('@/api/cloudweave');
-    const newNode: any = await createOutlineNode(projectId.value, {
-      title: 'AI 生成章节',
-      parentId: activeNode.value.parentId || activeNode.value.id,
-      sortOrder: (outline.value?.length || 0) + 1,
-    });
-    // Save content to new chapter
-    await cwStore.saveCurrentChapter(projectId.value, newNode.id, content);
-    ElMessage.success('已创建新章节');
-    cwStore.fetchOutline(projectId.value);
-  } catch (e: any) {
-    ElMessage.error('创建失败: ' + (e?.message || '未知错误'));
-  }
-}
 
 </script>
 
@@ -460,7 +517,7 @@ async function handleNewChapter(content: string) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(100vh - 56px);
+  width: 100%;
   color: rgba(255, 255, 255, 0.4);
   gap: 16px;
 
@@ -471,39 +528,100 @@ async function handleNewChapter(content: string) {
   }
 }
 
+// 中间列：编辑区 + Agent 输入
+.center-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+// 位置信息栏
+.position-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 24px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(10, 10, 26, 0.3);
+  flex-shrink: 0;
+
+  .pos-item {
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .pos-sep {
+    color: rgba(255, 255, 255, 0.15);
+  }
+
+  .pos-words {
+    color: rgba(255, 255, 255, 0.3);
+  }
+}
+
+// 右栏：产出区 + 预留
+.right-column {
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(10, 10, 26, 0.4);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+// A 区（产出区）占上半部分
+.right-column > :first-child {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+// B 区（预留）
+.section-b {
+  height: 200px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.b-placeholder {
+  text-align: center;
+  color: rgba(255, 255, 255, 0.15);
+
+  span {
+    font-size: 24px;
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 12px;
+  }
+}
+
 // 移动端：三栏改为纵向堆叠
 @media (max-width: 767px) {
   .workbench {
     flex-direction: column;
     height: calc(100vh - 48px);
   }
-}
 
-.ai-expand-btn {
-  position: fixed;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(15, 15, 35, 0.85);
-  backdrop-filter: blur(12px);
-  color: #e5e7eb;
-  font-size: 20px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-  transition: all 0.2s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  .right-column {
+    width: 100%;
+    height: 300px;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
 
-  &:hover {
-    background: rgba(99, 102, 241, 0.3);
-    border-color: rgba(99, 102, 241, 0.5);
-    transform: translateY(-50%) scale(1.1);
+  .section-b {
+    height: 120px;
   }
 }
 </style>
