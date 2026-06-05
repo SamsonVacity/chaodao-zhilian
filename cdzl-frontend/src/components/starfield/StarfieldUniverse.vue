@@ -878,7 +878,7 @@ const handleProductAction = () => {
   if (!currentProduct.value) return
   showModal.value = false
   if (currentProduct.value.id === 'cloudweave') {
-    router.push('/cloudweave')
+    window.location.href = '/cloudweave/'
   } else {
     router.push(`/star/${currentProduct.value.id}`)
   }
