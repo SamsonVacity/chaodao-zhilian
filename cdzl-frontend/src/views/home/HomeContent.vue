@@ -10,19 +10,38 @@
       <p class="welcome-sub">探索你的超级系统</p>
     </div>
 
-    <!-- 最近活动时间线 — 右下角固定定位，仅管理员可见 -->
-    <div class="activity-section" v-if="isAdmin && recentActivities.length > 0">
-      <h3 class="section-title">最近活动</h3>
-      <div class="activity-timeline">
-        <div v-for="(act, i) in recentActivities" :key="i" class="activity-item">
-          <div class="activity-dot" :style="{ background: act.color }"></div>
-          <div class="activity-text">
-            <span class="activity-action">{{ act.label }}</span>
-            <span class="activity-time">{{ act.timeAgo }}</span>
+    <!-- 最近活动 — 右下角悬浮按钮 + 抽屉 -->
+    <template v-if="isAdmin && recentActivities.length > 0">
+      <!-- 折叠状态：悬浮按钮 -->
+      <button
+        v-if="!activityOpen"
+        class="activity-fab"
+        @click="activityOpen = true"
+        title="最近活动"
+      >
+        <span class="fab-icon">📋</span>
+        <span class="fab-badge">{{ recentActivities.length }}</span>
+      </button>
+
+      <!-- 展开状态：抽屉面板 -->
+      <Transition name="activity-drawer">
+        <div v-if="activityOpen" class="activity-section">
+          <div class="activity-header">
+            <h3 class="section-title">最近活动</h3>
+            <button class="activity-close" @click="activityOpen = false">✕</button>
+          </div>
+          <div class="activity-timeline">
+            <div v-for="(act, i) in recentActivities" :key="i" class="activity-item">
+              <div class="activity-dot" :style="{ background: act.color }"></div>
+              <div class="activity-text">
+                <span class="activity-action">{{ act.label }}</span>
+                <span class="activity-time">{{ act.timeAgo }}</span>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </Transition>
+    </template>
 
   </div>
 </template>
@@ -57,6 +76,7 @@ interface ActivityItem {
 }
 
 const recentActivities = ref<ActivityItem[]>([])
+const activityOpen = ref(false)
 let auditSocket: Socket | null = null
 
 const actionLabels: Record<string, { label: string; color: string }> = {
@@ -115,18 +135,7 @@ const setupWebSocket = () => {
   })
 }
 
-// FAB 相关
-const fabOpen = ref(false)
-const fabActions = ref([
-  { id: 'new-chat', name: '新建对话', icon: '💬' },
-  { id: 'new-doc', name: '新建文档', icon: '📄' },
-  { id: 'new-task', name: '新建任务', icon: '✅' },
-])
 
-const handleFabAction = (item: any) => {
-  fabOpen.value = false
-  // TODO: 处理 FAB 动作
-}
 
 onMounted(() => {
   fetchActivities()
@@ -184,24 +193,119 @@ onUnmounted(() => {
   }
 }
 
-// 最近活动 — 右下角固定定位
+// 悬浮按钮
+.activity-fab {
+  position: fixed;
+  bottom: 32px;
+  right: 32px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 20, 40, 0.7);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  z-index: 10;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+
+  &:hover {
+    background: rgba(99, 102, 241, 0.25);
+    border-color: rgba(99, 102, 241, 0.4);
+    transform: scale(1.1);
+    box-shadow: 0 6px 32px rgba(99, 102, 241, 0.2);
+  }
+
+  .fab-icon {
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .fab-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: #6366f1;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+  }
+}
+
+// 抽屉面板
 .activity-section {
   position: fixed;
   bottom: 32px;
   right: 32px;
   width: 320px;
-  max-height: 40vh;
+  max-height: 50vh;
   overflow-y: auto;
-  z-index: 10;
+  z-index: 11;
   pointer-events: auto;
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(15, 15, 35, 0.85);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
+
+  .activity-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
 
   .section-title {
     font-size: 16px;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.7);
-    margin: 0 0 16px;
+    margin: 0;
     letter-spacing: 1px;
   }
+
+  .activity-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.8);
+    }
+  }
+}
+
+// 抽屉动画
+.activity-drawer-enter-active,
+.activity-drawer-leave-active {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.activity-drawer-enter-from,
+.activity-drawer-leave-to {
+  opacity: 0;
+  transform: translateY(20px) scale(0.95);
 }
 
 .activity-timeline {
@@ -261,10 +365,30 @@ onUnmounted(() => {
     }
   }
 
-  .activity-section {
+  .activity-fab {
     right: 16px;
     bottom: 80px;
-    width: 280px;
+    width: 42px;
+    height: 42px;
+
+    .fab-icon {
+      font-size: 18px;
+    }
+
+    .fab-badge {
+      min-width: 16px;
+      height: 16px;
+      font-size: 10px;
+    }
+  }
+
+  .activity-section {
+    // 移动端：底部抽屉，不铺满全屏
+    left: 16px;
+    right: 16px;
+    bottom: 80px;
+    width: auto;
+    max-height: 45vh;
   }
 }
 </style>
