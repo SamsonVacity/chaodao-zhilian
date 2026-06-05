@@ -100,7 +100,8 @@ const handleCommand = (cmd: string) => {
 
 <style lang="scss" scoped>
 .cloudweave-layout {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   background: linear-gradient(180deg, #0A0A1A 0%, #1E1B4B 100%);
   display: flex;
   flex-direction: column;
@@ -189,6 +190,8 @@ const handleCommand = (cmd: string) => {
 .cw-body {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 // 移动端适配
