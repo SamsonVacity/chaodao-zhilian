@@ -324,7 +324,11 @@ const handleLogin = async () => {
             || localStorage.getItem('loginRedirect')
             || '/'
           localStorage.removeItem('loginRedirect')
-          router.push(redirect)
+          if (redirect === '/cloudweave') {
+            window.location.href = '/cloudweave/'
+          } else {
+            router.push(redirect)
+          }
         } else {
           ElMessage.error('用户名或密码错误')
         }
