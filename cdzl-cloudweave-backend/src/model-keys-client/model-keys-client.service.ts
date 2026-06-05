@@ -20,16 +20,16 @@ interface CachedKey {
 @Injectable()
 export class ModelKeysClientService implements OnModuleInit {
   private readonly logger = new Logger(ModelKeysClientService.name);
-  private readonly mainBackendUrl: string;
+  private readonly adminBackendUrl: string;
   private readonly cache: Map<string, CachedKey[]> = new Map();
   private readonly CACHE_TTL = 5 * 60 * 1000; // 5 分钟
 
   constructor(private config: ConfigService) {
-    this.mainBackendUrl = this.config.get('MAIN_BACKEND_URL', 'http://192.168.31.88:9000');
+    this.adminBackendUrl = this.config.get('ADMIN_BACKEND_URL', 'http://localhost:3100');
   }
 
   async onModuleInit() {
-    this.logger.log(`模型 Key 客户端初始化: 主后端=${this.mainBackendUrl}`);
+    this.logger.log(`模型 Key 客户端初始化: 管理后端=${this.adminBackendUrl}`);
     // 预热：初始化时就拉一次 Key，不等首次请求
     try {
       await this.fetchFromMainBackend();
@@ -78,7 +78,7 @@ export class ModelKeysClientService implements OnModuleInit {
    */
   private async fetchFromMainBackend(providerName?: string): Promise<CachedKey[]> {
     try {
-      const url = new URL(`${this.mainBackendUrl}/api/v1/model-api-keys/available`);
+      const url = new URL(`${this.adminBackendUrl}/api/v1/model-api-keys/available`);
       if (providerName) url.searchParams.set('providerName', providerName);
 
       const resp = await fetch(url.toString(), {
@@ -117,7 +117,7 @@ export class ModelKeysClientService implements OnModuleInit {
    */
   async getAvailableModels(): Promise<Array<{ providerName: string; modelName: string; baseUrl: string; isActive: boolean }>> {
     try {
-      const url = `${this.mainBackendUrl}/api/v1/model-api-keys/available`;
+      const url = `${this.adminBackendUrl}/api/v1/model-api-keys/available`;
       const resp = await fetch(url, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
