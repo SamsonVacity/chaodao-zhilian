@@ -191,6 +191,21 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
   const agentTasks = ref<AgentTask[]>([])
   const loadingAgents = ref(false)
 
+  // === P0: Agent 产出区 + 输入区状态 ===
+  const currentAgent = ref<string>('')  // 当前选中的 Agent 类型
+  const agentOutput = ref<{ type: string; content: string; loading: boolean }>({ type: '', content: '', loading: false })
+  const outlineEditState = ref(false)  // 大纲编辑模式开关
+
+  const setAgentOutput = (type: string, content: string) => {
+    agentOutput.value = { type, content, loading: false }
+  }
+  const clearAgentOutput = () => {
+    agentOutput.value = { type: '', content: '', loading: false }
+  }
+  const setAgentLoading = (loading: boolean) => {
+    agentOutput.value.loading = loading
+  }
+
   // === Agent 模型配置 ===
   const agentConfig = ref<AgentModelConfig>({})
   const availableModels = ref<AvailableModel[]>([])
@@ -388,6 +403,9 @@ export const useCloudWeaveStore = defineStore('cloudweave', () => {
     // Agent
     agentTasks, loadingAgents,
     fetchAgentTasks, submitAgentTask,
+    // P0: Agent 操作区
+    currentAgent, agentOutput, outlineEditState,
+    setAgentOutput, clearAgentOutput, setAgentLoading,
     // Agent 模型配置
     agentConfig, availableModels, loadingAgentConfig,
     fetchAgentConfig, saveAgentConfigAction, fetchAvailableModels,

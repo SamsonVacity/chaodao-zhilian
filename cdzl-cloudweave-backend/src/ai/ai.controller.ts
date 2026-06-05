@@ -2,10 +2,12 @@ import { Controller, Get, Post, Body, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { Response } from 'express';
 import { AiService } from './ai.service';
+import { AgentService } from './agent.service';
 import { PromptsService } from './prompts/prompts.service';
 import { ModelKeysClientService } from '../model-keys-client/model-keys-client.service';
 import { GenerateDto } from './dto/generate.dto';
 import { ChatDto } from './dto/chat.dto';
+import { AgentGenerateDto } from './dto/agent-generate.dto';
 
 @ApiTags('AI 模型')
 @Controller('ai')
@@ -13,6 +15,7 @@ import { ChatDto } from './dto/chat.dto';
 export class AiController {
   constructor(
     private readonly service: AiService,
+    private readonly agentService: AgentService,
     private readonly prompts: PromptsService,
     private readonly modelKeysClient: ModelKeysClientService,
   ) {}
@@ -49,6 +52,14 @@ export class AiController {
       maxTokens: dto.maxTokens,
       temperature: dto.temperature,
     });
+  }
+
+  @Post('agent/generate')
+  @ApiOperation({ summary: '统一 Agent 生成接口' })
+  @ApiResponse({ status: 200, description: '生成结果 { content, type }' })
+  @ApiResponse({ status: 400, description: '参数错误或 AI 调用失败' })
+  async agentGenerate(@Body() dto: AgentGenerateDto) {
+    return this.agentService.generate(dto);
   }
 
   @Post('chat')
