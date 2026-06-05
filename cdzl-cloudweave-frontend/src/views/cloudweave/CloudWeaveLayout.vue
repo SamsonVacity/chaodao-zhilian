@@ -190,8 +190,7 @@ const handleCommand = (cmd: string) => {
 .cw-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 // 移动端适配
