@@ -77,6 +77,7 @@ services:
       - LOG_LEVEL=info
       - STORAGE_PATH=/data/cloudweave
       - MAIN_BACKEND_URL=http://superlink-backend:9000
+      - ADMIN_BACKEND_URL=http://admin-backend:3100
     volumes:
       - ~/cloudweave-data:/data/cloudweave
 
