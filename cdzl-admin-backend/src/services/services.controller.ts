@@ -8,24 +8,33 @@
  *   PUT    /admin/services/:id          — 更新服务
  *   PATCH  /admin/services/:id/status   — 更新服务状态
  *   DELETE /admin/services/:id          — 删除服务
+ *   GET    /admin/services/starfield/visible — 星辰展示服务（公开）
  */
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, UseGuards, Req } from '@nestjs/common';
+import { Public } from '../auth/decorators/public.decorator';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ServicesService } from './services.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dto/service.dto';
+import { AuditService } from '../audit/audit.service';
 
 @ApiTags('服务管理')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('admin/services')
 export class ServicesController {
-  constructor(private svc: ServicesService) {}
+  constructor(private svc: ServicesService, private audit: AuditService) {}
 
   @Get()
   @ApiOperation({ summary: '服务列表' })
   @ApiResponse({ status: 200, description: '返回所有注册服务' })
   findAll() { return this.svc.findAll(); }
+
+  @Get('starfield/visible')
+  @Public()
+  @ApiOperation({ summary: '获取星辰页面展示的服务列表（无需认证）' })
+  @ApiResponse({ status: 200, description: '返回 showOnStar=true 的服务列表' })
+  findVisibleForStarfield() { return this.svc.findVisibleForStarfield(); }
 
   @Get(':id')
   @ApiOperation({ summary: '服务详情' })
@@ -37,25 +46,41 @@ export class ServicesController {
   @Post()
   @ApiOperation({ summary: '注册服务' })
   @ApiResponse({ status: 201, description: '注册成功' })
-  create(@Body() body: CreateServiceDto) { return this.svc.create(body); }
+  async create(@Body() body: CreateServiceDto, @Req() req: any) {
+    const result = await this.svc.create(body);
+    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'service', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    return result;
+  }
 
   @Put(':id')
   @ApiOperation({ summary: '更新服务' })
   @ApiParam({ name: 'id', description: '服务 UUID' })
   @ApiResponse({ status: 200, description: '更新成功' })
   @ApiResponse({ status: 404, description: '服务不存在' })
-  update(@Param('id') id: string, @Body() body: UpdateServiceDto) { return this.svc.update(id, body); }
+  async update(@Param('id') id: string, @Body() body: UpdateServiceDto, @Req() req: any) {
+    const result = await this.svc.update(id, body);
+    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'service', resourceId: id, details: body, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    return result;
+  }
 
   @Patch(':id/status')
   @ApiOperation({ summary: '更新服务状态' })
   @ApiParam({ name: 'id', description: '服务 UUID' })
   @ApiResponse({ status: 200, description: '状态更新成功' })
-  updateStatus(@Param('id') id: string, @Body() body: UpdateServiceStatusDto) { return this.svc.updateStatus(id, body.status); }
+  async updateStatus(@Param('id') id: string, @Body() body: UpdateServiceStatusDto, @Req() req: any) {
+    const result = await this.svc.updateStatus(id, body.status);
+    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'service', resourceId: id, details: { status: body.status }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    return result;
+  }
 
   @Delete(':id')
   @ApiOperation({ summary: '删除服务' })
   @ApiParam({ name: 'id', description: '服务 UUID' })
   @ApiResponse({ status: 200, description: '删除成功' })
   @ApiResponse({ status: 404, description: '服务不存在' })
-  remove(@Param('id') id: string) { return this.svc.remove(id); }
+  async remove(@Param('id') id: string, @Req() req: any) {
+    const result = await this.svc.remove(id);
+    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'service', resourceId: id, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    return result;
+  }
 }
