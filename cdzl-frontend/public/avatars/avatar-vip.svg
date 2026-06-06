@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="vip-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="vip-glow">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Outer ring pulse -->
+  <circle cx="32" cy="32" r="28" fill="none" stroke="#fbbf24" stroke-width="1" opacity="0.3">
+    <animate attributeName="r" values="28;31;28" dur="2.5s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.3;0.1;0.3" dur="2.5s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Breathing pulse -->
+  <circle cx="32" cy="32" r="28" fill="url(#vip-grad)" opacity="0.2">
+    <animate attributeName="r" values="28;30;28" dur="2.5s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.2;0.35;0.2" dur="2.5s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Main circle -->
+  <circle cx="32" cy="32" r="24" fill="url(#vip-grad)" filter="url(#vip-glow)"/>
+  <!-- Crown -->
+  <path d="M20 34 L24 22 L28 28 L32 18 L36 28 L40 22 L44 34 Z" 
+        fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+  <line x1="20" y1="34" x2="44" y2="34" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  <!-- Crown jewels -->
+  <circle cx="32" cy="20" r="1.5" fill="white"/>
+  <circle cx="28" cy="26" r="1" fill="white" opacity="0.7"/>
+  <circle cx="36" cy="26" r="1" fill="white" opacity="0.7"/>
+  <!-- Star accent -->
+  <circle cx="32" cy="42" r="3" fill="none" stroke="white" stroke-width="1.5" opacity="0.8">
+    <animate attributeName="opacity" values="0.8;0.4;0.8" dur="2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

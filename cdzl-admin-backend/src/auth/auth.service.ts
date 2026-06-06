@@ -27,7 +27,7 @@ export class AuthService {
    * 3. 检查账号是否启用
    * 4. 签发 JWT Token
    */
-  async login(username: string, password: string) {
+  async login(username: string, password: string, ip?: string, userAgent?: string) {
     const user = await this.users.findByUsername(username).catch(() => null);
     if (!user) throw new UnauthorizedException('用户名或密码错误');
 
@@ -53,6 +53,9 @@ export class AuthService {
       resource: 'auth',
       resourceId: user.id,
       details: { username: user.username, role: user.role },
+      ip,
+      userAgent,
+      source: 'web',
     }).catch(() => {});
 
     // 签发 Token，payload 包含用户 ID、用户名、角色
@@ -71,6 +74,19 @@ export class AuthService {
         createdAt: user.createdAt,
       },
     };
+  }
+
+  /** 登出（记录审计日志） */
+  async logout(userId: string, ip?: string, userAgent?: string) {
+    await this.audit.log({
+      userId,
+      action: 'logout',
+      resource: 'auth',
+      resourceId: userId,
+      ip,
+      userAgent,
+      source: 'web',
+    }).catch(() => {});
   }
 
   /** 验证 Token 有效性 */

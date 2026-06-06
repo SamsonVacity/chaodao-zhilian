@@ -46,6 +46,26 @@ export class Service {
   @Column({ type: 'int', default: 0 })
   sortOrder: number;
 
+  /** 是否在星辰页面展示 */
+  @Column({ type: 'boolean', default: false })
+  showOnStar: boolean;
+
+  /** 星辰展示颜色 */
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  starColor: string;
+
+  /** 星辰展示副色 */
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  starColor2: string;
+
+  /** 星辰展示图标（emoji） */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  starIcon: string;
+
+  /** 星辰展示副标题 */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  starSubtitle: string;
+
   /** 最后一次健康检查时间 */
   @Column({ type: 'timestamp', nullable: true })
   lastHealthCheck: Date;
