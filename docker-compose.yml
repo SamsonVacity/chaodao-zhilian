@@ -1,5 +1,4 @@
 version: '3.8'
-
 services:
   frontend:
     image: nginx:alpine
@@ -7,9 +6,8 @@ services:
     restart: always
     network_mode: host
     volumes:
-      - ./cdzl-frontend/dist:/usr/share/nginx/html
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf
-
+    - ./cdzl-frontend/dist:/usr/share/nginx/html
+    - ./nginx.conf:/etc/nginx/conf.d/default.conf
   backend:
     build:
       context: ./cdzl-backend
@@ -18,21 +16,20 @@ services:
     container_name: cdzl-backend
     restart: always
     ports:
-      - "9000:9000"
+    - 9000:9000
     environment:
-      - APP_PORT=9000
-      - APP_PREFIX=/api/v1
-      - DB_TYPE=postgres
-      - DB_HOST=${DB_HOST:-192.168.31.168}
-      - DB_PORT=${DB_PORT:-5433}
-      - DB_USERNAME=${DB_USERNAME:-superlink}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_DATABASE=${DB_DATABASE:-superlink}
-      - JWT_SECRET=${JWT_SECRET}
-      - JWT_EXPIRES_IN=24h
-      - JWT_REFRESH_EXPIRES_IN=30d
-      - LOG_LEVEL=info
-
+    - APP_PORT=9000
+    - APP_PREFIX=/api/v1
+    - DB_TYPE=postgres
+    - DB_HOST=${DB_HOST:-192.168.31.168}
+    - DB_PORT=${DB_PORT:-5433}
+    - DB_USERNAME=${DB_USERNAME:-superlink}
+    - DB_PASSWORD=${DB_PASSWORD}
+    - DB_DATABASE=${DB_DATABASE:-superlink}
+    - JWT_SECRET=${JWT_SECRET}
+    - JWT_EXPIRES_IN=24h
+    - JWT_REFRESH_EXPIRES_IN=30d
+    - LOG_LEVEL=info
   admin-backend:
     build:
       context: ./cdzl-admin-backend
@@ -41,51 +38,16 @@ services:
     container_name: cdzl-admin
     restart: always
     ports:
-      - "3100:3100"
+    - 3100:3100
     environment:
-      - APP_PORT=3100
-      - DB_HOST=${DB_HOST:-192.168.31.168}
-      - DB_PORT=${DB_PORT:-5433}
-      - DB_USERNAME=${DB_USERNAME:-superlink}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_DATABASE=${DB_DATABASE:-superlink}
-      - JWT_SECRET=${JWT_SECRET}
-      - LOG_LEVEL=info
-      - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
+    - APP_PORT=3100
+    - DB_HOST=${DB_HOST:-192.168.31.168}
+    - DB_PORT=${DB_PORT:-5433}
+    - DB_USERNAME=${DB_USERNAME:-superlink}
+    - DB_PASSWORD=${DB_PASSWORD}
+    - DB_DATABASE=${DB_DATABASE:-superlink}
+    - JWT_SECRET=${JWT_SECRET}
+    - LOG_LEVEL=info
+    - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
     volumes:
-      - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
-
-  cloudweave-backend:
-    build:
-      context: ./cdzl-cloudweave-backend
-      dockerfile: Dockerfile
-    image: cdzl-cloudweave-backend:latest
-    container_name: cdzl-cloudweave-backend
-    restart: always
-    ports:
-      - "3200:3200"
-    environment:
-      - APP_PORT=3200
-      - DB_TYPE=postgres
-      - DB_HOST=${DB_HOST:-192.168.31.168}
-      - DB_PORT=${DB_PORT:-5433}
-      - DB_USERNAME=${DB_USERNAME:-superlink}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_DATABASE=${DB_DATABASE:-superlink}
-      - JWT_SECRET=${JWT_SECRET}
-      - LOG_LEVEL=info
-      - STORAGE_PATH=/data/cloudweave
-      - MAIN_BACKEND_URL=http://superlink-backend:9000
-      - ADMIN_BACKEND_URL=http://admin-backend:3100
-    volumes:
-      - ~/cloudweave-data:/data/cloudweave
-
-  cloudweave-frontend:
-    build:
-      context: ./cdzl-cloudweave-frontend
-      dockerfile: Dockerfile
-    image: cdzl-cloudweave-frontend:latest
-    container_name: cdzl-cloudweave-frontend
-    restart: always
-    ports:
-      - "8081:80"
+    - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
