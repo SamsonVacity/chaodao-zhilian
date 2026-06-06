@@ -95,7 +95,8 @@ const defaultProducts: Product[] = [
   { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', size: 2.6, description: '计算机视觉全流程平台。从标注、训练到部署，一站式搞定。支持目标检测、语义分割、姿态估计。', tags: ['计算机视觉', '目标检测', '端到端', '自动标注'] },
   { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', size: 3.3, description: 'AI 原生开发助手。理解需求、生成代码、自动测试、持续优化。不是补全，是真正的编程伙伴。', tags: ['AI编程', '代码生成', '自动测试', '需求理解'] },
   { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] },
-  { id: 'plotpilot', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '📖', color: '#f59e0b', color2: '#d97706', size: 3.2, description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] }
+  { id: 'plotpilot', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '📖', color: '#f59e0b', color2: '#d97706', size: 3.2, description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] },
+  { id: 'webssh', name: '远程终端', subtitle: 'WebSSH Terminal', icon: '🖥️', color: '#22c55e', color2: '#16a34a', size: 2.8, description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。', tags: ['SSH', '终端', '远程管理', '运维'] }
 ]
 
 // 从 API 获取的服务列表（动态）
@@ -908,6 +909,8 @@ const handleProductAction = () => {
     window.location.href = '/cloudweave/'
   } else if (currentProduct.value.id === 'plotpilot') {
     window.open('https://cdzl.cloud/plotpilot/', '_blank')
+  } else if (currentProduct.value.id === 'webssh') {
+    window.open('https://cdzl.cloud/webssh/', '_blank')
   } else {
     router.push(`/star/${currentProduct.value.id}`)
   }
