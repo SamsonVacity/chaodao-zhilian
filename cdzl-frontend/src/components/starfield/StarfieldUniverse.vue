@@ -879,6 +879,8 @@ const handleProductAction = () => {
   showModal.value = false
   if (currentProduct.value.id === 'cloudweave') {
     window.location.href = '/cloudweave/'
+  } else if (currentProduct.value.id === 'plotpilot') {
+    window.open('http://192.168.31.88:8090', '_blank')
   } else {
     router.push(`/star/${currentProduct.value.id}`)
   }
