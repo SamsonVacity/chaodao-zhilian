@@ -44,6 +44,10 @@ export class AuditLog {
   @Column({ type: 'varchar', length: 500, nullable: true })
   userAgent: string;
 
+  /** 操作来源：web / feishu / api */
+  @Column({ type: 'varchar', length: 20, nullable: true, default: 'web' })
+  source: string;
+
   @CreateDateColumn()
   createdAt: Date;
 }
