@@ -79,9 +79,6 @@ interface SubProject {
 }
 
 const products: StarInfo[] = [
-  { id: 'quantum-core', name: '量子内核', subtitle: 'Quantum Core Engine', icon: '⚛️', color: '#60a5fa', color2: '#3b82f6', description: '下一代分布式计算引擎，基于量子启发算法实现毫秒级任务调度。', tags: ['分布式', '高并发', '自愈', '量子算法'] },
-  { id: 'neural-mesh', name: '神经网格', subtitle: 'Neural Mesh Network', icon: '🧠', color: '#a78bfa', color2: '#7c3aed', description: '去中心化 AI 推理网络。', tags: ['边缘计算', '隐私计算', 'AI推理'] },
-  { id: 'data-river', name: '数据长河', subtitle: 'Data River Pipeline', icon: '🌊', color: '#2dd4bf', color2: '#14b8a6', description: '实时数据流处理平台。', tags: ['实时流', 'TB/s', '自动化'] },
   { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', description: '企业级零信任安全架构。', tags: ['零信任', '区块链', '可审计'] },
   { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', description: '一键部署全球基础设施。', tags: ['一键部署', '90秒上线', '多云'] },
   { id: 'mirror-world', name: '镜像世界', subtitle: 'Mirror World Digital Twin', icon: '🪞', color: '#818cf8', color2: '#6366f1', description: '企业数字孪生平台。', tags: ['数字孪生', '实时监控'] },
