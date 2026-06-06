@@ -88,7 +88,8 @@ const products: StarInfo[] = [
   { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', description: '超高拟真语音合成与识别引擎。', tags: ['TTS', 'STT', '50+语言'] },
   { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', description: '计算机视觉全流程平台。', tags: ['计算机视觉', '目标检测'] },
   { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', description: 'AI 原生开发助手。', tags: ['AI编程', '代码生成'] },
-  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', description: '数据资产交易市场。', tags: ['数据交易', '隐私计算'] }
+  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', description: '数据资产交易市场。', tags: ['数据交易', '隐私计算'] },
+  { id: 'plotpilot', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '📖', color: '#f59e0b', color2: '#d97706', description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] }
 ]
 
 // 子项目配置：每个星辰可以挂载的子项目
