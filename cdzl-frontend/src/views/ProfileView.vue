@@ -1,6 +1,6 @@
 <!--
   个人中心
-  包含：基本信息、管理后台入口（管理员）、API 密钥管理、使用统计
+  包含：基本信息、API 密钥管理、使用统计
 -->
 <template>
   <div class="profile-page">
@@ -14,35 +14,6 @@
     </div>
 
     <el-tabs v-model="activeTab" class="profile-tabs">
-      <!-- 管理员入口 -->
-      <el-tab-pane v-if="user?.role === 'admin'" label="管理后台" name="admin">
-        <el-card>
-          <template #header>管理后台</template>
-          <div class="admin-entry-grid">
-            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/users')">
-              <el-icon :size="32" color="#409eff"><User /></el-icon>
-              <h3>用户管理</h3>
-              <p>查看、编辑用户信息，分配角色</p>
-            </el-card>
-            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/roles')">
-              <el-icon :size="32" color="#e6a23c"><UserFilled /></el-icon>
-              <h3>角色管理</h3>
-              <p>创建和管理角色，配置权限</p>
-            </el-card>
-            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/services')">
-              <el-icon :size="32" color="#67c23a"><Monitor /></el-icon>
-              <h3>服务管理</h3>
-              <p>查看已注册服务，管理服务状态</p>
-            </el-card>
-            <el-card shadow="hover" class="admin-entry-card" @click="$router.push('/admin/audit')">
-              <el-icon :size="32" color="#f56c6c"><Document /></el-icon>
-              <h3>操作审计</h3>
-              <p>查看系统操作日志</p>
-            </el-card>
-          </div>
-        </el-card>
-      </el-tab-pane>
-
       <!-- 基本信息 -->
       <el-tab-pane label="基本信息" name="info">
         <el-card>
@@ -166,7 +137,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { Plus, DataAnalysis, User, UserFilled, Monitor, Document, ArrowLeft } from '@element-plus/icons-vue'
+import { Plus, DataAnalysis, ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
@@ -353,41 +324,7 @@ onMounted(async () => {
 }
 .mr-4 { margin-right: 4px; }
 
-.admin-entry-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-}
-.admin-entry-card {
-  cursor: pointer;
-  text-align: center;
-  padding: 24px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(12px);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 
-  &:hover {
-    transform: translateY(-3px);
-    background: rgba(99, 102, 241, 0.1);
-    border-color: rgba(99, 102, 241, 0.25);
-    box-shadow: 0 8px 32px rgba(99, 102, 241, 0.15);
-  }
-
-  h3 {
-    margin: 12px 0 8px;
-    font-size: 16px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.85);
-  }
-
-  p {
-    margin: 0;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
-  }
-}
 
 // ========================================
 // 移动端适配
@@ -399,14 +336,7 @@ onMounted(async () => {
   .page-header h1 {
     font-size: 20px;
   }
-  .admin-entry-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .admin-entry-card {
-    padding: 18px 12px;
-    h3 { font-size: 15px; }
-  }
+
   // 信息表格在移动端堆叠
   :deep(.el-descriptions) {
     .el-descriptions__body {
