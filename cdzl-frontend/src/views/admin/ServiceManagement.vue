@@ -67,6 +67,16 @@
         </template>
       </el-table-column>
 
+      <el-table-column label="星辰" width="80" align="center">
+        <template #default="{ row }">
+          <el-switch
+            v-model="row.showOnStar"
+            size="small"
+            @change="handleStarToggle(row)"
+          />
+        </template>
+      </el-table-column>
+
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="openEditDialog(row)">
@@ -134,6 +144,25 @@
         <el-form-item label="排序权重">
           <el-input-number v-model="form.sortOrder" :min="0" :max="999" />
         </el-form-item>
+        <el-divider content-position="left">星辰展示设置</el-divider>
+        <el-form-item label="星辰展示">
+          <el-switch v-model="form.showOnStar" />
+          <span style="margin-left:8px;font-size:12px;color:#909399;">在首页星辰中展示此服务</span>
+        </el-form-item>
+        <template v-if="form.showOnStar">
+          <el-form-item label="展示图标">
+            <el-input v-model="form.starIcon" placeholder="emoji 图标，如 ⚛️" style="width:120px" />
+          </el-form-item>
+          <el-form-item label="展示副标题">
+            <el-input v-model="form.starSubtitle" placeholder="如 Quantum Core Engine" />
+          </el-form-item>
+          <el-form-item label="主色">
+            <el-color-picker v-model="form.starColor" />
+          </el-form-item>
+          <el-form-item label="副色">
+            <el-color-picker v-model="form.starColor2" />
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -170,6 +199,11 @@ const form = reactive({
   healthCheckUrl: '',
   iconUrl: '',
   sortOrder: 0,
+  showOnStar: false,
+  starIcon: '',
+  starSubtitle: '',
+  starColor: '#60a5fa',
+  starColor2: '#3b82f6',
 })
 
 const rules = {
@@ -207,7 +241,7 @@ const fetchServices = async () => {
 const openCreateDialog = () => {
   isEditing.value = false
   editingId.value = ''
-  Object.assign(form, { name: '', displayName: '', description: '', url: '', internalEndpoint: '', healthCheckUrl: '', iconUrl: '', sortOrder: 0 })
+  Object.assign(form, { name: '', displayName: '', description: '', url: '', internalEndpoint: '', healthCheckUrl: '', iconUrl: '', sortOrder: 0, showOnStar: false, starIcon: '', starSubtitle: '', starColor: '#60a5fa', starColor2: '#3b82f6' })
   dialogVisible.value = true
 }
 
@@ -223,6 +257,11 @@ const openEditDialog = (service: AdminService) => {
     healthCheckUrl: service.healthCheckUrl || '',
     iconUrl: service.iconUrl || '',
     sortOrder: service.sortOrder,
+    showOnStar: service.showOnStar || false,
+    starIcon: service.starIcon || '',
+    starSubtitle: service.starSubtitle || '',
+    starColor: service.starColor || '#60a5fa',
+    starColor2: service.starColor2 || '#3b82f6',
   })
   dialogVisible.value = true
 }
@@ -239,6 +278,11 @@ const handleSave = async () => {
         healthCheckUrl: form.healthCheckUrl,
         iconUrl: form.iconUrl,
         sortOrder: form.sortOrder,
+        showOnStar: form.showOnStar,
+        starIcon: form.starIcon,
+        starSubtitle: form.starSubtitle,
+        starColor: form.starColor,
+        starColor2: form.starColor2,
       })
       ElMessage.success('服务已更新')
     } else {
@@ -251,6 +295,11 @@ const handleSave = async () => {
         healthCheckUrl: form.healthCheckUrl,
         iconUrl: form.iconUrl,
         sortOrder: form.sortOrder,
+        showOnStar: form.showOnStar,
+        starIcon: form.starIcon,
+        starSubtitle: form.starSubtitle,
+        starColor: form.starColor,
+        starColor2: form.starColor2,
       })
       ElMessage.success('服务已注册')
     }
@@ -270,6 +319,16 @@ const handleStatusChange = async (service: AdminService, status: string) => {
     fetchServices()
   } catch (err) {
     console.error('更新状态失败', err)
+  }
+}
+
+const handleStarToggle = async (service: AdminService) => {
+  try {
+    await updateService(service.id, { showOnStar: service.showOnStar })
+    ElMessage.success(service.showOnStar ? '已在星辰展示' : '已从星辰隐藏')
+  } catch (err) {
+    console.error('更新星辰展示失败', err)
+    service.showOnStar = !service.showOnStar // 回滚
   }
 }
 
