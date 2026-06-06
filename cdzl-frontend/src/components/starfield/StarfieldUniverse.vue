@@ -880,7 +880,7 @@ const handleProductAction = () => {
   if (currentProduct.value.id === 'cloudweave') {
     window.location.href = '/cloudweave/'
   } else if (currentProduct.value.id === 'plotpilot') {
-    window.open('http://192.168.31.88:8090', '_blank')
+    window.open('https://cdzl.cloud/plotpilot/', '_blank')
   } else {
     router.push(`/star/${currentProduct.value.id}`)
   }
