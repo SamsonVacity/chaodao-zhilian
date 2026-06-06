@@ -910,7 +910,7 @@ const handleProductAction = () => {
   } else if (currentProduct.value.id === 'plotpilot') {
     window.open('https://cdzl.cloud/plotpilot/', '_blank')
   } else if (currentProduct.value.id === 'webssh') {
-    window.open('https://cdzl.cloud/webssh/', '_blank')
+    window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (currentProduct.value.id === 'drama-workshop') {
     window.open('https://cdzl.cloud/drama/', '_blank')
   } else {
