@@ -1,0 +1,504 @@
+<!--
+  令牌管理
+  生成统一 Key
+-->
+<template>
+  <div class="tokens-view">
+    <!-- 操作栏 -->
+    <div class="action-bar">
+      <el-button type="primary" @click="handleAdd">
+        <el-icon><Plus /></el-icon>
+        创建令牌
+      </el-button>
+      <div class="search-box">
+        <el-input
+          v-model="searchQuery"
+          placeholder="搜索令牌名称..."
+          clearable
+          @clear="handleSearch"
+          @keyup.enter="handleSearch"
+        >
+          <template #prefix>
+            <el-icon><Search /></el-icon>
+          </template>
+        </el-input>
+      </div>
+    </div>
+
+    <!-- 令牌列表 -->
+    <el-card class="table-card" shadow="hover">
+      <el-table
+        :data="tokens"
+        stripe
+        border
+        v-loading="loading"
+        empty-text="暂未创建令牌"
+      >
+        <el-table-column prop="name" label="令牌名称" min-width="150" />
+        <el-table-column prop="key" label="令牌 Key" min-width="200">
+          <template #default="{ row }">
+            <div class="key-cell">
+              <code>{{ row.key }}</code>
+              <el-button type="primary" link size="small" @click="handleCopy(row.key)">
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="models" label="可用模型" min-width="180">
+          <template #default="{ row }">
+            <el-tag
+              v-for="model in row.models?.slice(0, 2)"
+              :key="model"
+              size="small"
+              class="model-tag"
+            >
+              {{ model }}
+            </el-tag>
+            <el-tag v-if="row.models?.length > 2" size="small" type="info">
+              +{{ row.models.length - 2 }}
+            </el-tag>
+            <el-tag v-if="row.models?.length === 0" size="small" type="warning">
+              全部模型
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="quota" label="额度" width="120">
+          <template #default="{ row }">
+            {{ row.quota === -1 ? '无限' : formatQuota(row.quota) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="usedQuota" label="已用额度" width="120">
+          <template #default="{ row }">
+            {{ formatQuota(row.usedQuota) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="expiresAt" label="过期时间" width="180">
+          <template #default="{ row }">
+            {{ row.expiresAt ? formatTime(row.expiresAt) : '永不过期' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="status" label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 1 ? 'success' : 'danger'">
+              {{ row.status === 1 ? '启用' : '禁用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="180" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" link size="small" @click="handleEdit(row)">
+              <el-icon><Edit /></el-icon>
+              编辑
+            </el-button>
+            <el-button type="danger" link size="small" @click="handleDelete(row)">
+              <el-icon><Delete /></el-icon>
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 分页 -->
+      <div class="pagination-box">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+        />
+      </div>
+    </el-card>
+
+    <!-- 添加/编辑对话框 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="dialogType === 'add' ? '创建令牌' : '编辑令牌'"
+      width="600px"
+    >
+      <el-form
+        ref="formRef"
+        :model="formData"
+        :rules="formRules"
+        label-width="100px"
+      >
+        <el-form-item label="令牌名称" prop="name">
+          <el-input v-model="formData.name" placeholder="请输入令牌名称" />
+        </el-form-item>
+        <el-form-item label="可用模型">
+          <el-select
+            v-model="formData.models"
+            multiple
+            filterable
+            placeholder="留空表示全部模型"
+          >
+            <el-option
+              v-for="model in availableModels"
+              :key="model"
+              :label="model"
+              :value="model"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="额度">
+          <el-input-number
+            v-model="formData.quota"
+            :min="-1"
+            :max="1000000"
+            :step="1000"
+          />
+          <span class="quota-hint">-1 表示无限额度</span>
+        </el-form-item>
+        <el-form-item label="过期时间">
+          <el-date-picker
+            v-model="formData.expiresAt"
+            type="datetime"
+            placeholder="留空表示永不过期"
+            format="YYYY-MM-DD HH:mm:ss"
+            value-format="YYYY-MM-DD HH:mm:ss"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch
+            v-model="formData.status"
+            :active-value="1"
+            :inactive-value="0"
+            active-text="启用"
+            inactive-text="禁用"
+          />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="formData.remark" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">
+          {{ dialogType === 'add' ? '创建' : '保存' }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { Plus, Search, Edit, Delete, CopyDocument } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import request from '@/api/request'
+
+// 可用模型
+const availableModels = [
+  'GPT-4o', 'GPT-4o-mini', 'GPT-4-Turbo',
+  'Claude 3.5 Sonnet', 'Claude 3 Opus', 'Claude 3 Haiku',
+  'DeepSeek-V3', 'DeepSeek-R1',
+  'Qwen-Max', 'Qwen-Plus', 'Qwen-Turbo'
+]
+
+// 列表数据
+const tokens = ref([])
+const loading = ref(false)
+const searchQuery = ref('')
+const currentPage = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+// 对话框
+const dialogVisible = ref(false)
+const dialogType = ref<'add' | 'edit'>('add')
+const formRef = ref<FormInstance>()
+const submitting = ref(false)
+
+// 表单数据
+const formData = reactive({
+  id: null as number | null,
+  name: '',
+  models: [] as string[],
+  quota: -1,
+  expiresAt: '',
+  status: 1,
+  remark: ''
+})
+
+// 表单验证规则
+const formRules: FormRules = {
+  name: [
+    { required: true, message: '请输入令牌名称', trigger: 'blur' }
+  ]
+}
+
+// 格式化额度
+const formatQuota = (quota: number) => {
+  if (quota >= 1000000) {
+    return (quota / 1000000).toFixed(1) + 'M'
+  } else if (quota >= 1000) {
+    return (quota / 1000).toFixed(1) + 'K'
+  }
+  return quota.toString()
+}
+
+// 格式化时间
+const formatTime = (dateStr: string) => {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+// 复制到剪贴板
+const handleCopy = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制到剪贴板')
+  } catch (error) {
+    console.error('复制失败:', error)
+  }
+}
+
+// 获取令牌列表
+const fetchTokens = async () => {
+  loading.value = true
+  try {
+    const res = await request.get('/models/tokens', {
+      params: {
+        page: currentPage.value,
+        pageSize: pageSize.value,
+        query: searchQuery.value
+      }
+    })
+    tokens.value = res.data.list
+    total.value = res.data.total
+  } catch (error) {
+    console.error('获取令牌列表失败:', error)
+  } finally {
+    loading.value = false
+  }
+}
+
+// 搜索
+const handleSearch = () => {
+  currentPage.value = 1
+  fetchTokens()
+}
+
+// 分页
+const handleSizeChange = (val: number) => {
+  pageSize.value = val
+  fetchTokens()
+}
+
+const handleCurrentChange = (val: number) => {
+  currentPage.value = val
+  fetchTokens()
+}
+
+// 添加
+const handleAdd = () => {
+  dialogType.value = 'add'
+  formData.id = null
+  formData.name = ''
+  formData.models = []
+  formData.quota = -1
+  formData.expiresAt = ''
+  formData.status = 1
+  formData.remark = ''
+  dialogVisible.value = true
+}
+
+// 编辑
+const handleEdit = (row: any) => {
+  dialogType.value = 'edit'
+  formData.id = row.id
+  formData.name = row.name
+  formData.models = row.models || []
+  formData.quota = row.quota
+  formData.expiresAt = row.expiresAt
+  formData.status = row.status
+  formData.remark = row.remark
+  dialogVisible.value = true
+}
+
+// 提交表单
+const handleSubmit = async () => {
+  if (!formRef.value) return
+  await formRef.value.validate(async (valid) => {
+    if (!valid) return
+
+    submitting.value = true
+    try {
+      if (dialogType.value === 'add') {
+        await request.post('/models/tokens', formData)
+        ElMessage.success('令牌创建成功')
+      } else {
+        await request.put(`/models/tokens/${formData.id}`, formData)
+        ElMessage.success('令牌更新成功')
+      }
+      dialogVisible.value = false
+      fetchTokens()
+    } catch (error) {
+      console.error('提交失败:', error)
+    } finally {
+      submitting.value = false
+    }
+  })
+}
+
+// 删除
+const handleDelete = async (row: any) => {
+  try {
+    await ElMessageBox.confirm('确定要删除该令牌吗？', '提示', {
+      type: 'warning'
+    })
+    await request.delete(`/models/tokens/${row.id}`)
+    ElMessage.success('删除成功')
+    fetchTokens()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+    }
+  }
+}
+
+// 初始化
+onMounted(() => {
+  fetchTokens()
+})
+</script>
+
+<style lang="scss" scoped>
+.tokens-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+// 操作栏
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  .search-box {
+    margin-left: auto;
+    width: 300px;
+  }
+}
+
+// 表格卡片
+.table-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+// 表格样式
+:deep(.el-table) {
+  background: transparent;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+
+  .el-table__header th {
+    font-weight: 500;
+  }
+}
+
+// Key 单元格
+.key-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  code {
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.75);
+  }
+}
+
+// 模型标签
+.model-tag {
+  margin-right: 4px;
+  margin-bottom: 4px;
+}
+
+// 分页
+.pagination-box {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+// 额度提示
+.quota-hint {
+  margin-left: 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+// 对话框样式
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .el-dialog__title {
+    color: #fff;
+  }
+
+  .el-dialog__body {
+    padding: 20px;
+  }
+
+  .el-form-item__label {
+    color: rgba(255, 255, 255, 0.75);
+  }
+
+  .el-input__wrapper,
+  .el-textarea__inner {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+
+    &:hover,
+    &:focus {
+      border-color: rgba(99, 102, 241, 0.4);
+    }
+  }
+
+  .el-select__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
+}
+
+// 移动端适配
+@media (max-width: 767px) {
+  .action-bar {
+    flex-wrap: wrap;
+
+    .search-box {
+      width: 100%;
+      margin-left: 0;
+    }
+  }
+}
+</style>

@@ -12,6 +12,7 @@
  *     /admin/roles     — 角色管理
  *     /admin/services  — 服务管理
  *     /admin/audit     — 操作审计
+ *     /admin/models    — AI 模型管理
  *   /product/:id       — 产品详情
  *   /star/:starId      — 星辰详情
  *     /star/:starId/        — 星辰概览
@@ -78,7 +79,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
       { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
       { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
-      { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') }
+      { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') },
+      { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') }
     ]
   },
   // AI 助手 — 全屏 iframe（独立于 AdminLayout）
