@@ -53,7 +53,7 @@
             </div>
           </div>
           <div class="section-body">
-            <template v-if="data.cloud.status === 'online'">
+            <template v-if="data.cloud.status === 'online' && data.cloud.cpu && data.cloud.memory && data.cloud.disk">
               <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
               <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
               <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
@@ -103,7 +103,7 @@
             </div>
           </div>
           <div class="section-body">
-            <template v-if="data.nas.status === 'online'">
+            <template v-if="data.nas.status === 'online' && data.nas.cpu && data.nas.memory && data.nas.disk">
               <MetricBar label="CPU" :percent="data.nas.cpu.usage" :displayValue="data.nas.cpu.usage.toFixed(1) + '%'" />
               <MetricBar label="内存" :percent="data.nas.memory.percent" :displayValue="formatBytes(data.nas.memory.used) + ' / ' + formatBytes(data.nas.memory.total)" />
               <MetricBar label="磁盘" :percent="data.nas.disk.percent" :displayValue="formatBytes(data.nas.disk.used) + ' / ' + formatBytes(data.nas.disk.total)" />
@@ -111,7 +111,7 @@
                 <span class="db-dot db-ok"></span>
                 <span class="db-type">{{ db.type.toUpperCase() }}</span>
                 <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-                <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
+                <span class="db-conn" v-if="db.connections !== undefined && String(db.connections) !== 'N/A'">{{ db.connections }} 连接</span>
                 <span class="db-status text-ok">✓</span>
               </div>
             </template>
