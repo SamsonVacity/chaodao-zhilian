@@ -1,7 +1,6 @@
 <!--
   ServerDashboard — 服务器可视化仪表盘
   左侧 25% 可折叠面板，深空毛玻璃风格
-  三大模块：云服务器 / 本地服务器 / NAS数据库
 -->
 <template>
   <!-- 折叠态：边缘指示条 -->
@@ -15,7 +14,6 @@
   <!-- 展开态：完整面板 -->
   <Transition name="slide">
     <div v-if="!collapsed" class="server-dashboard">
-      <!-- 面板头部 -->
       <div class="panel-header">
         <div class="header-title">
           <span class="title-icon">◉</span>
@@ -27,7 +25,6 @@
         </div>
       </div>
 
-      <!-- 离线占位 -->
       <div v-if="!isOnline" class="offline-placeholder">
         <div class="offline-icon">⚠</div>
         <div class="offline-title">数据源离线</div>
@@ -36,46 +33,25 @@
         <button class="btn-retry" @click="retry">重试</button>
       </div>
 
-      <!-- 加载中 -->
       <div v-else-if="loading" class="loading-state">
         <div class="loading-spinner"></div>
         <span>连接中…</span>
       </div>
 
-      <!-- 数据面板 -->
       <div v-else-if="data" class="panel-body">
-        <!-- 模块一：云服务器 -->
+        <!-- 云服务器 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">☁</span>
             <span class="section-title">云服务器</span>
-            <span class="section-status" :class="data.cloud.status">
-              {{ data.cloud.status === 'online' ? '● 在线' : '○ 离线' }}
-            </span>
-            <div class="header-net">
-              <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
-            </div>
-            <div class="header-spark">
-              <Sparkline :data="cloudNetUpHistory" color="#10B981" :height="18" :width="60" />
-              <Sparkline :data="cloudNetDownHistory" color="#6366F1" :height="18" :width="60" />
-            </div>
+            <span class="section-status offline">○ 未连接</span>
           </div>
           <div class="section-body">
-            <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
-            <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
-            <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
-            <ServiceList
-              v-if="data.cloud.services"
-              title="容器"
-              :running="data.cloud.services.running"
-              :total="data.cloud.services.total"
-              :items="data.cloud.services.containers"
-            />
+            <div class="db-empty">暂未配置云服务器连接</div>
           </div>
         </section>
 
-        <!-- 模块二：本地服务器 -->
+        <!-- 本地服务器 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">⬡</span>
@@ -86,10 +62,6 @@
             <div class="header-net">
               <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
               <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
-            </div>
-            <div class="header-spark">
-              <Sparkline :data="localNetUpHistory" color="#10B981" :height="18" :width="60" />
-              <Sparkline :data="localNetDownHistory" color="#6366F1" :height="18" :width="60" />
             </div>
           </div>
           <div class="section-body">
@@ -106,7 +78,7 @@
           </div>
         </section>
 
-        <!-- 模块三：NAS数据库 -->
+        <!-- NAS数据库 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">◫</span>
@@ -114,29 +86,16 @@
             <span class="section-status" :class="data.nas.status">
               {{ data.nas.status === 'online' ? '● 在线' : '○ 离线' }}
             </span>
-            <div class="header-spark">
-              <Sparkline :data="nasNetUpHistory" color="#10B981" :height="18" :width="60" />
-              <Sparkline :data="nasNetDownHistory" color="#6366F1" :height="18" :width="60" />
-            </div>
           </div>
           <div class="section-body">
-            <!-- 数据库连接 -->
             <div v-for="db in data.nas.databases.filter(d => d.status === 'connected')" :key="db.type + db.host" class="db-item">
-              <span class="db-dot" :class="db.status === 'connected' ? 'db-ok' : 'db-err'"></span>
+              <span class="db-dot db-ok"></span>
               <span class="db-type">{{ db.type.toUpperCase() }}</span>
               <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-              <span class="db-status" :class="db.status === 'connected' ? 'text-ok' : 'text-err'">
-                {{ db.status === 'connected' ? '✓' : '✗' }}
-              </span>
+              <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
+              <span class="db-status text-ok">✓</span>
             </div>
             <div v-if="!data.nas.databases?.filter(d => d.status === 'connected').length" class="db-empty">暂无运行中的数据库</div>
-            <!-- 存储 -->
-            <MetricBar
-              v-if="data.nas.storage"
-              label="存储"
-              :percent="data.nas.storage.percent"
-              :displayValue="formatBytes(data.nas.storage.used) + ' / ' + formatBytes(data.nas.storage.total)"
-            />
           </div>
         </section>
       </div>
@@ -148,12 +107,11 @@
 import { ref, computed } from 'vue'
 import { useMetrics } from '@/composables/useMetrics'
 import MetricBar from './MetricBar.vue'
-import Sparkline from './Sparkline.vue'
 import ServiceList from './ServiceList.vue'
 
 const collapsed = ref(false)
 
-const { data, isOnline, loading, lastUpdate, cpuHistory, cloudNetUpHistory, cloudNetDownHistory, localNetUpHistory, localNetDownHistory, nasNetUpHistory, nasNetDownHistory, retry } = useMetrics(5000)
+const { data, isOnline, loading, lastUpdate, retry } = useMetrics(5000)
 
 const overallStatus = computed(() => {
   if (!isOnline.value) return 'status-offline'
@@ -180,7 +138,6 @@ function formatTime(date: Date): string {
 </script>
 
 <style scoped>
-/* 折叠态指示条 */
 .dashboard-collapsed {
   position: fixed;
   left: 0;
@@ -206,11 +163,7 @@ function formatTime(date: Date): string {
   background: rgba(30, 30, 60, 0.85);
   padding-right: 10px;
 }
-.indicator-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
+.indicator-dot { width: 8px; height: 8px; border-radius: 50%; }
 .indicator-dot.status-ok { background: #10B981; box-shadow: 0 0 8px rgba(16,185,129,0.5); }
 .indicator-dot.status-offline { background: #EF4444; }
 .indicator-dot.status-unknown { background: #6B7280; }
@@ -221,7 +174,6 @@ function formatTime(date: Date): string {
   letter-spacing: 2px;
 }
 
-/* 展开态面板 */
 .server-dashboard {
   position: fixed;
   left: 0;
@@ -238,8 +190,6 @@ function formatTime(date: Date): string {
   flex-direction: column;
   overflow: hidden;
 }
-
-/* 滑入动画 */
 .slide-enter-active, .slide-leave-active {
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -247,7 +197,6 @@ function formatTime(date: Date): string {
   transform: translateX(-100%);
 }
 
-/* 面板头部 */
 .panel-header {
   display: flex;
   justify-content: space-between;
@@ -265,15 +214,8 @@ function formatTime(date: Date): string {
   color: rgba(255,255,255,0.9);
   letter-spacing: 0.5px;
 }
-.title-icon {
-  color: #6366F1;
-  font-size: 16px;
-}
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
+.title-icon { color: #6366F1; font-size: 16px; }
+.header-actions { display: flex; align-items: center; gap: 10px; }
 .update-time {
   font-size: 11px;
   color: rgba(255,255,255,0.3);
@@ -296,10 +238,8 @@ function formatTime(date: Date): string {
 .btn-collapse:hover {
   background: rgba(255,255,255,0.12);
   color: rgba(255,255,255,0.9);
-  border-color: rgba(255,255,255,0.25);
 }
 
-/* 离线占位 */
 .offline-placeholder {
   flex: 1;
   display: flex;
@@ -322,13 +262,9 @@ function formatTime(date: Date): string {
   border-radius: 6px;
   cursor: pointer;
   font-size: 12px;
-  transition: all 0.2s;
 }
-.btn-retry:hover {
-  background: rgba(99, 102, 241, 0.25);
-}
+.btn-retry:hover { background: rgba(99, 102, 241, 0.25); }
 
-/* 加载态 */
 .loading-state {
   flex: 1;
   display: flex;
@@ -349,7 +285,6 @@ function formatTime(date: Date): string {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* 数据面板 */
 .panel-body {
   flex: 1;
   overflow-y: auto;
@@ -358,59 +293,39 @@ function formatTime(date: Date): string {
 .panel-body::-webkit-scrollbar { width: 3px; }
 .panel-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
 
-/* 服务器模块 */
 .server-section {
   margin-bottom: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid rgba(255,255,255,0.04);
 }
-.server-section:last-child {
-  border-bottom: none;
-  margin-bottom: 0;
-}
+.server-section:last-child { border-bottom: none; margin-bottom: 0; }
 .section-header {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 10px;
-  flex-wrap: wrap;
 }
-.section-icon {
-  font-size: 14px;
-  color: #818CF8;
-}
+.section-icon { font-size: 14px; color: #818CF8; }
 .section-title {
   font-size: 13px;
   font-weight: 600;
   color: rgba(255,255,255,0.85);
   letter-spacing: 0.5px;
 }
-.section-status {
-  font-size: 11px;
-}
+.section-status { font-size: 11px; margin-left: auto; }
 .section-status.online { color: #10B981; }
 .section-status.offline { color: #EF4444; }
 
-/* 段头网络速度 */
 .header-net {
   display: flex;
   gap: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  margin-left: 6px;
+  margin-left: 8px;
 }
-.header-net .net-up { color: #10B981; }
-.header-net .net-down { color: #6366F1; }
+.net-up { color: #10B981; }
+.net-down { color: #6366F1; }
 
-/* 段头网络波形 */
-.header-spark {
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-/* 数据库连接 */
 .db-item {
   display: flex;
   align-items: center;
@@ -420,20 +335,14 @@ function formatTime(date: Date): string {
 }
 .db-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .db-ok { background: #10B981; box-shadow: 0 0 6px rgba(16,185,129,0.4); }
-.db-err { background: #EF4444; }
 .db-type { color: rgba(255,255,255,0.6); font-weight: 600; min-width: 60px; }
 .db-host { color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; flex: 1; }
+.db-conn { color: rgba(255,255,255,0.35); font-size: 11px; }
 .db-status { font-size: 13px; }
 .text-ok { color: #10B981; }
-.text-err { color: #EF4444; }
 .db-empty { color: rgba(255,255,255,0.2); font-size: 12px; text-align: center; padding: 8px 0; }
 
-/* 移动端 */
 @media (max-width: 767px) {
-  .server-dashboard {
-    width: 85%;
-    min-width: unset;
-    max-width: unset;
-  }
+  .server-dashboard { width: 85%; min-width: unset; max-width: unset; }
 }
 </style>
