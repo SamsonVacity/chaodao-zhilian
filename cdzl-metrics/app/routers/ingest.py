@@ -49,6 +49,7 @@ async def ingest_metrics(payload: dict = Body(...)):
         "disk": payload.get("disk", {}),
         "network": payload.get("network", {}),
         "databases": payload.get("databases", []),
+        "docker": payload.get("docker", {}),
         "host": payload.get("host", "unknown"),
         "source": payload.get("source", "unknown"),
         "timestamp": payload.get("timestamp", time.time()),

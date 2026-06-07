@@ -25,13 +25,12 @@ export interface DatabaseInfo {
 export interface CloudInfo {
   status: string; note?: string
   cpu?: CpuInfo; memory?: MemoryInfo; disk?: DiskInfo
-  network?: NetworkInfo; services?: DockerInfo
+  network?: NetworkInfo; docker?: DockerInfo; databases?: DatabaseInfo[]
 }
 export interface NasInfo {
   status: string; note?: string
   cpu?: CpuInfo; memory?: MemoryInfo; disk?: DiskInfo
-  network?: NetworkInfo
-  databases?: DatabaseInfo[]
+  network?: NetworkInfo; docker?: DockerInfo; databases?: DatabaseInfo[]
 }
 export interface ServerInfo {
   status: string; cpu: CpuInfo; memory: MemoryInfo; disk: DiskInfo
