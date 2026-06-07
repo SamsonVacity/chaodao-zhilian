@@ -1,0 +1,58 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Model } from './model.entity';
+
+@Injectable()
+export class ModelsService {
+  private readonly logger = new Logger(ModelsService.name);
+
+  constructor(
+    @InjectRepository(Model)
+    private readonly modelRepo: Repository<Model>,
+  ) {}
+
+  async findAll(query?: { type?: string; provider?: string; status?: number }): Promise<Model[]> {
+    const where: any = {};
+    if (query?.type) where.type = query.type;
+    if (query?.provider) where.provider = query.provider;
+    if (query?.status !== undefined) where.status = query.status;
+    return this.modelRepo.find({ where, order: { provider: 'ASC', name: 'ASC' } });
+  }
+
+  async findOne(id: number): Promise<Model> {
+    const model = await this.modelRepo.findOne({ where: { id } });
+    if (!model) throw new NotFoundException(`模型 #${id} 不存在`);
+    return model;
+  }
+
+  async findByName(name: string): Promise<Model | null> {
+    return this.modelRepo.findOne({ where: { name } });
+  }
+
+  async upsertModels(models: Partial<Model>[]): Promise<number> {
+    let count = 0;
+    for (const m of models) {
+      const existing = await this.modelRepo.findOne({ where: { name: m.name } });
+      if (existing) {
+        Object.assign(existing, m);
+        await this.modelRepo.save(existing);
+      } else {
+        const entity = this.modelRepo.create(m);
+        await this.modelRepo.save(entity);
+      }
+      count++;
+    }
+    this.logger.log(`同步模型数量: ${count}`);
+    return count;
+  }
+
+  async getProviders(): Promise<string[]> {
+    const result = await this.modelRepo
+      .createQueryBuilder('model')
+      .select('DISTINCT model.provider', 'provider')
+      .where('model.provider IS NOT NULL')
+      .getRawMany();
+    return result.map((r: any) => r.provider).filter(Boolean);
+  }
+}
