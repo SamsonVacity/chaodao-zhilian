@@ -172,6 +172,11 @@ export interface AdminService {
   healthCheckUrl?: string
   iconUrl?: string
   sortOrder: number
+  showOnStar?: boolean
+  starColor?: string
+  starColor2?: string
+  starIcon?: string
+  starSubtitle?: string
   lastHealthCheck?: string
   createdAt: string
   updatedAt: string
@@ -186,6 +191,11 @@ export interface CreateServiceDto {
   healthCheckUrl?: string
   iconUrl?: string
   sortOrder?: number
+  showOnStar?: boolean
+  starColor?: string
+  starColor2?: string
+  starIcon?: string
+  starSubtitle?: string
 }
 
 export interface UpdateServiceDto {
@@ -196,14 +206,21 @@ export interface UpdateServiceDto {
   healthCheckUrl?: string
   iconUrl?: string
   sortOrder?: number
+  showOnStar?: boolean
+  starColor?: string
+  starColor2?: string
+  starIcon?: string
+  starSubtitle?: string
 }
 
 export const getAdminServices = () => get<AdminService[]>('/admin/services')
+export const getStarfieldServices = () => get<AdminService[]>('/admin/services')
 export const getAdminService = (id: string) => get<AdminService>(`/admin/services/${id}`)
 export const createService = (data: CreateServiceDto) => post<AdminService>('/admin/services', data)
 export const updateService = (id: string, data: UpdateServiceDto) => put<AdminService>(`/admin/services/${id}`, data)
 export const updateServiceStatus = (id: string, status: string) => patch(`/admin/services/${id}/status`, { status })
 export const deleteService = (id: string) => del(`/admin/services/${id}`)
+export const getStarfieldServices = () => get<AdminService[]>('/admin/services/starfield/visible')
 
 // === 操作审计 ===
 

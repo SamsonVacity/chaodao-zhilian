@@ -44,4 +44,13 @@ export class ServicesService {
     await this.repo.remove(await this.findOne(id));
     return { deleted: true };
   }
+
+  /** 查询星辰页面展示的服务（showOnStar=true 且 status=active） */
+  async findVisibleForStarfield() {
+    return this.repo.find({
+      where: { showOnStar: true, status: 'active' },
+      order: { sortOrder: 'ASC' },
+      select: ['id', 'name', 'displayName', 'description', 'url', 'starColor', 'starColor2', 'starIcon', 'starSubtitle', 'sortOrder'],
+    });
+  }
 }
