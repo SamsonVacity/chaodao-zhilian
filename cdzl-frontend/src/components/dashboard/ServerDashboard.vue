@@ -1,7 +1,7 @@
 <!--
   ServerDashboard — 服务器可视化仪表盘
   左侧 25% 可折叠面板，深空毛玻璃风格
-  三大模块：云服务器 / 本机 / NAS
+  三大模块：云服务器 / 本地服务器 / NAS数据库
 -->
 <template>
   <!-- 折叠态：边缘指示条 -->
@@ -52,6 +52,10 @@
             <span class="section-status" :class="data.cloud.status">
               {{ data.cloud.status === 'online' ? '● 在线' : '○ 离线' }}
             </span>
+            <div class="header-net">
+              <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
+              <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
+            </div>
             <div class="header-spark">
               <Sparkline :data="cloudNetUpHistory" color="#10B981" :height="18" :width="60" />
               <Sparkline :data="cloudNetDownHistory" color="#6366F1" :height="18" :width="60" />
@@ -61,11 +65,6 @@
             <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
             <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
             <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
-            <div class="network-row">
-              <span class="net-label">网络</span>
-              <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
-            </div>
             <ServiceList
               v-if="data.cloud.services"
               title="容器"
@@ -76,7 +75,7 @@
           </div>
         </section>
 
-        <!-- 模块二：本机 -->
+        <!-- 模块二：本地服务器 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">⬡</span>
@@ -84,6 +83,10 @@
             <span class="section-status" :class="data.local.status">
               {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
             </span>
+            <div class="header-net">
+              <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
+              <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
+            </div>
             <div class="header-spark">
               <Sparkline :data="localNetUpHistory" color="#10B981" :height="18" :width="60" />
               <Sparkline :data="localNetDownHistory" color="#6366F1" :height="18" :width="60" />
@@ -93,11 +96,6 @@
             <MetricBar label="CPU" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
             <MetricBar label="内存" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
             <MetricBar label="磁盘" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
-            <div class="network-row">
-              <span class="net-label">网络</span>
-              <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
-            </div>
             <ServiceList
               v-if="data.local.docker"
               title="Docker"
@@ -108,7 +106,7 @@
           </div>
         </section>
 
-        <!-- 模块三：NAS -->
+        <!-- 模块三：NAS数据库 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">◫</span>
@@ -373,8 +371,9 @@ function formatTime(date: Date): string {
 .section-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 .section-icon {
   font-size: 14px;
@@ -392,6 +391,17 @@ function formatTime(date: Date): string {
 .section-status.online { color: #10B981; }
 .section-status.offline { color: #EF4444; }
 
+/* 段头网络速度 */
+.header-net {
+  display: flex;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 6px;
+}
+.header-net .net-up { color: #10B981; }
+.header-net .net-down { color: #6366F1; }
+
 /* 段头网络波形 */
 .header-spark {
   display: flex;
@@ -399,18 +409,6 @@ function formatTime(date: Date): string {
   margin-left: auto;
   flex-shrink: 0;
 }
-
-/* 网络行 */
-.network-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-  font-size: 12px;
-}
-.net-label { color: rgba(255,255,255,0.55); }
-.net-up { color: #10B981; font-variant-numeric: tabular-nums; }
-.net-down { color: #6366F1; font-variant-numeric: tabular-nums; }
 
 /* 数据库连接 */
 .db-item {
