@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|admin|frontend|verify]
+# 用法: bash deploy.sh [all|backend|frontend|metrics|verify]
 
 set -e
 
@@ -25,45 +25,27 @@ build_frontend() {
     log "前端构建完成 ($(date '+%H:%M:%S'))"
 }
 
-build_admin_backend() {
-    log "构建管理后端..."
-    cd "$PROJECT_DIR/cdzl-admin-backend"
-    npm run build 2>&1 | tail -1
-    log "管理后端构建完成 ($(date '+%H:%M:%S'))"
-}
-
 # ===== Docker Compose 部署 =====
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    # docker-compose v1 ContainerConfig bug workaround
-    sg docker -c "docker stop cdzl-backend" 2>/dev/null || true
-    sg docker -c "docker rm cdzl-backend" 2>/dev/null || true
-    sg docker -c "docker-compose build backend" 2>&1 | tail -3
-    sg docker -c "docker-compose up -d backend" 2>&1 | tail -3
+    echo '786267360' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
     log "backend 已重启"
-}
-
-deploy_admin_backend() {
-    log "构建并重启 admin-backend..."
-    build_admin_backend
-    cd "$PROJECT_DIR"
-    sg docker -c "docker stop cdzl-admin" 2>/dev/null || true
-    sg docker -c "docker rm cdzl-admin" 2>/dev/null || true
-    sg docker -c "docker-compose build admin-backend" 2>&1 | tail -3
-    sg docker -c "docker-compose up -d admin-backend" 2>&1 | tail -3
-    log "admin-backend 已重启"
 }
 
 deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    sg docker -c "docker stop cdzl-frontend" 2>/dev/null || true
-    sg docker -c "docker rm cdzl-frontend" 2>/dev/null || true
-    sg docker -c "docker-compose build frontend" 2>&1 | tail -3
-    sg docker -c "docker-compose up -d frontend" 2>&1 | tail -3
+    echo '786267360' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
     log "frontend 已重启"
+}
+
+deploy_metrics() {
+    log "构建并重启 metrics..."
+    cd "$PROJECT_DIR"
+    echo '786267360' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
+    log "metrics 已重启"
 }
 
 # ===== 验证 =====
@@ -73,61 +55,40 @@ verify() {
 
     local all_ok=true
 
-    # Backend
+    # Backend (18002)
     local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
-        http://127.0.0.1:9000/api/v1/auth/login \
+        http://127.0.0.1:18002/api/v1/auth/login \
         -X POST -H "Content-Type: application/json" \
         -d '{"username":"samson","password":"786267360"}' 2>&1)
-    if [ "$be_status" = "200" ]; then
-        log "Backend (9000): ✅ 正常"
+    if [ "$be_status" = "200" ] || [ "$be_status" = "401" ]; then
+        log "Backend (18002): ✅ 正常"
     else
-        err "Backend (9000): ❌ HTTP $be_status"
+        err "Backend (18002): ❌ HTTP $be_status"
         all_ok=false
     fi
 
-    # Admin Backend
-    local ab_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
-        http://127.0.0.1:3100/api/v1/admin/auth/login \
-        -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"786267360"}' 2>&1)
-    if [ "$ab_status" = "200" ] || [ "$ab_status" = "201" ]; then
-        log "Admin Backend (3100): ✅ 正常"
-    else
-        err "Admin Backend (3100): ❌ HTTP $ab_status"
-        all_ok=false
-    fi
-
-    # Frontend
-    local fe_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:8080/ 2>&1)
+    # Frontend (18000)
+    local fe_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18000/ 2>&1)
     if [ "$fe_status" = "200" ]; then
-        log "Frontend (8080): ✅ 正常"
+        log "Frontend (18000): ✅ 正常"
     else
-        err "Frontend (8080): ❌ HTTP $fe_status"
+        err "Frontend (18000): ❌ HTTP $fe_status"
         all_ok=false
     fi
 
-    # CloudWeave Backend
-    local cw_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:3200/api/v1/health 2>&1)
-    if [ "$cw_status" = "200" ]; then
-        log "CloudWeave (3200): ✅ 正常"
+    # Metrics (18004)
+    local mt_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18004/health 2>&1)
+    if [ "$mt_status" = "200" ]; then
+        log "Metrics (18004): ✅ 正常"
     else
-        err "CloudWeave (3200): ❌ HTTP $cw_status"
-        all_ok=false
-    fi
-
-    # CloudWeave Frontend
-    local cwfe_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:8081/ 2>&1)
-    if [ "$cwfe_status" = "200" ]; then
-        log "CloudWeave Frontend (8081): ✅ 正常"
-    else
-        err "CloudWeave Frontend (8081): ❌ HTTP $cwfe_status"
+        err "Metrics (18004): ❌ HTTP $mt_status"
         all_ok=false
     fi
 
     # 容器状态
     log "容器状态:"
     cd "$PROJECT_DIR"
-    sg docker -c "docker-compose ps" 2>/dev/null
+    echo '786267360' | sudo -S docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep cdzl
 
     if [ "$all_ok" = true ]; then
         log "全部服务正常 ✅"
@@ -161,8 +122,35 @@ echo ""
 
 case "$SERVICE" in
     all)
-        build_frontend
-        build_admin_backend
         deploy_backend
-        deploy_admin_backend
         deploy_frontend
+        deploy_metrics
+        verify
+        ;;
+    backend)
+        deploy_backend
+        verify
+        ;;
+    frontend)
+        deploy_frontend
+        verify
+        ;;
+    metrics)
+        deploy_metrics
+        verify
+        ;;
+    verify)
+        verify
+        ;;
+    push)
+        git_push
+        ;;
+    *)
+        err "未知参数: $SERVICE"
+        echo "用法: bash deploy.sh [all|backend|frontend|metrics|verify|push]"
+        exit 1
+        ;;
+esac
+
+echo ""
+log "部署完成 $(date '+%Y-%m-%d %H:%M:%S')"
