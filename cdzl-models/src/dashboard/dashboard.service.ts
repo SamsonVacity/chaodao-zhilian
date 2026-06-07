@@ -1,0 +1,96 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Log } from '../logs/log.entity';
+import { Token } from '../tokens/token.entity';
+import { Channel } from '../channels/channel.entity';
+import { Model } from '../models/model.entity';
+
+@Injectable()
+export class DashboardService {
+  private readonly logger = new Logger(DashboardService.name);
+
+  constructor(
+    @InjectRepository(Log) private readonly logRepo: Repository<Log>,
+    @InjectRepository(Token) private readonly tokenRepo: Repository<Token>,
+    @InjectRepository(Channel) private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(Model) private readonly modelRepo: Repository<Model>,
+  ) {}
+
+  async getStats() {
+    const [totalRequests, totalTokens, totalCost, activeTokens, activeChannels, totalModels] =
+      await Promise.all([
+        this.logRepo.count(),
+        this.logRepo
+          .createQueryBuilder('log')
+          .select('SUM(log.totalTokens)', 'sum')
+          .getRawOne()
+          .then((r: any) => Number(r?.sum) || 0),
+        this.logRepo
+          .createQueryBuilder('log')
+          .select('SUM(log.cost)', 'sum')
+          .getRawOne()
+          .then((r: any) => Number(r?.sum) || 0),
+        this.tokenRepo.count({ where: { status: 1 } }),
+        this.channelRepo.count({ where: { status: 1 } }),
+        this.modelRepo.count(),
+      ]);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayRequests = await this.logRepo
+      .createQueryBuilder('log')
+      .where('log.createdAt >= :today', { today })
+      .getCount();
+    const todayTokens = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.totalTokens)', 'sum')
+      .where('log.createdAt >= :today', { today })
+      .getRawOne()
+      .then((r: any) => Number(r?.sum) || 0);
+    const todayCost = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.cost)', 'sum')
+      .where('log.createdAt >= :today', { today })
+      .getRawOne()
+      .then((r: any) => Number(r?.sum) || 0);
+
+    return {
+      totalRequests,
+      totalTokens,
+      totalCost: Math.round(totalCost * 10000) / 10000,
+      todayRequests,
+      todayTokens,
+      todayCost: Math.round(todayCost * 10000) / 10000,
+      activeTokens,
+      activeChannels,
+      totalModels,
+    };
+  }
+
+  async getTrend(days: number = 7) {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    startDate.setHours(0, 0, 0, 0);
+
+    const rows = await this.logRepo
+      .createQueryBuilder('log')
+      .select([
+        "DATE(log.createdAt) as date",
+        "COUNT(*) as requests",
+        "SUM(log.totalTokens) as tokens",
+        "SUM(log.cost) as cost",
+      ])
+      .where('log.createdAt >= :startDate', { startDate })
+      .groupBy("DATE(log.createdAt)")
+      .orderBy("DATE(log.createdAt)", "ASC")
+      .getRawMany();
+
+    return rows.map((r: any) => ({
+      date: r.date,
+      requests: Number(r.requests) || 0,
+      tokens: Number(r.tokens) || 0,
+      cost: Math.round((Number(r.cost) || 0) * 10000) / 10000,
+    }));
+  }
+}
