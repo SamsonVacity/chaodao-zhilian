@@ -29,10 +29,11 @@ export const useAuthStore = defineStore('auth', () => {
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
       const res: any = await adminRequest.post('/auth/login', { username, password })
-      // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
-      // 后端返回格式: { accessToken, user, expiresIn }
-      const accessToken = res?.accessToken
-      const userData = res?.user
+      // adminRequest 响应拦截器解包了一层 response.data
+      // 后端返回格式: { code, message, data: { accessToken, user, refreshToken }, timestamp }
+      const inner = res?.data || res
+      const accessToken = inner?.accessToken
+      const userData = inner?.user
       
       if (!accessToken || !userData) {
         console.error('[AuthStore] 登录响应格式异常:', res)
