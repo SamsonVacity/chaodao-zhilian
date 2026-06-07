@@ -22,21 +22,22 @@ export interface DatabaseInfo {
   type: string; host: string; port: number; status: string
   connections?: number; dbs?: string[]; error?: string
 }
-export interface NasInfo {
-  status: string; databases: DatabaseInfo[]
-  storage?: { total: number; used: number; percent: number } | null
-}
 export interface CloudInfo {
   status: string; note?: string
   cpu?: CpuInfo; memory?: MemoryInfo; disk?: DiskInfo
-  network?: NetworkInfo; services?: DockerInfo
+  network?: NetworkInfo; docker?: DockerInfo; databases?: DatabaseInfo[]
+}
+export interface NasInfo {
+  status: string; note?: string
+  cpu?: CpuInfo; memory?: MemoryInfo; disk?: DiskInfo
+  network?: NetworkInfo; docker?: DockerInfo; databases?: DatabaseInfo[]
 }
 export interface ServerInfo {
   status: string; cpu: CpuInfo; memory: MemoryInfo; disk: DiskInfo
-  network: NetworkInfo; services?: DockerInfo; docker?: DockerInfo
+  network: NetworkInfo; docker?: DockerInfo
 }
 export interface MetricsData {
-  cloud: CloudInfo; local: ServerInfo; nas: NasInfo
+  local: ServerInfo; cloud: CloudInfo; nas: NasInfo
 }
 
 export function useMetrics(intervalMs = 5000) {

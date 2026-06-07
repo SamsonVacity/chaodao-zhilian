@@ -7,6 +7,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-EXPOSE 18004
+EXPOSE 9100
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "18004"]
+CMD python -m uvicorn app.main:app --host 0.0.0.0 --port ${METRICS_PORT:-9100}

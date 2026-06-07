@@ -23,7 +23,7 @@
         <template v-if="isLoggedIn">
           <el-dropdown @command="handleUserCommand">
             <div class="user-info">
-              <el-avatar :size="32" :icon="UserFilled" />
+              <el-avatar :size="32" :src="roleAvatar" />
               <span class="username">{{ user?.username }}</span>
             </div>
             <template #dropdown>
@@ -76,6 +76,16 @@ const router = useRouter()
 const authStore = useAuthStore()
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const user = computed(() => authStore.user)
+
+// 角色头像映射
+const roleAvatarMap: Record<string, string> = {
+  admin: '/avatars/avatar-admin.svg',
+  editor: '/avatars/avatar-editor.svg',
+  vip: '/avatars/avatar-vip.svg',
+  user: '/avatars/avatar-user.svg',
+  guest: '/avatars/avatar-guest.svg',
+}
+const roleAvatar = computed(() => roleAvatarMap[user.value?.role || 'user'] || '/avatars/avatar-user.svg')
 
 const handleUserCommand = async (command: string) => {
   switch (command) {
