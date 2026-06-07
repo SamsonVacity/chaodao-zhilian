@@ -30,3 +30,4 @@ SSH_ACCESS.md
 # 本地开发模式
 .dev-pids/
 .dev-logs/
+__pycache__/
