@@ -23,7 +23,7 @@
         </div>
         <div class="header-actions">
           <span v-if="lastUpdate" class="update-time">{{ formatTime(lastUpdate) }}</span>
-          <button class="btn-collapse" @click="collapsed = true" title="收起">‹</button>
+          <button class="btn-collapse" @click="collapsed = true" title="收起">◀</button>
         </div>
       </div>
 
@@ -77,7 +77,7 @@
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">⬡</span>
-            <span class="section-title">本机</span>
+            <span class="section-title">本地服务器</span>
             <span class="section-status" :class="data.local.status">
               {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
             </span>
@@ -105,7 +105,7 @@
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">◫</span>
-            <span class="section-title">NAS</span>
+            <span class="section-title">NAS数据库</span>
             <span class="section-status" :class="data.nas.status">
               {{ data.nas.status === 'online' ? '● 在线' : '○ 离线' }}
             </span>
@@ -271,22 +271,23 @@ function formatTime(date: Date): string {
   font-variant-numeric: tabular-nums;
 }
 .btn-collapse {
-  background: none;
-  border: 1px solid rgba(255,255,255,0.1);
-  color: rgba(255,255,255,0.5);
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.6);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 12px;
   transition: all 0.2s;
 }
 .btn-collapse:hover {
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.8);
+  background: rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.9);
+  border-color: rgba(255,255,255,0.25);
 }
 
 /* 离线占位 */
