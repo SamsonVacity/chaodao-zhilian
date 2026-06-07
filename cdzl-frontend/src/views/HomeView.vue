@@ -4,6 +4,9 @@
 -->
 <template>
   <div class="home-view">
+    <!-- 服务器监控仪表盘 -->
+    <ServerDashboard />
+
     <!-- 主内容：万千星辰 -->
     <StarfieldUniverse />
 
@@ -67,6 +70,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
 import HomeContent from '@/views/home/HomeContent.vue'
+import ServerDashboard from '@/components/dashboard/ServerDashboard.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
