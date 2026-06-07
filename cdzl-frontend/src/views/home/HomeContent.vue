@@ -128,7 +128,7 @@ const setupWebSocket = () => {
   if (!isLoggedIn.value || !isAdmin.value) return
   
   const token = authStore.token || localStorage.getItem('token') || undefined
-  auditSocket = wsManager.connect('/audit', token)
+  auditSocket = wsManager.connect('/', token)
   
   auditSocket.on('newLog', (log: any) => {
     // 将新日志添加到列表开头
@@ -150,7 +150,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (auditSocket) {
-    wsManager.disconnect('/audit')
+    wsManager.disconnect('/')
     auditSocket = null
   }
 })
