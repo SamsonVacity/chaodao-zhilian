@@ -121,13 +121,6 @@
                 :total="data.nas.docker.total"
                 :items="data.nas.docker.containers"
               />
-              <div v-for="db in (data.nas.databases || []).filter(d => d.status === 'connected')" :key="db.type + db.host" class="db-item">
-                <span class="db-dot db-ok"></span>
-                <span class="db-type">{{ db.type.toUpperCase() }}</span>
-                <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-                <span class="db-conn" v-if="db.connections !== undefined && String(db.connections) !== 'N/A'">{{ db.connections }} 连接</span>
-                <span class="db-status text-ok">✓</span>
-              </div>
             </template>
             <div v-else class="db-empty">{{ data.nas.note || '暂未收到 NAS 数据' }}</div>
           </div>
