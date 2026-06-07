@@ -59,7 +59,6 @@
           </div>
           <div class="section-body">
             <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
-            <Sparkline :data="cpuHistory" color="#6366F1" :height="28" />
             <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
             <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
             <div class="network-row">
