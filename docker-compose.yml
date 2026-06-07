@@ -60,10 +60,10 @@ services:
   # ─── 本机指标采集推送 ───
   metrics-post-local:
     build:
-      context: ./cdzl-metrics-post
+      context: ./cdzl-metrics-naspost
       dockerfile: Dockerfile
-    image: cdzl-metrics-post:latest
-    container_name: cdzl-metrics-post-local
+    image: cdzl-metrics-naspost:latest
+    container_name: cdzl-metrics-naspost-local
     restart: always
     network_mode: host
     environment:
