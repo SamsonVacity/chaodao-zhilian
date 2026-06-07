@@ -63,6 +63,10 @@
           <el-icon><Document /></el-icon>
           <span>操作审计</span>
         </el-menu-item>
+        <el-menu-item index="/admin/models">
+          <el-icon><Monitor /></el-icon>
+          <span>AI 模型管理</span>
+        </el-menu-item>
       </el-menu>
 
       <!-- 内容区域 -->

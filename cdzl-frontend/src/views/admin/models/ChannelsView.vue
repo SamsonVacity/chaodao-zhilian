@@ -1,0 +1,517 @@
+<!--
+  渠道管理
+  管理 API Key 配置
+-->
+<template>
+  <div class="channels-view">
+    <!-- 操作栏 -->
+    <div class="action-bar">
+      <el-button type="primary" @click="handleAdd">
+        <el-icon><Plus /></el-icon>
+        添加渠道
+      </el-button>
+      <el-button type="success" @click="handleTestAll">
+        <el-icon><Connection /></el-icon>
+        批量测试
+      </el-button>
+      <div class="search-box">
+        <el-input
+          v-model="searchQuery"
+          placeholder="搜索渠道名称..."
+          clearable
+          @clear="handleSearch"
+          @keyup.enter="handleSearch"
+        >
+          <template #prefix>
+            <el-icon><Search /></el-icon>
+          </template>
+        </el-input>
+      </div>
+    </div>
+
+    <!-- 渠道列表 -->
+    <el-card class="table-card" shadow="hover">
+      <el-table
+        :data="channels"
+        stripe
+        border
+        v-loading="loading"
+        empty-text="暂未添加渠道"
+      >
+        <el-table-column prop="name" label="渠道名称" min-width="150" />
+        <el-table-column prop="type" label="类型" width="120">
+          <template #default="{ row }">
+            <el-tag>{{ getChannelType(row.type) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="baseUrl" label="Base URL" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="models" label="支持模型" min-width="180">
+          <template #default="{ row }">
+            <el-tag
+              v-for="model in row.models?.slice(0, 3)"
+              :key="model"
+              size="small"
+              class="model-tag"
+            >
+              {{ model }}
+            </el-tag>
+            <el-tag v-if="row.models?.length > 3" size="small" type="info">
+              +{{ row.models.length - 3 }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="status" label="状态" width="100">
+          <template #default="{ row }">
+            <el-switch
+              v-model="row.status"
+              :active-value="1"
+              :inactive-value="0"
+              @change="handleStatusChange(row)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column prop="priority" label="优先级" width="100">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.priority"
+              :min="0"
+              :max="100"
+              size="small"
+              @change="handlePriorityChange(row)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="200" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" link size="small" @click="handleEdit(row)">
+              <el-icon><Edit /></el-icon>
+              编辑
+            </el-button>
+            <el-button type="success" link size="small" @click="handleTest(row)">
+              <el-icon><Connection /></el-icon>
+              测试
+            </el-button>
+            <el-button type="danger" link size="small" @click="handleDelete(row)">
+              <el-icon><Delete /></el-icon>
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 分页 -->
+      <div class="pagination-box">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+        />
+      </div>
+    </el-card>
+
+    <!-- 添加/编辑对话框 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="dialogType === 'add' ? '添加渠道' : '编辑渠道'"
+      width="600px"
+    >
+      <el-form
+        ref="formRef"
+        :model="formData"
+        :rules="formRules"
+        label-width="100px"
+      >
+        <el-form-item label="渠道名称" prop="name">
+          <el-input v-model="formData.name" placeholder="请输入渠道名称" />
+        </el-form-item>
+        <el-form-item label="类型" prop="type">
+          <el-select v-model="formData.type" placeholder="请选择渠道类型">
+            <el-option
+              v-for="item in channelTypes"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="Base URL" prop="baseUrl">
+          <el-input v-model="formData.baseUrl" placeholder="请输入 API 地址" />
+        </el-form-item>
+        <el-form-item label="API Key" prop="apiKey">
+          <el-input
+            v-model="formData.apiKey"
+            type="password"
+            show-password
+            placeholder="请输入 API Key"
+          />
+        </el-form-item>
+        <el-form-item label="支持模型" prop="models">
+          <el-select
+            v-model="formData.models"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="请选择支持的模型"
+          >
+            <el-option
+              v-for="model in availableModels"
+              :key="model"
+              :label="model"
+              :value="model"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="优先级">
+          <el-input-number v-model="formData.priority" :min="0" :max="100" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="formData.remark" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">
+          {{ dialogType === 'add' ? '添加' : '保存' }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { Plus, Connection, Search, Edit, Delete } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import request from '@/api/request'
+
+// 渠道类型
+const channelTypes = [
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'deepseek', label: 'DeepSeek' },
+  { value: 'qwen', label: '通义千问' },
+  { value: 'other', label: '其他' }
+]
+
+// 可用模型
+const availableModels = [
+  'GPT-4o', 'GPT-4o-mini', 'GPT-4-Turbo',
+  'Claude 3.5 Sonnet', 'Claude 3 Opus', 'Claude 3 Haiku',
+  'DeepSeek-V3', 'DeepSeek-R1',
+  'Qwen-Max', 'Qwen-Plus', 'Qwen-Turbo'
+]
+
+// 列表数据
+const channels = ref([])
+const loading = ref(false)
+const searchQuery = ref('')
+const currentPage = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+// 对话框
+const dialogVisible = ref(false)
+const dialogType = ref<'add' | 'edit'>('add')
+const formRef = ref<FormInstance>()
+const submitting = ref(false)
+
+// 表单数据
+const formData = reactive({
+  id: null as number | null,
+  name: '',
+  type: '',
+  baseUrl: '',
+  apiKey: '',
+  models: [] as string[],
+  priority: 0,
+  remark: ''
+})
+
+// 表单验证规则
+const formRules: FormRules = {
+  name: [
+    { required: true, message: '请输入渠道名称', trigger: 'blur' }
+  ],
+  type: [
+    { required: true, message: '请选择渠道类型', trigger: 'change' }
+  ],
+  baseUrl: [
+    { required: true, message: '请输入 Base URL', trigger: 'blur' }
+  ],
+  apiKey: [
+    { required: true, message: '请输入 API Key', trigger: 'blur' }
+  ]
+}
+
+// 获取渠道类型名称
+const getChannelType = (type: string) => {
+  const found = channelTypes.find(item => item.value === type)
+  return found ? found.label : type
+}
+
+// 获取渠道列表
+const fetchChannels = async () => {
+  loading.value = true
+  try {
+    const res = await request.get('/models/channels', {
+      params: {
+        page: currentPage.value,
+        pageSize: pageSize.value,
+        query: searchQuery.value
+      }
+    })
+    channels.value = res.data.list
+    total.value = res.data.total
+  } catch (error) {
+    console.error('获取渠道列表失败:', error)
+  } finally {
+    loading.value = false
+  }
+}
+
+// 搜索
+const handleSearch = () => {
+  currentPage.value = 1
+  fetchChannels()
+}
+
+// 分页
+const handleSizeChange = (val: number) => {
+  pageSize.value = val
+  fetchChannels()
+}
+
+const handleCurrentChange = (val: number) => {
+  currentPage.value = val
+  fetchChannels()
+}
+
+// 添加
+const handleAdd = () => {
+  dialogType.value = 'add'
+  formData.id = null
+  formData.name = ''
+  formData.type = ''
+  formData.baseUrl = ''
+  formData.apiKey = ''
+  formData.models = []
+  formData.priority = 0
+  formData.remark = ''
+  dialogVisible.value = true
+}
+
+// 编辑
+const handleEdit = (row: any) => {
+  dialogType.value = 'edit'
+  formData.id = row.id
+  formData.name = row.name
+  formData.type = row.type
+  formData.baseUrl = row.baseUrl
+  formData.apiKey = row.apiKey
+  formData.models = row.models || []
+  formData.priority = row.priority
+  formData.remark = row.remark
+  dialogVisible.value = true
+}
+
+// 提交表单
+const handleSubmit = async () => {
+  if (!formRef.value) return
+  await formRef.value.validate(async (valid) => {
+    if (!valid) return
+
+    submitting.value = true
+    try {
+      if (dialogType.value === 'add') {
+        await request.post('/models/channels', formData)
+        ElMessage.success('渠道添加成功')
+      } else {
+        await request.put(`/models/channels/${formData.id}`, formData)
+        ElMessage.success('渠道更新成功')
+      }
+      dialogVisible.value = false
+      fetchChannels()
+    } catch (error) {
+      console.error('提交失败:', error)
+    } finally {
+      submitting.value = false
+    }
+  })
+}
+
+// 删除
+const handleDelete = async (row: any) => {
+  try {
+    await ElMessageBox.confirm('确定要删除该渠道吗？', '提示', {
+      type: 'warning'
+    })
+    await request.delete(`/models/channels/${row.id}`)
+    ElMessage.success('删除成功')
+    fetchChannels()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+    }
+  }
+}
+
+// 状态变更
+const handleStatusChange = async (row: any) => {
+  try {
+    await request.put(`/models/channels/${row.id}`, { status: row.status })
+    ElMessage.success('状态更新成功')
+  } catch (error) {
+    console.error('状态更新失败:', error)
+    row.status = row.status === 1 ? 0 : 1
+  }
+}
+
+// 优先级变更
+const handlePriorityChange = async (row: any) => {
+  try {
+    await request.put(`/models/channels/${row.id}`, { priority: row.priority })
+    ElMessage.success('优先级更新成功')
+  } catch (error) {
+    console.error('优先级更新失败:', error)
+  }
+}
+
+// 测试连接
+const handleTest = async (row: any) => {
+  try {
+    await request.post(`/models/channels/${row.id}/test`)
+    ElMessage.success('连接测试成功')
+  } catch (error) {
+    console.error('连接测试失败:', error)
+  }
+}
+
+// 批量测试
+const handleTestAll = async () => {
+  try {
+    await request.post('/models/channels/test-all')
+    ElMessage.success('批量测试完成')
+  } catch (error) {
+    console.error('批量测试失败:', error)
+  }
+}
+
+// 初始化
+onMounted(() => {
+  fetchChannels()
+})
+</script>
+
+<style lang="scss" scoped>
+.channels-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+// 操作栏
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  .search-box {
+    margin-left: auto;
+    width: 300px;
+  }
+}
+
+// 表格卡片
+.table-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+// 表格样式
+:deep(.el-table) {
+  background: transparent;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+
+  .el-table__header th {
+    font-weight: 500;
+  }
+}
+
+// 模型标签
+.model-tag {
+  margin-right: 4px;
+  margin-bottom: 4px;
+}
+
+// 分页
+.pagination-box {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+// 对话框样式
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .el-dialog__title {
+    color: #fff;
+  }
+
+  .el-dialog__body {
+    padding: 20px;
+  }
+
+  .el-form-item__label {
+    color: rgba(255, 255, 255, 0.75);
+  }
+
+  .el-input__wrapper,
+  .el-textarea__inner {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+
+    &:hover,
+    &:focus {
+      border-color: rgba(99, 102, 241, 0.4);
+    }
+  }
+
+  .el-select__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
+}
+
+// 移动端适配
+@media (max-width: 767px) {
+  .action-bar {
+    flex-wrap: wrap;
+
+    .search-box {
+      width: 100%;
+      margin-left: 0;
+    }
+  }
+}
+</style>
