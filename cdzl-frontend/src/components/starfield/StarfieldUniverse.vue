@@ -87,11 +87,9 @@ interface Product {
 // 硬编码的默认服务列表（API 获取失败时的降级方案）
 const defaultProducts: Product[] = [
 
-  { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', size: 2.5, description: '企业级零信任安全架构，基于区块链的可验证凭证系统。每次访问、每次调用，全程可审计。', tags: ['零信任', '区块链', '可审计', '安全'] },
   { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', size: 3.0, description: '一键部署全球基础设施。从代码到上线只需 90 秒。自动扩缩容、多云编排，成本优化一站搞定。', tags: ['一键部署', '90秒上线', '多云', '自动扩缩'] },
   { id: 'mirror-world', name: '镜像世界', subtitle: 'Mirror World Digital Twin', icon: '🪞', color: '#818cf8', color2: '#6366f1', size: 2.7, description: '企业数字孪生平台，1:1 映射物理世界。实时监控、模拟预测、智能决策，让每个选择都有据可依。', tags: ['数字孪生', '实时监控', '模拟预测', '智能决策'] },
   { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', size: 2.3, description: '超高拟真语音合成与识别引擎。支持 50+ 语言、情感表达、方言适配。让机器开口说话，让声音变为指令。', tags: ['TTS', 'STT', '50+语言', '情感语音'] },
-  { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', size: 2.6, description: '计算机视觉全流程平台。从标注、训练到部署，一站式搞定。支持目标检测、语义分割、姿态估计。', tags: ['计算机视觉', '目标检测', '端到端', '自动标注'] },
   { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', size: 3.3, description: 'AI 原生开发助手。理解需求、生成代码、自动测试、持续优化。不是补全，是真正的编程伙伴。', tags: ['AI编程', '代码生成', '自动测试', '需求理解'] },
   { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] },
   { id: 'plotpilot', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '📖', color: '#f59e0b', color2: '#d97706', size: 3.2, description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] },
