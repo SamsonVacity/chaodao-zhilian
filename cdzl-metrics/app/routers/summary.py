@@ -5,8 +5,34 @@ from app.collectors.docker_collector import get_containers
 from app.collectors.db_probe import probe_databases
 from app.config import NAS_CONFIG
 import os
+import time
 
 router = APIRouter()
+
+# 导入 cloud-live 数据（从 ingest 模块的内存存储读取）
+from app.routers.ingest import _cloud_store
+
+
+def _get_cloud_status():
+    """从 ingest 模块获取云端指标状态"""
+    if _cloud_store["data"] is None:
+        return {
+            "status": "unconfigured",
+            "note": "暂未收到 cdzl-metricspost 推送",
+        }
+
+    age = time.time() - _cloud_store["last_push"]
+    if age > 30:
+        return {
+            "status": "offline",
+            "note": f"最后一次推送在 {int(age)} 秒前",
+            "data": _cloud_store["data"],
+        }
+
+    return {
+        "status": "online",
+        **_cloud_store["data"],
+    }
 
 
 @router.get("/summary")
@@ -17,14 +43,10 @@ async def summary():
     nas_storage = None
     nas_host = os.getenv("NAS_HOST", "")
     if nas_host:
-        # 远程 NAS 暂不支持，标记为未获取
         nas_storage = {"status": "unavailable"}
 
     return {
-        "cloud": {
-            "status": "unconfigured",
-            "note": "暂未配置云服务器连接",
-        },
+        "cloud": _get_cloud_status(),
         "local": {
             "status": "online",
             "cpu": get_cpu(),
