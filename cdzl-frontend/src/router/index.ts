@@ -78,7 +78,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
       { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
       { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
-      { path: 'model-keys', name: 'AdminModelKeys', component: () => import('@/views/admin/ModelKeyManagement.vue') },
       { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') }
     ]
   },

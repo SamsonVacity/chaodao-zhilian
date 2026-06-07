@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="editor-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="editor-glow">
+      <feGaussianBlur stdDeviation="1.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Breathing pulse -->
+  <circle cx="32" cy="32" r="28" fill="url(#editor-grad)" opacity="0.15">
+    <animate attributeName="r" values="28;30;28" dur="2.8s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.15;0.25;0.15" dur="2.8s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Main circle -->
+  <circle cx="32" cy="32" r="24" fill="url(#editor-grad)" filter="url(#editor-glow)"/>
+  <!-- Pen icon -->
+  <path d="M22 42 L38 22 L42 26 L26 46 Z" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+  <line x1="22" y1="42" x2="24" y2="46" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  <line x1="38" y1="22" x2="42" y2="26" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Sparkle accent -->
+  <circle cx="40" cy="20" r="1.5" fill="white" opacity="0.8">
+    <animate attributeName="opacity" values="0.8;0.3;0.8" dur="2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

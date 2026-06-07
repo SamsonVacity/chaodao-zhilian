@@ -5,7 +5,7 @@
  *   POST /admin/auth/login   — 管理员登录（返回 JWT Token）
  *   GET  /admin/auth/profile — 获取当前登录管理员信息
  */
-import { Controller, Post, Body, Get, UseGuards, Request } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards, Request, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -22,8 +22,8 @@ export class AuthController {
   @ApiOperation({ summary: '管理后台登录' })
   @ApiResponse({ status: 200, description: '登录成功，返回 accessToken' })
   @ApiResponse({ status: 401, description: '用户名或密码错误 / 账号已被禁用' })
-  login(@Body() body: LoginDto) {
-    return this.svc.login(body.username, body.password);
+  login(@Body() body: LoginDto, @Req() req: any) {
+    return this.svc.login(body.username, body.password, req.ip, req.headers?.['user-agent']);
   }
 
   /** 刷新 Token */
@@ -33,6 +33,16 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'RefreshToken 无效或已过期' })
   refresh(@Body('refreshToken') refreshToken: string) {
     return this.svc.refreshToken(refreshToken);
+  }
+
+  /** 登出（记录审计日志） */
+  @Post('logout')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: '登出' })
+  @ApiResponse({ status: 200, description: '已登出' })
+  async logout(@Req() req: any) {
+    await this.svc.logout(req.user?.id, req.ip, req.headers?.['user-agent']);
+    return { ok: true };
   }
 
   /** 获取当前登录用户信息（需要 Bearer Token） */

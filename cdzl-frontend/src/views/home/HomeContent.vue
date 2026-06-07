@@ -39,6 +39,9 @@
               </div>
             </div>
           </div>
+          <div class="activity-footer">
+            <router-link to="/admin/audit" class="view-all-link">查看更多 →</router-link>
+          </div>
         </div>
       </Transition>
     </template>
@@ -81,9 +84,12 @@ let auditSocket: Socket | null = null
 
 const actionLabels: Record<string, { label: string; color: string }> = {
   login: { label: '登录系统', color: '#67C23A' },
+  logout: { label: '退出登录', color: '#909399' },
   create: { label: '创建资源', color: '#409EFF' },
   update: { label: '更新信息', color: '#E6A23C' },
   delete: { label: '删除资源', color: '#F56C6C' },
+  updateRole: { label: '变更角色', color: '#E6A23C' },
+  updateStatus: { label: '变更状态', color: '#E6A23C' },
 }
 
 const timeAgo = (dateStr: string): string => {
@@ -122,7 +128,7 @@ const setupWebSocket = () => {
   if (!isLoggedIn.value || !isAdmin.value) return
   
   const token = authStore.token || localStorage.getItem('token') || undefined
-  auditSocket = wsManager.connect('/audit', token)
+  auditSocket = wsManager.connect('/', token)
   
   auditSocket.on('newLog', (log: any) => {
     // 将新日志添加到列表开头
@@ -144,7 +150,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (auditSocket) {
-    wsManager.disconnect('/audit')
+    wsManager.disconnect('/')
     auditSocket = null
   }
 })
@@ -292,6 +298,23 @@ onUnmounted(() => {
     &:hover {
       background: rgba(255, 255, 255, 0.12);
       color: rgba(255, 255, 255, 0.8);
+    }
+  }
+
+  .activity-footer {
+    padding: 12px 20px;
+    text-align: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+
+    .view-all-link {
+      color: #818cf8;
+      font-size: 13px;
+      text-decoration: none;
+      transition: color 0.2s;
+
+      &:hover {
+        color: #a5b4fc;
+      }
     }
   }
 }
