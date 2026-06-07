@@ -1,5 +1,7 @@
-"""聚合摘要路由 — 一次请求获取所有指标（全部来自 ingest 推送）"""
+"""聚合摘要路由 — local 自采 + cloud/nas 走 ingest 推送"""
 from fastapi import APIRouter
+from app.collectors.system import get_cpu, get_memory, get_disk, get_network
+from app.collectors.docker_collector import get_containers
 from app.routers.ingest import _get_role_status
 
 router = APIRouter()
@@ -7,11 +9,17 @@ router = APIRouter()
 
 @router.get("/summary")
 async def summary():
-    """
-    聚合摘要：cloud + nas 全部从 ingest 内存读取
-    cdzl-metrics 自己不做任何采集，只做数据汇聚
-    """
     return {
+        # 本机自采
+        "local": {
+            "status": "online",
+            "cpu": get_cpu(),
+            "memory": get_memory(),
+            "disk": get_disk(),
+            "network": get_network(),
+            "docker": get_containers(),
+        },
+        # 远程推送
         "cloud": _get_role_status("cloud"),
         "nas": _get_role_status("nas"),
     }

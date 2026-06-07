@@ -33,8 +33,12 @@ export interface NasInfo {
   network?: NetworkInfo
   databases?: DatabaseInfo[]
 }
+export interface ServerInfo {
+  status: string; cpu: CpuInfo; memory: MemoryInfo; disk: DiskInfo
+  network: NetworkInfo; docker?: DockerInfo
+}
 export interface MetricsData {
-  cloud: CloudInfo; nas: NasInfo
+  local: ServerInfo; cloud: CloudInfo; nas: NasInfo
 }
 
 export function useMetrics(intervalMs = 5000) {
