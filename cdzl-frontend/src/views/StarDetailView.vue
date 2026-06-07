@@ -79,16 +79,16 @@ interface SubProject {
 }
 
 const products: StarInfo[] = [
-  { id: 'quantum-core', name: '量子内核', subtitle: 'Quantum Core Engine', icon: '⚛️', color: '#60a5fa', color2: '#3b82f6', description: '下一代分布式计算引擎，基于量子启发算法实现毫秒级任务调度。', tags: ['分布式', '高并发', '自愈', '量子算法'] },
-  { id: 'neural-mesh', name: '神经网格', subtitle: 'Neural Mesh Network', icon: '🧠', color: '#a78bfa', color2: '#7c3aed', description: '去中心化 AI 推理网络。', tags: ['边缘计算', '隐私计算', 'AI推理'] },
-  { id: 'data-river', name: '数据长河', subtitle: 'Data River Pipeline', icon: '🌊', color: '#2dd4bf', color2: '#14b8a6', description: '实时数据流处理平台。', tags: ['实时流', 'TB/s', '自动化'] },
   { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', description: '企业级零信任安全架构。', tags: ['零信任', '区块链', '可审计'] },
   { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', description: '一键部署全球基础设施。', tags: ['一键部署', '90秒上线', '多云'] },
   { id: 'mirror-world', name: '镜像世界', subtitle: 'Mirror World Digital Twin', icon: '🪞', color: '#818cf8', color2: '#6366f1', description: '企业数字孪生平台。', tags: ['数字孪生', '实时监控'] },
   { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', description: '超高拟真语音合成与识别引擎。', tags: ['TTS', 'STT', '50+语言'] },
   { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', description: '计算机视觉全流程平台。', tags: ['计算机视觉', '目标检测'] },
   { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', description: 'AI 原生开发助手。', tags: ['AI编程', '代码生成'] },
-  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', description: '数据资产交易市场。', tags: ['数据交易', '隐私计算'] }
+  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', description: '数据资产交易市场。', tags: ['数据交易', '隐私计算'] },
+  { id: 'plotpilot', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '📖', color: '#f59e0b', color2: '#d97706', description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] },
+  { id: 'webssh', name: '远程终端', subtitle: 'WebSSH Terminal', icon: '🖥️', color: '#22c55e', color2: '#16a34a', description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。', tags: ['SSH', '终端', '远程管理', '运维'] },
+  { id: 'drama-workshop', name: '短剧工坊', subtitle: 'Drama Workshop', icon: '🎬', color: '#ef4444', color2: '#dc2626', description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。', tags: ['AI短剧', '分镜生成', '视频制作', '自动化'] }
 ]
 
 // 子项目配置：每个星辰可以挂载的子项目

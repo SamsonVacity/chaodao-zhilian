@@ -8,6 +8,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { IoAdapter } from '@nestjs/platform-socket.io';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -18,6 +19,9 @@ async function bootstrap() {
 
   // 启用跨域访问
   app.enableCors();
+
+  // 设置 WebSocket 适配器
+  app.useWebSocketAdapter(new IoAdapter(app));
 
   // 全局参数验证管道：自动转换类型、过滤未知字段
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));

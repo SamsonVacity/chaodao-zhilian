@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|verify]
+# 用法: bash deploy.sh [all|backend|admin|frontend|verify]
 
 set -e
 
@@ -64,28 +64,6 @@ deploy_frontend() {
     sg docker -c "docker-compose build frontend" 2>&1 | tail -3
     sg docker -c "docker-compose up -d frontend" 2>&1 | tail -3
     log "frontend 已重启"
-}
-
-deploy_cloudweave() {
-    log "构建并重启 cloudweave-backend..."
-    cd "$PROJECT_DIR"
-    # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
-    sg docker -c "docker stop cdzl-cloudweave-backend" 2>/dev/null || true
-    sg docker -c "docker rm cdzl-cloudweave-backend" 2>/dev/null || true
-    sg docker -c "docker-compose build cloudweave-backend" 2>&1 | tail -3
-    sg docker -c "docker-compose up -d cloudweave-backend" 2>&1 | tail -3
-    log "cloudweave-backend 已重启"
-}
-
-deploy_cloudweave_frontend() {
-    log "构建并重启 cloudweave-frontend..."
-    cd "$PROJECT_DIR"
-    # docker-compose v1 有 ContainerConfig bug，用 stop→rm→build→up 绕过
-    sg docker -c "docker stop cdzl-cloudweave-frontend" 2>/dev/null || true
-    sg docker -c "docker rm cdzl-cloudweave-frontend" 2>/dev/null || true
-    sg docker -c "docker-compose build cloudweave-frontend" 2>&1 | tail -3
-    sg docker -c "docker-compose up -d cloudweave-frontend" 2>&1 | tail -3
-    log "cloudweave-frontend 已重启"
 }
 
 # ===== 验证 =====
@@ -188,37 +166,3 @@ case "$SERVICE" in
         deploy_backend
         deploy_admin_backend
         deploy_frontend
-        deploy_cloudweave
-        deploy_cloudweave_frontend
-        git_push
-        verify
-        ;;
-    backend)
-        deploy_backend
-        verify
-        ;;
-    admin)
-        deploy_admin_backend
-        verify
-        ;;
-    frontend)
-        deploy_frontend
-        verify
-        ;;
-    cloudweave)
-        deploy_cloudweave
-        verify
-        ;;
-    cloudweave-frontend)
-        deploy_cloudweave_frontend
-        verify
-        ;;
-    verify)
-        verify
-        ;;
-    *)
-        err "未知服务: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|admin|frontend|cloudweave|cloudweave-frontend|verify]"
-        exit 1
-        ;;
-esac
