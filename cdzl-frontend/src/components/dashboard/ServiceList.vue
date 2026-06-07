@@ -12,7 +12,6 @@
       <div v-for="item in items" :key="item.name" class="svc-item">
         <span class="svc-dot" :class="item.status === 'running' ? 'dot-run' : 'dot-stop'"></span>
         <span class="svc-name">{{ item.name }}</span>
-        <span class="svc-ports" v-if="item.ports">{{ item.ports }}</span>
       </div>
       <div v-if="!items.length" class="svc-empty">暂无容器</div>
     </div>
