@@ -15,7 +15,6 @@ import { ProductsModule } from './products/products.module';
 import { CategoriesModule } from './categories/categories.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ServicesModule } from './services/services.module';
-import { ApiKeysModule } from './api-keys/api-keys.module';
 import { PermissionsModule } from './permissions/permissions.module';
 
 @Module({
@@ -89,7 +88,6 @@ import { PermissionsModule } from './permissions/permissions.module';
     CategoriesModule,   // 分类管理模块
     MetricsModule,      // 服务器监控模块
     ServicesModule,     // 微服务管理模块
-    ApiKeysModule,      // API 密钥模块
     PermissionsModule,  // 权限管理模块
   ],
 })
