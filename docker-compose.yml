@@ -101,10 +101,10 @@ services:
       - "9100:9100"
     environment:
       - METRICS_PORT=9100
-      - NAS_PG_HOST=${NAS_PG_HOST:-}
-      - NAS_PG_PORT=${NAS_PG_PORT:-5432}
-      - NAS_PG_USER=${NAS_PG_USER:-monitor}
-      - NAS_PG_PASSWORD=${NAS_PG_PASSWORD:-}
+      - NAS_PG_HOST=${NAS_PG_HOST:-192.168.31.168}
+      - NAS_PG_PORT=${NAS_PG_PORT:-5433}
+      - NAS_PG_USER=${NAS_PG_USER:-superlink}
+      - NAS_PG_PASSWORD=${NAS_PG_PASSWORD:-Superlink@2026!}
       - NAS_MYSQL_HOST=${NAS_MYSQL_HOST:-}
       - NAS_MYSQL_PORT=${NAS_MYSQL_PORT:-3306}
       - NAS_MYSQL_USER=${NAS_MYSQL_USER:-monitor}
