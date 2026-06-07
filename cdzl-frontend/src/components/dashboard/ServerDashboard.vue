@@ -44,10 +44,21 @@
           <div class="section-header">
             <span class="section-icon">☁</span>
             <span class="section-title">云服务器</span>
-            <span class="section-status offline">○ 未连接</span>
+            <span v-if="data.cloud.status === 'online'" class="section-status online">● 在线</span>
+            <span v-else-if="data.cloud.status === 'offline'" class="section-status warning">○ 离线</span>
+            <span v-else class="section-status offline">○ 未连接</span>
+            <div v-if="data.cloud.status === 'online' && data.cloud.network" class="header-net">
+              <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
+              <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
+            </div>
           </div>
           <div class="section-body">
-            <div class="db-empty">暂未配置云服务器连接</div>
+            <template v-if="data.cloud.status === 'online'">
+              <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
+              <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
+              <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
+            </template>
+            <div v-else class="db-empty">{{ data.cloud.note || '暂未配置云服务器连接' }}</div>
           </div>
         </section>
 
@@ -92,7 +103,7 @@
               <span class="db-dot db-ok"></span>
               <span class="db-type">{{ db.type.toUpperCase() }}</span>
               <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-              <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
+              <span class="db-conn" v-if="db.connections !== undefined && String(db.connections) !== 'N/A'">{{ db.connections }} 连接</span>
               <span class="db-status text-ok">✓</span>
             </div>
             <div v-if="!data.nas.databases?.filter(d => d.status === 'connected').length" class="db-empty">暂无运行中的数据库</div>
