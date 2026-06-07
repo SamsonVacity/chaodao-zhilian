@@ -28,7 +28,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
-      const res: any = await adminRequest.post('/admin/auth/login', { username, password })
+      const res: any = await adminRequest.post('/auth/login', { username, password })
       // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
       // 后端返回格式: { accessToken, user, expiresIn }
       const accessToken = res?.accessToken
