@@ -92,7 +92,7 @@
               <span class="db-dot db-ok"></span>
               <span class="db-type">{{ db.type.toUpperCase() }}</span>
               <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-              <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
+              <span class="db-conn" v-if="db.connections !== undefined && String(db.connections) !== 'N/A'">{{ db.connections }} 连接</span>
               <span class="db-status text-ok">✓</span>
             </div>
             <div v-if="!data.nas.databases?.filter(d => d.status === 'connected').length" class="db-empty">暂无运行中的数据库</div>
