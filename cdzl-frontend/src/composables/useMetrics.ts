@@ -2,9 +2,8 @@
  * 服务器指标数据轮询 composable
  * - 5 秒轮询 /metrics-api/v1/summary
  * - 离线检测 + 自动重试
- * - sparkline 历史数据保留
  */
-import { ref, onMounted, onUnmounted, type Ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import metricsRequest from '@/api/metrics'
 
 export interface CpuInfo {
@@ -25,25 +24,20 @@ export interface DatabaseInfo {
 }
 export interface NasInfo {
   status: string; databases: DatabaseInfo[]
-  storage: { total: number; used: number; percent: number }
+  storage?: { total: number; used: number; percent: number } | null
+}
+export interface CloudInfo {
+  status: string; note?: string
+  cpu?: CpuInfo; memory?: MemoryInfo; disk?: DiskInfo
+  network?: NetworkInfo; services?: DockerInfo
 }
 export interface ServerInfo {
   status: string; cpu: CpuInfo; memory: MemoryInfo; disk: DiskInfo
   network: NetworkInfo; services?: DockerInfo; docker?: DockerInfo
 }
 export interface MetricsData {
-  cloud: ServerInfo; local: ServerInfo; nas: NasInfo
+  cloud: CloudInfo; local: ServerInfo; nas: NasInfo
 }
-
-// Sparkline 历史
-const MAX_HISTORY = 30
-const cpuHistory = ref<number[]>([])
-const cloudNetUpHistory = ref<number[]>([])
-const cloudNetDownHistory = ref<number[]>([])
-const localNetUpHistory = ref<number[]>([])
-const localNetDownHistory = ref<number[]>([])
-const nasNetUpHistory = ref<number[]>([])
-const nasNetDownHistory = ref<number[]>([])
 
 export function useMetrics(intervalMs = 5000) {
   const data = ref<MetricsData | null>(null)
@@ -53,7 +47,7 @@ export function useMetrics(intervalMs = 5000) {
 
   let timer: ReturnType<typeof setInterval> | null = null
   let retryCount = 0
-  const MAX_RETRY = 6 // 30秒后停止重试
+  const MAX_RETRY = 6
 
   async function fetchData() {
     try {
@@ -63,31 +57,6 @@ export function useMetrics(intervalMs = 5000) {
       loading.value = false
       lastUpdate.value = new Date()
       retryCount = 0
-
-      // 记录 CPU 历史
-      if (resp.data.cloud?.cpu?.usage != null) {
-        cpuHistory.value.push(resp.data.cloud.cpu.usage)
-        if (cpuHistory.value.length > MAX_HISTORY) cpuHistory.value.shift()
-      }
-
-      // 记录网络速度历史
-      function pushHistory(arr: Ref<number[]>, val: number) {
-        arr.value.push(val)
-        if (arr.value.length > MAX_HISTORY) arr.value.shift()
-      }
-      if (resp.data.cloud?.network) {
-        pushHistory(cloudNetUpHistory, resp.data.cloud.network.up_speed)
-        pushHistory(cloudNetDownHistory, resp.data.cloud.network.down_speed)
-      }
-      if (resp.data.local?.network) {
-        pushHistory(localNetUpHistory, resp.data.local.network.up_speed)
-        pushHistory(localNetDownHistory, resp.data.local.network.down_speed)
-      }
-      if (resp.data.nas?.storage) {
-        // NAS 没有实时网络，用存储使用率代替波形
-        pushHistory(nasNetUpHistory, 0)
-        pushHistory(nasNetDownHistory, 0)
-      }
     } catch {
       retryCount++
       if (retryCount >= MAX_RETRY) {
@@ -118,5 +87,5 @@ export function useMetrics(intervalMs = 5000) {
   onMounted(start)
   onUnmounted(stop)
 
-  return { data, isOnline, loading, lastUpdate, cpuHistory, cloudNetUpHistory, cloudNetDownHistory, localNetUpHistory, localNetDownHistory, nasNetUpHistory, nasNetDownHistory, retry }
+  return { data, isOnline, loading, lastUpdate, retry }
 }
