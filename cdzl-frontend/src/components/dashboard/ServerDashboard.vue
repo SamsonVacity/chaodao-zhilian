@@ -56,6 +56,7 @@
           <div class="section-body">
             <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
             <Sparkline :data="cpuHistory" color="#6366F1" :height="28" />
+            <div class="section-divider"></div>
             <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
             <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
             <div class="network-row">
@@ -112,7 +113,7 @@
           </div>
           <div class="section-body">
             <!-- 数据库连接 -->
-            <div v-for="db in data.nas.databases" :key="db.type + db.host" class="db-item">
+            <div v-for="db in data.nas.databases.filter(d => d.status === 'connected')" :key="db.type + db.host" class="db-item">
               <span class="db-dot" :class="db.status === 'connected' ? 'db-ok' : 'db-err'"></span>
               <span class="db-type">{{ db.type.toUpperCase() }}</span>
               <span class="db-host">{{ db.host }}:{{ db.port }}</span>
@@ -120,7 +121,7 @@
                 {{ db.status === 'connected' ? '✓' : '✗' }}
               </span>
             </div>
-            <div v-if="!data.nas.databases?.length" class="db-empty">未配置数据库</div>
+            <div v-if="!data.nas.databases?.filter(d => d.status === 'connected').length" class="db-empty">暂无运行中的数据库</div>
             <!-- 存储 -->
             <MetricBar
               v-if="data.nas.storage"
@@ -381,6 +382,13 @@ function formatTime(date: Date): string {
 }
 .section-status.online { color: #10B981; }
 .section-status.offline { color: #EF4444; }
+
+/* 模块内分割线 */
+.section-divider {
+  height: 1px;
+  background: rgba(255,255,255,0.06);
+  margin: 8px 0;
+}
 
 /* 网络行 */
 .network-row {
