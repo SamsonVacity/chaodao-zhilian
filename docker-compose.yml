@@ -16,9 +16,9 @@ services:
     container_name: cdzl-backend
     restart: always
     ports:
-    - 9000:9000
+    - 18002:18002
     environment:
-    - APP_PORT=9000
+    - APP_PORT=18002
     - APP_PREFIX=/api/v1
     - DB_TYPE=postgres
     - DB_HOST=${DB_HOST:-192.168.31.168}
@@ -38,9 +38,9 @@ services:
     container_name: cdzl-admin
     restart: always
     ports:
-    - 3100:3100
+    - 18001:18001
     environment:
-    - APP_PORT=3100
+    - APP_PORT=18001
     - DB_HOST=${DB_HOST:-192.168.31.168}
     - DB_PORT=${DB_PORT:-5433}
     - DB_USERNAME=${DB_USERNAME:-superlink}
@@ -56,12 +56,12 @@ services:
       context: ./cdzl-metrics
       dockerfile: Dockerfile
     image: cdzl-metrics:latest
-    container_name: superlink-metrics
+    container_name: cdzl-metrics
     restart: always
     ports:
-      - "9100:9100"
+      - "18004:18004"
     environment:
-      - METRICS_PORT=9100
+      - METRICS_PORT=18004
       - NAS_PG_HOST=${NAS_PG_HOST:-192.168.31.168}
       - NAS_PG_PORT=${NAS_PG_PORT:-5433}
       - NAS_PG_USER=${NAS_PG_USER:-superlink}
