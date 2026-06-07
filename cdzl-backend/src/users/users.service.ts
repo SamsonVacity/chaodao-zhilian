@@ -1,106 +1,141 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+/**
+ * 用户管理服务
+ *
+ * 功能：用户 CRUD、分页查询、密码加密、统计、软删除
+ */
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, In } from 'typeorm';
+import { Repository } from 'typeorm';
 import { User, UserRole } from './entities/user.entity';
-
-interface FindUsersParams {
-  keyword?: string;
-  role?: UserRole;
-  isActive?: boolean;
-  page: number;
-  limit: number;
-}
+import { hashPassword } from '../auth/password-utils';
 
 @Injectable()
 export class UsersService {
-  constructor(
-    @InjectRepository(User)
-    private usersRepository: Repository<User>,
-  ) {}
+  constructor(@InjectRepository(User) private repo: Repository<User>) {}
 
-  async findUsers(params: FindUsersParams): Promise<{ items: User[]; total: number }> {
-    const { keyword, role, isActive, page, limit } = params;
-    const qb = this.usersRepository.createQueryBuilder('user');
+  /**
+   * 分页查询用户（管理后台）
+   * 支持按角色、启用状态筛选，关键词搜索（用户名/邮箱/昵称）
+   */
+  async findAll(query: { page?: number; limit?: number; role?: string; isActive?: boolean; search?: string }) {
+    const { page = 1, limit = 20, role, isActive, search } = query;
+    const qb = this.repo.createQueryBuilder('user');
+    qb.where('user.deletedAt IS NULL');
 
-    if (keyword) {
-      qb.andWhere(
-        '(user.username LIKE :kw OR user.email LIKE :kw OR user.nickname LIKE :kw)',
-        { kw: `%${keyword}%` },
-      );
-    }
-
-    if (role) {
-      qb.andWhere('user.role = :role', { role });
-    }
-
-    if (isActive !== undefined) {
-      qb.andWhere('user.isActive = :isActive', { isActive });
-    }
+    if (role) qb.andWhere('user.role = :role', { role });
+    if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive });
+    if (search) qb.andWhere('(user.username ILIKE :s OR user.email ILIKE :s OR user.nickname ILIKE :s)', { s: `%${search}%` });
 
     qb.orderBy('user.createdAt', 'DESC');
+    qb.skip((page - 1) * limit).take(limit);
 
-    const [items, total] = await qb
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, limit };
+  }
 
+  /** 分页查询用户（公开 API） */
+  async findUsers(params: { keyword?: string; role?: UserRole; isActive?: boolean; page: number; limit: number }) {
+    const { keyword, role, isActive, page, limit } = params;
+    const qb = this.repo.createQueryBuilder('user');
+    qb.where('user.deletedAt IS NULL');
+
+    if (keyword) {
+      qb.andWhere('(user.username ILIKE :kw OR user.email ILIKE :kw OR user.nickname ILIKE :kw)', { kw: `%${keyword}%` });
+    }
+    if (role) qb.andWhere('user.role = :role', { role });
+    if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive });
+
+    qb.orderBy('user.createdAt', 'DESC');
+    const [items, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
     return { items, total };
   }
 
+  /** 根据 ID 查询用户 */
+  async findOne(id: string) {
+    const user = await this.repo.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('用户不存在');
+    return user;
+  }
+
+  /** 根据 ID 查询用户（别名，不抛异常） */
   async findById(id: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { id } });
+    return this.repo.findOne({ where: { id } });
   }
 
-  async findByUsername(username: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { username } });
-  }
-
-  async findByUsernameWithPassword(username: string): Promise<User | null> {
-    return this.usersRepository.findOne({
+  /** 根据用户名查询（包含密码字段，用于登录验证） */
+  async findByUsername(username: string) {
+    const user = await this.repo.findOne({
       where: { username },
-      select: [
-        'id',
-        'username',
-        'email',
-        'password',
-        'nickname',
-        'avatar',
-        'role',
-        'isActive',
-        'lastLoginAt',
-        'createdAt',
-        'updatedAt',
-      ],
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+    });
+    if (!user) throw new NotFoundException('用户不存在');
+    return user;
+  }
+
+  /** 根据用户名查询（含密码，返回 null 而非抛异常） */
+  async findByUsernameWithPassword(username: string): Promise<User | null> {
+    return this.repo.findOne({
+      where: { username },
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
     });
   }
 
+  /** 根据邮箱查询 */
   async findByEmail(email: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { email } });
+    return this.repo.findOne({ where: { email } });
   }
 
-  async create(data: Partial<User>): Promise<User> {
-    const user = this.usersRepository.create(data);
-    return this.usersRepository.save(user);
+  /** 创建用户：检查唯一性，密码 pbkdf2 加密 */
+  async create(data: Partial<User>) {
+    const exists = await this.repo.findOne({ where: [{ username: data.username }, { email: data.email }] });
+    if (exists) throw new ConflictException('用户名或邮箱已存在');
+    const user = this.repo.create(data);
+    if (data.password) user.password = hashPassword(data.password);
+    return this.repo.save(user);
   }
 
+  /** 更新用户：如果包含密码则重新加密 */
+  async update(id: string, data: Partial<User>) {
+    const user = await this.findOne(id);
+    Object.assign(user, data);
+    if (data.password) user.password = hashPassword(data.password);
+    return this.repo.save(user);
+  }
+
+  /** 修改用户角色 */
+  async updateRole(id: string, role: UserRole) {
+    const user = await this.findOne(id);
+    user.role = role;
+    return this.repo.save(user);
+  }
+
+  /** 启用/禁用用户 */
+  async updateStatus(id: string, isActive: boolean) {
+    const user = await this.findOne(id);
+    user.isActive = isActive;
+    return this.repo.save(user);
+  }
+
+  /** 更新最后登录时间 */
   async updateLastLogin(id: string): Promise<void> {
-    await this.usersRepository.update(id, { lastLoginAt: new Date() });
+    await this.repo.update(id, { lastLoginAt: new Date() });
   }
 
-  async update(id: string, data: Partial<User>): Promise<User> {
-    const user = await this.findById(id);
-    if (!user) {
-      throw new NotFoundException('用户不存在');
-    }
-    await this.usersRepository.update(id, data);
-    return this.findById(id) as Promise<User>;
+  /** 删除用户（软删除） */
+  async remove(id: string) {
+    const user = await this.findOne(id);
+    await this.repo.softRemove(user);
+    return { deleted: true };
   }
 
-  async remove(id: string): Promise<void> {
-    const user = await this.findById(id);
-    if (!user) {
-      throw new NotFoundException('用户不存在');
-    }
-    await this.usersRepository.delete(id);
+  /** 用户统计：返回总数、活跃数、按角色分组 */
+  async getStats() {
+    const total = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').getCount();
+    const active = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').andWhere('user.isActive = :active', { active: true }).getCount();
+    const byRole = await this.repo.createQueryBuilder('user')
+      .where('user.deletedAt IS NULL')
+      .select('user.role', 'role').addSelect('COUNT(*)', 'count')
+      .groupBy('user.role').getRawMany();
+    return { total, active, byRole };
   }
 }

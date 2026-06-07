@@ -95,8 +95,8 @@ async function seed() {
     { name: 'superlink-admin', displayName: '管理后台', url: 'https://www.cdzl.cloud/admin', status: 'active' },
   ];
   for (const svc of serviceData) {
-    await servicesService.upsert(svc as any);
-    console.log(`✅ Service "${svc.displayName}" upserted`);
+    await servicesService.create(svc as any);
+    console.log(`✅ Service "${svc.displayName}" created`);
   }
 
   // Create default roles (roles 表是 admin-backend 的 entity，用原生 SQL)

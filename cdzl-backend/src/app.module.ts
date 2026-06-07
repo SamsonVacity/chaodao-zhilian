@@ -17,6 +17,9 @@ import { MetricsModule } from './metrics/metrics.module';
 import { ServicesModule } from './services/services.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { PermissionsModule } from './permissions/permissions.module';
+import { AuditModule } from './audit/audit.module';
+import { RolesModule } from './roles/roles.module';
+import { OpenclawModule } from './openclaw/openclaw.module';
 
 @Module({
   imports: [
@@ -91,6 +94,9 @@ import { PermissionsModule } from './permissions/permissions.module';
     ServicesModule,     // 微服务管理模块
     ApiKeysModule,      // API 密钥模块
     PermissionsModule,  // 权限管理模块
+    AuditModule,        // 操作审计模块
+    RolesModule,        // 角色管理模块
+    OpenclawModule,     // OpenClaw 配置模块
   ],
 })
 export class AppModule {}

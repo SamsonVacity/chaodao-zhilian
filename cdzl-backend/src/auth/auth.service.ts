@@ -5,8 +5,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
+import { AuditService } from '../audit/audit.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { verifyPassword, hashPassword, isBcryptHash } from './password-utils';
@@ -18,6 +18,7 @@ export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private audit: AuditService,
   ) {}
 
   async validateUser(username: string, password: string): Promise<any> {
@@ -44,14 +45,14 @@ export class AuthService {
       email: dto.email,
       nickname: dto.nickname,
       password: hashedPassword,
-      role: 'user' as any, // 强制普通用户，管理员只能由数据库直接设置
+      role: 'user' as any,
     });
 
     const { password: _, ...result } = user;
     return this.generateTokens(result);
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, ip?: string, userAgent?: string) {
     const user = await this.usersService.findByUsernameWithPassword(dto.username);
     if (!user) throw new UnauthorizedException('用户名或密码错误');
 
@@ -63,14 +64,38 @@ export class AuthService {
     // bcrypt → pbkdf2 自动迁移
     if (isBcryptHash(user.password)) {
       const newHash = hashPassword(dto.password);
-      await this.usersService.update(user.id, { password: newHash });
+      await this.usersService.update(user.id, { password: newHash } as any);
       this.logger.log(`用户 ${user.username} 密码已从 bcrypt 迁移为 pbkdf2`);
     }
 
     await this.usersService.updateLastLogin(user.id);
 
+    // 记录审计日志
+    await this.audit.log({
+      userId: user.id,
+      action: 'login',
+      resource: 'auth',
+      resourceId: user.id,
+      details: { username: user.username, role: user.role },
+      ip,
+      userAgent,
+      source: 'web',
+    }).catch(() => {});
+
     const { password: _, ...safeUser } = user;
     return this.generateTokens(safeUser);
+  }
+
+  async logout(userId: string, ip?: string, userAgent?: string) {
+    await this.audit.log({
+      userId,
+      action: 'logout',
+      resource: 'auth',
+      resourceId: userId,
+      ip,
+      userAgent,
+      source: 'web',
+    }).catch(() => {});
   }
 
   async refreshToken(refreshToken: string) {
@@ -104,8 +129,13 @@ export class AuthService {
     }
 
     const hashedPassword = hashPassword(newPassword);
-    await this.usersService.update(userId, { password: hashedPassword });
+    await this.usersService.update(userId, { password: hashedPassword } as any);
     return { message: '密码已修改' };
+  }
+
+  async verifyToken(token: string) {
+    try { return this.jwtService.verify(token); }
+    catch { throw new UnauthorizedException('Token 无效或已过期'); }
   }
 
   private generateTokens(user: any) {

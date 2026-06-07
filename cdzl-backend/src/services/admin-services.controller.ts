@@ -1,28 +1,28 @@
 /**
- * 服务管理控制器
+ * 管理后台 - 服务管理控制器
  *
  * 接口列表（全部需要 JWT 认证）：
- *   GET    /admin/services              — 服务列表
- *   GET    /admin/services/:id          — 服务详情
- *   POST   /admin/services              — 注册服务
- *   PUT    /admin/services/:id          — 更新服务
- *   PATCH  /admin/services/:id/status   — 更新服务状态
- *   DELETE /admin/services/:id          — 删除服务
- *   GET    /admin/services/starfield/visible — 星辰展示服务（公开）
+ *   GET    /admin/services                    — 服务列表
+ *   GET    /admin/services/starfield/visible   — 星辰展示服务（公开）
+ *   GET    /admin/services/:id                — 服务详情
+ *   POST   /admin/services                    — 注册服务
+ *   PUT    /admin/services/:id                — 更新服务
+ *   PATCH  /admin/services/:id/status         — 更新服务状态
+ *   DELETE /admin/services/:id                — 删除服务
  */
 import { Controller, Get, Post, Put, Patch, Delete, Param, Body, UseGuards, Req } from '@nestjs/common';
-import { Public } from '../auth/decorators/public.decorator';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ServicesService } from './services.service';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dto/service.dto';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { Public } from '../common/decorators/public.decorator';
 import { AuditService } from '../audit/audit.service';
+import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dto/service.dto';
 
-@ApiTags('服务管理')
+@ApiTags('管理后台 - 服务管理')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('admin/services')
-export class ServicesController {
+export class AdminServicesController {
   constructor(private svc: ServicesService, private audit: AuditService) {}
 
   @Get()
@@ -47,7 +47,7 @@ export class ServicesController {
   @ApiOperation({ summary: '注册服务' })
   @ApiResponse({ status: 201, description: '注册成功' })
   async create(@Body() body: CreateServiceDto, @Req() req: any) {
-    const result = await this.svc.create(body);
+    const result = await this.svc.create(body as any);
     await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'service', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
@@ -58,7 +58,7 @@ export class ServicesController {
   @ApiResponse({ status: 200, description: '更新成功' })
   @ApiResponse({ status: 404, description: '服务不存在' })
   async update(@Param('id') id: string, @Body() body: UpdateServiceDto, @Req() req: any) {
-    const result = await this.svc.update(id, body);
+    const result = await this.svc.update(id, body as any);
     await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'service', resourceId: id, details: body, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
