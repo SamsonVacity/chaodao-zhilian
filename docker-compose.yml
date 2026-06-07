@@ -35,7 +35,7 @@ services:
       context: ./cdzl-admin-backend
       dockerfile: Dockerfile
     image: cdzl-admin:latest
-    container_name: cdzl-admin
+    container_name: cdzl-admin-backend
     restart: always
     ports:
     - 18001:18001
