@@ -62,11 +62,38 @@
           </div>
         </section>
 
-        <!-- NAS 服务器 -->
+        <!-- 本地服务器 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">⬡</span>
-            <span class="section-title">NAS 服务器</span>
+            <span class="section-title">本地服务器</span>
+            <span class="section-status" :class="data.local.status">
+              {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
+            </span>
+            <div v-if="data.local.network" class="header-net">
+              <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
+              <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
+            </div>
+          </div>
+          <div class="section-body">
+            <MetricBar label="CPU" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
+            <MetricBar label="内存" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
+            <MetricBar label="磁盘" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
+            <ServiceList
+              v-if="data.local.docker"
+              title="Docker"
+              :running="data.local.docker.running"
+              :total="data.local.docker.total"
+              :items="data.local.docker.containers"
+            />
+          </div>
+        </section>
+
+        <!-- NAS -->
+        <section class="server-section">
+          <div class="section-header">
+            <span class="section-icon">◫</span>
+            <span class="section-title">NAS</span>
             <span class="section-status" :class="data.nas.status">
               {{ data.nas.status === 'online' ? '● 在线' : data.nas.status === 'offline' ? '○ 离线' : '○ 未连接' }}
             </span>
