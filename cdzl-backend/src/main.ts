@@ -2,7 +2,7 @@
  * 超导智联主后端入口文件
  *
  * 功能：启动 NestJS 应用，配置全局管道、过滤器、拦截器、CORS、Swagger
- * 端口：9000（可通过 APP_PORT 环境变量覆盖）
+ * 端口：18002（可通过 APP_PORT 环境变量覆盖）
  * 前缀：/api/v1（可通过 APP_PREFIX 环境变量覆盖）
  */
 import { NestFactory } from '@nestjs/core';
@@ -60,7 +60,7 @@ async function bootstrap() {
   SwaggerModule.setup(`${prefix}/docs`, app, document);
 
   // 启动服务
-  const port = configService.get<number>('APP_PORT', 3000);
+  const port = configService.get<number>('APP_PORT', 18002);
   await app.listen(port);
   logger.log(`Application running on http://localhost:${port}${prefix}`);
   logger.log(`Swagger docs at http://localhost:${port}${prefix}/docs`);
