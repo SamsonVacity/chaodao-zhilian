@@ -89,3 +89,28 @@ services:
     restart: always
     ports:
       - "8081:80"
+
+  metrics:
+    build:
+      context: ./cdzl-metrics
+      dockerfile: Dockerfile
+    image: cdzl-metrics:latest
+    container_name: superlink-metrics
+    restart: always
+    ports:
+      - "9100:9100"
+    environment:
+      - METRICS_PORT=9100
+      - NAS_PG_HOST=${NAS_PG_HOST:-}
+      - NAS_PG_PORT=${NAS_PG_PORT:-5432}
+      - NAS_PG_USER=${NAS_PG_USER:-monitor}
+      - NAS_PG_PASSWORD=${NAS_PG_PASSWORD:-}
+      - NAS_MYSQL_HOST=${NAS_MYSQL_HOST:-}
+      - NAS_MYSQL_PORT=${NAS_MYSQL_PORT:-3306}
+      - NAS_MYSQL_USER=${NAS_MYSQL_USER:-monitor}
+      - NAS_MYSQL_PASSWORD=${NAS_MYSQL_PASSWORD:-}
+      - NAS_REDIS_HOST=${NAS_REDIS_HOST:-}
+      - NAS_REDIS_PORT=${NAS_REDIS_PORT:-6379}
+      - NAS_REDIS_PASSWORD=${NAS_REDIS_PASSWORD:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
