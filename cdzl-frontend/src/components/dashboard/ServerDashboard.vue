@@ -56,7 +56,6 @@
           <div class="section-body">
             <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
             <Sparkline :data="cpuHistory" color="#6366F1" :height="28" />
-            <div class="section-divider"></div>
             <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
             <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
             <div class="network-row">
@@ -71,6 +70,17 @@
               :total="data.cloud.services.total"
               :items="data.cloud.services.containers"
             />
+            <div class="net-sparkline">
+              <div class="spark-label">网络波形</div>
+              <div class="spark-row">
+                <span class="spark-tag up">↑ 上行</span>
+                <Sparkline :data="cloudNetUpHistory" color="#10B981" :height="24" />
+              </div>
+              <div class="spark-row">
+                <span class="spark-tag down">↓ 下行</span>
+                <Sparkline :data="cloudNetDownHistory" color="#6366F1" :height="24" />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -99,6 +109,17 @@
               :total="data.local.docker.total"
               :items="data.local.docker.containers"
             />
+            <div class="net-sparkline">
+              <div class="spark-label">网络波形</div>
+              <div class="spark-row">
+                <span class="spark-tag up">↑ 上行</span>
+                <Sparkline :data="localNetUpHistory" color="#10B981" :height="24" />
+              </div>
+              <div class="spark-row">
+                <span class="spark-tag down">↓ 下行</span>
+                <Sparkline :data="localNetDownHistory" color="#6366F1" :height="24" />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -129,6 +150,17 @@
               :percent="data.nas.storage.percent"
               :displayValue="formatBytes(data.nas.storage.used) + ' / ' + formatBytes(data.nas.storage.total)"
             />
+            <div class="net-sparkline">
+              <div class="spark-label">网络波形</div>
+              <div class="spark-row">
+                <span class="spark-tag up">↑ 上行</span>
+                <Sparkline :data="nasNetUpHistory" color="#10B981" :height="24" />
+              </div>
+              <div class="spark-row">
+                <span class="spark-tag down">↓ 下行</span>
+                <Sparkline :data="nasNetDownHistory" color="#6366F1" :height="24" />
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -145,7 +177,7 @@ import ServiceList from './ServiceList.vue'
 
 const collapsed = ref(false)
 
-const { data, isOnline, loading, lastUpdate, cpuHistory, retry } = useMetrics(5000)
+const { data, isOnline, loading, lastUpdate, cpuHistory, cloudNetUpHistory, cloudNetDownHistory, localNetUpHistory, localNetDownHistory, nasNetUpHistory, nasNetDownHistory, retry } = useMetrics(5000)
 
 const overallStatus = computed(() => {
   if (!isOnline.value) return 'status-offline'
@@ -383,12 +415,32 @@ function formatTime(date: Date): string {
 .section-status.online { color: #10B981; }
 .section-status.offline { color: #EF4444; }
 
-/* 模块内分割线 */
-.section-divider {
-  height: 1px;
-  background: rgba(255,255,255,0.06);
-  margin: 8px 0;
+/* 网络波形 */
+.net-sparkline {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,0.04);
 }
+.spark-label {
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.spark-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.spark-tag {
+  font-size: 10px;
+  flex-shrink: 0;
+  width: 42px;
+}
+.spark-tag.up { color: #10B981; }
+.spark-tag.down { color: #6366F1; }
 
 /* 网络行 */
 .network-row {
