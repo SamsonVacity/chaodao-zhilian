@@ -10,13 +10,19 @@ export class PermissionsService {
     private readonly permRepo: Repository<ServicePermission>,
   ) {}
 
-  async findAll(): Promise<ServicePermission[]> {
+  /** 查询权限列表（可按用户、服务筛选） */
+  async findAll(query?: { userId?: string; serviceId?: string }): Promise<ServicePermission[]> {
+    const where: any = {};
+    if (query?.userId) where.userId = query.userId;
+    if (query?.serviceId) where.serviceId = query.serviceId;
     return this.permRepo.find({
+      where,
       relations: ['user', 'service'],
       order: { createdAt: 'DESC' },
     });
   }
 
+  /** 按用户查询权限 */
   async findByUser(userId: string): Promise<ServicePermission[]> {
     return this.permRepo.find({
       where: { userId },
@@ -25,6 +31,7 @@ export class PermissionsService {
     });
   }
 
+  /** 按服务查询权限 */
   async findByService(serviceId: string): Promise<ServicePermission[]> {
     return this.permRepo.find({
       where: { serviceId },
@@ -33,6 +40,7 @@ export class PermissionsService {
     });
   }
 
+  /** 查询单个权限 */
   async findOne(userId: string, serviceId: string): Promise<ServicePermission | null> {
     return this.permRepo.findOne({
       where: { userId, serviceId },
@@ -40,50 +48,70 @@ export class PermissionsService {
     });
   }
 
+  /** 检查用户对指定服务的权限级别 */
+  async check(userId: string, serviceId: string): Promise<{ hasAccess: boolean; level: PermissionLevel | null }> {
+    const p = await this.permRepo.findOne({ where: { userId, serviceId } });
+    return { hasAccess: !!p, level: p?.level || null };
+  }
+
+  /** 获取用户对服务的权限级别 */
   async getUserPermissionForService(userId: string, serviceId: string): Promise<PermissionLevel | null> {
     const perm = await this.permRepo.findOne({ where: { userId, serviceId } });
     return perm?.level ?? null;
   }
 
-  async upsert(userId: string, serviceId: string, level: PermissionLevel): Promise<ServicePermission> {
-    const existing = await this.permRepo.findOne({ where: { userId, serviceId } });
-    if (existing) {
-      existing.level = level;
-      return this.permRepo.save(existing);
+  /** 设置权限（已存在则更新，不存在则创建） */
+  async upsert(userId: string, serviceId: string, level: PermissionLevel, grantedBy?: string): Promise<ServicePermission> {
+    let p = await this.permRepo.findOne({ where: { userId, serviceId } });
+    if (p) {
+      p.level = level;
+      if (grantedBy) p.grantedBy = grantedBy;
+    } else {
+      p = this.permRepo.create({ userId, serviceId, level, grantedBy });
     }
-    return this.permRepo.save(this.permRepo.create({ userId, serviceId, level }));
+    return this.permRepo.save(p);
   }
 
-  async remove(id: string): Promise<void> {
-    const result = await this.permRepo.delete(id);
-    if (result.affected === 0) throw new NotFoundException('权限记录不存在');
-  }
-
-  async removeByUserAndService(userId: string, serviceId: string): Promise<void> {
-    await this.permRepo.delete({ userId, serviceId });
-  }
-
+  /** 批量设置权限（传入 userId + permissions 数组）*/
   async batchUpsert(
     userId: string,
     permissions: { serviceId: string; level: PermissionLevel }[],
+    grantedBy?: string,
   ): Promise<ServicePermission[]> {
-    // Delete existing permissions for this user that are not in the new list
-    const newServiceIds = permissions.map(p => p.serviceId);
-    if (newServiceIds.length > 0) {
-      await this.permRepo
-        .createQueryBuilder()
-        .delete()
-        .where('userId = :userId', { userId })
-        .andWhere('serviceId NOT IN (:...ids)', { ids: newServiceIds })
-        .execute();
-    } else {
-      await this.permRepo.delete({ userId });
-    }
-
     const results: ServicePermission[] = [];
     for (const p of permissions) {
-      results.push(await this.upsert(userId, p.serviceId, p.level));
+      results.push(await this.upsert(userId, p.serviceId, p.level, grantedBy));
     }
     return results;
+  }
+
+  /** 批量设置权限（传入独立 items 数组）*/
+  async batchUpsertItems(
+    items: { userId: string; serviceId: string; level: PermissionLevel }[],
+    grantedBy?: string,
+  ): Promise<ServicePermission[]> {
+    const results: ServicePermission[] = [];
+    for (const item of items) {
+      results.push(await this.upsert(item.userId, item.serviceId, item.level, grantedBy));
+    }
+    return results;
+  }
+
+  /** 删除权限记录 */
+  async remove(id: string): Promise<{ deleted: boolean }> {
+    const result = await this.permRepo.delete(id);
+    if (result.affected === 0) throw new NotFoundException('权限记录不存在');
+    return { deleted: true };
+  }
+
+  /** 撤销用户对指定服务的权限 */
+  async revoke(userId: string, serviceId: string): Promise<{ revoked: boolean }> {
+    await this.permRepo.delete({ userId, serviceId });
+    return { revoked: true };
+  }
+
+  /** 移除用户对服务的权限（别名） */
+  async removeByUserAndService(userId: string, serviceId: string): Promise<void> {
+    await this.permRepo.delete({ userId, serviceId });
   }
 }

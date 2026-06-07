@@ -49,9 +49,15 @@ export class ServicePermission {
   })
   level: PermissionLevel;
 
+  @ApiProperty({ description: '授权人 UUID' })
+  @Column({ type: 'uuid', nullable: true })
+  grantedBy: string;
+
+  @ApiProperty({ description: '创建时间' })
   @CreateDateColumn()
   createdAt: Date;
 
+  @ApiProperty({ description: '更新时间' })
   @UpdateDateColumn()
   updatedAt: Date;
 }

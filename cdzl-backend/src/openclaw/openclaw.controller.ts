@@ -6,7 +6,7 @@
  */
 import { Controller, Get, UseGuards, ForbiddenException, Request, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { OpenclawService } from './openclaw.service';
 
 @ApiTags('OpenClaw 配置')
