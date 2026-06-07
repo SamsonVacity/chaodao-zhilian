@@ -40,11 +40,11 @@ export const useAuthStore = defineStore('auth', () => {
       }
       
       token.value = accessToken
-      refreshToken.value = res.refreshToken || null
+      refreshToken.value = inner.refreshToken || null
       user.value = userData
       
       localStorage.setItem('token', accessToken)
-      if (res.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
+      if (inner.refreshToken) localStorage.setItem('refreshToken', inner.refreshToken)
       localStorage.setItem('user', JSON.stringify(userData))
       
       return true
