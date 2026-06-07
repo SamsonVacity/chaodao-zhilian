@@ -214,6 +214,7 @@ export interface UpdateServiceDto {
 }
 
 export const getAdminServices = () => get<AdminService[]>('/admin/services')
+export const getStarfieldServices = () => get<AdminService[]>('/admin/services')
 export const getAdminService = (id: string) => get<AdminService>(`/admin/services/${id}`)
 export const createService = (data: CreateServiceDto) => post<AdminService>('/admin/services', data)
 export const updateService = (id: string, data: UpdateServiceDto) => put<AdminService>(`/admin/services/${id}`, data)
