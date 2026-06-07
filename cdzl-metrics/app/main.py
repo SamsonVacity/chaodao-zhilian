@@ -18,13 +18,14 @@ app.add_middleware(
 )
 
 # 注册路由
-from app.routers import health, cloud, local, nas, summary
+from app.routers import health, cloud, local, nas, summary, ingest
 
 app.include_router(health.router)
 app.include_router(cloud.router, prefix="/v1")
 app.include_router(local.router, prefix="/v1")
 app.include_router(nas.router, prefix="/v1")
 app.include_router(summary.router, prefix="/v1")
+app.include_router(ingest.router, prefix="/v1")
 
 
 if __name__ == "__main__":
