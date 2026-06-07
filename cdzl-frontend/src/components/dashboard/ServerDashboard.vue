@@ -62,51 +62,33 @@
           </div>
         </section>
 
-        <!-- 本地服务器 -->
+        <!-- NAS 服务器 -->
         <section class="server-section">
           <div class="section-header">
             <span class="section-icon">⬡</span>
-            <span class="section-title">本地服务器</span>
-            <span class="section-status" :class="data.local.status">
-              {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
-            </span>
-            <div class="header-net">
-              <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
-            </div>
-          </div>
-          <div class="section-body">
-            <MetricBar label="CPU" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
-            <MetricBar label="内存" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
-            <MetricBar label="磁盘" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
-            <ServiceList
-              v-if="data.local.docker"
-              title="Docker"
-              :running="data.local.docker.running"
-              :total="data.local.docker.total"
-              :items="data.local.docker.containers"
-            />
-          </div>
-        </section>
-
-        <!-- NAS数据库 -->
-        <section class="server-section">
-          <div class="section-header">
-            <span class="section-icon">◫</span>
-            <span class="section-title">NAS数据库</span>
+            <span class="section-title">NAS 服务器</span>
             <span class="section-status" :class="data.nas.status">
-              {{ data.nas.status === 'online' ? '● 在线' : '○ 离线' }}
+              {{ data.nas.status === 'online' ? '● 在线' : data.nas.status === 'offline' ? '○ 离线' : '○ 未连接' }}
             </span>
+            <div v-if="data.nas.status === 'online' && data.nas.network" class="header-net">
+              <span class="net-up">↑ {{ formatSpeed(data.nas.network.up_speed) }}</span>
+              <span class="net-down">↓ {{ formatSpeed(data.nas.network.down_speed) }}</span>
+            </div>
           </div>
           <div class="section-body">
-            <div v-for="db in data.nas.databases.filter(d => d.status === 'connected')" :key="db.type + db.host" class="db-item">
-              <span class="db-dot db-ok"></span>
-              <span class="db-type">{{ db.type.toUpperCase() }}</span>
-              <span class="db-host">{{ db.host }}:{{ db.port }}</span>
-              <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
-              <span class="db-status text-ok">✓</span>
-            </div>
-            <div v-if="!data.nas.databases?.filter(d => d.status === 'connected').length" class="db-empty">暂无运行中的数据库</div>
+            <template v-if="data.nas.status === 'online'">
+              <MetricBar label="CPU" :percent="data.nas.cpu.usage" :displayValue="data.nas.cpu.usage.toFixed(1) + '%'" />
+              <MetricBar label="内存" :percent="data.nas.memory.percent" :displayValue="formatBytes(data.nas.memory.used) + ' / ' + formatBytes(data.nas.memory.total)" />
+              <MetricBar label="磁盘" :percent="data.nas.disk.percent" :displayValue="formatBytes(data.nas.disk.used) + ' / ' + formatBytes(data.nas.disk.total)" />
+              <div v-for="db in (data.nas.databases || []).filter(d => d.status === 'connected')" :key="db.type + db.host" class="db-item">
+                <span class="db-dot db-ok"></span>
+                <span class="db-type">{{ db.type.toUpperCase() }}</span>
+                <span class="db-host">{{ db.host }}:{{ db.port }}</span>
+                <span class="db-conn" v-if="db.connections !== undefined && db.connections !== 'N/A'">{{ db.connections }} 连接</span>
+                <span class="db-status text-ok">✓</span>
+              </div>
+            </template>
+            <div v-else class="db-empty">{{ data.nas.note || '暂未收到 NAS 数据' }}</div>
           </div>
         </section>
       </div>
