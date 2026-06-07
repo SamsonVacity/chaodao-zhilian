@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="user-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <filter id="user-glow">
+      <feGaussianBlur stdDeviation="1.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Breathing pulse -->
+  <circle cx="32" cy="32" r="28" fill="url(#user-grad)" opacity="0.15">
+    <animate attributeName="r" values="28;30;28" dur="3.2s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.15;0.25;0.15" dur="3.2s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Main circle -->
+  <circle cx="32" cy="32" r="24" fill="url(#user-grad)" filter="url(#user-glow)"/>
+  <!-- Head -->
+  <circle cx="32" cy="26" r="7" fill="none" stroke="white" stroke-width="2"/>
+  <!-- Body -->
+  <path d="M20 44 C20 36 25 32 32 32 C39 32 44 36 44 44" 
+        fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>
+</svg>

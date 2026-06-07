@@ -6,7 +6,7 @@
  * UpdateServiceStatusDto — 更新服务状态参数
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsNumber } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsBoolean } from 'class-validator';
 
 /** 注册服务 DTO */
 export class CreateServiceDto {
@@ -47,6 +47,31 @@ export class CreateServiceDto {
   @IsOptional()
   @IsNumber()
   sortOrder?: number;
+
+  @ApiPropertyOptional({ description: '是否在星辰页面展示', default: false })
+  @IsOptional()
+  @IsBoolean()
+  showOnStar?: boolean;
+
+  @ApiPropertyOptional({ description: '星辰展示颜色', example: '#60a5fa' })
+  @IsOptional()
+  @IsString()
+  starColor?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示副色', example: '#3b82f6' })
+  @IsOptional()
+  @IsString()
+  starColor2?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示图标（emoji）', example: '⚛️' })
+  @IsOptional()
+  @IsString()
+  starIcon?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示副标题', example: 'Quantum Core Engine' })
+  @IsOptional()
+  @IsString()
+  starSubtitle?: string;
 }
 
 /** 更新服务 DTO */
@@ -85,6 +110,31 @@ export class UpdateServiceDto {
   @IsOptional()
   @IsNumber()
   sortOrder?: number;
+
+  @ApiPropertyOptional({ description: '是否在星辰页面展示' })
+  @IsOptional()
+  @IsBoolean()
+  showOnStar?: boolean;
+
+  @ApiPropertyOptional({ description: '星辰展示颜色' })
+  @IsOptional()
+  @IsString()
+  starColor?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示副色' })
+  @IsOptional()
+  @IsString()
+  starColor2?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示图标（emoji）' })
+  @IsOptional()
+  @IsString()
+  starIcon?: string;
+
+  @ApiPropertyOptional({ description: '星辰展示副标题' })
+  @IsOptional()
+  @IsString()
+  starSubtitle?: string;
 }
 
 /** 更新服务状态 DTO */
