@@ -137,6 +137,49 @@ def get_network():
         return {"bytes_sent": 0, "bytes_recv": 0, "up_speed": 0, "down_speed": 0}
 
 
+def get_docker():
+    """通过 Docker socket 获取容器信息"""
+    import http.client
+    import json as _json
+    sock_path = "/var/run/docker.sock"
+    try:
+        conn = http.client.HTTPConnection("localhost")
+        conn.sock = __import__("socket").socket(__import__("socket").AF_UNIX, __import__("socket").SOCK_STREAM)
+        conn.sock.connect(sock_path)
+        conn.request("GET", "/containers/json?all=true")
+        resp = conn.getresponse()
+        data = _json.loads(resp.read())
+        conn.close()
+
+        containers = []
+        running = 0
+        stopped = 0
+        for c in data:
+            state = c.get("State", "unknown")
+            if state == "running":
+                running += 1
+            else:
+                stopped += 1
+            containers.append({
+                "name": (c.get("Names", [""])[0]).lstrip("/"),
+                "status": state,
+                "image": c.get("Image", ""),
+                "ports": "",
+                "uptime": "",
+            })
+
+        return {
+            "total": len(data),
+            "running": running,
+            "stopped": stopped,
+            "containers": containers,
+        }
+    except FileNotFoundError:
+        return {"total": 0, "running": 0, "stopped": 0, "containers": [], "error": "Docker socket not found"}
+    except Exception as e:
+        return {"total": 0, "running": 0, "stopped": 0, "containers": [], "error": str(e)[:60]}
+
+
 # ── 数据库探测（NAS 模式，按需 import）───────────────
 
 def _check_port(host, port, timeout=3):
@@ -254,7 +297,7 @@ def probe_databases():
 
 # ── 推送 ──────────────────────────────────────────────
 
-def push_metrics(cpu_usage, load, memory, disk, network, databases=None):
+def push_metrics(cpu_usage, load, memory, disk, network, databases=None, docker=None):
     payload = {
         "role": ROLE,
         "source": SOURCE_NAME,
@@ -267,6 +310,8 @@ def push_metrics(cpu_usage, load, memory, disk, network, databases=None):
     }
     if databases is not None:
         payload["databases"] = databases
+    if docker is not None:
+        payload["docker"] = docker
 
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(INGEST_URL, data=data, headers={"Content-Type": "application/json"}, method="POST")
@@ -318,7 +363,10 @@ def main():
             if ROLE == "nas":
                 databases = probe_databases()
 
-            ok = push_metrics(cpu_usage, load, memory, disk, network, databases)
+            # Docker 容器信息（如果 Docker socket 可用）
+            docker = get_docker()
+
+            ok = push_metrics(cpu_usage, load, memory, disk, network, databases, docker)
             if ok:
                 success_count += 1
                 status = "✓"
