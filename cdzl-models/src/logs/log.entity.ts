@@ -1,7 +1,10 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
 @Entity('logs')
+@Index(['type', 'createdAt'])
+@Index(['model', 'createdAt'])
+@Index(['tokenId', 'createdAt'])
 export class Log {
   @ApiProperty({ description: '日志 ID' })
   @PrimaryGeneratedColumn()

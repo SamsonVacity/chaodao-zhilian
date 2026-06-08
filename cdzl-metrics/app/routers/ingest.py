@@ -2,39 +2,41 @@
 远程指标接收路由 — 接收 cdzl-metricspost 推送的指标
 支持两种来源：cloud（云服务器）和 nas（NAS 本地）
 """
+import os
 import time
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Header, HTTPException
+from typing import Optional
+from app.storage import store_metrics, get_latest
 
 router = APIRouter()
 
-# 分别存储 cloud 和 nas 的最近推送
+# API Key 鉴权 — 从环境变量读取，未设置则跳过鉴权（开发模式）
+_API_KEY = os.getenv("METRICS_API_KEY", "")
+
+# 内存缓存（热数据，避免每次读 DB）
 _stores: dict = {
     "cloud": {"data": None, "last_push": 0, "push_count": 0},
     "nas":   {"data": None, "last_push": 0, "push_count": 0},
 }
 
+# 启动时从 DB 恢复最新数据
+for _role in ("cloud", "nas"):
+    _latest = get_latest(_role)
+    if _latest:
+        _stores[_role]["data"] = _latest["data"]
+        _stores[_role]["last_push"] = _latest["timestamp"]
+
 
 @router.post("/ingest")
-async def ingest_metrics(payload: dict = Body(...)):
+async def ingest_metrics(payload: dict = Body(...), x_api_key: Optional[str] = Header(None)):
     """
     接收远程指标推送
     payload 必须包含 role 字段："cloud" 或 "nas"
-
-    示例：
-    {
-        "role": "cloud",
-        "source": "cdzl-metricspost",
-        "host": "cloud-server-1",
-        "cpu": {...}, "memory": {...}, "disk": {...}, "network": {...}
-    }
-    {
-        "role": "nas",
-        "source": "cdzl-metricspost",
-        "host": "nas-server",
-        "cpu": {...}, "memory": {...}, "disk": {...}, "network": {...},
-        "databases": [...]
-    }
     """
+    # API Key 鉴权
+    if _API_KEY and x_api_key != _API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
     role = payload.get("role", "cloud")
     if role not in _stores:
         return {"ok": False, "error": f"invalid role: {role}, must be 'cloud' or 'nas'"}
@@ -43,7 +45,8 @@ async def ingest_metrics(payload: dict = Body(...)):
         return {"ok": False, "error": "missing required fields: cpu, memory"}
 
     store = _stores[role]
-    store["data"] = {
+    ts = payload.get("timestamp", time.time())
+    data = {
         "cpu": payload.get("cpu", {}),
         "memory": payload.get("memory", {}),
         "disk": payload.get("disk", {}),
@@ -52,10 +55,14 @@ async def ingest_metrics(payload: dict = Body(...)):
         "docker": payload.get("docker", {}),
         "host": payload.get("host", "unknown"),
         "source": payload.get("source", "unknown"),
-        "timestamp": payload.get("timestamp", time.time()),
+        "timestamp": ts,
     }
+    store["data"] = data
     store["last_push"] = time.time()
     store["push_count"] += 1
+
+    # 持久化到 SQLite
+    store_metrics(role, data, ts)
 
     return {"ok": True, "role": role, "received_at": store["last_push"]}
 
