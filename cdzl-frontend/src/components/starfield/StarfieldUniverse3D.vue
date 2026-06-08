@@ -10,12 +10,6 @@
 -->
 <template>
   <div ref="containerRef" class="starfield-3d">
-    <div class="brand-overlay">
-      <span class="brand-char" style="animation-delay:0s">超</span>
-      <span class="brand-char" style="animation-delay:0.15s">导</span>
-      <span class="brand-char" style="animation-delay:0.3s">智</span>
-      <span class="brand-char" style="animation-delay:0.45s">联</span>
-    </div>
     <div class="hint">— 拖拽旋转 · 滚轮缩放 · 点击行星 —</div>
   </div>
 </template>
@@ -339,7 +333,7 @@ function initScene() {
   raycaster = new Raycaster()
 
   // Ambient
-  scene.add(new AmbientLight(0x334466, 1.2))
+  scene.add(new AmbientLight(0x221100, 0.35))
 
   // Sun
   sunGroup = new Group(); scene.add(sunGroup)
@@ -348,8 +342,8 @@ function initScene() {
   const sunMat = new MeshBasicMaterial({ map: sunTex })
   const sunMesh = new Mesh(sunGeom, sunMat); sunGroup.add(sunMesh)
 
-  const sunLight = new PointLight(0xffeedd, 120, 100, 0.5); sunGroup.add(sunLight)
-  const sunLight2 = new PointLight(0xffcc88, 60, 60, 0.5); sunGroup.add(sunLight2)
+  const sunLight = new PointLight(0xffcc55, 60, 100, 0.5); sunGroup.add(sunLight)
+  const sunLight2 = new PointLight(0xff9922, 25, 60, 0.5); sunGroup.add(sunLight2)
 
   const coronaGeom = new SphereGeometry(2.0, 48, 48)
   const coronaMat = new MeshBasicMaterial({
@@ -417,11 +411,18 @@ function initScene() {
     return group
   })
 
-  // Background stars — 真实宇宙星空天空球
-  const skyTex = createStarfieldBackground()
-  const skyGeom = new SphereGeometry(80, 64, 64)
-  const skyMat = new MeshBasicMaterial({ map: skyTex, side: BackSide, depthWrite: false })
-  scene.add(new Mesh(skyGeom, skyMat))
+  // Background stars
+  const bgCount = 1500; const bgPos = new Float32Array(bgCount*3)
+  for (let i = 0; i < bgCount; i++) {
+    const theta = Math.random()*Math.PI*2; const phi = Math.acos(2*Math.random()-1)
+    const r = 45 + Math.random()*40
+    bgPos[i*3] = Math.cos(theta)*Math.sin(phi)*r
+    bgPos[i*3+1] = Math.cos(phi)*r
+    bgPos[i*3+2] = Math.sin(theta)*Math.sin(phi)*r
+  }
+  const bgGeom = new BufferGeometry(); bgGeom.setAttribute('position', new Float32BufferAttribute(bgPos, 3))
+  const bgMat = new PointsMaterial({ color: 0xffffff, size: 0.1, depthWrite: false, transparent: true, opacity: 0.85 })
+  scene.add(new Points(bgGeom, bgMat))
 
   // Orbit lines
   planets.forEach((def) => {
@@ -502,23 +503,7 @@ onUnmounted(() => {
 .starfield-3d {
   position: fixed; inset: 0; background: #000010; overflow: hidden;
 }
-.brand-overlay {
-  position: absolute; top: 20px; left: 24px; z-index: 20; pointer-events: none;
-  display: flex; gap: 4px;
-}
-.brand-char {
-  font-size: clamp(22px, 3.5vw, 36px); font-weight: 700;
-  color: transparent;
-  background: linear-gradient(180deg, #fff 0%, #ffcc80 40%, #ff8800 70%, #ff5500 100%);
-  -webkit-background-clip: text; background-clip: text;
-  text-shadow: 0 0 20px rgba(255,150,30,0.6), 0 2px 8px rgba(0,0,0,0.5);
-  animation: brandFloat 3s ease-in-out infinite;
-  filter: drop-shadow(0 0 12px rgba(255,140,0,0.4));
-}
-@keyframes brandFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
+
 .hint {
   position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
   font-size: 13px; color: rgba(255,255,255,0.3); letter-spacing: 1px; z-index: 10;
