@@ -65,6 +65,53 @@ onMounted(async () => {
   padding: 24px;
 }
 
+// 暗色主题覆盖
+:deep(.el-card) {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  .el-card__header {
+    color: rgba(255, 255, 255, 0.9);
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+  .el-card__body {
+    background: transparent;
+  }
+}
+
+:deep(.el-descriptions) {
+  --el-descriptions-item-bordered-label-background: rgba(255, 255, 255, 0.04);
+  --el-descriptions-item-bordered-content-background: rgba(255, 255, 255, 0.02);
+  .el-descriptions__body {
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .el-descriptions__table {
+    border-color: rgba(255, 255, 255, 0.06) !important;
+    td, th {
+      border-color: rgba(255, 255, 255, 0.06) !important;
+    }
+    .el-descriptions__label {
+      color: rgba(255, 255, 255, 0.55) !important;
+      background: rgba(255, 255, 255, 0.03) !important;
+      font-weight: 500;
+    }
+    .el-descriptions__content {
+      color: rgba(255, 255, 255, 0.85) !important;
+      background: rgba(255, 255, 255, 0.01) !important;
+    }
+  }
+}
+
+:deep(.el-tabs__item) {
+  color: rgba(255, 255, 255, 0.55);
+  &.is-active {
+    color: #A5B4FC;
+  }
+}
+:deep(.el-tabs__nav-wrap::after) {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
 .page-header {
   margin-bottom: 28px;
 
