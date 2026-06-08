@@ -181,8 +181,9 @@ onMounted(fetchData)
   gap: 14px;
   padding: 20px;
   border-radius: 12px;
-  background: var(--content-bg, #fff);
-  border: 1px solid var(--border-light, #ebeef5);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
 
   .kpi-icon {
     width: 44px;
@@ -202,13 +203,13 @@ onMounted(fetchData)
     .kpi-value {
       font-size: 24px;
       font-weight: 700;
-      color: var(--text-primary, #303133);
+      color: #fff;
       line-height: 1.2;
     }
 
     .kpi-label {
       font-size: 13px;
-      color: var(--text-secondary, #909399);
+      color: rgba(255, 255, 255, 0.55);
       margin-top: 2px;
     }
   }
@@ -221,9 +222,10 @@ onMounted(fetchData)
 }
 
 .chart-card {
-  background: var(--content-bg, #fff);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 12px;
-  border: 1px solid var(--border-light, #ebeef5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
   padding: 20px;
 
   &.full-width {
@@ -233,7 +235,7 @@ onMounted(fetchData)
   .chart-title {
     font-size: 15px;
     font-weight: 600;
-    color: var(--text-primary, #303133);
+    color: rgba(255, 255, 255, 0.9);
     margin: 0 0 16px;
   }
 }
@@ -256,7 +258,8 @@ onMounted(fetchData)
   gap: 10px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--fill-color-light, #f5f7fa);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 
   .svc-dot {
     width: 8px;
@@ -272,7 +275,7 @@ onMounted(fetchData)
   .svc-name {
     flex: 1;
     font-size: 14px;
-    color: var(--text-primary, #303133);
+    color: rgba(255, 255, 255, 0.85);
   }
 
   .svc-status {
@@ -287,7 +290,7 @@ onMounted(fetchData)
 
 .empty-text {
   text-align: center;
-  color: var(--text-secondary, #909399);
+  color: rgba(255, 255, 255, 0.4);
   font-size: 13px;
   padding: 20px;
 }
@@ -295,12 +298,39 @@ onMounted(fetchData)
 .audit-table {
   :deep(.el-table__header th) {
     font-size: 13px;
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.6);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  :deep(.el-table__body td) {
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.75);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  :deep(.el-table__row) {
+    background: transparent !important;
+  }
+  :deep(.el-table__row--striped td) {
+    background: rgba(255, 255, 255, 0.02) !important;
+  }
+  :deep(.el-table__empty-text) {
+    color: rgba(255, 255, 255, 0.4);
+  }
+  :deep(.el-table) {
+    --el-table-bg-color: transparent;
+    --el-table-tr-bg-color: transparent;
+    --el-table-header-bg-color: transparent;
+    --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.04);
+    --el-table-text-color: rgba(255, 255, 255, 0.75);
+    --el-table-header-text-color: rgba(255, 255, 255, 0.6);
+    --el-table-border-color: rgba(255, 255, 255, 0.06);
+    --el-table-empty-text-color: rgba(255, 255, 255, 0.4);
   }
 }
 
 .detail-text {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: rgba(255, 255, 255, 0.55);
   word-break: break-all;
 }
 
