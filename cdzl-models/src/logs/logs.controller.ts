@@ -20,6 +20,12 @@ export class LogsController {
     return this.logsService.getUsageLogs(query);
   }
 
+  @Get('usage/stats')
+  @ApiOperation({ summary: '使用日志统计' })
+  getUsageStats() {
+    return this.logsService.getUsageStats();
+  }
+
   @Get('draw')
   @ApiOperation({ summary: '绘图日志' })
   @ApiQuery({ name: 'page', required: false })

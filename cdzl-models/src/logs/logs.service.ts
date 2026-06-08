@@ -72,6 +72,45 @@ export class LogsService {
     return this.findAll({ ...query, type: query.type || 'chat' });
   }
 
+  async getUsageStats() {
+    const totalRequests = await this.logRepo.count();
+    const totalTokensResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.totalTokens)', 'total')
+      .getRawOne();
+    const totalCostResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.cost)', 'total')
+      .getRawOne();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(1)', 'count')
+      .addSelect('SUM(log.totalTokens)', 'tokens')
+      .addSelect('SUM(log.cost)', 'cost')
+      .where('log.createdAt >= :today', { today })
+      .getRawOne();
+    const activeTokens = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(DISTINCT log.tokenId)', 'count')
+      .getRawOne();
+    const activeChannels = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(DISTINCT log.tokenId)', 'count')
+      .getRawOne();
+    return {
+      totalRequests,
+      totalTokens: parseInt(totalTokensResult?.total) || 0,
+      totalCost: parseFloat(totalCostResult?.total) || 0,
+      todayRequests: parseInt(todayResult?.count) || 0,
+      todayTokens: parseInt(todayResult?.tokens) || 0,
+      todayCost: parseFloat(todayResult?.cost) || 0,
+      activeTokens: parseInt(activeTokens?.count) || 0,
+      activeChannels: parseInt(activeChannels?.count) || 0,
+    };
+  }
+
   async getDrawLogs(query: LogQuery) {
     return this.findAll({ ...query, type: 'image' });
   }
