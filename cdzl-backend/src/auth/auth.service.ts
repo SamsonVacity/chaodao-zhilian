@@ -66,28 +66,28 @@ export class AuthService {
   async login(dto: LoginDto, ip?: string, userAgent?: string) {
     // IP 限流检查（Docker 中 req.ip 可能是 ::ffff:127.0.0.1）
     const clientIp = ip ? ip.replace('::ffff:', '') : 'unknown';
-    console.log(`[RATE-LIMIT] IP=${clientIp} locked=${this.rateLimiter.isLocked(clientIp)} failures=${this.rateLimiter.getFailureCount(clientIp)}`);
-    if (this.rateLimiter.isLocked(clientIp)) {
-      const remaining = this.rateLimiter.getLockRemaining(clientIp);
+    
+    if (await this.rateLimiter.isLocked(clientIp)) {
+      const remaining = await this.rateLimiter.getLockRemaining(clientIp);
       throw new UnauthorizedException(`登录失败次数过多，请 ${Math.ceil(remaining / 60)} 分钟后再试`);
     }
 
     const user = await this.usersService.findByUsernameWithPassword(dto.username);
     if (!user) {
-      this.rateLimiter.recordFailure(clientIp);
+      await this.rateLimiter.recordFailure(clientIp);
       throw new UnauthorizedException('用户名或密码错误');
     }
 
     const ok = verifyPassword(dto.password, user.password);
     if (!ok) {
-      this.rateLimiter.recordFailure(clientIp);
+      await this.rateLimiter.recordFailure(clientIp);
       throw new UnauthorizedException('用户名或密码错误');
     }
 
     if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
 
     // 登录成功，重置限流
-    this.rateLimiter.recordSuccess(clientIp);
+    await this.rateLimiter.recordSuccess(clientIp);
 
     // bcrypt → pbkdf2 自动迁移
     if (isBcryptHash(user.password)) {

@@ -1,59 +1,87 @@
 /**
- * 登录限流器 — 基于 IP 的内存限流
+ * 登录限流器 — 数据库持久化
  * 5 次失败 → 锁定 15 分钟
  *
- * 使用模块级静态 Map 确保单例状态
+ * 使用 PostgreSQL 存储，容器重启不丢失状态
  */
 import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 
-interface AttemptRecord {
-  count: number;
-  lockedUntil: number;
-}
-
-// 模块级静态存储，确保所有实例共享同一份数据
-const _attempts = new Map<string, AttemptRecord>();
 const MAX_ATTEMPTS = 5;
 const LOCK_DURATION = 15 * 60 * 1000;
+
+interface AttemptRecord {
+  ip: string;
+  count: number;
+  lockedUntil: number;
+  updatedAt: string;
+}
 
 @Injectable()
 export class LoginRateLimiter {
   private readonly logger = new Logger(LoginRateLimiter.name);
 
-  /** 检查是否被锁定 */
-  isLocked(ip: string): boolean {
-    const record = _attempts.get(ip);
+  constructor(@InjectDataSource() private ds: DataSource) {}
+
+  private async ensureTable() {
+    await this.ds.query(`
+      CREATE TABLE IF NOT EXISTS login_attempts (
+        ip VARCHAR(45) PRIMARY KEY,
+        count INT NOT NULL DEFAULT 0,
+        locked_until BIGINT NOT NULL DEFAULT 0,
+        updated_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+  }
+
+  private async getRecord(ip: string): Promise<AttemptRecord | null> {
+    await this.ensureTable();
+    const rows = await this.ds.query(
+      'SELECT ip, count, locked_until as "lockedUntil", updated_at as "updatedAt" FROM login_attempts WHERE ip = $1',
+      [ip],
+    );
+    return rows[0] || null;
+  }
+
+  async isLocked(ip: string): Promise<boolean> {
+    const record = await this.getRecord(ip);
     if (!record) return false;
-    if (Date.now() < record.lockedUntil) return true;
-    _attempts.delete(ip);
+    if (Number(record.lockedUntil) > Date.now()) return true;
+    await this.ds.query('DELETE FROM login_attempts WHERE ip = $1', [ip]);
     return false;
   }
 
-  /** 记录一次失败尝试 */
-  recordFailure(ip: string): void {
-    const record = _attempts.get(ip) || { count: 0, lockedUntil: 0 };
-    record.count++;
-    if (record.count >= MAX_ATTEMPTS) {
-      record.lockedUntil = Date.now() + LOCK_DURATION;
-      this.logger.warn(`IP ${ip} 登录失败 ${record.count} 次，锁定 15 分钟`);
+  async recordFailure(ip: string): Promise<void> {
+    await this.ensureTable();
+    const record = await this.getRecord(ip);
+    const count = (record?.count || 0) + 1;
+    const lockedUntil = count >= MAX_ATTEMPTS ? Date.now() + LOCK_DURATION : 0;
+
+    await this.ds.query(
+      `INSERT INTO login_attempts (ip, count, locked_until, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (ip) DO UPDATE SET count = $2, locked_until = $3, updated_at = NOW()`,
+      [ip, count, lockedUntil],
+    );
+
+    if (count >= MAX_ATTEMPTS) {
+      this.logger.warn(`IP ${ip} 登录失败 ${count} 次，锁定 15 分钟`);
     }
-    _attempts.set(ip, record);
   }
 
-  /** 登录成功，重置计数 */
-  recordSuccess(ip: string): void {
-    _attempts.delete(ip);
+  async recordSuccess(ip: string): Promise<void> {
+    await this.ds.query('DELETE FROM login_attempts WHERE ip = $1', [ip]);
   }
 
-  /** 获取剩余锁定时间（秒） */
-  getLockRemaining(ip: string): number {
-    const record = _attempts.get(ip);
-    if (!record || Date.now() >= record.lockedUntil) return 0;
-    return Math.ceil((record.lockedUntil - Date.now()) / 1000);
+  async getLockRemaining(ip: string): Promise<number> {
+    const record = await this.getRecord(ip);
+    if (!record || Number(record.lockedUntil) <= Date.now()) return 0;
+    return Math.ceil((Number(record.lockedUntil) - Date.now()) / 1000);
   }
 
-  /** 获取失败次数 */
-  getFailureCount(ip: string): number {
-    return _attempts.get(ip)?.count || 0;
+  async getFailureCount(ip: string): Promise<number> {
+    const record = await this.getRecord(ip);
+    return record?.count || 0;
   }
 }

@@ -46,6 +46,9 @@ def get_containers():
                 "ports": ports,
                 "image": c.image.tags[0] if c.image.tags else str(c.image.short_id),
                 "uptime": _get_uptime(c),
+                "cpu": _get_cpu(c) if status == "running" else 0,
+                "memory": _get_memory(c) if status == "running" else 0,
+                "memLimit": _get_memory_limit(c) if status == "running" else 0,
             })
         return {
             "total": len(containers),
@@ -76,3 +79,40 @@ def _get_uptime(container):
         return "unknown"
     except Exception:
         return "unknown"
+
+
+def _get_cpu(container):
+    """获取容器 CPU 使用率 (%)"""
+    try:
+        stats = container.stats(stream=False)
+        cpu_stats = stats.get("cpu_stats", {})
+        precpu_stats = stats.get("precpu_stats", {})
+        cpu_delta = cpu_stats.get("cpu_usage", {}).get("total_usage", 0) - precpu_stats.get("cpu_usage", {}).get("total_usage", 0)
+        system_delta = cpu_stats.get("system_cpu_usage", 0) - precpu_stats.get("system_cpu_usage", 0)
+        num_cpus = cpu_stats.get("online_cpus", 1)
+        if system_delta > 0 and cpu_delta > 0:
+            return round((cpu_delta / system_delta) * num_cpus * 100, 1)
+        return 0
+    except Exception:
+        return 0
+
+
+def _get_memory(container):
+    """获取容器内存使用量 (MB)"""
+    try:
+        stats = container.stats(stream=False)
+        mem = stats.get("memory_stats", {})
+        usage = mem.get("usage", 0) - mem.get("stats", {}).get("inactive_file", 0)
+        return round(usage / 1024 / 1024, 1)
+    except Exception:
+        return 0
+
+
+def _get_memory_limit(container):
+    """获取容器内存限制 (MB)"""
+    try:
+        stats = container.stats(stream=False)
+        limit = stats.get("memory_stats", {}).get("limit", 0)
+        return round(limit / 1024 / 1024, 1)
+    except Exception:
+        return 0
