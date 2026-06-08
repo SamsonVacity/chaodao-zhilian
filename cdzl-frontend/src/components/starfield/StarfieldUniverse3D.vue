@@ -10,9 +10,11 @@
 -->
 <template>
   <div ref="containerRef" class="starfield-3d">
-    <div class="center-overlay">
-      <h1>超导智联</h1>
-      <div class="sub">CHOUDAO ZHILIAN</div>
+    <div class="brand-overlay">
+      <span class="brand-char" style="animation-delay:0s">超</span>
+      <span class="brand-char" style="animation-delay:0.15s">导</span>
+      <span class="brand-char" style="animation-delay:0.3s">智</span>
+      <span class="brand-char" style="animation-delay:0.45s">联</span>
     </div>
     <div class="hint">— 拖拽旋转 · 滚轮缩放 · 点击行星 —</div>
   </div>
@@ -216,7 +218,8 @@ function createSunTexture() {
   g.addColorStop(0.35, '#ffb833'); g.addColorStop(0.55, '#ff8800')
   g.addColorStop(0.75, '#e65100'); g.addColorStop(1, '#bf360c')
   ctx.fillStyle = g; ctx.fillRect(0, 0, size, size)
-  for (let i = 0; i < 3000; i++) {
+  // Add granular surface detail
+  for (let i = 0; i < 5000; i++) {
     const x = Math.random()*size, y = Math.random()*size
     const dist = Math.sqrt((x-size/2)**2+(y-size/2)**2)/(size/2)
     if (dist > 0.95) continue
@@ -234,7 +237,7 @@ function createSunTexture() {
 }
 
 function createPlanetTexture(gen: (ctx: CanvasRenderingContext2D, size: number) => void) {
-  const size = 256; const c = document.createElement('canvas'); c.width = c.height = size
+  const size = 512; const c = document.createElement('canvas'); c.width = c.height = size
   const ctx = c.getContext('2d')!
   gen(ctx, size)
   return new CanvasTexture(c)
@@ -249,6 +252,68 @@ function createRingTexture() {
   g.addColorStop(0.4, 'rgba(180,170,140,0.6)'); g.addColorStop(0.43, 'rgba(0,0,0,0)')
   g.addColorStop(0.46, 'rgba(180,170,140,0.4)'); g.addColorStop(0.47, 'rgba(200,185,155,0.3)'); g.addColorStop(0.5, 'rgba(0,0,0,0)')
   ctx.fillStyle = g; ctx.fillRect(0, 0, size, size)
+  return new CanvasTexture(c)
+}
+
+
+function createStarfieldBackground() {
+  const size = 2048; const h = size/2; const c = document.createElement('canvas')
+  c.width = size; c.height = h
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#000008'; ctx.fillRect(0, 0, size, h)
+
+  // Milky Way band
+  const centerY = h * 0.55
+  for (let x = 0; x < size; x++) {
+    const progress = x / size
+    const bandAlpha = 0.03 + 0.05 * Math.exp(-Math.pow((progress - 0.5) * 4, 2))
+    const bandHeight = 80 + 40 * Math.sin(progress * Math.PI)
+    for (let y = Math.max(0, centerY - bandHeight); y < Math.min(h, centerY + bandHeight); y++) {
+      const distFromCenter = Math.abs(y - centerY) / bandHeight
+      const alpha = bandAlpha * Math.exp(-distFromCenter * 3) * (0.5 + 0.5 * Math.random())
+      if (Math.random() < alpha * 5) {
+        const r = 20 + Math.random() * 30
+        ctx.fillStyle = `rgba(${r},${r+5},${r+20},${alpha*2})`
+        ctx.fillRect(x, y, 1.5, 1.5)
+      }
+    }
+  }
+
+  // Nebula patches
+  for (let i = 0; i < 12; i++) {
+    const cx = Math.random() * size; const cy = Math.random() * h
+    const r = 80 + Math.random() * 180
+    const hue = [220, 280, 30, 200][Math.floor(Math.random()*4)]
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+    g.addColorStop(0, `hsla(${hue},60%,40%,0.06)`)
+    g.addColorStop(0.5, `hsla(${hue},40%,20%,0.02)`)
+    g.addColorStop(1, 'transparent')
+    ctx.fillStyle = g; ctx.fillRect(cx-r, cy-r, r*2, r*2)
+  }
+
+  // Stars — 7000 with natural color distribution
+  for (let i = 0; i < 7000; i++) {
+    const x = Math.random() * size; const y = Math.random() * h
+    const sc = Math.random()
+    let color: string; let alpha: number; let sz: number
+    if (sc < 0.08) {
+      color = `rgb(${180+Math.random()*75},${200+Math.random()*55},255)`; alpha = 0.7+Math.random()*0.3; sz = 1.5+Math.random()*3
+    } else if (sc < 0.25) {
+      color = `rgb(255,${220+Math.random()*35},${180+Math.random()*40})`; alpha = 0.6+Math.random()*0.4; sz = 1+Math.random()*2
+    } else if (sc < 0.55) {
+      color = `rgb(${200+Math.random()*55},${140+Math.random()*60},${80+Math.random()*60})`; alpha = 0.4+Math.random()*0.4; sz = 0.7+Math.random()*1.3
+    } else {
+      color = `rgb(${60+Math.random()*80},${60+Math.random()*80},${80+Math.random()*100})`; alpha = 0.15+Math.random()*0.35; sz = 0.3+Math.random()*0.6
+    }
+    ctx.fillStyle = color; ctx.globalAlpha = alpha
+    ctx.beginPath(); ctx.arc(x, y, sz * (0.4+Math.random()*0.6), 0, Math.PI*2); ctx.fill()
+    if (Math.random() > 0.95) {
+      const gr = sz*5; const gg = ctx.createRadialGradient(x, y, 0, x, y, gr)
+      gg.addColorStop(0, color); gg.addColorStop(1, 'transparent')
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, gr, 0, Math.PI*2); ctx.fill()
+    }
+  }
+  ctx.globalAlpha = 1
   return new CanvasTexture(c)
 }
 
@@ -274,34 +339,34 @@ function initScene() {
   raycaster = new Raycaster()
 
   // Ambient
-  scene.add(new AmbientLight(0x111122, 0.5))
+  scene.add(new AmbientLight(0x334466, 1.2))
 
   // Sun
   sunGroup = new Group(); scene.add(sunGroup)
-  const sunGeom = new SphereGeometry(1.5, 64, 64)
+  const sunGeom = new SphereGeometry(1.5, 48, 48)
   const sunTex = createSunTexture()
   const sunMat = new MeshBasicMaterial({ map: sunTex })
   const sunMesh = new Mesh(sunGeom, sunMat); sunGroup.add(sunMesh)
 
-  const sunLight = new PointLight(0xffeedd, 80, 100, 0.5); sunGroup.add(sunLight)
-  const sunLight2 = new PointLight(0xffcc88, 40, 60, 0.5); sunGroup.add(sunLight2)
+  const sunLight = new PointLight(0xffeedd, 120, 100, 0.5); sunGroup.add(sunLight)
+  const sunLight2 = new PointLight(0xffcc88, 60, 60, 0.5); sunGroup.add(sunLight2)
 
-  const coronaGeom = new SphereGeometry(2.0, 64, 64)
+  const coronaGeom = new SphereGeometry(2.0, 48, 48)
   const coronaMat = new MeshBasicMaterial({
-    color: 0xff8830, transparent: true, opacity: 0.15, side: BackSide,
+    color: 0xff8830, transparent: true, opacity: 0.25, side: BackSide,
     blending: AdditiveBlending, depthWrite: false
   })
   coronaGlow = new Mesh(coronaGeom, coronaMat); sunGroup.add(coronaGlow)
 
-  const coronaGeom2 = new SphereGeometry(2.6, 64, 64)
+  const coronaGeom2 = new SphereGeometry(2.6, 48, 48)
   const coronaMat2 = new MeshBasicMaterial({
-    color: 0xff5500, transparent: true, opacity: 0.06, side: BackSide,
+    color: 0xff5500, transparent: true, opacity: 0.12, side: BackSide,
     blending: AdditiveBlending, depthWrite: false
   })
   sunGroup.add(new Mesh(coronaGeom2, coronaMat2))
 
   // Sun particles (corona)
-  const sunPartCount = 500; const sunPartPos = new Float32Array(sunPartCount*3)
+  const sunPartCount = 200; const sunPartPos = new Float32Array(sunPartCount*3)
   const sunPartSizes = new Float32Array(sunPartCount)
   for (let i = 0; i < sunPartCount; i++) {
     const theta = Math.random()*Math.PI*2; const phi = Math.random()*Math.PI*2
@@ -316,7 +381,7 @@ function initScene() {
   sunPartGeom.setAttribute('size', new Float32BufferAttribute(sunPartSizes, 1))
   const sunPartMat = new PointsMaterial({
     color: 0xffaa44, size: 0.08, blending: AdditiveBlending,
-    depthWrite: false, transparent: true, opacity: 0.7
+    depthWrite: false, transparent: true, opacity: 0.9
   })
   sunParticles = new Points(sunPartGeom, sunPartMat); sunGroup.add(sunParticles)
 
@@ -325,7 +390,7 @@ function initScene() {
     const group = new Group(); scene.add(group)
     const size = def.size * 0.8
     const tex = createPlanetTexture(def.textureGen)
-    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.05 })
+    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.02 })
     const geom = new SphereGeometry(size, 48, 48)
     const mesh = new Mesh(geom, mat)
     mesh.rotation.x = def.tilt
@@ -335,7 +400,7 @@ function initScene() {
     // Atmosphere glow for Earth
     if (i === 2) {
       const atmGeom = new SphereGeometry(size*1.08, 48, 48)
-      const atmMat = new MeshBasicMaterial({ color: 0x4488ff, transparent: true, opacity: 0.15, side: BackSide, blending: AdditiveBlending, depthWrite: false })
+      const atmMat = new MeshBasicMaterial({ color: 0x4488ff, transparent: true, opacity: 0.25, side: BackSide, blending: AdditiveBlending, depthWrite: false })
       group.add(new Mesh(atmGeom, atmMat))
     }
 
@@ -352,25 +417,18 @@ function initScene() {
     return group
   })
 
-  // Background stars
-  const bgCount = 2000; const bgPos = new Float32Array(bgCount*3)
-  for (let i = 0; i < bgCount; i++) {
-    const theta = Math.random()*Math.PI*2; const phi = Math.acos(2*Math.random()-1)
-    const r = 45 + Math.random()*40
-    bgPos[i*3] = Math.cos(theta)*Math.sin(phi)*r
-    bgPos[i*3+1] = Math.cos(phi)*r
-    bgPos[i*3+2] = Math.sin(theta)*Math.sin(phi)*r
-  }
-  const bgGeom = new BufferGeometry(); bgGeom.setAttribute('position', new Float32BufferAttribute(bgPos, 3))
-  const bgMat = new PointsMaterial({ color: 0xffffff, size: 0.08, depthWrite: false, transparent: true, opacity: 0.8 })
-  scene.add(new Points(bgGeom, bgMat))
+  // Background stars — 真实宇宙星空天空球
+  const skyTex = createStarfieldBackground()
+  const skyGeom = new SphereGeometry(80, 64, 64)
+  const skyMat = new MeshBasicMaterial({ map: skyTex, side: BackSide, depthWrite: false })
+  scene.add(new Mesh(skyGeom, skyMat))
 
   // Orbit lines
   planets.forEach((def) => {
     const pts: number[] = []
     for (let a = 0; a <= Math.PI*2; a += 0.05) pts.push(Math.cos(a)*def.orbitRadius, 0, Math.sin(a)*def.orbitRadius)
     const orbitGeom = new BufferGeometry(); orbitGeom.setAttribute('position', new Float32BufferAttribute(pts, 3))
-    const orbitMat = new MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: 0.2, depthWrite: false })
+    const orbitMat = new MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: 0.35, depthWrite: false })
     scene.add(new Mesh(orbitGeom, orbitMat))
   })
 }
@@ -444,18 +502,22 @@ onUnmounted(() => {
 .starfield-3d {
   position: fixed; inset: 0; background: #000010; overflow: hidden;
 }
-.center-overlay {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  text-align: center; pointer-events: none; z-index: 10;
+.brand-overlay {
+  position: absolute; top: 20px; left: 24px; z-index: 20; pointer-events: none;
+  display: flex; gap: 4px;
 }
-.center-overlay h1 {
-  font-size: clamp(28px, 5vw, 56px); font-weight: 600;
-  letter-spacing: 0.3em; color: #fff; text-shadow: 0 0 40px rgba(255,180,50,0.5), 0 0 80px rgba(255,140,0,0.3);
-  margin: 0;
+.brand-char {
+  font-size: clamp(22px, 3.5vw, 36px); font-weight: 700;
+  color: transparent;
+  background: linear-gradient(180deg, #fff 0%, #ffcc80 40%, #ff8800 70%, #ff5500 100%);
+  -webkit-background-clip: text; background-clip: text;
+  text-shadow: 0 0 20px rgba(255,150,30,0.6), 0 2px 8px rgba(0,0,0,0.5);
+  animation: brandFloat 3s ease-in-out infinite;
+  filter: drop-shadow(0 0 12px rgba(255,140,0,0.4));
 }
-.center-overlay .sub {
-  font-size: clamp(10px, 1.5vw, 14px); letter-spacing: 0.5em;
-  color: rgba(255,255,255,0.5); margin-top: 6px;
+@keyframes brandFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
 }
 .hint {
   position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
