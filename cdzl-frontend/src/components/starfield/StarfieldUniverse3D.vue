@@ -253,6 +253,68 @@ function createRingTexture() {
   return new CanvasTexture(c)
 }
 
+
+function createStarfieldBackground() {
+  const size = 2048; const h = size/2; const c = document.createElement('canvas')
+  c.width = size; c.height = h
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#000008'; ctx.fillRect(0, 0, size, h)
+
+  // Milky Way band
+  const centerY = h * 0.55
+  for (let x = 0; x < size; x++) {
+    const progress = x / size
+    const bandAlpha = 0.03 + 0.05 * Math.exp(-Math.pow((progress - 0.5) * 4, 2))
+    const bandHeight = 80 + 40 * Math.sin(progress * Math.PI)
+    for (let y = Math.max(0, centerY - bandHeight); y < Math.min(h, centerY + bandHeight); y++) {
+      const distFromCenter = Math.abs(y - centerY) / bandHeight
+      const alpha = bandAlpha * Math.exp(-distFromCenter * 3) * (0.5 + 0.5 * Math.random())
+      if (Math.random() < alpha * 5) {
+        const r = 20 + Math.random() * 30
+        ctx.fillStyle = `rgba(${r},${r+5},${r+20},${alpha*2})`
+        ctx.fillRect(x, y, 1.5, 1.5)
+      }
+    }
+  }
+
+  // Nebula patches
+  for (let i = 0; i < 12; i++) {
+    const cx = Math.random() * size; const cy = Math.random() * h
+    const r = 80 + Math.random() * 180
+    const hue = [220, 280, 30, 200][Math.floor(Math.random()*4)]
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+    g.addColorStop(0, `hsla(${hue},60%,40%,0.06)`)
+    g.addColorStop(0.5, `hsla(${hue},40%,20%,0.02)`)
+    g.addColorStop(1, 'transparent')
+    ctx.fillStyle = g; ctx.fillRect(cx-r, cy-r, r*2, r*2)
+  }
+
+  // Stars — 7000 with natural color distribution
+  for (let i = 0; i < 7000; i++) {
+    const x = Math.random() * size; const y = Math.random() * h
+    const sc = Math.random()
+    let color: string; let alpha: number; let sz: number
+    if (sc < 0.08) {
+      color = `rgb(${180+Math.random()*75},${200+Math.random()*55},255)`; alpha = 0.7+Math.random()*0.3; sz = 1.5+Math.random()*3
+    } else if (sc < 0.25) {
+      color = `rgb(255,${220+Math.random()*35},${180+Math.random()*40})`; alpha = 0.6+Math.random()*0.4; sz = 1+Math.random()*2
+    } else if (sc < 0.55) {
+      color = `rgb(${200+Math.random()*55},${140+Math.random()*60},${80+Math.random()*60})`; alpha = 0.4+Math.random()*0.4; sz = 0.7+Math.random()*1.3
+    } else {
+      color = `rgb(${60+Math.random()*80},${60+Math.random()*80},${80+Math.random()*100})`; alpha = 0.15+Math.random()*0.35; sz = 0.3+Math.random()*0.6
+    }
+    ctx.fillStyle = color; ctx.globalAlpha = alpha
+    ctx.beginPath(); ctx.arc(x, y, sz * (0.4+Math.random()*0.6), 0, Math.PI*2); ctx.fill()
+    if (Math.random() > 0.95) {
+      const gr = sz*5; const gg = ctx.createRadialGradient(x, y, 0, x, y, gr)
+      gg.addColorStop(0, color); gg.addColorStop(1, 'transparent')
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, gr, 0, Math.PI*2); ctx.fill()
+    }
+  }
+  ctx.globalAlpha = 1
+  return new CanvasTexture(c)
+}
+
 function initScene() {
   if (!containerRef.value) return
   const el = containerRef.value
@@ -353,18 +415,11 @@ function initScene() {
     return group
   })
 
-  // Background stars
-  const bgCount = 1500; const bgPos = new Float32Array(bgCount*3)
-  for (let i = 0; i < bgCount; i++) {
-    const theta = Math.random()*Math.PI*2; const phi = Math.acos(2*Math.random()-1)
-    const r = 45 + Math.random()*40
-    bgPos[i*3] = Math.cos(theta)*Math.sin(phi)*r
-    bgPos[i*3+1] = Math.cos(phi)*r
-    bgPos[i*3+2] = Math.sin(theta)*Math.sin(phi)*r
-  }
-  const bgGeom = new BufferGeometry(); bgGeom.setAttribute('position', new Float32BufferAttribute(bgPos, 3))
-  const bgMat = new PointsMaterial({ color: 0xffffff, size: 0.08, depthWrite: false, transparent: true, opacity: 0.8 })
-  scene.add(new Points(bgGeom, bgMat))
+  // Background stars — 真实宇宙星空天空球
+  const skyTex = createStarfieldBackground()
+  const skyGeom = new SphereGeometry(80, 64, 64)
+  const skyMat = new MeshBasicMaterial({ map: skyTex, side: BackSide, depthWrite: false })
+  scene.add(new Mesh(skyGeom, skyMat))
 
   // Orbit lines
   planets.forEach((def) => {
