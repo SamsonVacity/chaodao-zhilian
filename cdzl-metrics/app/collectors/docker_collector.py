@@ -1,15 +1,18 @@
 """
 Docker 容器采集器
-修复：container.stats() 每个容器调用3次 → 改为每个容器只调用1次 + 10秒缓存
+优化：container.stats() 非常慢（每个容器~1.5s），改为后台线程定时刷新缓存
 """
 import docker
 from docker.errors import DockerException
 import time
+import threading
 
 _client = None
 # 缓存：避免每次请求都调用 container.stats()（该调用非常慢）
 _cache = {"data": None, "ts": 0}
-_CACHE_TTL = 10  # 秒
+_CACHE_TTL = 60  # 秒（延长到60s，减少阻塞频率）
+_refreshing = False  # 防止并发刷新
+
 
 
 def _get_client():
@@ -93,8 +96,29 @@ def _fetch_stats():
         return result
 
 
+def _background_refresh():
+    """后台线程刷新缓存"""
+    global _refreshing
+    if _refreshing:
+        return
+    _refreshing = True
+    try:
+        _fetch_stats()
+    finally:
+        _refreshing = False
+
+
 def get_containers():
-    """获取容器列表（公开接口，带缓存）"""
+    """获取容器列表（公开接口，带缓存 + 后台异步刷新）"""
+    now = time.time()
+    # 缓存有效，直接返回
+    if _cache["data"] is not None and (now - _cache["ts"]) < _CACHE_TTL:
+        return _cache["data"]
+    # 缓存过期：先返回旧数据（如有），后台刷新
+    if _cache["data"] is not None:
+        threading.Thread(target=_background_refresh, daemon=True).start()
+        return _cache["data"]
+    # 首次请求无缓存，必须同步等待
     return _fetch_stats()
 
 
