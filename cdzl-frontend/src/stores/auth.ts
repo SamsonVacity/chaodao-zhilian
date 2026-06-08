@@ -68,7 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const fetchProfile = async () => {
     try {
-      const res: any = await adminRequest.get('/admin/auth/profile', { silentError: true } as any)
+      const res: any = await adminRequest.get('/auth/profile', { silentError: true } as any)
       // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
       // 后端可能返回 { data: {...} } 或直接返回用户对象
       const profileData = res?.data || res
