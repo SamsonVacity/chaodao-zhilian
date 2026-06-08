@@ -209,13 +209,13 @@ onMounted(fetchLogs)
       .page-title {
         font-size: 20px;
         font-weight: 600;
-        color: var(--text-primary);
+        color: rgba(255, 255, 255, 0.85);
         margin: 0;
       }
 
       .log-count {
         font-size: 13px;
-        color: var(--text-secondary);
+        color: rgba(255, 255, 255, 0.55);
       }
     }
   }
@@ -230,7 +230,7 @@ onMounted(fetchLogs)
   }
 
   .audit-table {
-    background: var(--content-bg);
+    background: rgba(255, 255, 255, 0.05);
     border-radius: 8px;
     overflow: hidden;
 
@@ -243,12 +243,12 @@ onMounted(fetchLogs)
       font-size: 13px;
     }
 
-    .system-text { font-size: 13px; color: var(--text-secondary); font-style: italic; }
+    .system-text { font-size: 13px; color: rgba(255, 255, 255, 0.55); font-style: italic; }
     .resource-text { font-size: 13px; color: var(--text-regular); }
 
     .resource-id {
       font-size: 11px;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
       font-family: monospace;
       word-break: break-all;
     }
@@ -256,10 +256,10 @@ onMounted(fetchLogs)
     .ip-text {
       font-size: 12px;
       font-family: monospace;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
     }
 
-    .no-data { color: var(--text-secondary); }
+    .no-data { color: rgba(255, 255, 255, 0.55); }
   }
 
   .pagination-bar {
@@ -273,7 +273,7 @@ onMounted(fetchLogs)
   font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text-primary);
+  color: rgba(255, 255, 255, 0.85);
   background: var(--bg-color);
   padding: 16px;
   border-radius: 8px;

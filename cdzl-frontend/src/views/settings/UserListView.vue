@@ -363,7 +363,7 @@ onMounted(fetchUsers)
     .page-title {
       font-size: 22px;
       font-weight: 600;
-      color: var(--text-primary);
+      color: rgba(255, 255, 255, 0.85);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -372,7 +372,7 @@ onMounted(fetchUsers)
 
     .user-count {
       font-size: 13px;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
     }
   }
 }
@@ -393,7 +393,7 @@ onMounted(fetchUsers)
 }
 
 .user-table {
-  background: var(--content-bg);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 8px;
   overflow: hidden;
 
@@ -409,7 +409,7 @@ onMounted(fetchUsers)
       .user-name {
         font-weight: 500;
         font-size: 14px;
-        color: var(--text-primary);
+        color: rgba(255, 255, 255, 0.85);
         display: flex;
         align-items: center;
         gap: 6px;
@@ -421,7 +421,7 @@ onMounted(fetchUsers)
 
       .user-email {
         font-size: 12px;
-        color: var(--text-secondary);
+        color: rgba(255, 255, 255, 0.55);
       }
     }
   }

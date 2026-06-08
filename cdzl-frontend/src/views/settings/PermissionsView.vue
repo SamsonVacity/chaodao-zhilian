@@ -346,7 +346,7 @@ onMounted(() => {
     .page-title {
       font-size: 22px;
       font-weight: 600;
-      color: var(--text-primary);
+      color: rgba(255, 255, 255, 0.85);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -356,7 +356,7 @@ onMounted(() => {
 }
 
 .section {
-  background: var(--content-bg);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 10px;
   padding: 20px;
   margin-bottom: 20px;
@@ -364,7 +364,7 @@ onMounted(() => {
   .section-title {
     font-size: 16px;
     font-weight: 600;
-    color: var(--text-primary);
+    color: rgba(255, 255, 255, 0.85);
     margin-bottom: 16px;
     display: flex;
     align-items: center;
@@ -373,7 +373,7 @@ onMounted(() => {
     .section-hint {
       font-size: 13px;
       font-weight: 400;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
     }
   }
 }
@@ -394,7 +394,7 @@ onMounted(() => {
 
   .option-email {
     font-size: 12px;
-    color: var(--text-secondary);
+    color: rgba(255, 255, 255, 0.55);
     margin-left: auto;
   }
 }
@@ -416,12 +416,12 @@ onMounted(() => {
     .selected-name {
       font-weight: 600;
       font-size: 15px;
-      color: var(--text-primary);
+      color: rgba(255, 255, 255, 0.85);
     }
 
     .selected-email {
       font-size: 13px;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
     }
   }
 }
@@ -434,19 +434,19 @@ onMounted(() => {
     .service-name {
       font-weight: 500;
       font-size: 14px;
-      color: var(--text-primary);
+      color: rgba(255, 255, 255, 0.85);
     }
 
     .service-key {
       font-size: 12px;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
       font-family: monospace;
     }
   }
 
   .no-perm {
     font-size: 12px;
-    color: var(--text-secondary);
+    color: rgba(255, 255, 255, 0.55);
     font-style: italic;
   }
 }
@@ -462,7 +462,7 @@ onMounted(() => {
 .empty-state {
   text-align: center;
   padding: 80px 20px;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, 0.55);
 
   .empty-icon {
     font-size: 64px;
@@ -477,7 +477,7 @@ onMounted(() => {
 
   .hint-text {
     font-size: 13px;
-    color: var(--text-secondary);
+    color: rgba(255, 255, 255, 0.55);
     opacity: 0.7;
   }
 }
