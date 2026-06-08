@@ -3,6 +3,8 @@
   左侧 25% 可折叠面板，深空毛玻璃风格
 -->
 <template>
+  <!-- 管理员才显示 -->
+  <template v-if="isAdmin">
   <!-- 折叠态：边缘指示条 -->
   <div v-if="collapsed" class="dashboard-collapsed" @click="collapsed = false">
     <div class="collapsed-indicator">
@@ -128,17 +130,31 @@
       </div>
     </div>
   </Transition>
+  </template>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useMetrics } from '@/composables/useMetrics'
+import { useAuthStore } from '@/stores/auth'
 import MetricBar from './MetricBar.vue'
 import ServiceList from './ServiceList.vue'
 
-const collapsed = ref(false)
+const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.user?.role === 'admin')
 
-const { data, isOnline, loading, lastUpdate, retry } = useMetrics(5000)
+const collapsed = ref(true) // 默认折叠
+
+const { data, isOnline, loading, lastUpdate, retry, start, stop } = useMetrics(5000)
+
+// 展开时开始轮询，折叠时停止
+watch(collapsed, (val) => {
+  if (!val) {
+    start()
+  } else {
+    stop()
+  }
+})
 
 const overallStatus = computed(() => {
   if (!isOnline.value) return 'status-offline'
