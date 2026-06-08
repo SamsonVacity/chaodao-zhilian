@@ -305,7 +305,23 @@ body {
   background-color: rgba(255, 255, 255, 0.06) !important;
 }
 
-// el-pagination 暗色
+// el-descriptions 暗色
+.el-descriptions {
+  --el-descriptions-item-bordered-label-background: rgba(255, 255, 255, 0.03);
+  --el-descriptions-item-bordered-content-background: transparent;
+}
+.el-descriptions__body {
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.75);
+  .el-descriptions__table {
+    border-color: rgba(255, 255, 255, 0.06) !important;
+    td, th {
+      border-color: rgba(255, 255, 255, 0.06) !important;
+    }
+  }
+}
+
+// el-pagination 暢色
 .el-pagination {
   --el-pagination-bg-color: transparent;
   --el-pagination-button-bg-color: rgba(255, 255, 255, 0.05);
