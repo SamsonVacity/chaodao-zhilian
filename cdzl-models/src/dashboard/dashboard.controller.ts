@@ -13,6 +13,13 @@ export class DashboardController {
     return this.dashboardService.getStats();
   }
 
+  @Get('ranking')
+  @ApiOperation({ summary: '模型调用排行' })
+  @ApiQuery({ name: 'limit', required: false, description: '返回数量 (默认 10)' })
+  getModelRanking(@Query('limit') limit?: number) {
+    return this.dashboardService.getModelRanking(limit || 10);
+  }
+
   @Get('trend')
   @ApiOperation({ summary: '趋势数据' })
   @ApiQuery({ name: 'days', required: false, description: '天数 (默认 7)' })
