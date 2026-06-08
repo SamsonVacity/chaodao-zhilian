@@ -216,7 +216,8 @@ function createSunTexture() {
   g.addColorStop(0.35, '#ffb833'); g.addColorStop(0.55, '#ff8800')
   g.addColorStop(0.75, '#e65100'); g.addColorStop(1, '#bf360c')
   ctx.fillStyle = g; ctx.fillRect(0, 0, size, size)
-  for (let i = 0; i < 3000; i++) {
+  // Add granular surface detail
+  for (let i = 0; i < 5000; i++) {
     const x = Math.random()*size, y = Math.random()*size
     const dist = Math.sqrt((x-size/2)**2+(y-size/2)**2)/(size/2)
     if (dist > 0.95) continue
@@ -234,7 +235,7 @@ function createSunTexture() {
 }
 
 function createPlanetTexture(gen: (ctx: CanvasRenderingContext2D, size: number) => void) {
-  const size = 256; const c = document.createElement('canvas'); c.width = c.height = size
+  const size = 512; const c = document.createElement('canvas'); c.width = c.height = size
   const ctx = c.getContext('2d')!
   gen(ctx, size)
   return new CanvasTexture(c)
@@ -274,34 +275,34 @@ function initScene() {
   raycaster = new Raycaster()
 
   // Ambient
-  scene.add(new AmbientLight(0x111122, 0.5))
+  scene.add(new AmbientLight(0x334466, 1.2))
 
   // Sun
   sunGroup = new Group(); scene.add(sunGroup)
-  const sunGeom = new SphereGeometry(1.5, 64, 64)
+  const sunGeom = new SphereGeometry(1.5, 48, 48)
   const sunTex = createSunTexture()
   const sunMat = new MeshBasicMaterial({ map: sunTex })
   const sunMesh = new Mesh(sunGeom, sunMat); sunGroup.add(sunMesh)
 
-  const sunLight = new PointLight(0xffeedd, 80, 100, 0.5); sunGroup.add(sunLight)
-  const sunLight2 = new PointLight(0xffcc88, 40, 60, 0.5); sunGroup.add(sunLight2)
+  const sunLight = new PointLight(0xffeedd, 120, 100, 0.5); sunGroup.add(sunLight)
+  const sunLight2 = new PointLight(0xffcc88, 60, 60, 0.5); sunGroup.add(sunLight2)
 
-  const coronaGeom = new SphereGeometry(2.0, 64, 64)
+  const coronaGeom = new SphereGeometry(2.0, 48, 48)
   const coronaMat = new MeshBasicMaterial({
-    color: 0xff8830, transparent: true, opacity: 0.15, side: BackSide,
+    color: 0xff8830, transparent: true, opacity: 0.25, side: BackSide,
     blending: AdditiveBlending, depthWrite: false
   })
   coronaGlow = new Mesh(coronaGeom, coronaMat); sunGroup.add(coronaGlow)
 
-  const coronaGeom2 = new SphereGeometry(2.6, 64, 64)
+  const coronaGeom2 = new SphereGeometry(2.6, 48, 48)
   const coronaMat2 = new MeshBasicMaterial({
-    color: 0xff5500, transparent: true, opacity: 0.06, side: BackSide,
+    color: 0xff5500, transparent: true, opacity: 0.12, side: BackSide,
     blending: AdditiveBlending, depthWrite: false
   })
   sunGroup.add(new Mesh(coronaGeom2, coronaMat2))
 
   // Sun particles (corona)
-  const sunPartCount = 500; const sunPartPos = new Float32Array(sunPartCount*3)
+  const sunPartCount = 200; const sunPartPos = new Float32Array(sunPartCount*3)
   const sunPartSizes = new Float32Array(sunPartCount)
   for (let i = 0; i < sunPartCount; i++) {
     const theta = Math.random()*Math.PI*2; const phi = Math.random()*Math.PI*2
@@ -316,7 +317,7 @@ function initScene() {
   sunPartGeom.setAttribute('size', new Float32BufferAttribute(sunPartSizes, 1))
   const sunPartMat = new PointsMaterial({
     color: 0xffaa44, size: 0.08, blending: AdditiveBlending,
-    depthWrite: false, transparent: true, opacity: 0.7
+    depthWrite: false, transparent: true, opacity: 0.9
   })
   sunParticles = new Points(sunPartGeom, sunPartMat); sunGroup.add(sunParticles)
 
@@ -325,7 +326,7 @@ function initScene() {
     const group = new Group(); scene.add(group)
     const size = def.size * 0.8
     const tex = createPlanetTexture(def.textureGen)
-    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.05 })
+    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.02 })
     const geom = new SphereGeometry(size, 48, 48)
     const mesh = new Mesh(geom, mat)
     mesh.rotation.x = def.tilt
@@ -335,7 +336,7 @@ function initScene() {
     // Atmosphere glow for Earth
     if (i === 2) {
       const atmGeom = new SphereGeometry(size*1.08, 48, 48)
-      const atmMat = new MeshBasicMaterial({ color: 0x4488ff, transparent: true, opacity: 0.15, side: BackSide, blending: AdditiveBlending, depthWrite: false })
+      const atmMat = new MeshBasicMaterial({ color: 0x4488ff, transparent: true, opacity: 0.25, side: BackSide, blending: AdditiveBlending, depthWrite: false })
       group.add(new Mesh(atmGeom, atmMat))
     }
 
@@ -353,7 +354,7 @@ function initScene() {
   })
 
   // Background stars
-  const bgCount = 2000; const bgPos = new Float32Array(bgCount*3)
+  const bgCount = 1500; const bgPos = new Float32Array(bgCount*3)
   for (let i = 0; i < bgCount; i++) {
     const theta = Math.random()*Math.PI*2; const phi = Math.acos(2*Math.random()-1)
     const r = 45 + Math.random()*40
@@ -370,7 +371,7 @@ function initScene() {
     const pts: number[] = []
     for (let a = 0; a <= Math.PI*2; a += 0.05) pts.push(Math.cos(a)*def.orbitRadius, 0, Math.sin(a)*def.orbitRadius)
     const orbitGeom = new BufferGeometry(); orbitGeom.setAttribute('position', new Float32BufferAttribute(pts, 3))
-    const orbitMat = new MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: 0.2, depthWrite: false })
+    const orbitMat = new MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: 0.35, depthWrite: false })
     scene.add(new Mesh(orbitGeom, orbitMat))
   })
 }
