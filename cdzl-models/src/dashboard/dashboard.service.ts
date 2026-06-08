@@ -68,6 +68,37 @@ export class DashboardService {
     };
   }
 
+  /** 模型调用排行（按调用次数降序） */
+  async getModelRanking(limit: number = 10) {
+    const totalResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(1)', 'count')
+      .getRawOne();
+    const totalCalls = parseInt(totalResult?.count) || 1; // 避免除零
+
+    const rows = await this.logRepo
+      .createQueryBuilder('log')
+      .select('log.model', 'model')
+      .addSelect('COUNT(1)', 'calls')
+      .addSelect('SUM(log.cost)', 'cost')
+      .where('log.model IS NOT NULL')
+      .groupBy('log.model')
+      .orderBy('COUNT(1)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    return rows.map((r: any, idx: number) => {
+      const calls = parseInt(r.calls) || 0;
+      return {
+        rank: idx + 1,
+        model: r.model,
+        calls,
+        cost: Math.round((parseFloat(r.cost) || 0) * 100) / 100,
+        percentage: Math.round((calls / totalCalls) * 1000) / 10, // 保留一位小数
+      };
+    });
+  }
+
   async getTrend(days: number = 7) {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
