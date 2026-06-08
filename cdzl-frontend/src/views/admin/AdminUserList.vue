@@ -249,20 +249,15 @@ const fetchUsers = async () => {
       page: filters.page,
       limit: filters.limit,
     })
-    // adminRequest 响应拦截器已解包 response.data，res 就是后端返回的数据体
-    // 后端可能返回格式：
-    //   { data: [...], total, page, limit }  — 标准分页
-    //   { items: [...], total }               — 备选格式
-    //   [...]                                  — 直接数组
+    // adminRequest 响应拦截器已解包 TransformInterceptor，res 就是实际数据体
+    // 后端返回格式：{ data: [...users], total, page, limit }
     let users: AdminUser[] = []
     let count = 0
 
     if (Array.isArray(res)) {
-      // 后端直接返回数组
       users = res
       count = res.length
     } else if (res && typeof res === 'object') {
-      // 标准分页格式 { data, total }
       const rawData = res.data ?? res.items ?? res.users ?? []
       users = Array.isArray(rawData) ? rawData : []
       count = res.total ?? res.count ?? users.length
