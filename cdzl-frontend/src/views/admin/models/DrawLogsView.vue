@@ -232,8 +232,10 @@ const fetchLogs = async () => {
         model: filterModel.value
       }
     })
-    logs.value = res.data.list
-    total.value = res.data.total
+    // cdzl-models 返回 { data: Log[], total, page, pageSize }
+    const data = res?.data ?? res
+    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    total.value = data?.total ?? logs.value.length
   } catch (error) {
     console.error('获取日志失败:', error)
   } finally {
@@ -250,7 +252,8 @@ const fetchStats = async () => {
         endDate: dateRange.value?.[1]
       }
     })
-    Object.assign(stats, res.data)
+    const data = res?.data ?? res
+    Object.assign(stats, data)
   } catch (error) {
     console.error('获取统计失败:', error)
   }

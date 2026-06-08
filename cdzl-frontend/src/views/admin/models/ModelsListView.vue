@@ -224,8 +224,10 @@ const fetchModels = async () => {
         type: filterType.value
       }
     })
-    models.value = res.data.list
-    total.value = res.data.total
+    // cdzl-models 返回数组直接（无 wrapper）
+    const data = res?.data ?? res
+    models.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    total.value = data?.total ?? models.value.length
   } catch (error) {
     console.error('获取模型列表失败:', error)
   } finally {
