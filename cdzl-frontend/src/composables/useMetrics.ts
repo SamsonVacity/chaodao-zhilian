@@ -40,15 +40,32 @@ export interface MetricsData {
   local: ServerInfo; cloud: CloudInfo; nas: NasInfo
 }
 
+const MAX_HISTORY = 30
+
 export function useMetrics(intervalMs = 5000) {
   const data = ref<MetricsData | null>(null)
   const isOnline = ref(true)
   const loading = ref(true)
   const lastUpdate = ref<Date | null>(null)
 
+  // sparkline 历史数据
+  const history = ref({
+    local: { cpu: [] as number[], memory: [] as number[], disk: [] as number[] },
+    cloud: { cpu: [] as number[], memory: [] as number[], disk: [] as number[] },
+    nas:   { cpu: [] as number[], memory: [] as number[], disk: [] as number[] },
+  })
+
   let timer: ReturnType<typeof setInterval> | null = null
   let retryCount = 0
   const MAX_RETRY = 6
+
+  function pushHistory(server: 'local' | 'cloud' | 'nas', info: { cpu?: { usage: number }; memory?: { percent: number }; disk?: { percent: number } }) {
+    if (!info) return
+    const h = history.value[server]
+    if (info.cpu)   { h.cpu.push(info.cpu.usage);    if (h.cpu.length    > MAX_HISTORY) h.cpu.shift() }
+    if (info.memory){ h.memory.push(info.memory.percent); if (h.memory.length > MAX_HISTORY) h.memory.shift() }
+    if (info.disk)  { h.disk.push(info.disk.percent);  if (h.disk.length   > MAX_HISTORY) h.disk.shift() }
+  }
 
   async function fetchData() {
     try {
@@ -58,6 +75,10 @@ export function useMetrics(intervalMs = 5000) {
       loading.value = false
       lastUpdate.value = new Date()
       retryCount = 0
+      // 记录 sparkline 历史
+      pushHistory('local', resp.data.local)
+      pushHistory('cloud', resp.data.cloud)
+      pushHistory('nas', resp.data.nas)
     } catch {
       retryCount++
       if (retryCount >= MAX_RETRY) {
@@ -87,5 +108,5 @@ export function useMetrics(intervalMs = 5000) {
 
   onUnmounted(stop)
 
-  return { data, isOnline, loading, lastUpdate, retry, start, stop }
+  return { data, isOnline, loading, lastUpdate, history, retry, start, stop }
 }
