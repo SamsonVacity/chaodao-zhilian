@@ -200,6 +200,7 @@ const planets: PlanetDef[] = [
   }
 ]
 
+const chars = '超导智联'.split('')
 const containerRef = ref<HTMLDivElement>()
 let renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, controls: OrbitControls
 let raycaster: Raycaster, mouse = new Vector2()
