@@ -43,9 +43,17 @@ adminRequest.interceptors.request.use((config) => {
   return config
 })
 
-// 响应拦截器 - 401 自动 refreshToken 刷新
+// 响应拦截器 - 401 自动 refreshToken 刷新 + 解包 TransformInterceptor
 adminRequest.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    const body = response.data
+    // 后端 TransformInterceptor 包装：{ code, message, data, timestamp }
+    // 解包出实际数据
+    if (body && typeof body === 'object' && 'code' in body && 'data' in body && 'timestamp' in body) {
+      return body.data
+    }
+    return body
+  },
   async (error) => {
     const originalRequest = error.config
     const isLoginRequest = originalRequest?.url?.includes('/admin/auth/login')
