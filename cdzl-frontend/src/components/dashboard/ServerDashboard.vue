@@ -151,7 +151,7 @@ const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const collapsed = ref(true) // 默认折叠
 
-const { data, isOnline, loading, lastUpdate, retry, start, stop } = useMetrics(5000)
+const { data, isOnline, loading, lastUpdate, history, retry, start, stop } = useMetrics(5000)
 
 // 展开时开始轮询，折叠时停止
 watch(collapsed, (val) => {
