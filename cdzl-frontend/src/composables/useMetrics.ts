@@ -85,8 +85,7 @@ export function useMetrics(intervalMs = 5000) {
     start()
   }
 
-  onMounted(start)
   onUnmounted(stop)
 
-  return { data, isOnline, loading, lastUpdate, retry }
+  return { data, isOnline, loading, lastUpdate, retry, start, stop }
 }
