@@ -170,7 +170,7 @@ function formatTime(date: Date): string {
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 999;
+  z-index: 1002;
   cursor: pointer;
 }
 .collapsed-indicator {
@@ -209,7 +209,7 @@ function formatTime(date: Date): string {
   width: 25%;
   min-width: 280px;
   max-width: 400px;
-  z-index: 998;
+  z-index: 1002;
   background: rgba(20, 20, 40, 0.6);
   backdrop-filter: blur(20px);
   border-right: 1px solid rgba(255,255,255,0.06);
