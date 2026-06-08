@@ -274,8 +274,10 @@ const fetchTokens = async () => {
         query: searchQuery.value
       }
     })
-    tokens.value = res.data.list
-    total.value = res.data.total
+    // cdzl-models 返回数组直接（无 wrapper）
+    const data = res?.data ?? res
+    tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    total.value = data?.total ?? tokens.value.length
   } catch (error) {
     console.error('获取令牌列表失败:', error)
   } finally {

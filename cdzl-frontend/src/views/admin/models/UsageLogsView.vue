@@ -236,8 +236,10 @@ const fetchLogs = async () => {
         status: filterStatus.value
       }
     })
-    logs.value = res.data.list
-    total.value = res.data.total
+    // cdzl-models 返回 { data: Log[], total, page, pageSize }
+    const data = res?.data ?? res
+    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    total.value = data?.total ?? logs.value.length
   } catch (error) {
     console.error('获取日志失败:', error)
   } finally {
@@ -254,7 +256,14 @@ const fetchStats = async () => {
         endDate: dateRange.value?.[1]
       }
     })
-    Object.assign(stats, res.data)
+    const data = res?.data ?? res
+    // 后端返回 { totalRequests, totalTokens, totalCost, ... }，前端期望 { totalCalls, totalTokens, totalCost, avgLatency }
+    Object.assign(stats, {
+      totalCalls: data.totalRequests ?? 0,
+      totalTokens: data.totalTokens ?? 0,
+      totalCost: data.totalCost ?? 0,
+      avgLatency: 0,
+    })
   } catch (error) {
     console.error('获取统计失败:', error)
   }

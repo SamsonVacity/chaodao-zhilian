@@ -266,8 +266,10 @@ const fetchChannels = async () => {
         query: searchQuery.value
       }
     })
-    channels.value = res.data.list
-    total.value = res.data.total
+    // cdzl-models 返回数组直接（无 wrapper），也可能被包在 { data: [...] } 里
+    const data = res?.data ?? res
+    channels.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    total.value = data?.total ?? channels.value.length
   } catch (error) {
     console.error('获取渠道列表失败:', error)
   } finally {

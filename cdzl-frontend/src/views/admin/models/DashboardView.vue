@@ -137,7 +137,13 @@ const formatNumber = (num: number, decimals = 0) => {
 const fetchStats = async () => {
   try {
     const res = await request.get('/models/dashboard/stats')
-    stats.value = res.data
+    const data = res?.data ?? res  // cdzl-models 无 wrapper，直接返回原始数据
+    stats.value = {
+      totalCalls: data.totalRequests ?? 0,
+      totalCost: data.totalCost ?? 0,
+      activeUsers: data.activeTokens ?? 0,
+      activeChannels: data.activeChannels ?? 0,
+    }
   } catch (error) {
     console.error('获取统计数据失败:', error)
   }
@@ -149,7 +155,17 @@ const fetchTrend = async () => {
     const res = await request.get('/models/dashboard/trend', {
       params: { period: trendPeriod.value }
     })
-    updateTrendChart(res.data)
+    const data = res?.data ?? res  // cdzl-models 无 wrapper
+    // 后端返回 [{ date, requests, tokens, cost }]，前端期望 { dates, calls, costs }
+    if (Array.isArray(data)) {
+      updateTrendChart({
+        dates: data.map((r: any) => r.date),
+        calls: data.map((r: any) => r.requests),
+        costs: data.map((r: any) => r.cost),
+      })
+    } else {
+      updateTrendChart(data)
+    }
   } catch (error) {
     console.error('获取趋势数据失败:', error)
   }

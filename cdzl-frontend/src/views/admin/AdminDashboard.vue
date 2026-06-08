@@ -97,29 +97,32 @@ const fetchData = async () => {
     getAuditLogs({ page: 1, limit: 20 }),
   ])
 
-  // 用户统计
+  // 用户统计 — 后端返回 { code, message, data: { total, active, byRole }, timestamp }
   if (usersRes.status === 'fulfilled') {
-    const stats = usersRes.value as any
+    const raw = usersRes.value as any
+    const stats = raw?.data ?? raw  // unwrap TransformInterceptor 包装
     kpiCards.value[0].value = String(stats.total ?? '-')
     kpiCards.value[1].value = String(stats.active ?? '-')
-    roleData.value = (stats.byRole || []).map((r: any) => ({
+    roleData.value = (Array.isArray(stats.byRole) ? stats.byRole : []).map((r: any) => ({
       name: roleLabels[r.role] || r.role,
       value: Number(r.count),
     }))
   }
 
-  // 服务
+  // 服务 — 后端返回 { code, message, data: Service[], timestamp }
   if (servicesRes.status === 'fulfilled') {
-    const data = servicesRes.value as any
-    services.value = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const raw = servicesRes.value as any
+    const svcData = raw?.data ?? raw  // unwrap
+    services.value = Array.isArray(svcData) ? svcData : (svcData?.data || svcData?.items || [])
     kpiCards.value[2].value = String(services.value.length)
     kpiCards.value[3].value = String(services.value.filter(s => s.status === 'healthy').length)
   }
 
-  // 审计日志
+  // 审计日志 — 后端返回 { code, message, data: { data: AuditLog[], total, page, limit }, timestamp }
   if (auditRes.status === 'fulfilled') {
-    const data = auditRes.value as any
-    auditLogs.value = data?.data || data?.items || []
+    const raw = auditRes.value as any
+    const paginated = raw?.data ?? raw  // unwrap 外层
+    auditLogs.value = Array.isArray(paginated) ? paginated : (paginated?.data || paginated?.items || [])
   }
 
   // 渲染饼图
