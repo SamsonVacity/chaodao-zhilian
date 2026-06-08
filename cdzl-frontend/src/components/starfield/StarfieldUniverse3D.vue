@@ -10,9 +10,11 @@
 -->
 <template>
   <div ref="containerRef" class="starfield-3d">
-    <div class="center-overlay">
-      <h1>超导智联</h1>
-      <div class="sub">CHOUDAO ZHILIAN</div>
+    <div class="brand-overlay">
+      <span class="brand-char" style="animation-delay:0s">超</span>
+      <span class="brand-char" style="animation-delay:0.15s">导</span>
+      <span class="brand-char" style="animation-delay:0.3s">智</span>
+      <span class="brand-char" style="animation-delay:0.45s">联</span>
     </div>
     <div class="hint">— 拖拽旋转 · 滚轮缩放 · 点击行星 —</div>
   </div>
@@ -200,7 +202,6 @@ const planets: PlanetDef[] = [
   }
 ]
 
-const chars = '超导智联'.split('')
 const containerRef = ref<HTMLDivElement>()
 let renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, controls: OrbitControls
 let raycaster: Raycaster, mouse = new Vector2()
@@ -501,18 +502,22 @@ onUnmounted(() => {
 .starfield-3d {
   position: fixed; inset: 0; background: #000010; overflow: hidden;
 }
-.center-overlay {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  text-align: center; pointer-events: none; z-index: 10;
+.brand-overlay {
+  position: absolute; top: 20px; left: 24px; z-index: 20; pointer-events: none;
+  display: flex; gap: 4px;
 }
-.center-overlay h1 {
-  font-size: clamp(28px, 5vw, 56px); font-weight: 600;
-  letter-spacing: 0.3em; color: #fff; text-shadow: 0 0 40px rgba(255,180,50,0.5), 0 0 80px rgba(255,140,0,0.3);
-  margin: 0;
+.brand-char {
+  font-size: clamp(22px, 3.5vw, 36px); font-weight: 700;
+  color: transparent;
+  background: linear-gradient(180deg, #fff 0%, #ffcc80 40%, #ff8800 70%, #ff5500 100%);
+  -webkit-background-clip: text; background-clip: text;
+  text-shadow: 0 0 20px rgba(255,150,30,0.6), 0 2px 8px rgba(0,0,0,0.5);
+  animation: brandFloat 3s ease-in-out infinite;
+  filter: drop-shadow(0 0 12px rgba(255,140,0,0.4));
 }
-.center-overlay .sub {
-  font-size: clamp(10px, 1.5vw, 14px); letter-spacing: 0.5em;
-  color: rgba(255,255,255,0.5); margin-top: 6px;
+@keyframes brandFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
 }
 .hint {
   position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
