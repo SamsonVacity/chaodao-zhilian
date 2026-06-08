@@ -110,14 +110,19 @@ const stats = ref({
 // 趋势周期
 const trendPeriod = ref('7d')
 
-// 模型排行
-const modelRanking = ref([
-  { model: 'GPT-4o', calls: 12500, cost: 1250.50, percentage: 35 },
-  { model: 'Claude 3.5 Sonnet', calls: 8900, cost: 890.20, percentage: 25 },
-  { model: 'GPT-4o-mini', calls: 6200, cost: 310.10, percentage: 17 },
-  { model: 'DeepSeek-V3', calls: 4500, cost: 225.00, percentage: 12 },
-  { model: 'Qwen-Max', calls: 3800, cost: 190.00, percentage: 11 }
-])
+// 模型排行（从后端获取）
+const modelRanking = ref<any[]>([])
+
+// 获取模型排行
+const fetchRanking = async () => {
+  try {
+    const res = await request.get('/models/dashboard/ranking', { params: { limit: 10 } })
+    const data = res?.data ?? res
+    modelRanking.value = Array.isArray(data) ? data : []
+  } catch (error) {
+    console.error('获取模型排行失败:', error)
+  }
+}
 
 // 图表引用
 const trendChartRef = ref<HTMLElement>()
@@ -257,6 +262,7 @@ watch(trendPeriod, () => {
 // 初始化
 onMounted(() => {
   fetchStats()
+  fetchRanking()
 
   // 初始化图表
   if (trendChartRef.value) {
