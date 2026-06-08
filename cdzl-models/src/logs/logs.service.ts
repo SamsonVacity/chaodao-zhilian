@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
 import { Log } from './log.entity';
 
 export interface CreateLogDto {
@@ -76,7 +76,52 @@ export class LogsService {
     return this.findAll({ ...query, type: 'image' });
   }
 
+  async getDrawStats() {
+    const totalImages = await this.logRepo.count({ where: { type: 'image' } });
+    const costResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.cost)', 'total')
+      .where('log.type = :type', { type: 'image' })
+      .getRawOne();
+    const latencyResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('AVG(log.latencyMs)', 'avg')
+      .where('log.type = :type', { type: 'image' })
+      .andWhere('log.success = :success', { success: true })
+      .getRawOne();
+    const successResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(CASE WHEN log.success = true THEN 1 END)', 'success')
+      .addSelect('COUNT(1)', 'total')
+      .where('log.type = :type', { type: 'image' })
+      .getRawOne();
+    return {
+      totalImages,
+      totalCost: parseFloat(costResult?.total) || 0,
+      avgTime: latencyResult?.avg ? (parseFloat(latencyResult.avg) / 1000).toFixed(1) : '0',
+      successRate: successResult?.total > 0 ? Math.round((parseInt(successResult.success) / parseInt(successResult.total)) * 100) : 0,
+    };
+  }
+
   async getTaskLogs(query: LogQuery) {
     return this.findAll({ ...query, type: 'task' });
+  }
+
+  async getTaskStats() {
+    const totalTasks = await this.logRepo.count({ where: { type: 'task' } });
+    const pendingTasks = await this.logRepo.count({ where: { type: 'task', success: IsNull() } });
+    const processingTasks = 0;
+    const successResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('COUNT(CASE WHEN log.success = true THEN 1 END)', 'success')
+      .addSelect('COUNT(1)', 'total')
+      .where('log.type = :type', { type: 'task' })
+      .getRawOne();
+    return {
+      totalTasks,
+      pendingTasks,
+      processingTasks,
+      successRate: successResult?.total > 0 ? Math.round((parseInt(successResult.success) / parseInt(successResult.total)) * 100) : 0,
+    };
   }
 }

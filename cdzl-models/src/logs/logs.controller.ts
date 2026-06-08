@@ -28,11 +28,23 @@ export class LogsController {
     return this.logsService.getDrawLogs(query);
   }
 
+  @Get('draw/stats')
+  @ApiOperation({ summary: '绘图日志统计' })
+  getDrawStats() {
+    return this.logsService.getDrawStats();
+  }
+
   @Get('task')
   @ApiOperation({ summary: '任务日志' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'pageSize', required: false })
   getTaskLogs(@Query() query: LogQuery) {
     return this.logsService.getTaskLogs(query);
+  }
+
+  @Get('task/stats')
+  @ApiOperation({ summary: '任务日志统计' })
+  getTaskStats() {
+    return this.logsService.getTaskStats();
   }
 }
