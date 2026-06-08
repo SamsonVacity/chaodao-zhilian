@@ -53,9 +53,9 @@
         <div class="card-header">
           <span>调用趋势</span>
           <el-radio-group v-model="trendPeriod" size="small">
-            <el-radio-button label="7d">近7天</el-radio-button>
-            <el-radio-button label="30d">近30天</el-radio-button>
-            <el-radio-button label="90d">近90天</el-radio-button>
+            <el-radio-button value="7d">近7天</el-radio-button>
+            <el-radio-button value="30d">近30天</el-radio-button>
+            <el-radio-button value="90d">近90天</el-radio-button>
           </el-radio-group>
         </div>
       </template>
