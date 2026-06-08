@@ -5,11 +5,17 @@
 <template>
   <!-- 管理员才显示 -->
   <template v-if="isAdmin">
-  <!-- 折叠态：边缘指示条 -->
+  <!-- 折叠态：迷你状态栏 -->
   <div v-if="collapsed" class="dashboard-collapsed" @click="collapsed = false">
     <div class="collapsed-indicator">
       <div class="indicator-dot" :class="overallStatus"></div>
-      <span class="indicator-label">S</span>
+      <template v-if="data">
+        <span class="mini-val" :class="getThresholdClass(data.local?.cpu?.usage)">{{ data.local?.cpu?.usage ?? '-' }}%</span>
+        <span class="mini-label">CPU</span>
+        <span class="mini-val" :class="getThresholdClass(data.local?.memory?.percent)">{{ data.local?.memory?.percent ?? '-' }}%</span>
+        <span class="mini-label">MEM</span>
+      </template>
+      <span v-else class="indicator-label">S</span>
     </div>
   </div>
 
@@ -156,6 +162,14 @@ watch(collapsed, (val) => {
   }
 })
 
+// 阈值判断
+function getThresholdClass(val?: number) {
+  if (!val) return ''
+  if (val >= 80) return 'val-critical'
+  if (val >= 60) return 'val-warning'
+  return 'val-ok'
+}
+
 const overallStatus = computed(() => {
   if (!isOnline.value) return 'status-offline'
   if (!data.value) return 'status-unknown'
@@ -216,6 +230,21 @@ function formatTime(date: Date): string {
   writing-mode: vertical-rl;
   letter-spacing: 2px;
 }
+.mini-val {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.mini-label {
+  font-size: 8px;
+  color: rgba(255,255,255,0.3);
+  letter-spacing: 0.5px;
+}
+.val-ok { color: #10B981; }
+.val-warning { color: #FBBF24; }
+.val-critical { color: #F87171; animation: pulse-warn 1.5s ease-in-out infinite; }
+@keyframes pulse-warn { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
 .server-dashboard {
   position: fixed;

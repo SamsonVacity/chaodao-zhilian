@@ -32,6 +32,7 @@ HOST_NAME = os.getenv("HOST_NAME", socket.gethostname())
 DISK_PATH = os.getenv("DISK_PATH", "/")
 DOCKER_ENABLED = os.getenv("DOCKER_ENABLED", "true").lower() in ("true", "1", "yes")
 DB_ENABLED = os.getenv("DB_ENABLED", "false").lower() in ("true", "1", "yes")
+API_KEY = os.getenv("METRICS_API_KEY", "")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -186,8 +187,11 @@ def push():
         "docker": collect_docker(),
         "databases": collect_databases(),
     }
+    headers = {"Content-Type": "application/json"}
+    if API_KEY:
+        headers["X-API-Key"] = API_KEY
     try:
-        r = requests.post(f"{CENTRAL_URL}/v1/ingest", json=payload, timeout=5)
+        r = requests.post(f"{CENTRAL_URL}/v1/ingest", json=payload, headers=headers, timeout=5)
         if r.status_code == 200:
             log.info(f"✓ pushed ({ROLE}) — cpu={payload['cpu']['usage']}% mem={payload['memory']['percent']}%")
         else:
