@@ -10,6 +10,9 @@ import { AuditService } from '../audit/audit.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { verifyPassword, hashPassword, isBcryptHash } from './password-utils';
+import { LoginRateLimiter } from './rate-limiter';
+import { validatePassword } from './password-validator';
+import { TokenBlacklist } from './token-blacklist';
 
 @Injectable()
 export class AuthService {
@@ -19,6 +22,8 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private audit: AuditService,
+    private rateLimiter: LoginRateLimiter,
+    private blacklist: TokenBlacklist,
   ) {}
 
   async validateUser(username: string, password: string): Promise<any> {
@@ -39,6 +44,12 @@ export class AuthService {
     const existingEmail = await this.usersService.findByEmail(dto.email);
     if (existingEmail) throw new ConflictException('邮箱已存在');
 
+    // 密码强度校验
+    const validation = validatePassword(dto.password);
+    if (!validation.valid) {
+      throw new ConflictException(validation.errors.join('；'));
+    }
+
     const hashedPassword = hashPassword(dto.password);
     const user = await this.usersService.create({
       username: dto.username,
@@ -53,13 +64,30 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, ip?: string, userAgent?: string) {
+    // IP 限流检查（Docker 中 req.ip 可能是 ::ffff:127.0.0.1）
+    const clientIp = ip ? ip.replace('::ffff:', '') : 'unknown';
+    console.log(`[RATE-LIMIT] IP=${clientIp} locked=${this.rateLimiter.isLocked(clientIp)} failures=${this.rateLimiter.getFailureCount(clientIp)}`);
+    if (this.rateLimiter.isLocked(clientIp)) {
+      const remaining = this.rateLimiter.getLockRemaining(clientIp);
+      throw new UnauthorizedException(`登录失败次数过多，请 ${Math.ceil(remaining / 60)} 分钟后再试`);
+    }
+
     const user = await this.usersService.findByUsernameWithPassword(dto.username);
-    if (!user) throw new UnauthorizedException('用户名或密码错误');
+    if (!user) {
+      this.rateLimiter.recordFailure(clientIp);
+      throw new UnauthorizedException('用户名或密码错误');
+    }
 
     const ok = verifyPassword(dto.password, user.password);
-    if (!ok) throw new UnauthorizedException('用户名或密码错误');
+    if (!ok) {
+      this.rateLimiter.recordFailure(clientIp);
+      throw new UnauthorizedException('用户名或密码错误');
+    }
 
     if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
+
+    // 登录成功，重置限流
+    this.rateLimiter.recordSuccess(clientIp);
 
     // bcrypt → pbkdf2 自动迁移
     if (isBcryptHash(user.password)) {
@@ -86,7 +114,11 @@ export class AuthService {
     return this.generateTokens(safeUser);
   }
 
-  async logout(userId: string, ip?: string, userAgent?: string) {
+  async logout(userId: string, ip?: string, userAgent?: string, token?: string) {
+    // 将 token 加入黑名单
+    if (token) {
+      this.blacklist.add(token);
+    }
     await this.audit.log({
       userId,
       action: 'logout',
@@ -126,6 +158,12 @@ export class AuthService {
 
     if (!verifyPassword(oldPassword, userWithPw.password)) {
       throw new UnauthorizedException('原密码错误');
+    }
+
+    // 密码强度校验
+    const validation = validatePassword(newPassword);
+    if (!validation.valid) {
+      throw new UnauthorizedException(validation.errors.join('；'));
     }
 
     const hashedPassword = hashPassword(newPassword);

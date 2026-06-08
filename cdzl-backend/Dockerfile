@@ -20,7 +20,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --only=production
 
 COPY . .
-RUN npm run build
+RUN rm -rf dist && npm run build
 
 
 FROM node:22-alpine AS production

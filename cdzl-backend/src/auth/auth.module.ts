@@ -6,6 +6,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
+import { LoginRateLimiter } from './rate-limiter';
+import { TokenBlacklist } from './token-blacklist';
 import { UsersModule } from '../users/users.module';
 import { AuditModule } from '../audit/audit.module';
 
@@ -26,7 +28,7 @@ import { AuditModule } from '../audit/audit.module';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, LocalStrategy],
-  exports: [AuthService, JwtModule],
+  providers: [AuthService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist],
+  exports: [AuthService, JwtModule, TokenBlacklist],
 })
 export class AuthModule {}
