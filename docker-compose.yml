@@ -33,6 +33,21 @@ services:
     - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
     volumes:
     - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
+  models:
+    build:
+      context: ./cdzl-models
+      dockerfile: Dockerfile
+    image: cdzl-models:latest
+    container_name: cdzl-models
+    restart: always
+    ports:
+      - "3002:3001"
+    environment:
+      - PORT=3001
+      - DB_PATH=/data/cdzl-models.db
+      - LOG_LEVEL=debug
+    volumes:
+      - /home/samson/cdzl-models-data:/data
   metrics:
     build:
       context: ./cdzl-metrics
