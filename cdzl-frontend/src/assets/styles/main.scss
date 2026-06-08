@@ -160,6 +160,165 @@ body {
 }
 
 // ========================================
+// Element Plus 暗色主题全局覆盖
+// ========================================
+:root {
+  // el-input
+  --el-input-bg-color: rgba(255, 255, 255, 0.06);
+  --el-input-border-color: rgba(255, 255, 255, 0.1);
+  --el-input-hover-border-color: rgba(255, 255, 255, 0.2);
+  --el-input-focus-border-color: rgba(99, 102, 241, 0.5);
+  --el-input-text-color: rgba(255, 255, 255, 0.85);
+  --el-input-placeholder-color: rgba(255, 255, 255, 0.35);
+  --el-input-icon-color: rgba(255, 255, 255, 0.4);
+
+  // el-select
+  --el-select-border-color-hover: rgba(255, 255, 255, 0.2);
+
+  // el-table
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.03);
+  --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.55);
+  --el-table-empty-text-color: rgba(255, 255, 255, 0.3);
+
+  // el-dialog
+  --el-dialog-bg-color: rgba(15, 15, 35, 0.95);
+  --el-dialog-border-radius: 16px;
+
+  // el-card
+  --el-card-bg-color: rgba(255, 255, 255, 0.04);
+  --el-card-border-color: rgba(255, 255, 255, 0.06);
+
+  // el-dropdown
+  --el-dropdown-menuItem-hover-fill: rgba(99, 102, 241, 0.1);
+  --el-dropdown-menuItem-hover-color: #A5B4FC;
+
+  // el-tag
+  --el-tag-bg-color: rgba(99, 102, 241, 0.15);
+  --el-tag-border-color: transparent;
+  --el-tag-text-color: #A5B4FC;
+
+  // el-pagination
+  --el-pagination-bg-color: transparent;
+  --el-pagination-text-color: rgba(255, 255, 255, 0.65);
+  --el-pagination-button-bg-color: rgba(255, 255, 255, 0.05);
+  --el-pagination-hover-color: #818CF8;
+
+  // el-radio
+  --el-radio-text-color: rgba(255, 255, 255, 0.75);
+  --el-radio-font-size: 13px;
+
+  // el-form
+  --el-form-label-font-size: 13px;
+  --el-form-item-label-text-color: rgba(255, 255, 255, 0.65);
+
+  // el-tabs
+  --el-tabs__active-color: #A5B4FC;
+  --el-tabs__hover-color: #818CF8;
+  --el-tabs__nav-wrap::after: rgba(255, 255, 255, 0.06);
+
+  // el-popover / el-popper
+  --el-popper-border-color: rgba(255, 255, 255, 0.08);
+}
+
+// el-input 在暗色下的 wrapper 背景
+.el-input__wrapper {
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset !important;
+}
+.el-input__wrapper:hover {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2) inset !important;
+}
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.5) inset !important;
+}
+.el-input__inner {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+.el-input__inner::placeholder {
+  color: rgba(255, 255, 255, 0.35) !important;
+}
+
+// el-select
+.el-select__wrapper {
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset !important;
+}
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2) inset !important;
+}
+.el-select__placeholder {
+  color: rgba(255, 255, 255, 0.35) !important;
+}
+
+// el-date-picker
+.el-date-editor .el-input__wrapper {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+// el-table
+.el-table {
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.03);
+  --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.55);
+  background-color: transparent !important;
+}
+.el-table__empty-text {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+// el-dialog 暗色
+.el-dialog {
+  background: rgba(15, 15, 35, 0.95) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  .el-dialog__title { color: rgba(255, 255, 255, 0.9); }
+  .el-dialog__body { color: rgba(255, 255, 255, 0.75); }
+}
+
+// el-dropdown 暗色
+.el-dropdown-menu {
+  background: rgba(15, 15, 35, 0.95) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  .el-dropdown-menu__item {
+    color: rgba(255, 255, 255, 0.75);
+    &:hover { background: rgba(99, 102, 241, 0.1); color: #A5B4FC; }
+  }
+}
+
+// el-card 暗色
+.el-card {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+// el-tabs 暗色
+.el-tabs__nav-wrap::after {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+// el-pagination 暗色
+.el-pagination {
+  --el-pagination-bg-color: transparent;
+  --el-pagination-button-bg-color: rgba(255, 255, 255, 0.05);
+  --el-pagination-text-color: rgba(255, 255, 255, 0.65);
+  .el-pager li {
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.65);
+    &:hover { color: #818CF8; }
+    &.is-active { color: #A5B4FC; }
+  }
+}
+
+// ========================================
 // 亮色主题
 // ========================================
 :root[data-theme='light'] {
