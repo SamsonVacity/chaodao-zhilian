@@ -292,19 +292,19 @@ onMounted(fetchRoles)
       .page-title {
         font-size: 20px;
         font-weight: 600;
-        color: var(--text-primary);
+        color: rgba(255, 255, 255, 0.85);
         margin: 0;
       }
 
       .role-count {
         font-size: 13px;
-        color: var(--text-secondary);
+        color: rgba(255, 255, 255, 0.55);
       }
     }
   }
 
   .role-table {
-    background: var(--content-bg);
+    background: rgba(255, 255, 255, 0.05);
     border-radius: 8px;
     overflow: hidden;
 
@@ -313,8 +313,8 @@ onMounted(fetchRoles)
       flex-direction: column;
       gap: 2px;
 
-      .role-name { font-weight: 500; font-size: 14px; color: var(--text-primary); }
-      .role-key { font-size: 12px; color: var(--text-secondary); font-family: monospace; }
+      .role-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
+      .role-key { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-family: monospace; }
     }
 
     .desc-text { font-size: 13px; color: var(--text-regular); }
@@ -326,7 +326,7 @@ onMounted(fetchRoles)
       gap: 4px;
 
       .perm-tag { font-size: 11px; }
-      .no-perms { font-size: 12px; color: var(--text-secondary); font-style: italic; }
+      .no-perms { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-style: italic; }
     }
   }
 }
@@ -348,7 +348,7 @@ onMounted(fetchRoles)
 
   .no-perms-hint {
     font-size: 12px;
-    color: var(--text-secondary);
+    color: rgba(255, 255, 255, 0.55);
   }
 }
 @media (max-width: 767px) {

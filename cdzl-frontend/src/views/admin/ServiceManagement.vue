@@ -361,19 +361,19 @@ onMounted(fetchServices)
       .page-title {
         font-size: 20px;
         font-weight: 600;
-        color: var(--text-primary);
+        color: rgba(255, 255, 255, 0.85);
         margin: 0;
       }
 
       .service-count {
         font-size: 13px;
-        color: var(--text-secondary);
+        color: rgba(255, 255, 255, 0.55);
       }
     }
   }
 
   .service-table {
-    background: var(--content-bg);
+    background: rgba(255, 255, 255, 0.05);
     border-radius: 8px;
     overflow: hidden;
 
@@ -397,8 +397,8 @@ onMounted(fetchServices)
         display: flex;
         flex-direction: column;
 
-        .service-name { font-weight: 500; font-size: 14px; color: var(--text-primary); }
-        .service-key { font-size: 12px; color: var(--text-secondary); font-family: monospace; }
+        .service-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
+        .service-key { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-family: monospace; }
       }
     }
 
@@ -412,7 +412,7 @@ onMounted(fetchServices)
 
     .internal-url {
       font-size: 12px;
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
       font-family: monospace;
     }
 

@@ -71,7 +71,7 @@ const product = computed(() => {
 .detail-container {
   max-width: 1000px;
   margin: 0 auto;
-  background: var(--content-bg);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 16px;
   padding: 40px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
@@ -91,12 +91,12 @@ const product = computed(() => {
     
     h1 {
       font-size: 28px;
-      color: var(--text-primary);
+      color: rgba(255, 255, 255, 0.85);
       margin-bottom: 8px;
     }
     
     p {
-      color: var(--text-secondary);
+      color: rgba(255, 255, 255, 0.55);
     }
   }
   
@@ -115,7 +115,7 @@ const product = computed(() => {
   align-items: center;
   justify-content: center;
   min-height: 60vh;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, 0.55);
   
   .el-icon {
     margin-bottom: 20px;
@@ -124,7 +124,7 @@ const product = computed(() => {
   
   h2 {
     margin-bottom: 20px;
-    color: var(--text-primary);
+    color: rgba(255, 255, 255, 0.85);
   }
 }
 
