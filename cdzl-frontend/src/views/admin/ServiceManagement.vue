@@ -17,7 +17,6 @@
 
     <!-- 服务列表 -->
     <el-table v-loading="loading" :data="services" class="service-table" empty-text="暂无服务数据" stripe>
-      <!-- 1. 服务 -->
       <el-table-column label="服务" min-width="180">
         <template #default="{ row }">
           <div class="service-cell">
@@ -32,79 +31,78 @@
         </template>
       </el-table-column>
 
-      <!-- 2. 状态 -->
       <el-table-column label="状态" width="80" align="center">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.status)" size="small" effect="dark">
+          <el-tag
+            :type="statusType(row.status)"
+            size="small"
+            effect="dark"
+          >
             {{ statusLabel(row.status) }}
           </el-tag>
         </template>
       </el-table-column>
 
-      <!-- 3. 描述 -->
       <el-table-column label="描述" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="desc-text">{{ row.description || '—' }}</span>
         </template>
       </el-table-column>
 
-      <!-- 4. 访问地址 -->
       <el-table-column label="访问地址" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">
-          <a v-if="row.url" :href="row.url" target="_blank" class="service-url">{{ row.url }}</a>
-          <span v-else class="desc-text">—</span>
+          <a :href="row.url" target="_blank" class="service-url">{{ row.url }}</a>
         </template>
       </el-table-column>
 
-      <!-- 5. 内网地址 -->
       <el-table-column label="内网地址" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
-          <code v-if="row.internalEndpoint" class="internal-url">{{ row.internalEndpoint }}</code>
-          <span v-else class="desc-text">—</span>
+          <code class="internal-url">{{ row.internalEndpoint || '—' }}</code>
         </template>
       </el-table-column>
 
-      <!-- 6. 星辰 -->
       <el-table-column label="星辰" width="70" align="center">
         <template #default="{ row }">
-          <el-switch v-model="row.showOnStar" size="small" @change="handleStarToggle(row)" />
+          <el-switch
+            v-model="row.showOnStar"
+            size="small"
+            @change="handleStarToggle(row)"
+          />
         </template>
       </el-table-column>
 
-      <!-- 7. 操作 -->
       <el-table-column label="操作" width="180" fixed="right" align="center">
         <template #default="{ row }">
           <div class="action-group">
-            <el-button link type="primary" size="small" @click="openEditDialog(row)">
-              <el-icon><Edit /></el-icon> 编辑
+          <el-button link type="primary" size="small" @click="openEditDialog(row)">
+            <el-icon><Edit /></el-icon> 编辑
+          </el-button>
+          <el-dropdown trigger="click" @command="(cmd: string) => handleStatusChange(row, cmd)">
+            <el-button link type="warning" size="small">
+              <el-icon><ArrowDown /></el-icon> 状态
             </el-button>
-            <el-dropdown trigger="click" @command="(cmd: string) => handleStatusChange(row, cmd)">
-              <el-button link type="warning" size="small">
-                <el-icon><ArrowDown /></el-icon> 状态
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="active">在线</el-dropdown-item>
+                <el-dropdown-item command="inactive">离线</el-dropdown-item>
+                <el-dropdown-item command="maintenance">维护中</el-dropdown-item>
+                <el-dropdown-item command="error">异常</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-popconfirm
+            title="确定要删除该服务吗？"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            confirm-button-type="danger"
+            @confirm="handleDelete(row)"
+          >
+            <template #reference>
+              <el-button link type="danger" size="small">
+                <el-icon><Delete /></el-icon> 删除
               </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="active">在线</el-dropdown-item>
-                  <el-dropdown-item command="inactive">离线</el-dropdown-item>
-                  <el-dropdown-item command="maintenance">维护中</el-dropdown-item>
-                  <el-dropdown-item command="error">异常</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-            <el-popconfirm
-              title="确定要删除该服务吗？"
-              confirm-button-text="删除"
-              cancel-button-text="取消"
-              confirm-button-type="danger"
-              @confirm="handleDelete(row)"
-            >
-              <template #reference>
-                <el-button link type="danger" size="small">
-                  <el-icon><Delete /></el-icon> 删除
-                </el-button>
-              </template>
-            </el-popconfirm>
-          </div>
+            </template>
+          </el-popconfirm>
         </template>
       </el-table-column>
     </el-table>
@@ -403,10 +401,6 @@ onMounted(fetchServices)
       font-size: 13px;
       color: #409eff;
       text-decoration: none;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      display: block;
 
       &:hover { text-decoration: underline; }
     }
@@ -415,18 +409,16 @@ onMounted(fetchServices)
       font-size: 12px;
       color: rgba(255, 255, 255, 0.55);
       font-family: monospace;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      display: block;
     }
 
-    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
 
-    .action-btn {
-      font-size: 13px;
-      font-weight: 500;
+    .action-group {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
     }
   }
 }
