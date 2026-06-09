@@ -23,6 +23,7 @@
         clearable
         :prefix-icon="Search"
         class="search-input"
+        @input="handleSearch"
         @keyup.enter="handleSearch"
         @clear="handleSearch"
       />
@@ -66,7 +67,11 @@
       <el-table-column label="用户" min-width="200">
         <template #default="{ row }">
           <div class="user-cell">
-            <el-avatar :size="32" :icon="UserIcon" :src="row.avatar" />
+            <el-avatar :size="32" :src="row.avatar || defaultAvatar">
+              <template #default>
+                <span class="avatar-fallback">{{ getInitial(row.nickname || row.username) }}</span>
+              </template>
+            </el-avatar>
             <div class="user-info">
               <span class="user-name">{{ row.nickname || row.username }}</span>
               <span class="user-email">{{ row.email }}</span>
@@ -74,8 +79,6 @@
           </div>
         </template>
       </el-table-column>
-
-      <el-table-column prop="username" label="用户名" width="120" />
 
       <el-table-column label="角色" width="110">
         <template #default="{ row }">
@@ -210,6 +213,10 @@ import {
   type AdminUser
 } from '@/api/admin'
 import adminRequest from '@/api/admin'
+
+// 预设默认头像
+const defaultAvatar = 'https://api.dicebear.com/7.x/initials/svg?backgroundColor=6366f1&textColor=ffffff&fontSize=40'
+const getInitial = (name: string) => name ? name.charAt(0).toUpperCase() : '?'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -413,6 +420,12 @@ onMounted(fetchUsers)
         .user-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
         .user-email { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
       }
+    }
+
+    .avatar-fallback {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
     }
 
     .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
