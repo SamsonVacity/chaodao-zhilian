@@ -162,7 +162,7 @@ const providers = [
 ]
 
 // 列表数据
-const models = ref([])
+const models = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const filterProvider = ref('')
@@ -215,7 +215,7 @@ const formatNumber = (num: number) => {
 const fetchModels = async () => {
   loading.value = true
   try {
-    const res = await request.get('/models/models', {
+    const res: any = await request.get('/models/models', {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
