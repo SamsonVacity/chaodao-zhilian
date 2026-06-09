@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, Like } from 'typeorm';
 import { Model } from './model.entity';
 
 @Injectable()
@@ -12,12 +12,21 @@ export class ModelsService {
     private readonly modelRepo: Repository<Model>,
   ) {}
 
-  async findAll(query?: { type?: string; provider?: string; status?: number }): Promise<Model[]> {
+  async findAll(query?: { type?: string; provider?: string; status?: number; page?: number; pageSize?: number; query?: string }): Promise<{ data: Model[]; total: number }> {
     const where: any = {};
     if (query?.type) where.type = query.type;
     if (query?.provider) where.provider = query.provider;
     if (query?.status !== undefined) where.status = query.status;
-    return this.modelRepo.find({ where, order: { provider: 'ASC', name: 'ASC' } });
+    if (query?.query) where.name = Like(`%${query.query}%`);
+    const page = query?.page || 1;
+    const pageSize = query?.pageSize || 10;
+    const [data, total] = await this.modelRepo.findAndCount({
+      where,
+      order: { provider: 'ASC', name: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    return { data, total };
   }
 
   async findOne(id: number): Promise<Model> {

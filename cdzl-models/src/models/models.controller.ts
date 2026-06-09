@@ -13,11 +13,23 @@ export class ModelsController {
   @ApiOperation({ summary: '获取模型列表' })
   @ApiQuery({ name: 'type', required: false, description: '按类型筛选' })
   @ApiQuery({ name: 'provider', required: false, description: '按提供商筛选' })
+  @ApiQuery({ name: 'page', required: false, description: '页码' })
+  @ApiQuery({ name: 'pageSize', required: false, description: '每页数量' })
+  @ApiQuery({ name: 'query', required: false, description: '搜索关键词' })
   findAll(
     @Query('type') type?: string,
     @Query('provider') provider?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('query') query?: string,
   ) {
-    return this.modelsService.findAll({ type, provider });
+    return this.modelsService.findAll({
+      type,
+      provider,
+      page: page ? parseInt(page) : 1,
+      pageSize: pageSize ? parseInt(pageSize) : 10,
+      query,
+    });
   }
 
   @Get('providers')

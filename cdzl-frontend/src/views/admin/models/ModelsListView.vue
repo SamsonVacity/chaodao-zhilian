@@ -224,10 +224,14 @@ const fetchModels = async () => {
         type: filterType.value
       }
     })
-    // cdzl-models 返回数组直接（无 wrapper）
-    const data = res?.data ?? res
-    models.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
-    total.value = data?.total ?? models.value.length
+    // cdzl-models 返回 { data: [...], total: N }
+    if (res && typeof res === 'object' && 'data' in res) {
+      models.value = Array.isArray(res.data) ? res.data : []
+      total.value = res.total ?? models.value.length
+    } else {
+      models.value = Array.isArray(res) ? res : []
+      total.value = models.value.length
+    }
   } catch (error) {
     console.error('获取模型列表失败:', error)
   } finally {
