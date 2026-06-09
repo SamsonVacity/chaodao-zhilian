@@ -191,13 +191,19 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
 
-// 可用模型
-const availableModels = [
-  'GPT-4o', 'GPT-4o-mini', 'GPT-4-Turbo',
-  'Claude 3.5 Sonnet', 'Claude 3 Opus', 'Claude 3 Haiku',
-  'DeepSeek-V3', 'DeepSeek-R1',
-  'Qwen-Max', 'Qwen-Plus', 'Qwen-Turbo'
-]
+// 可用模型（从 API 动态获取）
+const availableModels = ref<string[]>([])
+
+const fetchAvailableModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    availableModels.value = list.map((m: any) => m.name)
+  } catch (error) {
+    console.error('获取模型列表失败:', error)
+  }
+}
 
 // 列表数据
 const tokens = ref([])
@@ -371,6 +377,7 @@ const handleDelete = async (row: any) => {
 
 // 初始化
 onMounted(() => {
+  fetchAvailableModels()
   fetchTokens()
 })
 </script>

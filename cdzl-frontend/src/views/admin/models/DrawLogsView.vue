@@ -16,7 +16,7 @@
         value-format="YYYY-MM-DD"
         @change="handleSearch"
       />
-      <el-select v-model="filterModel" placeholder="模型" clearable @change="handleSearch">
+      <el-select v-model="filterModel" placeholder="模型" clearable filterable @change="handleSearch">
         <el-option
           v-for="model in imageModels"
           :key="model"
@@ -167,11 +167,19 @@ import { ref, reactive, onMounted } from 'vue'
 import { Search, View, Picture } from '@element-plus/icons-vue'
 import request from '@/api/request'
 
-// 图像模型
-const imageModels = [
-  'DALL-E 3', 'DALL-E 2', 'Stable Diffusion XL', 'Stable Diffusion 3',
-  'Midjourney', 'Flux', 'Ideogram'
-]
+// 图像模型（从 API 动态获取）
+const imageModels = ref<string[]>([])
+
+const fetchImageModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { type: 'image', pageSize: 200 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    imageModels.value = list.map((m: any) => m.name)
+  } catch (error) {
+    console.error('获取图像模型列表失败:', error)
+  }
+}
 
 // 列表数据
 const logs = ref([])
@@ -285,6 +293,7 @@ const handlePreview = (row: any) => {
 
 // 初始化
 onMounted(() => {
+  fetchImageModels()
   fetchLogs()
   fetchStats()
 })

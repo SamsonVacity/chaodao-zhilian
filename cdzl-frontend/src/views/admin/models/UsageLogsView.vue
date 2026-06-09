@@ -16,7 +16,7 @@
         value-format="YYYY-MM-DD"
         @change="handleSearch"
       />
-      <el-select v-model="filterModel" placeholder="模型" clearable @change="handleSearch">
+      <el-select v-model="filterModel" placeholder="模型" clearable filterable @change="handleSearch">
         <el-option
           v-for="model in models"
           :key="model"
@@ -167,13 +167,19 @@ import { ref, reactive, onMounted } from 'vue'
 import { Search, View } from '@element-plus/icons-vue'
 import request from '@/api/request'
 
-// 模型列表
-const models = [
-  'GPT-4o', 'GPT-4o-mini', 'GPT-4-Turbo',
-  'Claude 3.5 Sonnet', 'Claude 3 Opus', 'Claude 3 Haiku',
-  'DeepSeek-V3', 'DeepSeek-R1',
-  'Qwen-Max', 'Qwen-Plus', 'Qwen-Turbo'
-]
+// 模型列表（从 API 动态获取）
+const models = ref<string[]>([])
+
+const fetchModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    models.value = list.map((m: any) => m.name)
+  } catch (error) {
+    console.error('获取模型列表失败:', error)
+  }
+}
 
 // 列表数据
 const logs = ref([])
@@ -295,6 +301,7 @@ const handleDetail = (row: any) => {
 
 // 初始化
 onMounted(() => {
+  fetchModels()
   fetchLogs()
   fetchStats()
 })
