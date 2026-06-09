@@ -17,6 +17,23 @@ log()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
 err()  { echo -e "${RED}[✗]${NC} $1"; }
 
+# ===== 云服务器同步 =====
+
+sync_cloud_nginx() {
+    log "同步 nginx 配置到云服务器..."
+    # 提取本机 nginx.conf 中的端口映射，同步到云服务器
+    ssh ubuntu@YOUR_DEPLOY_HOST "sudo cp /etc/nginx/sites-enabled/superlink /etc/nginx/sites-enabled/superlink.bak 2>/dev/null || true"
+    scp "$PROJECT_DIR/nginx.conf" ubuntu@YOUR_DEPLOY_HOST:/tmp/cdzl-nginx.conf 2>/dev/null
+    ssh ubuntu@YOUR_DEPLOY_HOST "
+        # 从本机 nginx.conf 提取 models 代理端口
+        MODELS_PORT=\$(grep -oP 'proxy_pass http://127.0.0.1:\K[0-9]+(?=/api/v1/models)' /tmp/cdzl-nginx.conf || echo '18003')
+        # 更新云服务器配置
+        sudo sed -i \"s|proxy_pass http://YOUR_HOST_IP:[0-9]*/api/v1/models/;|proxy_pass http://YOUR_HOST_IP:\$MODELS_PORT/api/v1/models/;|\" /etc/nginx/sites-enabled/superlink
+        sudo nginx -t && sudo systemctl reload nginx
+        rm -f /tmp/cdzl-nginx.conf
+    " 2>/dev/null && log "云服务器 nginx 已同步" || warn "云服务器同步失败，请手动检查"
+}
+
 # ===== 本地构建 =====
 build_frontend() {
     log "构建前端..."
@@ -126,6 +143,7 @@ case "$SERVICE" in
         deploy_frontend
         deploy_metrics
         verify
+        sync_cloud_nginx
         ;;
     backend)
         deploy_backend
@@ -145,9 +163,12 @@ case "$SERVICE" in
     push)
         git_push
         ;;
+    cloud)
+        sync_cloud_nginx
+        ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|metrics|verify|push]"
+        echo "用法: bash deploy.sh [all|backend|frontend|metrics|verify|push|cloud]"
         exit 1
         ;;
 esac
