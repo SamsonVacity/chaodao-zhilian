@@ -49,17 +49,22 @@ export class ChannelsService {
     const startTime = Date.now();
 
     try {
-      // 根据渠道类型构造测试请求
+      // 实际调用 chat completion 验证 API Key
       const baseUrl = channel.baseUrl || this.getDefaultBaseUrl(channel.type);
-      const testUrl = `${baseUrl}/v1/models`;
+      const testUrl = `${baseUrl}/v1/chat/completions`;
 
       const response = await fetch(testUrl, {
-        method: 'GET',
+        method: 'POST',
         headers: {
           'Authorization': `Bearer ${channel.key}`,
           'Content-Type': 'application/json',
         },
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'user', content: 'hi' }],
+          max_tokens: 1,
+        }),
+        signal: AbortSignal.timeout(15000),
       });
 
       const latency = Date.now() - startTime;
