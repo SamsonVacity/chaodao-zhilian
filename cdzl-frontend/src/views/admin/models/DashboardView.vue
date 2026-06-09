@@ -96,7 +96,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
 import { DataLine, Coin, User, Connection } from '@element-plus/icons-vue'
-import * as echarts from 'echarts'
 import request from '@/api/request'
 
 // 统计数据
@@ -126,7 +125,7 @@ const fetchRanking = async () => {
 
 // 图表引用
 const trendChartRef = ref<HTMLElement>()
-let trendChart: echarts.ECharts | null = null
+let trendChart: any = null
 
 // 格式化数字
 const formatNumber = (num: number, decimals = 0) => {
@@ -228,10 +227,13 @@ const updateTrendChart = (data: any) => {
         data: data.calls,
         itemStyle: { color: '#6366F1' },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(99, 102, 241, 0.3)' },
-            { offset: 1, color: 'rgba(99, 102, 241, 0.05)' }
-          ])
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(99, 102, 241, 0.3)' },
+              { offset: 1, color: 'rgba(99, 102, 241, 0.05)' }
+            ]
+          }
         }
       },
       {
@@ -242,10 +244,13 @@ const updateTrendChart = (data: any) => {
         data: data.costs,
         itemStyle: { color: '#10B981' },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
-            { offset: 1, color: 'rgba(16, 185, 129, 0.05)' }
-          ])
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
+              { offset: 1, color: 'rgba(16, 185, 129, 0.05)' }
+            ]
+          }
         }
       }
     ]
@@ -260,12 +265,18 @@ watch(trendPeriod, () => {
 })
 
 // 初始化
-onMounted(() => {
+onMounted(async () => {
   fetchStats()
   fetchRanking()
 
   // 初始化图表
   if (trendChartRef.value) {
+    const echarts = await import('echarts/core')
+    const { LineChart } = await import('echarts/charts')
+    const { GridComponent, TooltipComponent, LegendComponent } = await import('echarts/components')
+    const { CanvasRenderer } = await import('echarts/renderers')
+    echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+
     trendChart = echarts.init(trendChartRef.value)
     fetchTrend()
 
