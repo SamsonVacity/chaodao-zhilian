@@ -297,6 +297,10 @@ onMounted(() => {
   .filter-group {
     display: flex;
     gap: 8px;
+
+    :deep(.el-select) {
+      --el-input-placeholder-color: rgba(255, 255, 255, 0.55);
+    }
   }
 
   .search-box {
