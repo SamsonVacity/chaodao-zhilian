@@ -6,6 +6,7 @@ import { TokensModule } from './tokens/tokens.module';
 import { ModelsModule } from './models/models.module';
 import { LogsModule } from './logs/logs.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { SyncModule } from './sync/sync.module';
 import { Channel } from './channels/channel.entity';
 import { Token } from './tokens/token.entity';
 import { Model } from './models/model.entity';
@@ -30,6 +31,7 @@ import { Log } from './logs/log.entity';
     ModelsModule,
     LogsModule,
     DashboardModule,
+    SyncModule,
   ],
 })
 export class AppModule {}

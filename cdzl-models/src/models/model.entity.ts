@@ -31,6 +31,14 @@ export class Model {
   @Column({ type: 'int', nullable: true })
   maxContext: number;
 
+  @ApiProperty({ description: '模型描述', required: false })
+  @Column({ type: 'text', nullable: true })
+  description: string;
+
+  @ApiProperty({ description: '能力标签(JSON数组，如 ["function_calling","vision"])', required: false })
+  @Column({ type: 'text', nullable: true })
+  features: string;
+
   @ApiProperty({ description: '是否启用' })
   @Column({ type: 'int', default: 1 })
   status: number;
