@@ -129,7 +129,7 @@
           <el-input v-model="formData.name" placeholder="请输入渠道名称" />
         </el-form-item>
         <el-form-item label="类型" prop="type">
-          <el-select v-model="formData.type" placeholder="请选择渠道类型">
+          <el-select v-model="formData.type" placeholder="请选择渠道类型" @change="handleTypeChange">
             <el-option
               v-for="item in channelTypes"
               :key="item.value"
@@ -190,22 +190,61 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
 
-// 渠道类型
-const channelTypes = [
-  { value: 'openai', label: 'OpenAI' },
-  { value: 'anthropic', label: 'Anthropic' },
-  { value: 'deepseek', label: 'DeepSeek' },
-  { value: 'qwen', label: '通义千问' },
-  { value: 'other', label: '其他' }
-]
+// 渠道类型 → 默认 Base URL 映射
+const providerBaseUrlMap: Record<string, string> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
+  deepseek: 'https://api.deepseek.com',
+  google: 'https://generativelanguage.googleapis.com',
+}
 
-// 可用模型
-const availableModels = [
-  'GPT-4o', 'GPT-4o-mini', 'GPT-4-Turbo',
-  'Claude 3.5 Sonnet', 'Claude 3 Opus', 'Claude 3 Haiku',
-  'DeepSeek-V3', 'DeepSeek-R1',
-  'Qwen-Max', 'Qwen-Plus', 'Qwen-Turbo'
-]
+// 渠道类型列表（从 API 动态获取）
+const channelTypes = ref<{ value: string; label: string }[]>([
+  { value: 'other', label: '其他（OpenAI 兼容）' },
+])
+
+// 当前选中 provider 对应的可用模型
+const availableModels = ref<string[]>([])
+
+// 获取提供商列表
+const fetchProviders = async () => {
+  try {
+    const res = await request.get('/models/models/providers')
+    const providers: string[] = res?.data ?? res ?? []
+    channelTypes.value = [
+      ...providers.map((p: string) => ({ value: p, label: p })),
+      { value: 'other', label: '其他（OpenAI 兼容）' },
+    ]
+  } catch (error) {
+    console.error('获取提供商列表失败:', error)
+  }
+}
+
+// 按 provider 获取模型列表
+const fetchModelsByProvider = async (provider: string) => {
+  if (!provider || provider === 'other') {
+    availableModels.value = []
+    return
+  }
+  try {
+    const res = await request.get('/models/models', {
+      params: { provider, pageSize: 200 }
+    })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    availableModels.value = list.map((m: any) => m.name)
+  } catch (error) {
+    console.error('获取模型列表失败:', error)
+    availableModels.value = []
+  }
+}
+
+// 类型变化时：预填 Base URL + 加载模型列表
+const handleTypeChange = (type: string) => {
+  formData.baseUrl = providerBaseUrlMap[type] || ''
+  formData.models = []
+  fetchModelsByProvider(type)
+}
 
 // 列表数据
 const channels = ref([])
@@ -251,7 +290,7 @@ const formRules: FormRules = {
 
 // 获取渠道类型名称
 const getChannelType = (type: string) => {
-  const found = channelTypes.find(item => item.value === type)
+  const found = channelTypes.value.find(item => item.value === type)
   return found ? found.label : type
 }
 
@@ -305,6 +344,8 @@ const handleAdd = () => {
   formData.models = []
   formData.priority = 0
   formData.remark = ''
+  availableModels.value = []
+  fetchProviders()
   dialogVisible.value = true
 }
 
@@ -319,6 +360,12 @@ const handleEdit = (row: any) => {
   formData.models = row.models || []
   formData.priority = row.priority
   formData.remark = row.remark
+  fetchProviders()
+  if (row.type && row.type !== 'other') {
+    fetchModelsByProvider(row.type)
+  } else {
+    availableModels.value = []
+  }
   dialogVisible.value = true
 }
 
@@ -406,6 +453,7 @@ const handleTestAll = async () => {
 
 // 初始化
 onMounted(() => {
+  fetchProviders()
   fetchChannels()
 })
 </script>
