@@ -200,12 +200,26 @@ const providerBaseUrlMap: Record<string, string> = {
   local: 'http://localhost:11434/v1',
 }
 
-// 模型类型列表（固定 3 个选项）
-const channelTypes = [
+// 模型类型列表（3 个默认选项 + API 动态加载）
+const channelTypes = ref([
   { value: 'openai', label: 'OpenAI 兼容' },
   { value: 'anthropic', label: 'Anthropic 兼容' },
   { value: 'local', label: '本地推理' },
-]
+])
+
+// 加载全部 provider 追加到 channelTypes
+const fetchProviders = async () => {
+  try {
+    const res = await request.get('/models/providers')
+    const providers = Array.isArray(res) ? res : (res?.data || [])
+    const existing = new Set(channelTypes.value.map(t => t.value))
+    for (const p of providers) {
+      if (!existing.has(p)) {
+        channelTypes.value.push({ value: p, label: p })
+      }
+    }
+  } catch (e) { console.error('获取 provider 列表失败:', e) }
+}
 
 // 默认兼容模型选项（始终排在最前面）
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
@@ -297,7 +311,7 @@ const formRules = computed<FormRules>(() => ({
 
 // 获取渠道类型名称
 const getChannelType = (type: string) => {
-  const found = channelTypes.find(item => item.value === type)
+  const found = channelTypes.value.find(item => item.value === type)
   return found ? found.label : type
 }
 
@@ -458,6 +472,7 @@ const handleTestAll = async () => {
 
 // 初始化
 onMounted(() => {
+  fetchProviders()
   fetchChannels()
 })
 </script>
