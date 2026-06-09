@@ -328,7 +328,12 @@ const fetchChannels = async () => {
     })
     // cdzl-models 返回数组直接（无 wrapper），也可能被包在 { data: [...] } 里
     const data = res?.data ?? res
-    channels.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    // 解析 models JSON 字符串为数组
+    channels.value = list.map((ch: any) => ({
+      ...ch,
+      models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
+    }))
     total.value = data?.total ?? channels.value.length
   } catch (error) {
     console.error('获取渠道列表失败:', error)
@@ -397,10 +402,14 @@ const handleSubmit = async () => {
     submitting.value = true
     try {
       if (dialogType.value === 'add') {
-        await request.post('/models/channels', formData)
+        const { apiKey, id, ...rest } = formData
+        const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
+        await request.post('/models/channels', payload)
         ElMessage.success('渠道添加成功')
       } else {
-        await request.put(`/models/channels/${formData.id}`, formData)
+        const { apiKey, id, ...rest } = formData
+        const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
+        await request.put(`/models/channels/${formData.id}`, payload)
         ElMessage.success('渠道更新成功')
       }
       dialogVisible.value = false
