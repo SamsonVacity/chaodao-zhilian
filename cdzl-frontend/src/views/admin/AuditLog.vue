@@ -52,13 +52,13 @@
 
     <!-- 审计日志表格 -->
     <el-table v-loading="loading" :data="logs" class="audit-table" empty-text="暂无操作日志" stripe>
-      <el-table-column label="时间" width="170" fixed="left">
+      <el-table-column label="时间" width="160" fixed="left">
         <template #default="{ row }">
           <span class="time-text">{{ formatTime(row.createdAt) }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="操作者" min-width="140">
+      <el-table-column label="操作者" width="120">
         <template #default="{ row }">
           <div class="user-cell" v-if="row.user">
             <el-avatar :size="24" :icon="UserIcon" :src="row.user.avatar" />
@@ -68,7 +68,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="100">
+      <el-table-column label="操作" width="80">
         <template #default="{ row }">
           <el-tag :type="actionType(row.action)" size="small" effect="plain">
             {{ actionLabel(row.action) }}
@@ -76,33 +76,33 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="资源类型" width="100">
+      <el-table-column label="资源类型" width="80">
         <template #default="{ row }">
           <span class="resource-text">{{ resourceLabel(row.resource) }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="资源ID" min-width="140">
+      <el-table-column label="资源ID" min-width="150">
         <template #default="{ row }">
           <code class="resource-id" v-if="row.resourceId">{{ row.resourceId }}</code>
           <span v-else class="no-data">—</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="详情" min-width="180">
+      <el-table-column label="IP 地址" width="140">
         <template #default="{ row }">
-          <div class="details-cell" v-if="row.details">
-            <el-button link type="primary" size="small" @click="showDetails(row)">
-              <el-icon><View /></el-icon> 查看详情
-            </el-button>
-          </div>
-          <span v-else class="no-data">—</span>
+          <code class="ip-text">{{ row.ip || '—' }}</code>
         </template>
       </el-table-column>
 
-      <el-table-column label="IP 地址" width="130" fixed="right">
+      <el-table-column label="详情" width="100" fixed="right">
         <template #default="{ row }">
-          <code class="ip-text">{{ row.ip || '—' }}</code>
+          <div class="details-cell" v-if="row.details">
+            <el-button link type="primary" size="small" @click="showDetails(row)">
+              <el-icon><View /></el-icon> 详情
+            </el-button>
+          </div>
+          <span v-else class="no-data">—</span>
         </template>
       </el-table-column>
     </el-table>
@@ -242,25 +242,35 @@ onMounted(fetchLogs)
   }
 
   .audit-table {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.03);
     border-radius: 8px;
     overflow: hidden;
 
-    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+    :deep(.el-table__header th) {
+      font-size: 12px;
+      padding: 8px 0;
+      color: rgba(255, 255, 255, 0.55);
+    }
+    :deep(.el-table__body td) {
+      font-size: 13px;
+      padding: 6px 0;
+    }
+
+    .time-text { font-size: 12px; color: rgba(255, 255, 255, 0.65); }
 
     .user-cell {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       font-size: 13px;
     }
 
-    .system-text { font-size: 13px; color: rgba(255, 255, 255, 0.55); font-style: italic; }
-    .resource-text { font-size: 13px; color: var(--text-regular); }
+    .system-text { font-size: 13px; color: rgba(255, 255, 255, 0.45); font-style: italic; }
+    .resource-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
 
     .resource-id {
       font-size: 11px;
-      color: rgba(255, 255, 255, 0.55);
+      color: rgba(255, 255, 255, 0.5);
       font-family: monospace;
       word-break: break-all;
     }
@@ -271,7 +281,7 @@ onMounted(fetchLogs)
       color: rgba(255, 255, 255, 0.55);
     }
 
-    .no-data { color: rgba(255, 255, 255, 0.55); }
+    .no-data { color: rgba(255, 255, 255, 0.45); }
   }
 
   .pagination-bar {
