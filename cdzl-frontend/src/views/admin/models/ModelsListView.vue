@@ -8,7 +8,7 @@
     <div class="action-bar">
       <div class="filter-group">
         <span class="filter-label">类型</span>
-        <el-select v-model="filterType" clearable class="dark-select">
+        <el-select v-model="filterType" placeholder="全部" clearable class="dark-select">
           <el-option label="全部" value="" />
           <el-option label="文本生成" value="text" />
           <el-option label="图像生成" value="image" />
