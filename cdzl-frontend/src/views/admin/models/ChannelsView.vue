@@ -128,8 +128,8 @@
         <el-form-item label="渠道名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入渠道名称" />
         </el-form-item>
-        <el-form-item label="类型" prop="type">
-          <el-select v-model="formData.type" placeholder="请选择渠道类型" @change="handleTypeChange">
+        <el-form-item label="模型" prop="type">
+          <el-select v-model="formData.type" placeholder="请选择模型类型" @change="handleTypeChange">
             <el-option
               v-for="item in channelTypes"
               :key="item.value"
@@ -203,8 +203,11 @@ const channelTypes = ref<{ value: string; label: string }[]>([
   { value: 'other', label: '其他（OpenAI 兼容）' },
 ])
 
-// 当前选中 provider 对应的可用模型
-const availableModels = ref<string[]>([])
+// 默认兼容模型选项（始终排在最前面）
+const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
+
+// 当前选中 provider 对应的可用模型（含默认兼容项）
+const availableModels = ref<string[]>([...defaultCompatModels])
 
 // 获取提供商列表
 const fetchProviders = async () => {
@@ -223,7 +226,7 @@ const fetchProviders = async () => {
 // 按 provider 获取模型列表
 const fetchModelsByProvider = async (provider: string) => {
   if (!provider || provider === 'other') {
-    availableModels.value = []
+    availableModels.value = [...defaultCompatModels]
     return
   }
   try {
@@ -232,10 +235,10 @@ const fetchModelsByProvider = async (provider: string) => {
     })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    availableModels.value = list.map((m: any) => m.name)
+    availableModels.value = [...defaultCompatModels, ...list.map((m: any) => m.name)]
   } catch (error) {
     console.error('获取模型列表失败:', error)
-    availableModels.value = []
+    availableModels.value = [...defaultCompatModels]
   }
 }
 
@@ -344,7 +347,7 @@ const handleAdd = () => {
   formData.models = []
   formData.priority = 0
   formData.remark = ''
-  availableModels.value = []
+  availableModels.value = [...defaultCompatModels]
   fetchProviders()
   dialogVisible.value = true
 }
@@ -364,7 +367,7 @@ const handleEdit = (row: any) => {
   if (row.type && row.type !== 'other') {
     fetchModelsByProvider(row.type)
   } else {
-    availableModels.value = []
+    availableModels.value = [...defaultCompatModels]
   }
   dialogVisible.value = true
 }
