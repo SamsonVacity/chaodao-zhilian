@@ -86,7 +86,7 @@ server {
 
     # AI 模型管理服务
     location /api/v1/models/ {
-        proxy_pass http://100.70.79.127:3002/api/v1/models/;
+        proxy_pass http://100.70.79.127:18003/api/v1/models/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
