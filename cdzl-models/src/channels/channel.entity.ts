@@ -11,12 +11,12 @@ export class Channel {
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @ApiProperty({ description: '渠道类型 (1=OpenAI, 2=Claude, 3=Gemini, ...)' })
-  @Column({ type: 'int' })
-  type: number;
+  @ApiProperty({ description: '渠道类型 (openai, anthropic, local 等)' })
+  @Column({ type: 'varchar', length: 50 })
+  type: string;
 
   @ApiProperty({ description: 'API Key' })
-  @Column({ type: 'varchar', length: 500 })
+  @Column({ type: 'varchar', length: 500, nullable: true })
   key: string;
 
   @ApiProperty({ description: 'API 基础 URL', required: false })
@@ -26,6 +26,10 @@ export class Channel {
   @ApiProperty({ description: '支持的模型列表 (JSON 数组)', required: false })
   @Column({ type: 'text', nullable: true })
   models: string;
+
+  @ApiProperty({ description: '备注', required: false })
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  remark: string;
 
   @ApiProperty({ description: '状态 (0=禁用, 1=启用)' })
   @Column({ type: 'int', default: 1 })

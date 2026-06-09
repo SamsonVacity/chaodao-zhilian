@@ -83,12 +83,12 @@ export class ChannelsService {
     }
   }
 
-  private getDefaultBaseUrl(type: number): string {
-    const baseUrls: Record<number, string> = {
-      1: 'https://api.openai.com',
-      2: 'https://api.anthropic.com',
-      3: 'https://generativelanguage.googleapis.com',
+  private getDefaultBaseUrl(type: string): string {
+    const baseUrls: Record<string, string> = {
+      openai: 'https://api.openai.com',
+      anthropic: 'https://api.anthropic.com',
+      google: 'https://generativelanguage.googleapis.com',
     };
-    return baseUrls[type] || 'https://api.openai.com';
+    return baseUrls[type] || '';
   }
 }
