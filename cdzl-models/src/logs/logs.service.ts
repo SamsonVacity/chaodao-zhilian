@@ -27,6 +27,8 @@ export interface LogQuery {
   endDate?: string;
   page?: number;
   pageSize?: number;
+  query?: string;   // 搜索关键词（模型名/令牌名）
+  status?: string;   // 状态筛选：success / error
 }
 
 @Injectable()
@@ -49,22 +51,22 @@ export class LogsService {
   async findAll(query: LogQuery): Promise<{ data: Log[]; total: number; page: number; pageSize: number }> {
     const page = query.page || 1;
     const pageSize = Math.min(query.pageSize || 20, 100);
-    const where: any = {};
+    const qb = this.logRepo.createQueryBuilder('log');
 
-    if (query.type) where.type = query.type;
-    if (query.tokenId) where.tokenId = query.tokenId;
-    if (query.model) where.model = query.model;
+    if (query.type) qb.andWhere('log.type = :type', { type: query.type });
+    if (query.tokenId) qb.andWhere('log.tokenId = :tokenId', { tokenId: query.tokenId });
+    if (query.model) qb.andWhere('log.model = :model', { model: query.model });
+    if (query.status === 'success') qb.andWhere('log.success = true');
+    else if (query.status === 'error') qb.andWhere('log.success = false');
+    if (query.query) {
+      qb.andWhere('(log.model LIKE :q OR log.tokenName LIKE :q OR log.errorMessage LIKE :q)', { q: `%${query.query}%` });
+    }
     if (query.startDate && query.endDate) {
-      where.createdAt = Between(new Date(query.startDate), new Date(query.endDate));
+      qb.andWhere('log.createdAt BETWEEN :start AND :end', { start: new Date(query.startDate), end: new Date(query.endDate) });
     }
 
-    const [data, total] = await this.logRepo.findAndCount({
-      where,
-      order: { id: 'DESC' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
-
+    qb.orderBy('log.id', 'DESC').skip((page - 1) * pageSize).take(pageSize);
+    const [data, total] = await qb.getManyAndCount();
     return { data, total, page, pageSize };
   }
 

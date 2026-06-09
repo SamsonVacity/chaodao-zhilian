@@ -22,8 +22,14 @@ export class DashboardController {
 
   @Get('trend')
   @ApiOperation({ summary: '趋势数据' })
+  @ApiQuery({ name: 'period', required: false, description: '周期（如 7d, 30d）' })
   @ApiQuery({ name: 'days', required: false, description: '天数 (默认 7)' })
-  getTrend(@Query('days') days?: number) {
-    return this.dashboardService.getTrend(days || 7);
+  getTrend(@Query('period') period?: string, @Query('days') days?: number) {
+    let d = days || 7;
+    if (period) {
+      const match = period.match(/^(\d+)d?$/);
+      if (match) d = parseInt(match[1]);
+    }
+    return this.dashboardService.getTrend(d);
   }
 }
