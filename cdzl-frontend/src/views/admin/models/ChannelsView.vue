@@ -556,6 +556,30 @@ onMounted(() => {
     box-shadow: none;
   }
 
+  // 模糊搜索下拉框深色主题
+  :deep(.el-select-dropdown) {
+    background: #1E1B4B;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+
+    .el-select-dropdown__item {
+      color: rgba(255, 255, 255, 0.85);
+      &:hover, &.is-hovering { background: rgba(99, 102, 241, 0.2); }
+      &.is-selected { color: #A5B4FC; font-weight: 500; }
+    }
+
+    .el-select-dropdown__filter {
+      .el-input__wrapper {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: none;
+      }
+      .el-input__inner {
+        color: rgba(255, 255, 255, 0.85);
+        &::placeholder { color: rgba(255, 255, 255, 0.45); }
+      }
+    }
+  }
+
   .form-hint {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.45);
