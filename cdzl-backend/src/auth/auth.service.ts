@@ -150,6 +150,28 @@ export class AuthService {
     return safeUser;
   }
 
+  async updateProfile(userId: string, dto: { nickname?: string; email?: string; avatar?: string }) {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('用户不存在');
+
+    // 邮箱唯一性检查
+    if (dto.email && dto.email !== user.email) {
+      const existing = await this.usersService.findByEmail(dto.email);
+      if (existing) throw new UnauthorizedException('该邮箱已被其他用户使用');
+    }
+
+    const updateData: any = {};
+    if (dto.nickname !== undefined) updateData.nickname = dto.nickname;
+    if (dto.email !== undefined) updateData.email = dto.email;
+    if (dto.avatar !== undefined) updateData.avatar = dto.avatar;
+
+    await this.usersService.update(userId, updateData);
+    const updated = await this.usersService.findById(userId);
+    if (!updated) throw new UnauthorizedException('用户不存在');
+    const { password: _, ...safeUser } = updated;
+    return safeUser;
+  }
+
   async resetPassword(userId: string, oldPassword: string, newPassword: string) {
     const user = await this.usersService.findById(userId);
     if (!user) throw new UnauthorizedException('用户不存在');

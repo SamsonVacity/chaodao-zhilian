@@ -315,7 +315,7 @@ export interface AdminPermission {
   updatedAt: string
 }
 
-export const getAdminPermissions = (params?: { userId?: string; serviceId?: string }) => get<AdminPermission[]>('/admin/permissions', params)
+export const getAdminPermissions = (params?: { page?: number; limit?: number; userId?: string; serviceId?: string }) => get<{ data: AdminPermission[]; total: number; page: number; limit: number }>('/admin/permissions', params)
 export const upsertAdminPermission = (userId: string, serviceId: string, level: string, grantedBy?: string) => post<AdminPermission>('/admin/permissions', { userId, serviceId, level, grantedBy })
 export const batchUpsertAdminPermissions = (items: { userId: string; serviceId: string; level: string }[], grantedBy?: string) => post<AdminPermission[]>('/admin/permissions/batch', { items, grantedBy })
 export const deleteAdminPermission = (id: string) => del(`/admin/permissions/${id}`)

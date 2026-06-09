@@ -7,7 +7,7 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
-        <el-select v-model="filterProvider" placeholder="提供商" clearable>
+        <el-select v-model="filterProvider" placeholder="提供商" clearable filterable>
           <el-option
             v-for="provider in providers"
             :key="provider"
@@ -21,6 +21,11 @@
           <el-option label="音频处理" value="audio" />
           <el-option label="多模态" value="multimodal" />
         </el-select>
+        <el-button type="primary" @click="handleSearch">
+          <el-icon><Search /></el-icon>
+          搜索
+        </el-button>
+        <el-button @click="resetFilters">重置</el-button>
       </div>
       <div class="search-box">
         <el-input
@@ -81,12 +86,9 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
-            <el-switch
-              v-model="row.status"
-              :active-value="1"
-              :inactive-value="0"
-              @change="handleStatusChange(row)"
-            />
+            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+              {{ row.status === 1 ? '启用' : '禁用' }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
@@ -245,6 +247,15 @@ const handleSearch = () => {
   fetchModels()
 }
 
+// 重置筛选
+const resetFilters = () => {
+  searchQuery.value = ''
+  filterProvider.value = ''
+  filterType.value = ''
+  currentPage.value = 1
+  fetchModels()
+}
+
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
@@ -256,16 +267,8 @@ const handleCurrentChange = (val: number) => {
   fetchModels()
 }
 
-// 状态变更
-const handleStatusChange = async (row: any) => {
-  try {
-    await request.put(`/models/models/${row.id}`, { status: row.status })
-    ElMessage.success('状态更新成功')
-  } catch (error) {
-    console.error('状态更新失败:', error)
-    row.status = row.status === 1 ? 0 : 1
-  }
-}
+// 状态变更（后端暂无 PUT 接口，已改为只读 Tag 展示）
+// const handleStatusChange = async (row: any) => { ... }
 
 // 查看详情
 const handleDetail = (row: any) => {
@@ -301,10 +304,8 @@ onMounted(() => {
   .filter-group {
     display: flex;
     gap: 8px;
-
-    :deep(.el-select) {
-      --el-input-placeholder-color: rgba(255, 255, 255, 0.55);
-    }
+    align-items: center;
+    flex-wrap: wrap;
   }
 
   .search-box {
@@ -313,10 +314,19 @@ onMounted(() => {
   }
 }
 
+// 修复深色主题下 el-select / el-input placeholder 颜色
+:deep(.el-select),
+:deep(.el-input) {
+  --el-text-color-placeholder: rgba(255, 255, 255, 0.45);
+  --el-select-placeholder-color: rgba(255, 255, 255, 0.45);
+  --el-input-placeholder-color: rgba(255, 255, 255, 0.45);
+}
+
 // 统计栏
 .stats-bar {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 // 表格卡片
@@ -385,7 +395,8 @@ onMounted(() => {
 // 移动端适配
 @media (max-width: 767px) {
   .action-bar {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
 
     .filter-group {
       width: 100%;
@@ -395,6 +406,10 @@ onMounted(() => {
       width: 100%;
       margin-left: 0;
     }
+  }
+
+  .pagination-box {
+    justify-content: center;
   }
 }
 </style>

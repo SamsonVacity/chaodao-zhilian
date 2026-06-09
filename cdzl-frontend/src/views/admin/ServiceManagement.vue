@@ -79,12 +79,12 @@
 
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openEditDialog(row)">
+          <el-button link type="primary" size="small" class="action-btn" @click="openEditDialog(row)">
             <el-icon><Edit /></el-icon> 编辑
           </el-button>
           <el-dropdown trigger="click" @command="(cmd: string) => handleStatusChange(row, cmd)">
-            <el-button link type="warning" size="small">
-              状态 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            <el-button link type="warning" size="small" class="action-btn">
+              <el-icon><ArrowDown /></el-icon> 状态
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -103,8 +103,8 @@
             @confirm="handleDelete(row)"
           >
             <template #reference>
-              <el-button link type="danger" size="small">
-                <el-icon><Delete /></el-icon>
+              <el-button link type="danger" size="small" class="action-btn">
+                <el-icon><Delete /></el-icon> 删除
               </el-button>
             </template>
           </el-popconfirm>
@@ -416,8 +416,13 @@ onMounted(fetchServices)
       font-family: monospace;
     }
 
-    .desc-text { font-size: 13px; color: var(--text-regular); }
-    .time-text { font-size: 13px; color: var(--text-regular); }
+    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+
+    .action-btn {
+      font-size: 13px;
+      font-weight: 500;
+    }
   }
 }
 @media (max-width: 767px) {

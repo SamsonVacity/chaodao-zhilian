@@ -10,16 +10,18 @@ export class PermissionsService {
     private readonly permRepo: Repository<ServicePermission>,
   ) {}
 
-  /** 查询权限列表（可按用户、服务筛选） */
-  async findAll(query?: { userId?: string; serviceId?: string }): Promise<ServicePermission[]> {
-    const where: any = {};
-    if (query?.userId) where.userId = query.userId;
-    if (query?.serviceId) where.serviceId = query.serviceId;
-    return this.permRepo.find({
-      where,
-      relations: ['user', 'service'],
-      order: { createdAt: 'DESC' },
-    });
+  /** 查询权限列表（可按用户、服务筛选，支持分页） */
+  async findAll(query?: { page?: number; limit?: number; userId?: string; serviceId?: string }) {
+    const page = query?.page || 1;
+    const limit = query?.limit || 50;
+    const qb = this.permRepo.createQueryBuilder('perm')
+      .leftJoinAndSelect('perm.user', 'user')
+      .leftJoinAndSelect('perm.service', 'service');
+    if (query?.userId) qb.andWhere('perm.userId = :userId', { userId: query.userId });
+    if (query?.serviceId) qb.andWhere('perm.serviceId = :serviceId', { serviceId: query.serviceId });
+    qb.orderBy('perm.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, limit };
   }
 
   /** 按用户查询权限 */

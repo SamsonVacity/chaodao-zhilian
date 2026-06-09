@@ -43,11 +43,16 @@
         <el-option label="权限" value="permission" />
         <el-option label="认证" value="auth" />
       </el-select>
+      <el-button type="primary" @click="handleSearch">
+        <el-icon><Search /></el-icon>
+        搜索
+      </el-button>
+      <el-button @click="resetFilters">重置</el-button>
     </div>
 
     <!-- 审计日志表格 -->
     <el-table v-loading="loading" :data="logs" class="audit-table" empty-text="暂无操作日志" stripe>
-      <el-table-column label="时间" width="170">
+      <el-table-column label="时间" width="170" fixed="left">
         <template #default="{ row }">
           <span class="time-text">{{ formatTime(row.createdAt) }}</span>
         </template>
@@ -84,18 +89,18 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="详情" min-width="200">
+      <el-table-column label="详情" min-width="180">
         <template #default="{ row }">
           <div class="details-cell" v-if="row.details">
             <el-button link type="primary" size="small" @click="showDetails(row)">
-              查看详情
+              <el-icon><View /></el-icon> 查看详情
             </el-button>
           </div>
           <span v-else class="no-data">—</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="IP 地址" width="130">
+      <el-table-column label="IP 地址" width="130" fixed="right">
         <template #default="{ row }">
           <code class="ip-text">{{ row.ip || '—' }}</code>
         </template>
@@ -124,7 +129,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Refresh, User as UserIcon } from '@element-plus/icons-vue'
+import { Refresh, User as UserIcon, Search, View } from '@element-plus/icons-vue'
 import { getAuditLogs, type AuditLog } from '@/api/admin'
 
 const loading = ref(false)
@@ -185,6 +190,12 @@ const handleSearch = () => {
   fetchLogs()
 }
 
+const resetFilters = () => {
+  filters.action = ''
+  filters.resource = ''
+  handleSearch()
+}
+
 const showDetails = (log: AuditLog) => {
   detailsJson.value = JSON.stringify(log.details, null, 2)
   detailsVisible.value = true
@@ -225,8 +236,9 @@ onMounted(fetchLogs)
     gap: 12px;
     margin-bottom: 16px;
     flex-wrap: wrap;
+    align-items: center;
 
-    .filter-select { width: 140px; }
+    .filter-select { width: 160px; }
   }
 
   .audit-table {
@@ -234,7 +246,7 @@ onMounted(fetchLogs)
     border-radius: 8px;
     overflow: hidden;
 
-    .time-text { font-size: 13px; color: var(--text-regular); }
+    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
 
     .user-cell {
       display: flex;
@@ -284,10 +296,11 @@ onMounted(fetchLogs)
   overflow-y: auto;
 }
 @media (max-width: 767px) {
-  .audit-log-page {
+  .audit-log {
     .page-header { flex-direction: column; gap: 12px; align-items: flex-start; }
-    .filter-row { flex-direction: column; }
+    .filter-bar { flex-direction: column; .filter-select { width: 100%; } }
     .audit-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .pagination-bar { justify-content: center; }
   }
 }
 </style>
