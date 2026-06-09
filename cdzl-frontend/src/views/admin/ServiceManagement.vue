@@ -31,7 +31,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="状态" width="80" align="center">
+      <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
           <el-tag
             :type="statusType(row.status)"
@@ -43,7 +43,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="描述" min-width="140" show-overflow-tooltip>
+      <el-table-column label="描述" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="desc-text">{{ row.description || '—' }}</span>
         </template>
@@ -55,7 +55,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="内网地址" min-width="140" show-overflow-tooltip>
+      <el-table-column label="内网地址" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           <code class="internal-url">{{ row.internalEndpoint || '—' }}</code>
         </template>
@@ -71,7 +71,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="180" fixed="right" align="center">
+      <el-table-column label="操作" width="160" fixed="right" align="center">
         <template #default="{ row }">
           <div class="action-group">
           <el-button link type="primary" size="small" @click="openEditDialog(row)">
