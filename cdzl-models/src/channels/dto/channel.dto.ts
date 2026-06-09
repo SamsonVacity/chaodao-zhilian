@@ -7,25 +7,30 @@ export class CreateChannelDto {
   @IsNotEmpty()
   name: string;
 
-  @ApiProperty({ description: '渠道类型 (1=OpenAI, 2=Claude, 3=Gemini, ...)' })
-  @IsInt()
-  @Min(1)
-  type: number;
+  @ApiProperty({ description: '渠道类型 (openai, anthropic, local 等)' })
+  @IsString()
+  @IsNotEmpty()
+  type: string;
 
   @ApiProperty({ description: 'API Key' })
   @IsString()
-  @IsNotEmpty()
-  key: string;
+  @IsOptional()
+  key?: string;
 
   @ApiProperty({ description: 'API 基础 URL', required: false })
   @IsString()
   @IsOptional()
   baseUrl?: string;
 
-  @ApiProperty({ description: '支持的模型列表 (JSON 数组)', required: false })
+  @ApiProperty({ description: '支持的模型列表', required: false })
   @IsString()
   @IsOptional()
   models?: string;
+
+  @ApiProperty({ description: '备注', required: false })
+  @IsString()
+  @IsOptional()
+  remark?: string;
 
   @ApiProperty({ description: '状态 (0=禁用, 1=启用)', default: 1 })
   @IsInt()
@@ -48,15 +53,19 @@ export class UpdateChannelDto {
   name?: string;
 
   @ApiProperty({ description: '渠道类型', required: false })
-  @IsInt()
-  @Min(1)
+  @IsString()
   @IsOptional()
-  type?: number;
+  type?: string;
 
   @ApiProperty({ description: 'API Key', required: false })
   @IsString()
   @IsOptional()
   key?: string;
+
+  @ApiProperty({ description: '备注', required: false })
+  @IsString()
+  @IsOptional()
+  remark?: string;
 
   @ApiProperty({ description: 'API 基础 URL', required: false })
   @IsString()
