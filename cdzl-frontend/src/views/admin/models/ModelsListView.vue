@@ -7,25 +7,12 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
-        <el-select v-model="filterProvider" placeholder="提供商" clearable filterable>
-          <el-option
-            v-for="provider in providers"
-            :key="provider"
-            :label="provider"
-            :value="provider"
-          />
-        </el-select>
         <el-select v-model="filterType" placeholder="类型" clearable>
           <el-option label="文本生成" value="text" />
           <el-option label="图像生成" value="image" />
           <el-option label="音频处理" value="audio" />
           <el-option label="多模态" value="multimodal" />
         </el-select>
-        <el-button type="primary" @click="handleSearch">
-          <el-icon><Search /></el-icon>
-          搜索
-        </el-button>
-        <el-button @click="resetFilters">重置</el-button>
       </div>
       <div class="search-box">
         <el-input
@@ -34,6 +21,7 @@
           clearable
           @clear="handleSearch"
           @keyup.enter="handleSearch"
+          @input="handleSearchDebounced"
         >
           <template #prefix>
             <el-icon><Search /></el-icon>
@@ -158,17 +146,12 @@ import { Search, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
-// 提供商列表
-const providers = [
-  'OpenAI', 'Anthropic', 'DeepSeek', 'Qwen', 'Google', 'Meta', 'Mistral'
-]
-
 // 列表数据
 const models = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
-const filterProvider = ref('')
 const filterType = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
@@ -221,9 +204,8 @@ const fetchModels = async () => {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
-        query: searchQuery.value,
-        provider: filterProvider.value,
-        type: filterType.value
+        query: searchQuery.value || undefined,
+        type: filterType.value || undefined
       }
     })
     // cdzl-models 返回 { data: [...], total: N }
@@ -241,8 +223,17 @@ const fetchModels = async () => {
   }
 }
 
-// 搜索
+// 搜索（防抖）
+const handleSearchDebounced = () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    currentPage.value = 1
+    fetchModels()
+  }, 300)
+}
+
 const handleSearch = () => {
+  if (searchTimer) clearTimeout(searchTimer)
   currentPage.value = 1
   fetchModels()
 }
@@ -250,7 +241,6 @@ const handleSearch = () => {
 // 重置筛选
 const resetFilters = () => {
   searchQuery.value = ''
-  filterProvider.value = ''
   filterType.value = ''
   currentPage.value = 1
   fetchModels()
@@ -277,7 +267,7 @@ const handleDetail = (row: any) => {
 }
 
 // 监听筛选条件变化
-watch([filterProvider, filterType], () => {
+watch([filterType], () => {
   currentPage.value = 1
   fetchModels()
 })

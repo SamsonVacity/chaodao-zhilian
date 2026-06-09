@@ -61,12 +61,6 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="最后检查" width="160">
-        <template #default="{ row }">
-          <span class="time-text">{{ row.lastHealthCheck ? formatTime(row.lastHealthCheck) : '—' }}</span>
-        </template>
-      </el-table-column>
-
       <el-table-column label="星辰" width="80" align="center">
         <template #default="{ row }">
           <el-switch
