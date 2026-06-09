@@ -129,7 +129,7 @@
           <el-input v-model="formData.name" placeholder="请输入渠道名称" />
         </el-form-item>
         <el-form-item label="模型" prop="type">
-          <el-select v-model="formData.type" placeholder="请选择模型类型" @change="handleTypeChange">
+          <el-select v-model="formData.type" placeholder="请选择模型类型" filterable @change="handleTypeChange">
             <el-option
               v-for="item in channelTypes"
               :key="item.value"
@@ -200,32 +200,18 @@ const providerBaseUrlMap: Record<string, string> = {
   local: 'http://localhost:11434/v1',
 }
 
-// 渠道类型列表（从 API 动态获取）
-const channelTypes = ref<{ value: string; label: string }[]>([
+// 模型类型列表（固定 3 个选项）
+const channelTypes = [
+  { value: 'openai', label: 'OpenAI 兼容' },
+  { value: 'anthropic', label: 'Anthropic 兼容' },
   { value: 'local', label: '本地推理' },
-  { value: 'other', label: '其他（OpenAI 兼容）' },
-])
+]
 
 // 默认兼容模型选项（始终排在最前面）
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
 
 // 当前选中 provider 对应的可用模型（含默认兼容项）
 const availableModels = ref<string[]>([...defaultCompatModels])
-
-// 获取提供商列表
-const fetchProviders = async () => {
-  try {
-    const res = await request.get('/models/models/providers')
-    const providers: string[] = res?.data ?? res ?? []
-    channelTypes.value = [
-      ...providers.map((p: string) => ({ value: p, label: p })),
-      { value: 'local', label: '本地推理' },
-      { value: 'other', label: '其他（OpenAI 兼容）' },
-    ]
-  } catch (error) {
-    console.error('获取提供商列表失败:', error)
-  }
-}
 
 // 常见本地模型列表
 const localModels = [
@@ -311,7 +297,7 @@ const formRules = computed<FormRules>(() => ({
 
 // 获取渠道类型名称
 const getChannelType = (type: string) => {
-  const found = channelTypes.value.find(item => item.value === type)
+  const found = channelTypes.find(item => item.value === type)
   return found ? found.label : type
 }
 
@@ -366,7 +352,6 @@ const handleAdd = () => {
   formData.priority = 0
   formData.remark = ''
   availableModels.value = [...defaultCompatModels]
-  fetchProviders()
   dialogVisible.value = true
 }
 
@@ -381,7 +366,6 @@ const handleEdit = (row: any) => {
   formData.models = row.models || []
   formData.priority = row.priority
   formData.remark = row.remark
-  fetchProviders()
   if (row.type && row.type !== 'other') {
     fetchModelsByProvider(row.type)
   } else {
@@ -474,7 +458,6 @@ const handleTestAll = async () => {
 
 // 初始化
 onMounted(() => {
-  fetchProviders()
   fetchChannels()
 })
 </script>
