@@ -75,7 +75,7 @@
 
       <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openEditDialog(row)">
+          <el-button link type="primary" size="small" class="action-btn" @click="openEditDialog(row)">
             <el-icon><Edit /></el-icon> 编辑
           </el-button>
           <el-popconfirm
@@ -86,8 +86,8 @@
             @confirm="handleDelete(row)"
           >
             <template #reference>
-              <el-button link type="danger" size="small">
-                <el-icon><Delete /></el-icon>
+              <el-button link type="danger" size="small" class="action-btn">
+                <el-icon><Delete /></el-icon> 删除
               </el-button>
             </template>
           </el-popconfirm>
@@ -318,7 +318,12 @@ onMounted(fetchRoles)
     }
 
     .desc-text { font-size: 13px; color: var(--text-regular); }
-    .time-text { font-size: 13px; color: var(--text-regular); }
+    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+
+    .action-btn {
+      font-size: 13px;
+      font-weight: 500;
+    }
 
     .perm-tags {
       display: flex;

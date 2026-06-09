@@ -61,6 +61,14 @@ export class BatchUpsertPermissionDto {
 
 /** 查询权限 DTO */
 export class QueryPermissionDto {
+  @ApiPropertyOptional({ description: '页码', default: 1 })
+  @IsOptional()
+  page?: number;
+
+  @ApiPropertyOptional({ description: '每页条数', default: 50 })
+  @IsOptional()
+  limit?: number;
+
   @ApiPropertyOptional({ description: '按用户 UUID 筛选' })
   @IsOptional()
   @IsUUID()
