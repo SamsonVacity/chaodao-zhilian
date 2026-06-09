@@ -170,9 +170,9 @@ const fetchLogs = async () => {
       page: filters.page,
       limit: filters.limit,
     }) as any
-    const data = res.data || res
-    logs.value = data.data || data.items || []
-    total.value = data.total || 0
+    // adminRequest 拦截器已解包 TransformInterceptor，res = { data: [...], total, page, limit }
+    logs.value = res?.data || res?.items || (Array.isArray(res) ? res : [])
+    total.value = res?.total || 0
   } catch (err) {
     console.error('获取审计日志失败', err)
   } finally {
