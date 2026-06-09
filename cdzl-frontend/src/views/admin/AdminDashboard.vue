@@ -49,7 +49,7 @@ import adminRequest from '@/api/admin'
 // KPI
 const kpiCards = ref([
   { label: '总用户', icon: '👥', value: '-', bgColor: 'rgba(96,165,250,0.15)' },
-  { label: '活跃用户', icon: '✅', value: '-', bgColor: 'rgba(103,194,58,0.15)' },
+  { label: '近7天活跃', icon: '✅', value: '-', bgColor: 'rgba(103,194,58,0.15)' },
   { label: '服务数', icon: '🖥️', value: '-', bgColor: 'rgba(167,139,250,0.15)' },
   { label: '健康服务', icon: '💚', value: '-', bgColor: 'rgba(45,212,191,0.15)' },
 ])

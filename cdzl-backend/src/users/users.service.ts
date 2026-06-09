@@ -128,10 +128,14 @@ export class UsersService {
     return { deleted: true };
   }
 
-  /** 用户统计：返回总数、活跃数、按角色分组 */
+  /** 用户统计：返回总数、近7天活跃数、按角色分组 */
   async getStats() {
     const total = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').getCount();
-    const active = await this.repo.createQueryBuilder('user').where('user.deletedAt IS NULL').andWhere('user.isActive = :active', { active: true }).getCount();
+    // 活跃用户 = 最近 7 天内登录过的用户
+    const active = await this.repo.createQueryBuilder('user')
+      .where('user.deletedAt IS NULL')
+      .andWhere('user.lastLoginAt > NOW() - INTERVAL \'7 days\'')
+      .getCount();
     const byRole = await this.repo.createQueryBuilder('user')
       .where('user.deletedAt IS NULL')
       .select('user.role', 'role').addSelect('COUNT(*)', 'count')
