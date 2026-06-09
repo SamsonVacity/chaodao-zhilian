@@ -12,7 +12,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { ModelsService } from '../models/models.service';
 
 const PORTKEY_BASE = 'https://configs.portkey.ai/pricing';
-const LITELLM_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
+const LITELLM_API = 'https://api.litellm.ai/model_catalog';
 
 /** 主流提供商列表（Portkey） */
 const PORTKEY_PROVIDERS = [
@@ -205,64 +205,71 @@ export class SyncService implements OnModuleInit {
     this.logger.log('开始 LiteLLM 同步...');
 
     try {
-      const resp = await fetch(LITELLM_URL);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
+      // 分页拉取 LiteLLM API（每页 500 条）
+      let page = 1;
+      let hasMore = true;
+      const PAGE_SIZE = 500;
 
-      const data = await resp.json() as Record<string, any>;
+      while (hasMore) {
+        const url = `${LITELLM_API}?page=${page}&page_size=${PAGE_SIZE}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
 
-      // 只处理 chat/completion/responses 模式
-      const ALLOWED_MODES = new Set(['chat', 'completion', 'responses', 'embedding']);
+        const body = await resp.json() as any;
+        const models = body.data || [];
+        hasMore = body.has_more || false;
+        page++;
 
-      for (const [litellmName, modelData] of Object.entries(data)) {
-        if (litellmName === 'sample_spec') continue;
-        const mode = modelData.mode || 'chat';
-        if (!ALLOWED_MODES.has(mode)) continue;
+        this.logger.log(`LiteLLM 第 ${page - 1} 页: ${models.length} 条`);
 
-        result.total++;
+        for (const modelData of models) {
+          result.total++;
 
-        try {
-          // 去掉 provider 前缀：openrouter/xiaomi/mimo-v2-flash → xiaomi/mimo-v2-flash
-          const originalName = this.stripProviderPrefix(litellmName);
-          const provider = modelData.litellm_provider || this.extractProvider(litellmName);
+          try {
+            const originalName = modelData.id || modelData.model_name;
+            if (!originalName) continue;
+            const provider = modelData.provider || this.extractProvider(originalName);
+            const mode = modelData.mode || 'chat';
 
-          // 去重：Portkey 已有的模型跳过
-          const existing = await this.modelsService.findByName(originalName);
-          if (existing) {
-            result.skipped++;
-            continue;
+            // 去重：已有的模型跳过
+            const existing = await this.modelsService.findByName(originalName);
+            if (existing) {
+              result.skipped++;
+              continue;
+            }
+
+            // 价格换算：$/token → $/1M tokens
+            const priceInput = modelData.input_cost_per_token != null ? modelData.input_cost_per_token * 1_000_000 : null;
+            const priceOutput = modelData.output_cost_per_token != null ? modelData.output_cost_per_token * 1_000_000 : null;
+
+            // 提取 features
+            const features: string[] = [];
+            if (modelData.supports_function_calling) features.push('function_calling');
+            if (modelData.supports_vision) features.push('vision');
+            if (modelData.supports_prompt_caching) features.push('prompt_caching');
+            if (modelData.supports_reasoning) features.push('reasoning');
+
+            const maxContext = modelData.max_input_tokens || undefined;
+
+            await this.modelsService.upsertModels([{
+              name: originalName,
+              type: this.classifyType(originalName, mode),
+              provider,
+              priceInput: priceInput ?? undefined,
+              priceOutput: priceOutput ?? undefined,
+              maxContext,
+              description: undefined,
+              features: features.length > 0 ? JSON.stringify(features) : undefined,
+              status: 1,
+            }]);
+            result.created++;
+          } catch (err: any) {
+            result.errors.push(`${modelData?.id || 'unknown'}: ${err.message}`);
           }
-
-          // 价格换算：$/token → $/1M tokens
-          const inputCost = modelData.input_cost_per_token;
-          const outputCost = modelData.output_cost_per_token;
-          const priceInput = inputCost != null ? inputCost * 1_000_000 : null;
-          const priceOutput = outputCost != null ? outputCost * 1_000_000 : null;
-
-          // 提取 features
-          const features: string[] = [];
-          if (modelData.supports_function_calling) features.push('function_calling');
-          if (modelData.supports_vision) features.push('vision');
-          if (modelData.supports_prompt_caching) features.push('prompt_caching');
-          if (modelData.supports_streaming) features.push('streaming');
-          if (modelData.supports_parallel_function_calling) features.push('parallel_function_calling');
-
-          const maxContext = modelData.max_input_tokens || modelData.max_tokens || undefined;
-
-          await this.modelsService.upsertModels([{
-            name: originalName,
-            type: this.classifyType(originalName, mode),
-            provider,
-            priceInput: priceInput ?? undefined,
-            priceOutput: priceOutput ?? undefined,
-            maxContext,
-            description: undefined,
-            features: features.length > 0 ? JSON.stringify(features) : undefined,
-            status: 1,
-          }]);
-          result.created++;
-        } catch (err: any) {
-          result.errors.push(`${litellmName}: ${err.message}`);
         }
+
+        // 防止请求过快
+        if (hasMore) await new Promise(r => setTimeout(r, 500));
       }
     } catch (err: any) {
       result.errors.push(`fetch failed: ${err.message}`);
