@@ -146,8 +146,9 @@
             v-model="formData.apiKey"
             type="password"
             show-password
-            placeholder="请输入 API Key"
+            :placeholder="formData.type === 'local' ? '本地推理通常不需要 API Key' : '请输入 API Key'"
           />
+          <div v-if="formData.type === 'local'" class="form-hint">本地推理可留空</div>
         </el-form-item>
         <el-form-item label="支持模型" prop="models">
           <el-select
@@ -184,7 +185,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Plus, Connection, Search, Edit, Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -196,10 +197,12 @@ const providerBaseUrlMap: Record<string, string> = {
   anthropic: 'https://api.anthropic.com',
   deepseek: 'https://api.deepseek.com',
   google: 'https://generativelanguage.googleapis.com',
+  local: 'http://localhost:11434/v1',
 }
 
 // 渠道类型列表（从 API 动态获取）
 const channelTypes = ref<{ value: string; label: string }[]>([
+  { value: 'local', label: '本地推理' },
   { value: 'other', label: '其他（OpenAI 兼容）' },
 ])
 
@@ -216,6 +219,7 @@ const fetchProviders = async () => {
     const providers: string[] = res?.data ?? res ?? []
     channelTypes.value = [
       ...providers.map((p: string) => ({ value: p, label: p })),
+      { value: 'local', label: '本地推理' },
       { value: 'other', label: '其他（OpenAI 兼容）' },
     ]
   } catch (error) {
@@ -223,10 +227,24 @@ const fetchProviders = async () => {
   }
 }
 
+// 常见本地模型列表
+const localModels = [
+  'llama3.1', 'llama3.2', 'llama3.3',
+  'qwen2.5', 'qwen2.5-coder',
+  'deepseek-v2', 'deepseek-coder-v2',
+  'mistral', 'mixtral',
+  'gemma2', 'phi3', 'codellama',
+  'yi', 'internlm2', 'chatglm3',
+]
+
 // 按 provider 获取模型列表
 const fetchModelsByProvider = async (provider: string) => {
   if (!provider || provider === 'other') {
     availableModels.value = [...defaultCompatModels]
+    return
+  }
+  if (provider === 'local') {
+    availableModels.value = [...localModels]
     return
   }
   try {
@@ -276,20 +294,20 @@ const formData = reactive({
 })
 
 // 表单验证规则
-const formRules: FormRules = {
+const formRules = computed<FormRules>(() => ({
   name: [
     { required: true, message: '请输入渠道名称', trigger: 'blur' }
   ],
   type: [
-    { required: true, message: '请选择渠道类型', trigger: 'change' }
+    { required: true, message: '请选择模型类型', trigger: 'change' }
   ],
   baseUrl: [
     { required: true, message: '请输入 Base URL', trigger: 'blur' }
   ],
-  apiKey: [
-    { required: true, message: '请输入 API Key', trigger: 'blur' }
-  ]
-}
+  apiKey: formData.type === 'local'
+    ? []
+    : [{ required: true, message: '请输入 API Key', trigger: 'blur' }],
+}))
 
 // 获取渠道类型名称
 const getChannelType = (type: string) => {
@@ -553,6 +571,12 @@ onMounted(() => {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: none;
+  }
+
+  .form-hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    margin-top: 4px;
   }
 }
 
