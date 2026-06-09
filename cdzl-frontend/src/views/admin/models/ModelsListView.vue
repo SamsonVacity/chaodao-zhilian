@@ -7,8 +7,9 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
+        <span class="filter-label">类型</span>
         <el-select v-model="filterType" clearable class="dark-select">
-          <el-option label="全部类型" value="" />
+          <el-option label="全部" value="" />
           <el-option label="文本生成" value="text" />
           <el-option label="图像生成" value="image" />
           <el-option label="音频处理" value="audio" />
@@ -299,6 +300,12 @@ onMounted(() => {
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
+
+    .filter-label {
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 13px;
+      white-space: nowrap;
+    }
   }
 
   .search-box {
@@ -316,13 +323,17 @@ onMounted(() => {
 }
 
 .dark-select {
-  :deep(.el-select__placeholder) {
-    color: rgba(255, 255, 255, 0.55) !important;
+  :deep(.el-select__placeholder),
+  :deep(.el-select__selected-item span) {
+    color: rgba(255, 255, 255, 0.85) !important;
   }
   :deep(.el-input__wrapper) {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: none;
+  }
+  :deep(.el-select__caret) {
+    color: rgba(255, 255, 255, 0.55);
   }
 }
 
