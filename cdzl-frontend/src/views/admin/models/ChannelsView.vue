@@ -184,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { Plus, Connection, Search, Edit, Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -196,10 +196,6 @@ const providerBaseUrlMap: Record<string, string> = {
   anthropic: 'https://api.anthropic.com',
   deepseek: 'https://api.deepseek.com',
   google: 'https://generativelanguage.googleapis.com',
-  minimax: 'https://api.minimax.chat/v1',
-  xiaomi: 'https://api.xiaomi.com/v1',
-  sensenova: 'https://api.sensenova.cn/v1',
-  agnes: 'https://api.agnes-ai.com/v1',
 }
 
 // 渠道类型列表（从 API 动态获取）
@@ -209,7 +205,6 @@ const channelTypes = ref<{ value: string; label: string }[]>([
 
 // 当前选中 provider 对应的可用模型
 const availableModels = ref<string[]>([])
-const modelsLoading = ref(false)
 
 // 获取提供商列表
 const fetchProviders = async () => {
@@ -231,7 +226,6 @@ const fetchModelsByProvider = async (provider: string) => {
     availableModels.value = []
     return
   }
-  modelsLoading.value = true
   try {
     const res = await request.get('/models/models', {
       params: { provider, pageSize: 200 }
@@ -242,16 +236,12 @@ const fetchModelsByProvider = async (provider: string) => {
   } catch (error) {
     console.error('获取模型列表失败:', error)
     availableModels.value = []
-  } finally {
-    modelsLoading.value = false
   }
 }
 
 // 类型变化时：预填 Base URL + 加载模型列表
 const handleTypeChange = (type: string) => {
-  if (providerBaseUrlMap[type] && !formData.baseUrl) {
-    formData.baseUrl = providerBaseUrlMap[type]
-  }
+  formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
   fetchModelsByProvider(type)
 }
@@ -354,6 +344,8 @@ const handleAdd = () => {
   formData.models = []
   formData.priority = 0
   formData.remark = ''
+  availableModels.value = []
+  fetchProviders()
   dialogVisible.value = true
 }
 
@@ -368,10 +360,13 @@ const handleEdit = (row: any) => {
   formData.models = row.models || []
   formData.priority = row.priority
   formData.remark = row.remark
-  dialogVisible.value = true
+  fetchProviders()
   if (row.type && row.type !== 'other') {
     fetchModelsByProvider(row.type)
+  } else {
+    availableModels.value = []
   }
+  dialogVisible.value = true
 }
 
 // 提交表单

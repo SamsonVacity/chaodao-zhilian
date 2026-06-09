@@ -52,7 +52,7 @@
 
     <!-- 审计日志表格 -->
     <el-table v-loading="loading" :data="logs" class="audit-table" empty-text="暂无操作日志" stripe>
-      <el-table-column label="时间" width="160" fixed="left">
+      <el-table-column label="时间" width="150" fixed="left">
         <template #default="{ row }">
           <span class="time-text">{{ formatTime(row.createdAt) }}</span>
         </template>
@@ -68,7 +68,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="80">
+      <el-table-column label="操作" width="90">
         <template #default="{ row }">
           <el-tag :type="actionType(row.action)" size="small" effect="plain">
             {{ actionLabel(row.action) }}
@@ -76,7 +76,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="资源类型" width="80">
+      <el-table-column label="资源类型" width="90">
         <template #default="{ row }">
           <span class="resource-text">{{ resourceLabel(row.resource) }}</span>
         </template>
@@ -89,13 +89,13 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="IP 地址" width="140">
+      <el-table-column label="IP 地址" width="130">
         <template #default="{ row }">
           <code class="ip-text">{{ row.ip || '—' }}</code>
         </template>
       </el-table-column>
 
-      <el-table-column label="详情" width="100" fixed="right">
+      <el-table-column label="详情" width="110" fixed="right">
         <template #default="{ row }">
           <div class="details-cell" v-if="row.details">
             <el-button link type="primary" size="small" @click="showDetails(row)">
