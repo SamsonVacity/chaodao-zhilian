@@ -1,6 +1,6 @@
 <!--
   个人中心
-  包含：基本信息
+  包含：基本信息 + 编辑功能 + 修改密码
 -->
 <template>
   <div class="profile-page">
@@ -17,7 +17,15 @@
       <!-- 基本信息 -->
       <el-tab-pane label="基本信息" name="info">
         <el-card>
-          <template #header>账户信息</template>
+          <template #header>
+            <div class="card-header">
+              <span>账户信息</span>
+              <el-button type="primary" link @click="openEditDialog">
+                <el-icon><Edit /></el-icon>
+                编辑
+              </el-button>
+            </div>
+          </template>
           <el-descriptions :column="2" border>
             <el-descriptions-item label="用户名">{{ user?.username }}</el-descriptions-item>
             <el-descriptions-item label="邮箱">{{ user?.email || '未绑定' }}</el-descriptions-item>
@@ -29,19 +37,188 @@
         </el-card>
       </el-tab-pane>
 
+      <!-- 修改密码 -->
+      <el-tab-pane label="修改密码" name="password">
+        <el-card>
+          <template #header>修改密码</template>
+          <el-form
+            ref="passwordFormRef"
+            :model="passwordForm"
+            :rules="passwordRules"
+            label-width="100px"
+            style="max-width: 400px"
+          >
+            <el-form-item label="当前密码" prop="oldPassword">
+              <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入当前密码" />
+            </el-form-item>
+            <el-form-item label="新密码" prop="newPassword">
+              <el-input v-model="passwordForm.newPassword" type="password" show-password placeholder="请输入新密码" />
+            </el-form-item>
+            <el-form-item label="确认密码" prop="confirmPassword">
+              <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="handleChangePassword" :loading="passwordLoading">
+                修改密码
+              </el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
     </el-tabs>
+
+    <!-- 编辑信息对话框 -->
+    <el-dialog v-model="editDialogVisible" title="编辑个人信息" width="480px">
+      <el-form
+        ref="editFormRef"
+        :model="editForm"
+        :rules="editRules"
+        label-width="80px"
+      >
+        <el-form-item label="昵称" prop="nickname">
+          <el-input v-model="editForm.nickname" placeholder="请输入昵称" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="邮箱" prop="email">
+          <el-input v-model="editForm.email" placeholder="请输入邮箱" maxlength="255" />
+        </el-form-item>
+        <el-form-item label="头像" prop="avatar">
+          <el-input v-model="editForm.avatar" placeholder="请输入头像 URL" maxlength="500" />
+          <div v-if="editForm.avatar" class="avatar-preview">
+            <img :src="editForm.avatar" alt="头像预览" @error="avatarError = true" />
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSaveProfile" :loading="editLoading">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import { ref, reactive, onMounted, computed } from 'vue'
+import { ArrowLeft, Edit } from '@element-plus/icons-vue'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import request from '@/api/request'
 
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
-// 格式化时间
+const activeTab = ref('info')
+
+// ========== 编辑信息 ==========
+const editDialogVisible = ref(false)
+const editLoading = ref(false)
+const editFormRef = ref<FormInstance>()
+const avatarError = ref(false)
+
+const editForm = reactive({
+  nickname: '',
+  email: '',
+  avatar: '',
+})
+
+const editRules: FormRules = {
+  email: [
+    { type: 'email', message: '请输入正确的邮箱地址', trigger: 'blur' },
+  ],
+  nickname: [
+    { max: 100, message: '昵称不能超过 100 个字符', trigger: 'blur' },
+  ],
+}
+
+const openEditDialog = () => {
+  editForm.nickname = user.value?.nickname || ''
+  editForm.email = user.value?.email || ''
+  editForm.avatar = user.value?.avatar || ''
+  avatarError.value = false
+  editDialogVisible.value = true
+}
+
+const handleSaveProfile = async () => {
+  if (!editFormRef.value) return
+  await editFormRef.value.validate(async (valid) => {
+    if (!valid) return
+
+    editLoading.value = true
+    try {
+      await request.put('/auth/profile', {
+        nickname: editForm.nickname || undefined,
+        email: editForm.email || undefined,
+        avatar: editForm.avatar || undefined,
+      })
+      ElMessage.success('个人信息已更新')
+      editDialogVisible.value = false
+      await authStore.fetchProfile()
+    } catch (err: any) {
+      ElMessage.error(err?.response?.data?.message || '更新失败')
+    } finally {
+      editLoading.value = false
+    }
+  })
+}
+
+// ========== 修改密码 ==========
+const passwordFormRef = ref<FormInstance>()
+const passwordLoading = ref(false)
+
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+})
+
+const validateConfirmPassword = (_rule: any, value: string, callback: any) => {
+  if (value !== passwordForm.newPassword) {
+    callback(new Error('两次输入的密码不一致'))
+  } else {
+    callback()
+  }
+}
+
+const passwordRules: FormRules = {
+  oldPassword: [
+    { required: true, message: '请输入当前密码', trigger: 'blur' },
+  ],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, message: '密码至少 6 个字符', trigger: 'blur' },
+  ],
+  confirmPassword: [
+    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    { validator: validateConfirmPassword, trigger: 'blur' },
+  ],
+}
+
+const handleChangePassword = async () => {
+  if (!passwordFormRef.value) return
+  await passwordFormRef.value.validate(async (valid) => {
+    if (!valid) return
+
+    passwordLoading.value = true
+    try {
+      await request.put('/auth/password', {
+        oldPassword: passwordForm.oldPassword,
+        newPassword: passwordForm.newPassword,
+      })
+      ElMessage.success('密码修改成功')
+      passwordForm.oldPassword = ''
+      passwordForm.newPassword = ''
+      passwordForm.confirmPassword = ''
+      passwordFormRef.value?.resetFields()
+    } catch (err: any) {
+      ElMessage.error(err?.response?.data?.message || '修改失败')
+    } finally {
+      passwordLoading.value = false
+    }
+  })
+}
+
+// ========== 工具函数 ==========
 const formatTime = (dateStr?: string | null) => {
   if (!dateStr) return ''
   return new Date(dateStr).toLocaleString('zh-CN', {
@@ -50,10 +227,7 @@ const formatTime = (dateStr?: string | null) => {
   })
 }
 
-const activeTab = ref('info')
-
 onMounted(async () => {
-  // 从后端获取完整用户信息（登录时返回的 user 可能缺少 email/createdAt 等字段）
   await authStore.fetchProfile()
 })
 </script>
@@ -65,7 +239,6 @@ onMounted(async () => {
   padding: 24px;
 }
 
-// 暗色主题覆盖
 :deep(.el-card) {
   background: rgba(255, 255, 255, 0.04) !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
@@ -73,9 +246,12 @@ onMounted(async () => {
     color: rgba(255, 255, 255, 0.9);
     border-bottom-color: rgba(255, 255, 255, 0.06);
   }
-  .el-card__body {
-    background: transparent;
-  }
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 :deep(.el-descriptions) {
@@ -87,26 +263,20 @@ onMounted(async () => {
   }
   .el-descriptions__table {
     border-color: rgba(255, 255, 255, 0.06) !important;
-    td, th {
-      border-color: rgba(255, 255, 255, 0.06) !important;
-    }
+    td, th { border-color: rgba(255, 255, 255, 0.06) !important; }
     .el-descriptions__label {
       color: rgba(255, 255, 255, 0.55) !important;
       background: rgba(255, 255, 255, 0.03) !important;
-      font-weight: 500;
     }
     .el-descriptions__content {
       color: rgba(255, 255, 255, 0.85) !important;
-      background: rgba(255, 255, 255, 0.01) !important;
     }
   }
 }
 
 :deep(.el-tabs__item) {
   color: rgba(255, 255, 255, 0.55);
-  &.is-active {
-    color: #A5B4FC;
-  }
+  &.is-active { color: #A5B4FC; }
 }
 :deep(.el-tabs__nav-wrap::after) {
   background-color: rgba(255, 255, 255, 0.06);
@@ -114,24 +284,17 @@ onMounted(async () => {
 
 .page-header {
   margin-bottom: 28px;
-
   .back-btn {
     color: rgba(255, 255, 255, 0.55);
     margin-bottom: 12px;
     font-size: 14px;
-    transition: color 0.2s;
-
-    &:hover {
-      color: #a5b4fc;
-    }
+    &:hover { color: #a5b4fc; }
   }
-
   h1 {
     font-size: 24px;
     font-weight: 600;
     margin: 0 0 6px;
     color: #fff;
-    letter-spacing: 1px;
   }
 }
 .subtitle {
@@ -140,37 +303,38 @@ onMounted(async () => {
   font-size: 14px;
 }
 
+.avatar-preview {
+  margin-top: 8px;
+  img {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid rgba(255, 255, 255, 0.1);
+  }
+}
 
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  .el-dialog__title { color: #fff; }
+  .el-dialog__header { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+  .el-form-item__label { color: rgba(255, 255, 255, 0.75); }
+  .el-input__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+    &:hover, &:focus { border-color: rgba(99, 102, 241, 0.4); }
+  }
+}
 
-
-
-// ========================================
-// 移动端适配
-// ========================================
 @media (max-width: 767px) {
-  .profile-page {
-    padding: 16px;
+  .profile-page { padding: 16px; }
+  .page-header h1 { font-size: 20px; }
+  :deep(.el-descriptions) .el-descriptions__body .el-descriptions__table {
+    display: block;
+    tbody, tr { display: block; }
+    td { display: block; width: 100% !important; padding: 8px 12px; }
   }
-  .page-header h1 {
-    font-size: 20px;
-  }
-
-  // 信息表格在移动端堆叠
-  :deep(.el-descriptions) {
-    .el-descriptions__body {
-      .el-descriptions__table {
-        display: block;
-        tbody, tr {
-          display: block;
-        }
-        td {
-          display: block;
-          width: 100% !important;
-          padding: 8px 12px;
-        }
-      }
-    }
-  }
-
 }
 </style>
