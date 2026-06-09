@@ -14,8 +14,16 @@ export class TokensService {
     private readonly tokenRepo: Repository<Token>,
   ) {}
 
-  async findAll(): Promise<Token[]> {
-    return this.tokenRepo.find({ order: { id: 'DESC' } });
+  async findAll(params?: { page?: number; pageSize?: number; query?: string }) {
+    const page = params?.page || 1;
+    const pageSize = Math.min(params?.pageSize || 20, 100);
+    const qb = this.tokenRepo.createQueryBuilder('token');
+    if (params?.query) {
+      qb.andWhere('token.name LIKE :q', { q: `%${params.query}%` });
+    }
+    qb.orderBy('token.id', 'DESC').skip((page - 1) * pageSize).take(pageSize);
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, pageSize };
   }
 
   async findOne(id: number): Promise<Token> {
