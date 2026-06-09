@@ -7,12 +7,13 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
-        <span class="filter-label">类型</span>
-        <el-select v-model="filterType" placeholder="全部" clearable class="dark-select">
+        <el-select v-model="filterType" placeholder="全部" clearable class="dark-select" style="width: 140px;">
           <el-option label="全部" value="" />
-          <el-option label="文本生成" value="text" />
-          <el-option label="图像生成" value="image" />
-          <el-option label="音频处理" value="audio" />
+          <el-option label="对话" value="chat" />
+          <el-option label="图像" value="image" />
+          <el-option label="音频" value="audio" />
+          <el-option label="视频" value="video" />
+          <el-option label="嵌入" value="embedding" />
           <el-option label="多模态" value="multimodal" />
         </el-select>
       </div>
@@ -300,12 +301,6 @@ onMounted(() => {
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
-
-    .filter-label {
-      color: rgba(255, 255, 255, 0.65);
-      font-size: 13px;
-      white-space: nowrap;
-    }
   }
 
   .search-box {
@@ -334,6 +329,21 @@ onMounted(() => {
   }
   :deep(.el-select__caret) {
     color: rgba(255, 255, 255, 0.55);
+  }
+  // 修复下拉菜单白色背景
+  :deep(.el-select-dropdown) {
+    background: #1E1B4B;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  :deep(.el-select-dropdown__item) {
+    color: rgba(255, 255, 255, 0.85);
+    &:hover, &.is-hovering {
+      background: rgba(99, 102, 241, 0.2);
+    }
+    &.is-selected {
+      color: #A5B4FC;
+      font-weight: 500;
+    }
   }
 }
 
