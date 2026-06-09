@@ -1,6 +1,6 @@
 <!--
   管理后台仪表盘
-  四象限布局：KPI 卡片 + 用户趋势 + 服务健康 + 审计日志
+  布局：KPI 卡片 + 用户角色分布 + 服务健康状态
 -->
 <template>
   <div class="admin-dashboard">
@@ -36,32 +36,14 @@
         </div>
       </div>
 
-      <!-- 底部：最近审计日志 -->
-      <div class="chart-card full-width">
-        <h3 class="chart-title">最近操作日志</h3>
-        <el-table :data="auditLogs" stripe size="small" class="audit-table" empty-text="暂无日志">
-          <el-table-column label="用户" width="120">
-            <template #default="{ row }">{{ row.user?.nickname || row.user?.username || '-' }}</template>
-          </el-table-column>
-          <el-table-column prop="action" label="操作" width="100" />
-          <el-table-column prop="resource" label="资源" width="120" />
-          <el-table-column label="详情" min-width="200">
-            <template #default="{ row }">
-              <span class="detail-text">{{ formatDetails(row.details) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="时间" width="160">
-            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
-          </el-table-column>
-        </el-table>
-      </div>
+
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, nextTick } from 'vue'
-import { getAdminUsers, getAdminServices, getAuditLogs, type AdminService, type AuditLog } from '@/api/admin'
+import { getAdminServices, type AdminService } from '@/api/admin'
 import adminRequest from '@/api/admin'
 
 // KPI
@@ -79,22 +61,11 @@ const roleData = ref<{ name: string; value: number }[]>([])
 // 服务列表
 const services = ref<AdminService[]>([])
 
-// 审计日志
-const auditLogs = ref<AuditLog[]>([])
-
-const formatTime = (d: string) => d ? new Date(d).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
-const formatDetails = (d: any) => {
-  if (!d) return '-'
-  if (typeof d === 'string') return d
-  return Object.entries(d).map(([k, v]) => `${k}: ${v}`).join(', ')
-}
-
 const fetchData = async () => {
   // 并行请求
-  const [usersRes, servicesRes, auditRes] = await Promise.allSettled([
+  const [usersRes, servicesRes] = await Promise.allSettled([
     adminRequest.get('/admin/users/stats'),
     getAdminServices(),
-    getAuditLogs({ page: 1, limit: 20 }),
   ])
 
   // 用户统计 — 后端返回 { code, message, data: { total, active, byRole }, timestamp }
@@ -116,13 +87,6 @@ const fetchData = async () => {
     services.value = Array.isArray(svcData) ? svcData : (svcData?.data || svcData?.items || [])
     kpiCards.value[2].value = String(services.value.length)
     kpiCards.value[3].value = String(services.value.filter(s => s.status === 'healthy').length)
-  }
-
-  // 审计日志 — 后端返回 { code, message, data: { data: AuditLog[], total, page, limit }, timestamp }
-  if (auditRes.status === 'fulfilled') {
-    const raw = auditRes.value as any
-    const paginated = raw?.data ?? raw  // unwrap 外层
-    auditLogs.value = Array.isArray(paginated) ? paginated : (paginated?.data || paginated?.items || [])
   }
 
   // 渲染饼图
@@ -231,10 +195,6 @@ onMounted(fetchData)
   backdrop-filter: blur(8px);
   padding: 20px;
 
-  &.full-width {
-    grid-column: 1 / -1;
-  }
-
   .chart-title {
     font-size: 15px;
     font-weight: 600;
@@ -296,45 +256,6 @@ onMounted(fetchData)
   color: rgba(255, 255, 255, 0.4);
   font-size: 13px;
   padding: 20px;
-}
-
-.audit-table {
-  :deep(.el-table__header th) {
-    font-size: 13px;
-    background: transparent !important;
-    color: rgba(255, 255, 255, 0.6);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  :deep(.el-table__body td) {
-    background: transparent !important;
-    color: rgba(255, 255, 255, 0.75);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  }
-  :deep(.el-table__row) {
-    background: transparent !important;
-  }
-  :deep(.el-table__row--striped td) {
-    background: rgba(255, 255, 255, 0.02) !important;
-  }
-  :deep(.el-table__empty-text) {
-    color: rgba(255, 255, 255, 0.4);
-  }
-  :deep(.el-table) {
-    --el-table-bg-color: transparent;
-    --el-table-tr-bg-color: transparent;
-    --el-table-header-bg-color: transparent;
-    --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.04);
-    --el-table-text-color: rgba(255, 255, 255, 0.75);
-    --el-table-header-text-color: rgba(255, 255, 255, 0.6);
-    --el-table-border-color: rgba(255, 255, 255, 0.06);
-    --el-table-empty-text-color: rgba(255, 255, 255, 0.4);
-  }
-}
-
-.detail-text {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
-  word-break: break-all;
 }
 
 @media (max-width: 767px) {
