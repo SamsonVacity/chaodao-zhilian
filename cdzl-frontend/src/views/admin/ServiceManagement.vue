@@ -17,7 +17,7 @@
 
     <!-- 服务列表 -->
     <el-table v-loading="loading" :data="services" class="service-table" empty-text="暂无服务数据" stripe>
-      <el-table-column label="服务" min-width="200">
+      <el-table-column label="服务" min-width="180">
         <template #default="{ row }">
           <div class="service-cell">
             <div class="service-icon">
@@ -31,7 +31,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="状态" width="100">
+      <el-table-column label="状态" width="80" align="center">
         <template #default="{ row }">
           <el-tag
             :type="statusType(row.status)"
@@ -43,25 +43,25 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="访问地址" min-width="220">
-        <template #default="{ row }">
-          <a :href="row.url" target="_blank" class="service-url">{{ row.url }}</a>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="内网地址" min-width="180">
-        <template #default="{ row }">
-          <code class="internal-url">{{ row.internalEndpoint || '—' }}</code>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="描述" min-width="180">
+      <el-table-column label="描述" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="desc-text">{{ row.description || '—' }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="星辰" width="80" align="center">
+      <el-table-column label="访问地址" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <a :href="row.url" target="_blank" class="service-url">{{ row.url }}</a>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="内网地址" min-width="140" show-overflow-tooltip>
+        <template #default="{ row }">
+          <code class="internal-url">{{ row.internalEndpoint || '—' }}</code>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="星辰" width="70" align="center">
         <template #default="{ row }">
           <el-switch
             v-model="row.showOnStar"
@@ -71,13 +71,14 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="180" fixed="right" align="center">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" class="action-btn" @click="openEditDialog(row)">
+          <div class="action-group">
+          <el-button link type="primary" size="small" @click="openEditDialog(row)">
             <el-icon><Edit /></el-icon> 编辑
           </el-button>
           <el-dropdown trigger="click" @command="(cmd: string) => handleStatusChange(row, cmd)">
-            <el-button link type="warning" size="small" class="action-btn">
+            <el-button link type="warning" size="small">
               <el-icon><ArrowDown /></el-icon> 状态
             </el-button>
             <template #dropdown>
@@ -97,7 +98,7 @@
             @confirm="handleDelete(row)"
           >
             <template #reference>
-              <el-button link type="danger" size="small" class="action-btn">
+              <el-button link type="danger" size="small">
                 <el-icon><Delete /></el-icon> 删除
               </el-button>
             </template>
@@ -410,12 +411,14 @@ onMounted(fetchServices)
       font-family: monospace;
     }
 
-    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
 
-    .action-btn {
-      font-size: 13px;
-      font-weight: 500;
+    .action-group {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
     }
   }
 }
