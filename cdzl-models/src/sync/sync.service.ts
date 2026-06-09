@@ -1,26 +1,31 @@
 /**
- * Portkey-AI/models 数据同步服务
+ * 模型数据同步服务
  *
- * 从 Portkey 免费 API 拉取模型定价数据，写入 models 表。
- * 支持定时同步和手动触发。
+ * 数据源：
+ * 1. Portkey-AI/models — 主流提供商定价数据
+ * 2. LiteLLM Model Catalog — 2500+ 模型，补全覆盖（含国产模型）
+ *
+ * 同步策略：Portkey 优先，LiteLLM 只插入 Portkey 中不存在的新模型
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ModelsService } from '../models/models.service';
 
 const PORTKEY_BASE = 'https://configs.portkey.ai/pricing';
+const LITELLM_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 
-/** 主流提供商列表 */
-const PROVIDERS = [
+/** 主流提供商列表（Portkey） */
+const PORTKEY_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek', 'qwen',
   'mistral', 'meta-llama', 'cohere', 'xai',
 ];
 
 interface SyncResult {
-  provider: string;
+  source: string;
   total: number;
   created: number;
   updated: number;
+  skipped: number;
   errors: string[];
 }
 
@@ -32,13 +37,15 @@ export interface SyncReport {
   totalModels: number;
   totalCreated: number;
   totalUpdated: number;
+  totalSkipped: number;
   totalErrors: number;
 }
 
 @Injectable()
 export class SyncService implements OnModuleInit {
   private readonly logger = new Logger(SyncService.name);
-  private lastSyncReport: SyncReport | null = null;
+  private portkeyReport: SyncReport | null = null;
+  private litellmReport: SyncReport | null = null;
   private syncing = false;
 
   constructor(private readonly modelsService: ModelsService) {}
@@ -46,51 +53,64 @@ export class SyncService implements OnModuleInit {
   /** 模块初始化后首次同步 */
   async onModuleInit() {
     this.logger.log('首次启动，执行模型数据同步...');
-    await this.syncAll();
+    await this.syncPortkey();
+    await this.syncFromLiteLLM();
   }
 
-  /** 每天凌晨 2:00 自动同步 */
-  @Cron(CronExpression.EVERY_DAY_AT_2AM)
-  async handleCron() {
-    this.logger.log('定时任务触发，开始同步...');
-    await this.syncAll();
+  /** 每天凌晨 2:00 同步 Portkey */
+  @Cron('0 2 * * *')
+  async handlePortkeyCron() {
+    this.logger.log('定时任务触发 [2:00]，开始 Portkey 同步...');
+    await this.syncPortkey();
   }
 
-  /** 获取上次同步状态 */
+  /** 每天凌晨 3:00 同步 LiteLLM（Portkey 之后，确保去重正确） */
+  @Cron('0 3 * * *')
+  async handleLiteLLMCron() {
+    this.logger.log('定时任务触发 [3:00]，开始 LiteLLM 同步...');
+    await this.syncFromLiteLLM();
+  }
+
+  /** 获取同步状态 */
   getStatus() {
     return {
       syncing: this.syncing,
-      lastSync: this.lastSyncReport,
+      portkeyLastSync: this.portkeyReport,
+      litellmLastSync: this.litellmReport,
     };
   }
 
-  /** 全量同步所有提供商 */
-  async syncAll(): Promise<SyncReport> {
+  // ──────────────────────────────────────────────
+  //  Portkey 同步
+  // ──────────────────────────────────────────────
+
+  /** 全量同步 Portkey 所有提供商 */
+  async syncPortkey(): Promise<SyncReport> {
     if (this.syncing) {
-      this.logger.warn('同步正在进行中，跳过本次');
-      return this.lastSyncReport!;
+      this.logger.warn('同步正在进行中，跳过 Portkey');
+      return this.portkeyReport!;
     }
 
     this.syncing = true;
     const startedAt = new Date();
     const results: SyncResult[] = [];
 
-    this.logger.log(`开始同步 ${PROVIDERS.length} 个提供商...`);
+    this.logger.log(`开始 Portkey 同步 (${PORTKEY_PROVIDERS.length} 个提供商)...`);
 
-    for (const provider of PROVIDERS) {
+    for (const provider of PORTKEY_PROVIDERS) {
       try {
-        const result = await this.syncProvider(provider);
+        const result = await this.syncPortkeyProvider(provider);
         results.push(result);
         this.logger.log(`  ✓ ${provider}: ${result.total} 模型 (${result.created} 新增, ${result.updated} 更新)`);
       } catch (err: any) {
         const errorMsg = err.message || String(err);
         this.logger.error(`  ✗ ${provider}: ${errorMsg}`);
-        results.push({ provider, total: 0, created: 0, updated: 0, errors: [errorMsg] });
+        results.push({ source: provider, total: 0, created: 0, updated: 0, skipped: 0, errors: [errorMsg] });
       }
     }
 
     const finishedAt = new Date();
-    this.lastSyncReport = {
+    this.portkeyReport = {
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
       duration: finishedAt.getTime() - startedAt.getTime(),
@@ -98,42 +118,37 @@ export class SyncService implements OnModuleInit {
       totalModels: results.reduce((s, r) => s + r.total, 0),
       totalCreated: results.reduce((s, r) => s + r.created, 0),
       totalUpdated: results.reduce((s, r) => s + r.updated, 0),
+      totalSkipped: 0,
       totalErrors: results.reduce((s, r) => s + r.errors.length, 0),
     };
 
     this.syncing = false;
     this.logger.log(
-      `同步完成: 共 ${this.lastSyncReport.totalModels} 模型, ` +
-      `${this.lastSyncReport.totalCreated} 新增, ${this.lastSyncReport.totalUpdated} 更新, ` +
-      `${this.lastSyncReport.totalErrors} 错误, 耗时 ${this.lastSyncReport.duration}ms`,
+      `Portkey 同步完成: 共 ${this.portkeyReport.totalModels} 模型, ` +
+      `${this.portkeyReport.totalCreated} 新增, ${this.portkeyReport.totalUpdated} 更新, ` +
+      `${this.portkeyReport.totalErrors} 错误, 耗时 ${this.portkeyReport.duration}ms`,
     );
 
-    return this.lastSyncReport;
+    return this.portkeyReport;
   }
 
-  /** 同步单个提供商 */
-  async syncProvider(provider: string): Promise<SyncResult> {
+  /** 同步单个 Portkey 提供商 */
+  private async syncPortkeyProvider(provider: string): Promise<SyncResult> {
     const url = `${PORTKEY_BASE}/${provider}.json`;
     const resp = await fetch(url);
-
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
-    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
 
     const data = await resp.json() as Record<string, any>;
-    const result: SyncResult = { provider, total: 0, created: 0, updated: 0, errors: [] };
+    const result: SyncResult = { source: provider, total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
 
     for (const [modelName, modelData] of Object.entries(data)) {
       if (modelName === 'default') continue;
-
       result.total++;
 
       try {
-        const parsed = this.parseModel(modelName, provider, modelData as any);
+        const parsed = this.parsePortkeyModel(modelName, provider, modelData as any);
         const existing = await this.modelsService.findByName(parsed.name);
-
         if (existing) {
-          // 更新价格等字段
           Object.assign(existing, parsed);
           await this.modelsService.upsertModels([existing]);
           result.updated++;
@@ -149,15 +164,13 @@ export class SyncService implements OnModuleInit {
     return result;
   }
 
-  /** 解析 Portkey 模型数据为 Model entity */
-  private parseModel(modelName: string, provider: string, data: any): Partial<any> {
+  /** 解析 Portkey 模型数据 */
+  private parsePortkeyModel(modelName: string, provider: string, data: any): Partial<any> {
     const pricing = data?.pricing_config?.pay_as_you_go;
     const inputPrice = pricing?.request_token?.price;
     const outputPrice = pricing?.response_token?.price;
 
-    // 价格换算：cents per token → $/1M tokens
-    // Portkey 价格单位是 cents per token
-    // $/1M tokens = (cents / 100) * 1_000_000 = cents * 10_000
+    // cents per token → $/1M tokens
     const priceInput = inputPrice != null ? inputPrice * 10_000 : null;
     const priceOutput = outputPrice != null ? outputPrice * 10_000 : null;
 
@@ -165,34 +178,155 @@ export class SyncService implements OnModuleInit {
       name: modelName,
       type: this.classifyType(modelName),
       provider,
-      priceInput,
-      priceOutput,
-      maxContext: null,   // Portkey 不提供上下文长度
-      description: null,  // Portkey 不提供描述
-      features: null,     // Portkey 不提供 features
+      priceInput: priceInput ?? undefined,
+      priceOutput: priceOutput ?? undefined,
+      maxContext: undefined,
+      description: undefined,
+      features: undefined,
       status: 1,
     };
   }
 
-  /** 根据模型名称推断类型 */
-  private classifyType(name: string): string {
-    const lower = name.toLowerCase();
+  // ──────────────────────────────────────────────
+  //  LiteLLM 同步
+  // ──────────────────────────────────────────────
 
-    if (lower.includes('embedding') || lower.includes('embed')) {
-      return 'embedding';
+  /** 从 LiteLLM 同步模型数据，只插入 Portkey 中不存在的新模型 */
+  async syncFromLiteLLM(): Promise<SyncReport> {
+    if (this.syncing) {
+      this.logger.warn('同步正在进行中，跳过 LiteLLM');
+      return this.litellmReport!;
     }
+
+    this.syncing = true;
+    const startedAt = new Date();
+    const result: SyncResult = { source: 'litellm', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
+
+    this.logger.log('开始 LiteLLM 同步...');
+
+    try {
+      const resp = await fetch(LITELLM_URL);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
+
+      const data = await resp.json() as Record<string, any>;
+
+      // 只处理 chat/completion/responses 模式
+      const ALLOWED_MODES = new Set(['chat', 'completion', 'responses', 'embedding']);
+
+      for (const [litellmName, modelData] of Object.entries(data)) {
+        if (litellmName === 'sample_spec') continue;
+        const mode = modelData.mode || 'chat';
+        if (!ALLOWED_MODES.has(mode)) continue;
+
+        result.total++;
+
+        try {
+          // 去掉 provider 前缀：openrouter/xiaomi/mimo-v2-flash → xiaomi/mimo-v2-flash
+          const originalName = this.stripProviderPrefix(litellmName);
+          const provider = modelData.litellm_provider || this.extractProvider(litellmName);
+
+          // 去重：Portkey 已有的模型跳过
+          const existing = await this.modelsService.findByName(originalName);
+          if (existing) {
+            result.skipped++;
+            continue;
+          }
+
+          // 价格换算：$/token → $/1M tokens
+          const inputCost = modelData.input_cost_per_token;
+          const outputCost = modelData.output_cost_per_token;
+          const priceInput = inputCost != null ? inputCost * 1_000_000 : null;
+          const priceOutput = outputCost != null ? outputCost * 1_000_000 : null;
+
+          // 提取 features
+          const features: string[] = [];
+          if (modelData.supports_function_calling) features.push('function_calling');
+          if (modelData.supports_vision) features.push('vision');
+          if (modelData.supports_prompt_caching) features.push('prompt_caching');
+          if (modelData.supports_streaming) features.push('streaming');
+          if (modelData.supports_parallel_function_calling) features.push('parallel_function_calling');
+
+          const maxContext = modelData.max_input_tokens || modelData.max_tokens || undefined;
+
+          await this.modelsService.upsertModels([{
+            name: originalName,
+            type: this.classifyType(originalName, mode),
+            provider,
+            priceInput: priceInput ?? undefined,
+            priceOutput: priceOutput ?? undefined,
+            maxContext,
+            description: undefined,
+            features: features.length > 0 ? JSON.stringify(features) : undefined,
+            status: 1,
+          }]);
+          result.created++;
+        } catch (err: any) {
+          result.errors.push(`${litellmName}: ${err.message}`);
+        }
+      }
+    } catch (err: any) {
+      result.errors.push(`fetch failed: ${err.message}`);
+    }
+
+    const finishedAt = new Date();
+    this.litellmReport = {
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      duration: finishedAt.getTime() - startedAt.getTime(),
+      results: [result],
+      totalModels: result.total,
+      totalCreated: result.created,
+      totalUpdated: 0,
+      totalSkipped: result.skipped,
+      totalErrors: result.errors.length,
+    };
+
+    this.syncing = false;
+    this.logger.log(
+      `LiteLLM 同步完成: 共 ${result.total} 模型, ${result.created} 新增, ` +
+      `${result.skipped} 跳过(已有), ${result.errors.length} 错误, 耗时 ${this.litellmReport.duration}ms`,
+    );
+
+    return this.litellmReport;
+  }
+
+  // ──────────────────────────────────────────────
+  //  工具方法
+  // ──────────────────────────────────────────────
+
+  /** 去掉 LiteLLM 模型名中的 provider 前缀 */
+  private stripProviderPrefix(name: string): string {
+    const parts = name.split('/');
+    if (parts.length >= 2) return parts.slice(1).join('/');
+    return name;
+  }
+
+  /** 从 LiteLLM 模型名中提取 provider */
+  private extractProvider(name: string): string {
+    const parts = name.split('/');
+    return parts.length >= 2 ? parts[0] : 'unknown';
+  }
+
+  /** 根据模型名称推断类型（支持 LiteLLM mode 字段） */
+  private classifyType(name: string, mode?: string): string {
+    if (mode) {
+      const modeMap: Record<string, string> = {
+        chat: 'chat', completion: 'chat', responses: 'chat',
+        embedding: 'embedding', rerank: 'embedding',
+        image_generation: 'image', image_edit: 'image',
+        audio_transcription: 'audio', audio_speech: 'audio',
+        video_generation: 'video',
+      };
+      if (modeMap[mode]) return modeMap[mode];
+    }
+
+    const lower = name.toLowerCase();
+    if (lower.includes('embedding') || lower.includes('embed')) return 'embedding';
     if (lower.includes('dall-e') || lower.includes('stable-diffusion') ||
         lower.includes('midjourney') || lower.includes('flux') ||
-        lower.includes('imagen')) {
-      return 'image';
-    }
-    if (lower.includes('whisper') || lower.includes('tts')) {
-      return 'audio';
-    }
-    if (lower.includes('sora')) {
-      return 'video';
-    }
-
+        lower.includes('imagen')) return 'image';
+    if (lower.includes('whisper') || lower.includes('tts')) return 'audio';
+    if (lower.includes('sora')) return 'video';
     return 'chat';
   }
 }
