@@ -104,7 +104,7 @@
         <el-pagination
           v-model:current-page="currentPage"
           v-model:page-size="pageSize"
-          :page-sizes="[20, 50, 100, 200]"
+          :page-sizes="[10, 20, 50, 100]"
           :total="total"
           layout="total, sizes, prev, pager, next, jumper"
           @size-change="handleSizeChange"
@@ -168,7 +168,7 @@ const searchQuery = ref('')
 const filterProvider = ref('')
 const filterType = ref('')
 const currentPage = ref(1)
-const pageSize = ref(50)
+const pageSize = ref(10)
 const total = ref(0)
 
 // 统计
@@ -332,9 +332,16 @@ onMounted(() => {
   --el-table-border-color: rgba(255, 255, 255, 0.06);
   --el-table-text-color: rgba(255, 255, 255, 0.75);
   --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
 
   .el-table__header th {
     font-weight: 500;
+    font-size: 12px;
+    padding: 6px 0;
+  }
+
+  .el-table__body td {
+    padding: 4px 0;
   }
 }
 
