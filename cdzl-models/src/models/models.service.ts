@@ -12,7 +12,7 @@ export class ModelsService {
     private readonly modelRepo: Repository<Model>,
   ) {}
 
-  async findAll(query?: { type?: string; provider?: string; status?: number; page?: number; pageSize?: number; query?: string }): Promise<{ data: Model[]; total: number }> {
+  async findAll(query?: { type?: string; provider?: string; status?: number; page?: number; pageSize?: number; query?: string }): Promise<{ data: Model[]; total: number; enabledCount: number; disabledCount: number }> {
     const where: any = {};
     if (query?.type) where.type = query.type;
     if (query?.provider) where.provider = query.provider;
@@ -26,7 +26,10 @@ export class ModelsService {
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    return { data, total };
+    // 全局统计（不受筛选条件影响）
+    const enabledCount = await this.modelRepo.count({ where: { status: 1 } });
+    const disabledCount = await this.modelRepo.count({ where: { status: 0 } });
+    return { data, total, enabledCount, disabledCount };
   }
 
   async findOne(id: number): Promise<Model> {
