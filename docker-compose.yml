@@ -41,7 +41,7 @@ services:
     container_name: cdzl-models
     restart: always
     ports:
-      - "3002:3001"
+      - "18003:3001"
     environment:
       - PORT=3001
       - DB_PATH=/data/cdzl-models.db
