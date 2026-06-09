@@ -8,9 +8,15 @@ export class SyncController {
   constructor(private readonly syncService: SyncService) {}
 
   @Post()
-  @ApiOperation({ summary: '手动触发模型同步（从 Portkey-AI 拉取）' })
-  async triggerSync() {
-    return this.syncService.syncAll();
+  @ApiOperation({ summary: '手动触发 Portkey 同步' })
+  async triggerPortkeySync() {
+    return this.syncService.syncPortkey();
+  }
+
+  @Post('litellm')
+  @ApiOperation({ summary: '手动触发 LiteLLM 同步（补全国产模型等）' })
+  async triggerLiteLLMSync() {
+    return this.syncService.syncFromLiteLLM();
   }
 
   @Get('status')
