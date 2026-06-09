@@ -210,7 +210,7 @@ const channelTypes = ref([
 // 加载全部 provider 追加到 channelTypes
 const fetchProviders = async () => {
   try {
-    const res = await request.get('/models/providers')
+    const res = await request.get('/models/models/providers')
     const providers = Array.isArray(res) ? res : (res?.data || [])
     const existing = new Set(channelTypes.value.map(t => t.value))
     for (const p of providers) {
