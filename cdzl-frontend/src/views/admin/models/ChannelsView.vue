@@ -249,9 +249,7 @@ const fetchModelsByProvider = async (provider: string) => {
 
 // 类型变化时：预填 Base URL + 加载模型列表
 const handleTypeChange = (type: string) => {
-  if (providerBaseUrlMap[type] && !formData.baseUrl) {
-    formData.baseUrl = providerBaseUrlMap[type]
-  }
+  formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
   fetchModelsByProvider(type)
 }
@@ -354,6 +352,8 @@ const handleAdd = () => {
   formData.models = []
   formData.priority = 0
   formData.remark = ''
+  availableModels.value = []
+  fetchProviders()
   dialogVisible.value = true
 }
 
@@ -368,10 +368,13 @@ const handleEdit = (row: any) => {
   formData.models = row.models || []
   formData.priority = row.priority
   formData.remark = row.remark
-  dialogVisible.value = true
+  fetchProviders()
   if (row.type && row.type !== 'other') {
     fetchModelsByProvider(row.type)
+  } else {
+    availableModels.value = []
   }
+  dialogVisible.value = true
 }
 
 // 提交表单
