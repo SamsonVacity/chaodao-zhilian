@@ -7,7 +7,7 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
-        <el-select v-model="filterType" placeholder="类型" clearable>
+        <el-select v-model="filterType" placeholder="类型" clearable class="dark-select">
           <el-option label="文本生成" value="text" />
           <el-option label="图像生成" value="image" />
           <el-option label="音频处理" value="audio" />
@@ -156,9 +156,9 @@ const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 
-// 统计
-const enabledCount = computed(() => models.value.filter((m: any) => m.status === 1).length)
-const disabledCount = computed(() => models.value.filter((m: any) => m.status === 0).length)
+// 统计（从 API 获取全局数据）
+const enabledCount = ref(0)
+const disabledCount = ref(0)
 
 // 详情对话框
 const detailVisible = ref(false)
@@ -208,10 +208,12 @@ const fetchModels = async () => {
         type: filterType.value || undefined
       }
     })
-    // cdzl-models 返回 { data: [...], total: N }
+    // cdzl-models 返回 { data: [...], total, enabledCount, disabledCount }
     if (res && typeof res === 'object' && 'data' in res) {
       models.value = Array.isArray(res.data) ? res.data : []
       total.value = res.total ?? models.value.length
+      enabledCount.value = res.enabledCount ?? 0
+      disabledCount.value = res.disabledCount ?? 0
     } else {
       models.value = Array.isArray(res) ? res : []
       total.value = models.value.length
@@ -310,6 +312,17 @@ onMounted(() => {
   --el-text-color-placeholder: rgba(255, 255, 255, 0.45);
   --el-select-placeholder-color: rgba(255, 255, 255, 0.45);
   --el-input-placeholder-color: rgba(255, 255, 255, 0.45);
+}
+
+.dark-select {
+  :deep(.el-select__placeholder) {
+    color: rgba(255, 255, 255, 0.55) !important;
+  }
+  :deep(.el-input__wrapper) {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
 }
 
 // 统计栏

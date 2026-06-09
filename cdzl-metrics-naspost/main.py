@@ -32,6 +32,8 @@ HOST_NAME = os.getenv("HOST_NAME", socket.gethostname())
 DISK_PATH = os.getenv("DISK_PATH", "/")
 DOCKER_ENABLED = os.getenv("DOCKER_ENABLED", "true").lower() in ("true", "1", "yes")
 DB_ENABLED = os.getenv("DB_ENABLED", "false").lower() in ("true", "1", "yes")
+PROCESS_ENABLED = os.getenv("PROCESS_ENABLED", "false").lower() in ("true", "1", "yes")
+PROCESS_KEYWORDS = os.getenv("PROCESS_KEYWORDS", "cdzl,superlink,node,python,uvicorn,nest,nginx").split(",")
 API_KEY = os.getenv("METRICS_API_KEY", "")
 
 logging.basicConfig(
@@ -186,6 +188,8 @@ def push():
         "network": collect_network(),
         "docker": collect_docker(),
         "databases": collect_databases(),
+        "processes": collect_processes(),
+        "services": collect_services(),
     }
     headers = {"Content-Type": "application/json"}
     if API_KEY:
@@ -198,6 +202,69 @@ def push():
             log.warning(f"✗ push failed: {r.status_code} {r.text[:100]}")
     except Exception as e:
         log.error(f"✗ push error: {e}")
+
+
+# ─── 进程采集（云服务器） ────────────────────────────────────────
+
+def collect_processes():
+    if not PROCESS_ENABLED:
+        return {}
+    try:
+        import subprocess, json
+        r = subprocess.run(
+            ["ps", "aux"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode != 0:
+            return {"error": "ps failed"}
+        lines = r.stdout.strip().split("\n")
+        procs = []
+        for line in lines[1:]:  # skip header
+            parts = line.split(None, 10)
+            if len(parts) < 11:
+                continue
+            cmd = parts[10]
+            # 过滤：只保留包含关键词的进程
+            if any(kw.lower() in cmd.lower() for kw in PROCESS_KEYWORDS):
+                procs.append({
+                    "user": parts[0],
+                    "pid": int(parts[1]),
+                    "cpu": float(parts[2]),
+                    "mem": float(parts[3]),
+                    "command": cmd[:200],
+                })
+        return {"count": len(procs), "processes": procs[:50]}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+def collect_services():
+    """采集 systemd 服务状态"""
+    if not PROCESS_ENABLED:
+        return {}
+    try:
+        import subprocess
+        r = subprocess.run(
+            ["systemctl", "list-units", "--type=service", "--state=running", "--no-pager", "--no-legend"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode != 0:
+            return {"error": "systemctl failed"}
+        services = []
+        for line in r.stdout.strip().split("\n"):
+            parts = line.split(None, 4)
+            if len(parts) >= 4:
+                name = parts[0].replace(".service", "")
+                if any(kw.lower() in name.lower() for kw in PROCESS_KEYWORDS):
+                    services.append({
+                        "name": name,
+                        "load": parts[1],
+                        "active": parts[2],
+                        "sub": parts[3],
+                    })
+        return {"count": len(services), "services": services}
+    except Exception as e:
+        return {"error": str(e)}
 
 
 # ─── 主循环 ────────────────────────────────────────────────────────
