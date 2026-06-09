@@ -7,7 +7,8 @@
     <!-- 操作栏 -->
     <div class="action-bar">
       <div class="filter-group">
-        <el-select v-model="filterType" placeholder="类型" clearable class="dark-select">
+        <el-select v-model="filterType" clearable class="dark-select">
+          <el-option label="全部类型" value="" />
           <el-option label="文本生成" value="text" />
           <el-option label="图像生成" value="image" />
           <el-option label="音频处理" value="audio" />
