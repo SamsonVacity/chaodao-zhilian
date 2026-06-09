@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { TokensService } from './tokens.service';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 
@@ -10,8 +10,21 @@ export class TokensController {
 
   @Get()
   @ApiOperation({ summary: '获取令牌列表' })
-  findAll() {
-    return this.tokensService.findAll();
+  @Get()
+  @ApiOperation({ summary: '令牌列表' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'pageSize', required: false })
+  @ApiQuery({ name: 'query', required: false, description: '搜索关键词' })
+  findAll(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('query') query?: string,
+  ) {
+    return this.tokensService.findAll({
+      page: page ? parseInt(page) : 1,
+      pageSize: pageSize ? parseInt(pageSize) : 20,
+      query,
+    });
   }
 
   @Post()
