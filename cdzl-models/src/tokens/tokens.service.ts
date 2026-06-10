@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
-import { Token } from './token.entity';
+import { Token, TokenStatus } from './token.entity';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 
 @Injectable()
@@ -19,7 +19,7 @@ export class TokensService {
     const pageSize = Math.min(params?.pageSize || 20, 100);
     const qb = this.tokenRepo.createQueryBuilder('token');
     if (params?.query) {
-      qb.andWhere('token.name LIKE :q', { q: `%${params.query}%` });
+      qb.andWhere('token.name LIKE :q OR token.key LIKE :q', { q: `%${params.query}%` });
     }
     qb.orderBy('token.id', 'DESC').skip((page - 1) * pageSize).take(pageSize);
     const [data, total] = await qb.getManyAndCount();
@@ -41,20 +41,28 @@ export class TokensService {
     const token = this.tokenRepo.create({
       name: dto.name,
       key,
-      quota: dto.quota,
-      expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
-    });
-    const saved = await this.tokenRepo.save(token);
-    this.logger.log(`创建令牌: ${saved.name} (ID: ${saved.id})`);
-    return saved;
+      userId: dto.userId,
+      unlimitedQuota: dto.unlimitedQuota ?? true,
+      remainQuota: dto.remainQuota ?? 0,
+      expiredTime: dto.expiredTime ?? -1,
+      models: dto.models || null,
+      subnet: dto.subnet || null,
+      status: TokenStatus.ENABLED,
+    } as Token);
+    const saved = await this.tokenRepo.save(token as Token);
+    this.logger.log(`创建令牌: ${saved.name} (ID: ${saved.id}, key: ${key})`);
+    return saved as Token;
   }
 
   async update(id: number, dto: UpdateTokenDto): Promise<Token> {
     const token = await this.findOne(id);
     if (dto.name !== undefined) token.name = dto.name;
     if (dto.status !== undefined) token.status = dto.status;
-    if (dto.quota !== undefined) token.quota = dto.quota;
-    if (dto.expiresAt !== undefined) token.expiresAt = new Date(dto.expiresAt);
+    if (dto.unlimitedQuota !== undefined) token.unlimitedQuota = dto.unlimitedQuota;
+    if (dto.remainQuota !== undefined) token.remainQuota = dto.remainQuota;
+    if (dto.expiredTime !== undefined) token.expiredTime = dto.expiredTime;
+    if (dto.models !== undefined) token.models = dto.models;
+    if (dto.subnet !== undefined) token.subnet = dto.subnet;
     const saved = await this.tokenRepo.save(token);
     this.logger.log(`更新令牌: ${saved.name} (ID: ${saved.id})`);
     return saved;
@@ -68,14 +76,22 @@ export class TokensService {
 
   async revoke(id: number): Promise<Token> {
     const token = await this.findOne(id);
-    token.status = 0;
+    token.status = TokenStatus.DISABLED;
     const saved = await this.tokenRepo.save(token);
     this.logger.log(`撤销令牌: ${saved.name} (ID: ${saved.id})`);
     return saved;
   }
 
   async incrementUsage(id: number, quota: number): Promise<void> {
-    await this.tokenRepo.increment({ id }, 'usedQuota', quota);
-    await this.tokenRepo.update(id, { lastUsedAt: new Date() });
+    await this.tokenRepo
+      .createQueryBuilder()
+      .update(Token)
+      .set({
+        usedQuota: () => `usedQuota + ${quota}`,
+        remainQuota: () => `remainQuota - ${quota}`,
+        lastUsedAt: new Date(),
+      })
+      .where('id = :id', { id })
+      .execute();
   }
 }

@@ -16,6 +16,14 @@ export class ProxyModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(TokenAuthMiddleware)
-      .forRoutes('proxy/v1/chat/completions', 'proxy/v1/embeddings');
+      .forRoutes(
+        'v1/chat/completions',
+        'v1/embeddings',
+        'v1/models',
+        'v1/images/generations',
+        'v1/audio/transcriptions',
+        'v1/audio/translations',
+        'v1/audio/speech',
+      );
   }
 }

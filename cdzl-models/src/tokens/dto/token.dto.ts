@@ -1,42 +1,62 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsInt, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsBoolean, Min } from 'class-validator';
 
 export class CreateTokenDto {
   @ApiProperty({ description: '令牌名称' })
-  @IsString()
-  @IsNotEmpty()
+  @IsString() @IsNotEmpty()
   name: string;
 
-  @ApiProperty({ description: '配额 (-1=无限)', default: -1 })
-  @IsInt()
-  @Min(-1)
-  @IsOptional()
-  quota?: number;
+  @ApiProperty({ description: '用户 ID', required: false })
+  @IsInt() @IsOptional()
+  userId?: number;
 
-  @ApiProperty({ description: '过期时间', required: false })
-  @IsOptional()
-  expiresAt?: string;
+  @ApiProperty({ description: '无限额度', default: true })
+  @IsBoolean() @IsOptional()
+  unlimitedQuota?: boolean;
+
+  @ApiProperty({ description: '剩余额度', default: 0 })
+  @IsInt() @Min(0) @IsOptional()
+  remainQuota?: number;
+
+  @ApiProperty({ description: '过期时间 (时间戳，-1=永不过期)', default: -1 })
+  @IsInt() @Min(-1) @IsOptional()
+  expiredTime?: number;
+
+  @ApiProperty({ description: '允许的模型列表 (逗号分隔)', required: false })
+  @IsString() @IsOptional()
+  models?: string;
+
+  @ApiProperty({ description: 'IP 白名单 (逗号分隔)', required: false })
+  @IsString() @IsOptional()
+  subnet?: string;
 }
 
 export class UpdateTokenDto {
   @ApiProperty({ description: '令牌名称', required: false })
-  @IsString()
-  @IsOptional()
+  @IsString() @IsOptional()
   name?: string;
 
-  @ApiProperty({ description: '状态', required: false })
-  @IsInt()
-  @Min(0)
-  @IsOptional()
+  @ApiProperty({ description: '状态 (1=启用, 2=禁用, 3=过期, 4=用尽)', required: false })
+  @IsInt() @Min(1) @IsOptional()
   status?: number;
 
-  @ApiProperty({ description: '配额', required: false })
-  @IsInt()
-  @Min(-1)
-  @IsOptional()
-  quota?: number;
+  @ApiProperty({ description: '无限额度', required: false })
+  @IsBoolean() @IsOptional()
+  unlimitedQuota?: boolean;
+
+  @ApiProperty({ description: '剩余额度', required: false })
+  @IsInt() @Min(0) @IsOptional()
+  remainQuota?: number;
 
   @ApiProperty({ description: '过期时间', required: false })
-  @IsOptional()
-  expiresAt?: string;
+  @IsInt() @Min(-1) @IsOptional()
+  expiredTime?: number;
+
+  @ApiProperty({ description: '允许的模型列表', required: false })
+  @IsString() @IsOptional()
+  models?: string;
+
+  @ApiProperty({ description: 'IP 白名单', required: false })
+  @IsString() @IsOptional()
+  subnet?: string;
 }

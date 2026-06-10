@@ -25,4 +25,28 @@ export class ProxyController {
   async embeddings(@Req() req: Request, @Res() res: Response) {
     return this.proxyService.embeddings(req, res);
   }
+
+  @All('images/generations')
+  @ApiOperation({ summary: '图片生成（OpenAI 兼容）' })
+  async imagesGenerations(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.imagesGenerations(req, res);
+  }
+
+  @All('audio/transcriptions')
+  @ApiOperation({ summary: '音频转录' })
+  async audioTranscriptions(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.audioHandler(req, res, 'transcriptions');
+  }
+
+  @All('audio/translations')
+  @ApiOperation({ summary: '音频翻译' })
+  async audioTranslations(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.audioHandler(req, res, 'translations');
+  }
+
+  @All('audio/speech')
+  @ApiOperation({ summary: '语音合成' })
+  async audioSpeech(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.audioHandler(req, res, 'speech');
+  }
 }

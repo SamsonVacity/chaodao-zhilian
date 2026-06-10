@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
+import { AbilitiesService } from '../abilities/abilities.service';
+import { getDefaultBaseUrl } from '../common/providers';
 
 @Injectable()
 export class ChannelsService {
@@ -11,10 +13,11 @@ export class ChannelsService {
   constructor(
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    private readonly abilitiesService: AbilitiesService,
   ) {}
 
-  async findAll(): Promise<Channel[]> {
-    return this.channelRepo.find({ order: { priority: 'ASC', id: 'DESC' } });
+  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<Channel[]> {
+    return this.channelRepo.find({ order: { priority: 'DESC', id: 'DESC' } });
   }
 
   async findOne(id: number): Promise<Channel> {
@@ -27,6 +30,10 @@ export class ChannelsService {
     const channel = this.channelRepo.create(dto);
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`创建渠道: ${saved.name} (ID: ${saved.id})`);
+
+    // 自动重建 Ability
+    await this.abilitiesService.rebuildAbilities(saved);
+
     return saved;
   }
 
@@ -35,6 +42,10 @@ export class ChannelsService {
     Object.assign(channel, dto);
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`更新渠道: ${saved.name} (ID: ${saved.id})`);
+
+    // 自动重建 Ability
+    await this.abilitiesService.rebuildAbilities(saved);
+
     return saved;
   }
 
@@ -42,6 +53,9 @@ export class ChannelsService {
     const channel = await this.findOne(id);
     await this.channelRepo.remove(channel);
     this.logger.log(`删除渠道: ${channel.name} (ID: ${id})`);
+
+    // 清理 Ability
+    await this.abilitiesService.removeAbilities(id);
   }
 
   async testConnection(id: number): Promise<{ success: boolean; message: string; latency?: number }> {
@@ -49,11 +63,9 @@ export class ChannelsService {
     const startTime = Date.now();
 
     try {
-      // 实际调用 chat completion 验证 API Key
-      const baseUrl = channel.baseUrl || this.getDefaultBaseUrl(channel.type);
+      const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
       const testUrl = `${baseUrl}/v1/chat/completions`;
 
-      // 用渠道配置的第一个模型测试，而非写死 gpt-4o-mini
       let models: string[] = [];
       try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
       const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
@@ -61,7 +73,7 @@ export class ChannelsService {
       const response = await fetch(testUrl, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${channel.key}`,
+          Authorization: `Bearer ${channel.key}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -76,6 +88,8 @@ export class ChannelsService {
 
       if (response.ok) {
         channel.testResult = JSON.stringify({ success: true, latency, testedAt: new Date().toISOString() });
+        channel.testTime = Math.floor(Date.now() / 1000);
+        channel.responseTime = latency;
         await this.channelRepo.save(channel);
         return { success: true, message: `连接成功 (${latency}ms)`, latency };
       } else {
@@ -93,12 +107,17 @@ export class ChannelsService {
     }
   }
 
-  private getDefaultBaseUrl(type: string): string {
-    const baseUrls: Record<string, string> = {
-      openai: 'https://api.openai.com',
-      anthropic: 'https://api.anthropic.com',
-      google: 'https://generativelanguage.googleapis.com',
-    };
-    return baseUrls[type] || '';
+  async testAll(): Promise<any> {
+    const channels = await this.findAll();
+    const results: any[] = [];
+    for (const ch of channels) {
+      try {
+        const result = await this.testConnection(ch.id);
+        results.push({ id: ch.id, name: ch.name, ...result });
+      } catch (e: any) {
+        results.push({ id: ch.id, name: ch.name, success: false, message: e.message });
+      }
+    }
+    return results;
   }
 }
