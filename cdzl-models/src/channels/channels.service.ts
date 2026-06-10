@@ -53,6 +53,11 @@ export class ChannelsService {
       const baseUrl = channel.baseUrl || this.getDefaultBaseUrl(channel.type);
       const testUrl = `${baseUrl}/v1/chat/completions`;
 
+      // 用渠道配置的第一个模型测试，而非写死 gpt-4o-mini
+      let models: string[] = [];
+      try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
+      const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
+
       const response = await fetch(testUrl, {
         method: 'POST',
         headers: {
@@ -60,7 +65,7 @@ export class ChannelsService {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
+          model: testModel,
           messages: [{ role: 'user', content: 'hi' }],
           max_tokens: 1,
         }),
