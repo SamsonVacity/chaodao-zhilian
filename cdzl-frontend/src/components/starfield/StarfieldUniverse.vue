@@ -3,18 +3,21 @@
 
   视觉层次（从底到顶）：
     1. CSS 渐变底色（深空黑 + 星云色彩）
-    2. CSS conic-gradient 星云旋转层（180s 一圈）
+    2. CSS conic-gradient 星云旋转层（300s 一圈）
     3. CSS linear-gradient 流光扫过层（12s 周期）
-    4. Canvas 背景星（80 颗，闪烁效果）
-    5. Canvas 轨道环（3 条椭圆轨道）
-    6. Canvas 吸积盘粒子（30 颗，旋转）
-    7. Canvas 星尘（15 颗，漂浮）
-    8. Canvas 流星（随机出现）
-    9. Canvas 彗星尾迹 + 粒子尾焰（10 颗）
-    10. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
-    11. HTML 中心标题 + 底部提示
+    4. Canvas 背景星（150 颗，3层视差，闪烁）
+    5. Canvas 星座连线（近距星之间）
+    6. Canvas 轨道环（3 条椭圆轨道）
+    7. Canvas 吸积盘粒子（120 颗，多色旋转）
+    8. Canvas 星尘（30 颗，彩色漂浮）
+    9. Canvas 流星（多色，高概率）
+    10. Canvas 鼠标涟漪
+    11. Canvas 彗星尾迹 + 粒子尾焰（10 颗）
+    12. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
+    13. Canvas 光爆效果（hover 时）
+    14. HTML 中心标题 shimmer + 底部提示
 
-  交互：鼠标悬停星辰高亮，点击打开产品详情弹窗
+  交互：鼠标悬停星辰高亮+光爆，点击打开产品详情弹窗
 -->
 <template>
   <div class="starfield-universe">
@@ -140,6 +143,29 @@ let lastTime = 0
 let mouseX = -999
 let mouseY = -999
 let needsHoverCheck = false
+
+// ====== 鼠标涟漪系统 ======
+interface Ripple {
+  x: number
+  y: number
+  radius: number
+  maxRadius: number
+  alpha: number
+  color: string
+}
+const ripples: Ripple[] = []
+
+// ====== 光爆系统 ======
+interface LightBurst {
+  x: number
+  y: number
+  radius: number
+  maxRadius: number
+  alpha: number
+  color: string
+  startTime: number
+}
+const lightBursts: LightBurst[] = []
 
 // ====== 尾迹历史系统 ======
 const TAIL_HISTORY_LENGTH = 8
@@ -392,6 +418,9 @@ interface BgStar {
   speed: number
   phase: number
   inBand: boolean
+  layer: number // 0=far, 1=mid, 2=near
+  baseX: number
+  baseY: number
 }
 
 interface ProductStar {
@@ -437,6 +466,7 @@ interface Stardust {
   alpha: number
   life: number
   maxLife: number
+  hue?: number
 }
 
 interface ShootingStar {
@@ -447,6 +477,7 @@ interface ShootingStar {
   length: number
   alpha: number
   life: number
+  color?: { r: number; g: number; b: number }
 }
 
 const bgStars: BgStar[] = []
@@ -454,6 +485,10 @@ const productStars: ProductStar[] = []
 const accetionParticles: AccretionParticle[] = []
 const stardusts: Stardust[] = []
 const shootingStars: ShootingStar[] = []
+
+// 星座连线配置
+const CONSTELLATION_MAX_DIST = 120
+const CONSTELLATION_LINE_ALPHA = 0.06
 
 const initCanvas = () => {
   const canvas = canvasRef.value
@@ -464,17 +499,22 @@ const initCanvas = () => {
   W = canvas.width = window.innerWidth
   H = canvas.height = window.innerHeight
   
-  // 背景星
+  // 背景星（150颗，3层视差）
   bgStars.length = 0
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 150; i++) {
+    const layer = i < 60 ? 0 : i < 120 ? 1 : 2 // 远/中/近
+    const layerMul = layer === 0 ? 0.5 : layer === 1 ? 1.0 : 1.8
     bgStars.push({
       x: Math.random() * W,
       y: Math.random() * H,
-      r: Math.random() * 1.2 + 0.3,
-      alpha: Math.random() * 0.4 + 0.2,
+      baseX: Math.random() * W,
+      baseY: Math.random() * H,
+      r: (Math.random() * 0.8 + 0.2) * layerMul,
+      alpha: (Math.random() * 0.3 + 0.15) * layerMul,
       speed: Math.random() * 0.0003 + 0.0001,
       phase: Math.random() * Math.PI * 2,
-      inBand: false
+      inBand: false,
+      layer
     })
   }
   
@@ -513,22 +553,23 @@ const initCanvas = () => {
 }
 
 const initEffectsCanvas = () => {
-  // 吸积盘粒子
+  // 吸积盘粒子（120颗，多色）
   accetionParticles.length = 0
-  for (let i = 0; i < 60; i++) {
+  const hues = [20, 30, 40, 200, 220, 240, 270, 280] // 橙金 + 蓝紫青
+  for (let i = 0; i < 120; i++) {
     accetionParticles.push({
       angle: Math.random() * Math.PI * 2,
-      dist: 0.3 + Math.random() * 0.7,
-      size: Math.random() * 2 + 1,
-      alpha: Math.random() * 0.5 + 0.3,
-      hue: 20 + Math.random() * 30,
-      speed: 0.0001 + Math.random() * 0.0002
+      dist: 0.2 + Math.random() * 0.8,
+      size: Math.random() * 2.5 + 0.5,
+      alpha: Math.random() * 0.5 + 0.2,
+      hue: hues[Math.floor(Math.random() * hues.length)] + Math.random() * 20,
+      speed: 0.00008 + Math.random() * 0.00025
     })
   }
   
-  // 星尘
+  // 星尘（30颗，部分彩色）
   stardusts.length = 0
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 30; i++) {
     stardusts.push(createStardust())
   }
 
@@ -541,15 +582,17 @@ const initEffectsCanvas = () => {
 }
 
 const createStardust = (): Stardust => {
+  const isColored = Math.random() < 0.3 // 30% chance of colored
   return {
     x: Math.random() * W,
     y: Math.random() * H,
     vx: (Math.random() - 0.5) * 0.3,
     vy: (Math.random() - 0.5) * 0.3,
-    size: Math.random() * 2 + 0.5,
-    alpha: Math.random() * 0.3 + 0.1,
+    size: Math.random() * 2.5 + 0.5,
+    alpha: Math.random() * 0.4 + 0.15,
     life: 0,
-    maxLife: 100 + Math.random() * 200
+    maxLife: 100 + Math.random() * 200,
+    hue: isColored ? [200, 220, 260, 280, 320, 40][Math.floor(Math.random() * 6)] : undefined
   }
 }
 
@@ -558,6 +601,27 @@ const renderBackground = () => {
   const c = bgOffCtx
   c.clearRect(0, 0, W, H)
   
+  // 星座连线（近距星之间）
+  const nearStars = bgStars.filter(s => s.layer >= 1)
+  c.strokeStyle = `rgba(255, 255, 255, ${CONSTELLATION_LINE_ALPHA})`
+  c.lineWidth = 0.3
+  for (let i = 0; i < nearStars.length; i++) {
+    for (let j = i + 1; j < nearStars.length; j++) {
+      const dx = nearStars[i].x - nearStars[j].x
+      const dy = nearStars[i].y - nearStars[j].y
+      const dist = Math.sqrt(dx * dx + dy * dy)
+      if (dist < CONSTELLATION_MAX_DIST) {
+        const alpha = (1 - dist / CONSTELLATION_MAX_DIST) * CONSTELLATION_LINE_ALPHA
+        c.strokeStyle = `rgba(255, 255, 255, ${alpha})`
+        c.beginPath()
+        c.moveTo(nearStars[i].x, nearStars[i].y)
+        c.lineTo(nearStars[j].x, nearStars[j].y)
+        c.stroke()
+      }
+    }
+  }
+  
+  // 绘制所有背景星
   bgStars.forEach(star => {
     c.beginPath()
     c.arc(star.x, star.y, star.r, 0, Math.PI * 2)
@@ -582,20 +646,31 @@ const drawEffects = (t: number, dt: number) => {
   const centerY = H / 2
   const accR = Math.min(W, H) * 0.25
   
-  // 黑洞中心光晕呼吸效果
-  const glowPulse = 1 + 0.15 * Math.sin(t * 0.001)
-  const glowRadius = Math.min(W, H) * 0.15 * glowPulse
+  // 黑洞中心光晕呼吸效果（增强版）
+  const glowPulse = 1 + 0.2 * Math.sin(t * 0.001)
+  const glowRadius = Math.min(W, H) * 0.2 * glowPulse
   const centerGlow = c.createRadialGradient(centerX, centerY, 0, centerX, centerY, glowRadius)
-  centerGlow.addColorStop(0, 'rgba(60, 40, 80, 0.15)')
-  centerGlow.addColorStop(0.4, 'rgba(40, 20, 60, 0.08)')
-  centerGlow.addColorStop(0.7, 'rgba(20, 10, 40, 0.04)')
+  centerGlow.addColorStop(0, 'rgba(100, 60, 140, 0.2)')
+  centerGlow.addColorStop(0.3, 'rgba(60, 40, 120, 0.12)')
+  centerGlow.addColorStop(0.6, 'rgba(40, 20, 80, 0.06)')
   centerGlow.addColorStop(1, 'transparent')
   c.beginPath()
   c.arc(centerX, centerY, glowRadius, 0, Math.PI * 2)
   c.fillStyle = centerGlow
   c.fill()
   
-  // 吸积盘粒子旋转
+  // 二次光晕（青紫色调）
+  const glow2Radius = Math.min(W, H) * 0.3 * (1 + 0.1 * Math.sin(t * 0.0007 + 1))
+  const centerGlow2 = c.createRadialGradient(centerX, centerY, 0, centerX, centerY, glow2Radius)
+  centerGlow2.addColorStop(0, 'rgba(80, 120, 200, 0.06)')
+  centerGlow2.addColorStop(0.5, 'rgba(120, 80, 180, 0.03)')
+  centerGlow2.addColorStop(1, 'transparent')
+  c.beginPath()
+  c.arc(centerX, centerY, glow2Radius, 0, Math.PI * 2)
+  c.fillStyle = centerGlow2
+  c.fill()
+  
+  // 吸积盘粒子旋转（多色）
   c.globalCompositeOperation = 'lighter'
   accetionParticles.forEach(p => {
     p.angle += p.speed * dt
@@ -606,11 +681,23 @@ const drawEffects = (t: number, dt: number) => {
     c.beginPath()
     c.arc(px, py, p.size, 0, Math.PI * 2)
     c.fill()
+    
+    // 大粒子加光晕
+    if (p.size > 1.5) {
+      const glowR = p.size * 4
+      const glow = c.createRadialGradient(px, py, 0, px, py, glowR)
+      glow.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.alpha * 0.3})`)
+      glow.addColorStop(1, 'transparent')
+      c.beginPath()
+      c.arc(px, py, glowR, 0, Math.PI * 2)
+      c.fillStyle = glow
+      c.fill()
+    }
   })
   c.globalAlpha = 1
   c.globalCompositeOperation = 'source-over'
   
-  // 星尘漂浮
+  // 星尘漂浮（增强可见度）
   for (let i = stardusts.length - 1; i >= 0; i--) {
     const s = stardusts[i]
     s.x += s.vx
@@ -623,44 +710,145 @@ const drawEffects = (t: number, dt: number) => {
     const fadeIn = Math.min(s.life / 30, 1)
     const fadeOut = Math.max((s.maxLife - s.life) / 30, 0)
     const alpha = s.alpha * Math.min(fadeIn, fadeOut)
+    
+    // 光晕
+    if (s.size > 1) {
+      const gR = s.size * 4
+      const g = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, gR)
+      if (s.hue !== undefined) {
+        g.addColorStop(0, `hsla(${s.hue}, 80%, 70%, ${alpha * 0.3})`)
+      } else {
+        g.addColorStop(0, `rgba(255, 255, 255, ${alpha * 0.3})`)
+      }
+      g.addColorStop(1, 'transparent')
+      c.beginPath()
+      c.arc(s.x, s.y, gR, 0, Math.PI * 2)
+      c.fillStyle = g
+      c.fill()
+    }
+    
     c.beginPath()
     c.arc(s.x, s.y, s.size, 0, Math.PI * 2)
-    c.fillStyle = `rgba(255, 255, 255, ${alpha})`
+    if (s.hue !== undefined) {
+      c.fillStyle = `hsla(${s.hue}, 80%, 75%, ${alpha})`
+    } else {
+      c.fillStyle = `rgba(255, 255, 255, ${alpha})`
+    }
     c.fill()
   }
   
-  // 流星
-  if (Math.random() < 0.002 && shootingStars.length < 2) {
+  // 流星（多色，更高概率）
+  if (Math.random() < 0.006 && shootingStars.length < 3) {
+    const colors = [
+      { r: 255, g: 255, b: 255 },  // 白
+      { r: 180, g: 200, b: 255 },  // 蓝白
+      { r: 255, g: 220, b: 180 },  // 暖黄
+      { r: 200, g: 180, b: 255 },  // 淡紫
+      { r: 180, g: 255, b: 240 },  // 青
+    ]
+    const col = colors[Math.floor(Math.random() * colors.length)]
     shootingStars.push({
-      x: Math.random() * W,
-      y: 0,
-      vx: 2 + Math.random() * 3,
-      vy: 4 + Math.random() * 4,
-      length: 50 + Math.random() * 100,
-      alpha: 0.8,
-      life: 0
-    })
+      x: Math.random() * W * 0.8,
+      y: Math.random() * H * 0.3,
+      vx: 3 + Math.random() * 5,
+      vy: 2 + Math.random() * 4,
+      length: 80 + Math.random() * 150,
+      alpha: 0.9,
+      life: 0,
+      color: col
+    } as any)
   }
   
   for (let i = shootingStars.length - 1; i >= 0; i--) {
-    const s = shootingStars[i]
+    const s = shootingStars[i] as any
     s.x += s.vx
     s.y += s.vy
     s.life++
-    s.alpha = Math.max(0, 0.8 - s.life * 0.02)
+    s.alpha = Math.max(0, 0.9 - s.life * 0.015)
     if (s.y > H || s.alpha <= 0) {
       shootingStars.splice(i, 1)
       continue
     }
-    const gradient = c.createLinearGradient(s.x, s.y, s.x - s.vx * 3, s.y - s.vy * 3)
-    gradient.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`)
+    const col = s.color || { r: 255, g: 255, b: 255 }
+    const tailLen = 5
+    const gradient = c.createLinearGradient(s.x, s.y, s.x - s.vx * tailLen, s.y - s.vy * tailLen)
+    gradient.addColorStop(0, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha})`)
+    gradient.addColorStop(0.3, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.4})`)
     gradient.addColorStop(1, 'transparent')
     c.beginPath()
     c.moveTo(s.x, s.y)
-    c.lineTo(s.x - s.vx * 3, s.y - s.vy * 3)
+    c.lineTo(s.x - s.vx * tailLen, s.y - s.vy * tailLen)
     c.strokeStyle = gradient
-    c.lineWidth = 2
+    c.lineWidth = 2.5
     c.stroke()
+    
+    // 流星头部光晕
+    const headGlow = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, 8)
+    headGlow.addColorStop(0, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.5})`)
+    headGlow.addColorStop(1, 'transparent')
+    c.beginPath()
+    c.arc(s.x, s.y, 8, 0, Math.PI * 2)
+    c.fillStyle = headGlow
+    c.fill()
+  }
+  
+  // 鼠标涟漪
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i]
+    r.radius += 1.5
+    r.alpha -= 0.015
+    if (r.alpha <= 0 || r.radius >= r.maxRadius) {
+      ripples.splice(i, 1)
+      continue
+    }
+    c.beginPath()
+    c.arc(r.x, r.y, r.radius, 0, Math.PI * 2)
+    c.strokeStyle = `rgba(255, 255, 255, ${r.alpha * 0.3})`
+    c.lineWidth = 1
+    c.stroke()
+  }
+  
+  // 光爆效果
+  for (let i = lightBursts.length - 1; i >= 0; i--) {
+    const b = lightBursts[i]
+    const elapsed = t - b.startTime
+    const progress = elapsed / 600 // 600ms duration
+    if (progress >= 1) {
+      lightBursts.splice(i, 1)
+      continue
+    }
+    const ease = 1 - Math.pow(1 - progress, 3)
+    b.radius = b.maxRadius * ease
+    b.alpha = (1 - progress) * 0.4
+    
+    // 外环
+    c.beginPath()
+    c.arc(b.x, b.y, b.radius, 0, Math.PI * 2)
+    c.strokeStyle = b.color.replace(')', `, ${b.alpha})`).replace('rgb', 'rgba')
+    c.lineWidth = 2 - progress * 1.5
+    c.stroke()
+    
+    // 内部光晕
+    const burstGlow = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.radius * 0.6)
+    burstGlow.addColorStop(0, b.color.replace(')', `, ${b.alpha * 0.3})`).replace('rgb', 'rgba'))
+    burstGlow.addColorStop(1, 'transparent')
+    c.beginPath()
+    c.arc(b.x, b.y, b.radius * 0.6, 0, Math.PI * 2)
+    c.fillStyle = burstGlow
+    c.fill()
+    
+    // 十字光芒
+    const rayLen = b.radius * 0.8
+    const rayAlpha = b.alpha * 0.5
+    c.strokeStyle = `rgba(255, 255, 255, ${rayAlpha})`
+    c.lineWidth = 1
+    for (let a = 0; a < 4; a++) {
+      const angle = (a * Math.PI) / 2 + progress * 0.5
+      c.beginPath()
+      c.moveTo(b.x + Math.cos(angle) * rayLen * 0.2, b.y + Math.sin(angle) * rayLen * 0.2)
+      c.lineTo(b.x + Math.cos(angle) * rayLen, b.y + Math.sin(angle) * rayLen)
+      c.stroke()
+    }
   }
 }
 
@@ -739,11 +927,40 @@ const drawProductStar = (star: ProductStar, t: number) => {
     c.fillStyle = 'rgba(255,255,255,0.92)'
     c.fillText(subText, subX, subY)
 
+    // 悬停光环
     c.beginPath()
     c.arc(star.x, star.y, s + 12, 0, Math.PI * 2)
     c.strokeStyle = p.color + '60'
     c.lineWidth = 1
     c.stroke()
+    
+    // 旋转虚线环
+    const dashAngle = t * 0.001
+    c.save()
+    c.translate(star.x, star.y)
+    c.rotate(dashAngle)
+    c.setLineDash([8, 12])
+    c.beginPath()
+    c.arc(0, 0, s + 20, 0, Math.PI * 2)
+    c.strokeStyle = p.color + '30'
+    c.lineWidth = 1
+    c.stroke()
+    c.setLineDash([])
+    c.restore()
+    
+    // 触发光爆
+    const lastBurst = lightBursts.find(b => b.color === p.color)
+    if (!lastBurst || t - lastBurst.startTime > 800) {
+      lightBursts.push({
+        x: star.x,
+        y: star.y,
+        radius: 0,
+        maxRadius: s * 3,
+        alpha: 0.5,
+        color: `rgb(${parseInt(p.color.slice(1,3),16)}, ${parseInt(p.color.slice(3,5),16)}, ${parseInt(p.color.slice(5,7),16)})`,
+        startTime: t
+      })
+    }
   }
 }
 
@@ -787,6 +1004,18 @@ const animate = (t: number) => {
   // ---- 2. 银河特效 ----
   drawEffects(t, dtCap)
   
+  // ---- 2.5 背景星闪烁（动态层）----
+  for (const star of bgStars) {
+    if (star.layer >= 1) {
+      const twinkle = 0.5 + 0.5 * Math.sin(t * star.speed * 10 + star.phase)
+      const a = star.alpha * twinkle
+      c.beginPath()
+      c.arc(star.x, star.y, star.r, 0, Math.PI * 2)
+      c.fillStyle = `rgba(255,255,255,${a})`
+      c.fill()
+    }
+  }
+  
   // ---- 3. 先更新所有星辰位置 + 采集尾迹 ----
   for (const star of productStars) {
     if (star.hovered) {
@@ -824,6 +1053,18 @@ const handleMouseMove = (e: MouseEvent) => {
   mouseX = e.clientX
   mouseY = e.clientY
   needsHoverCheck = true
+  
+  // 鼠标涟漪（节流）
+  if (ripples.length < 5 && Math.random() < 0.15) {
+    ripples.push({
+      x: e.clientX,
+      y: e.clientY,
+      radius: 0,
+      maxRadius: 30 + Math.random() * 20,
+      alpha: 0.4,
+      color: 'white'
+    })
+  }
 }
 
 const handleMouseLeave = () => {
@@ -947,15 +1188,44 @@ onUnmounted(() => {
   overflow: hidden;
 
   background:
-    radial-gradient(ellipse 80% 60% at 20% 80%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 80% at 80% 20%, rgba(129, 140, 248, 0.08) 0%, transparent 50%),
-    radial-gradient(ellipse 100% 100% at 50% 50%, rgba(96, 165, 250, 0.06) 0%, transparent 70%),
-    radial-gradient(circle at 30% 70%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
-    radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.03) 0%, transparent 35%),
-    linear-gradient(180deg, #06060f 0%, #0a0a1a 40%, #0d0d2b 70%, #080818 100%);
+    radial-gradient(ellipse 80% 60% at 20% 80%, rgba(99, 102, 241, 0.18) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 80% at 80% 20%, rgba(129, 140, 248, 0.14) 0%, transparent 50%),
+    radial-gradient(ellipse 100% 100% at 50% 50%, rgba(96, 165, 250, 0.1) 0%, transparent 70%),
+    radial-gradient(circle at 30% 70%, rgba(167, 139, 250, 0.1) 0%, transparent 40%),
+    radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.06) 0%, transparent 35%),
+    linear-gradient(180deg, #050510 0%, #080818 40%, #0a0a24 70%, #060612 100%);
 
-  &::before { display: none; }
-  &::after { display: none; }
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -50%;
+    background:
+      conic-gradient(from 0deg at 50% 50%,
+        rgba(99, 102, 241, 0.08) 0deg,
+        rgba(167, 139, 250, 0.06) 60deg,
+        rgba(244, 114, 182, 0.04) 120deg,
+        rgba(96, 165, 250, 0.06) 180deg,
+        rgba(129, 140, 248, 0.08) 240deg,
+        rgba(99, 102, 241, 0.06) 300deg,
+        rgba(167, 139, 250, 0.08) 360deg
+      );
+    animation: nebulaRotate 300s linear infinite;
+    opacity: 0.8;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(105deg,
+        transparent 30%,
+        rgba(96, 165, 250, 0.06) 45%,
+        rgba(167, 139, 250, 0.04) 50%,
+        transparent 65%
+      );
+    animation: lightSweep 15s ease-in-out infinite;
+  }
 }
 
 @keyframes nebulaRotate {
@@ -989,12 +1259,21 @@ onUnmounted(() => {
     font-size: 72px;
     font-weight: 200;
     letter-spacing: 20px;
-    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 40%, #f472b6 70%, #fbbf24 100%);
+    background: linear-gradient(
+      90deg,
+      #60a5fa 0%,
+      #a78bfa 20%,
+      #f472b6 40%,
+      #fbbf24 60%,
+      #60a5fa 80%,
+      #a78bfa 100%
+    );
+    background-size: 200% 100%;
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
     filter: drop-shadow(0 0 60px rgba(96,165,250,0.4));
-    animation: titlePulse 4s ease-in-out infinite;
+    animation: titlePulse 4s ease-in-out infinite, titleShimmer 8s linear infinite;
   }
   
   .sub {
@@ -1008,7 +1287,12 @@ onUnmounted(() => {
 
 @keyframes titlePulse {
   0%, 100% { filter: drop-shadow(0 0 60px rgba(96,165,250,0.4)); }
-  50% { filter: drop-shadow(0 0 100px rgba(167,139,250,0.6)); }
+  50% { filter: drop-shadow(0 0 100px rgba(167,139,250,0.6)) drop-shadow(0 0 200px rgba(96,165,250,0.2)); }
+}
+
+@keyframes titleShimmer {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
 }
 
 @media (max-width: 767px) {
