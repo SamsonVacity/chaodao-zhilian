@@ -20,6 +20,10 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
 
+  // 信任反向代理（nginx），使 req.ip 正确读取 X-Forwarded-For
+  const express = app.getHttpAdapter().getInstance();
+  express.set('trust proxy', true);
+
   // 全局路由前缀
   const prefix = configService.get<string>('APP_PREFIX', '/api/v1');
   app.setGlobalPrefix(prefix);

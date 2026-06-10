@@ -16,6 +16,7 @@ import { ServicesService } from './services.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { AuditService } from '../audit/audit.service';
+import { getClientIp } from '../common/utils/ip.util';
 import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dto/service.dto';
 
 @ApiTags('管理后台 - 服务管理')
@@ -48,7 +49,7 @@ export class AdminServicesController {
   @ApiResponse({ status: 201, description: '注册成功' })
   async create(@Body() body: CreateServiceDto, @Req() req: any) {
     const result = await this.svc.create(body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'service', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'service', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -59,7 +60,7 @@ export class AdminServicesController {
   @ApiResponse({ status: 404, description: '服务不存在' })
   async update(@Param('id') id: string, @Body() body: UpdateServiceDto, @Req() req: any) {
     const result = await this.svc.update(id, body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'service', resourceId: id, details: body, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'service', resourceId: id, details: body, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -69,7 +70,7 @@ export class AdminServicesController {
   @ApiResponse({ status: 200, description: '状态更新成功' })
   async updateStatus(@Param('id') id: string, @Body() body: UpdateServiceStatusDto, @Req() req: any) {
     const result = await this.svc.updateStatus(id, body.status);
-    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'service', resourceId: id, details: { status: body.status }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'service', resourceId: id, details: { status: body.status }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -80,7 +81,7 @@ export class AdminServicesController {
   @ApiResponse({ status: 404, description: '服务不存在' })
   async remove(@Param('id') id: string, @Req() req: any) {
     const result = await this.svc.remove(id);
-    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'service', resourceId: id, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'service', resourceId: id, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 }

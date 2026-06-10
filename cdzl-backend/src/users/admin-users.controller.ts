@@ -18,6 +18,7 @@ import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
+import { getClientIp } from '../common/utils/ip.util';
 
 @ApiTags('管理后台 - 用户管理')
 @ApiBearerAuth()
@@ -49,7 +50,7 @@ export class AdminUsersController {
   @ApiResponse({ status: 409, description: '用户名或邮箱已存在' })
   async create(@Body() body: CreateUserDto, @Req() req: any) {
     const result = await this.svc.create(body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'user', resourceId: result.id, details: { username: result.username, role: result.role } }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'user', resourceId: result.id, details: { username: result.username, role: result.role }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -60,7 +61,7 @@ export class AdminUsersController {
   @ApiResponse({ status: 404, description: '用户不存在' })
   async update(@Param('id') id: string, @Body() body: UpdateUserDto, @Req() req: any) {
     const result = await this.svc.update(id, body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'user', resourceId: id, details: body }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'user', resourceId: id, details: body, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -70,7 +71,7 @@ export class AdminUsersController {
   @ApiResponse({ status: 200, description: '角色修改成功' })
   async updateRole(@Param('id') id: string, @Body('role') role: UserRole, @Req() req: any) {
     const result = await this.svc.updateRole(id, role);
-    await this.audit.log({ userId: req.user?.id, action: 'updateRole', resource: 'user', resourceId: id, details: { newRole: role } }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'updateRole', resource: 'user', resourceId: id, details: { newRole: role }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -80,7 +81,7 @@ export class AdminUsersController {
   @ApiResponse({ status: 200, description: '状态修改成功' })
   async updateStatus(@Param('id') id: string, @Body('isActive') isActive: boolean, @Req() req: any) {
     const result = await this.svc.updateStatus(id, isActive);
-    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'user', resourceId: id, details: { isActive } }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'user', resourceId: id, details: { isActive }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -91,7 +92,7 @@ export class AdminUsersController {
   @ApiResponse({ status: 404, description: '用户不存在' })
   async remove(@Param('id') id: string, @Req() req: any) {
     const result = await this.svc.remove(id);
-    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'user', resourceId: id }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'user', resourceId: id, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 }

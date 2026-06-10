@@ -64,8 +64,8 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, ip?: string, userAgent?: string) {
-    // IP 限流检查（Docker 中 req.ip 可能是 ::ffff:127.0.0.1）
-    const clientIp = ip ? ip.replace('::ffff:', '') : 'unknown';
+    // IP 限流检查（ip 已由 getClientIp 预处理，去除 ::ffff: 前缀）
+    const clientIp = ip || 'unknown';
     
     if (await this.rateLimiter.isLocked(clientIp)) {
       const remaining = await this.rateLimiter.getLockRemaining(clientIp);

@@ -14,6 +14,7 @@ import { RolesService } from './roles.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 import { AuditService } from '../audit/audit.service';
+import { getClientIp } from '../common/utils/ip.util';
 
 @ApiTags('角色管理')
 @ApiBearerAuth()
@@ -39,7 +40,7 @@ export class RolesController {
   @ApiResponse({ status: 201, description: '创建成功' })
   async create(@Body() body: CreateRoleDto, @Req() req: any) {
     const result = await this.svc.create(body);
-    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'role', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'role', resourceId: result.id, details: { name: body.name, displayName: body.displayName }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -50,7 +51,7 @@ export class RolesController {
   @ApiResponse({ status: 404, description: '角色不存在' })
   async update(@Param('id') id: string, @Body() body: UpdateRoleDto, @Req() req: any) {
     const result = await this.svc.update(id, body);
-    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'role', resourceId: id, details: body, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'role', resourceId: id, details: body, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 
@@ -61,7 +62,7 @@ export class RolesController {
   @ApiResponse({ status: 404, description: '角色不存在' })
   async remove(@Param('id') id: string, @Req() req: any) {
     const result = await this.svc.remove(id);
-    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'role', resourceId: id, ip: req.ip, userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'role', resourceId: id, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
     return result;
   }
 }
