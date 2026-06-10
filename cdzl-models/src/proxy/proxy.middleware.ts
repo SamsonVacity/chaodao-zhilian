@@ -1,16 +1,17 @@
 import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Token } from '../tokens/token.entity';
+import { Token, TokenStatus } from '../tokens/token.entity';
 import { Request, Response, NextFunction } from 'express';
 
 /**
  * 令牌验证中间件
  *
  * 从 Authorization: Bearer sk-xxx 提取令牌，验证：
- * 1. 令牌存在且 status=1
+ * 1. 令牌存在且 status=ENABLED
  * 2. 未过期
  * 3. 额度未用完
+ * 4. IP 白名单（可选）
  */
 @Injectable()
 export class TokenAuthMiddleware implements NestMiddleware {
@@ -35,19 +36,42 @@ export class TokenAuthMiddleware implements NestMiddleware {
       throw new UnauthorizedException('Invalid API key');
     }
 
-    if (token.status !== 1) {
+    // 状态检查
+    if (token.status === TokenStatus.DISABLED) {
       throw new UnauthorizedException('API key is disabled');
     }
+    if (token.status === TokenStatus.EXPIRED) {
+      throw new UnauthorizedException('API key has expired');
+    }
+    if (token.status === TokenStatus.EXHAUSTED) {
+      throw new UnauthorizedException('API key quota exhausted');
+    }
 
-    if (token.expiresAt && new Date(token.expiresAt) < new Date()) {
+    // 过期时间检查
+    if (token.expiredTime !== -1 && token.expiredTime < Math.floor(Date.now() / 1000)) {
+      // 自动标记过期
+      token.status = TokenStatus.EXPIRED;
+      await this.tokenRepo.save(token);
       throw new UnauthorizedException('API key has expired');
     }
 
-    if (token.quota !== -1 && token.usedQuota >= token.quota) {
-      throw new UnauthorizedException('API key quota exceeded');
+    // 额度检查
+    if (!token.unlimitedQuota && token.remainQuota <= 0) {
+      token.status = TokenStatus.EXHAUSTED;
+      await this.tokenRepo.save(token);
+      throw new UnauthorizedException('API key quota exhausted');
     }
 
-    // 将令牌信息挂到 request 上供后续使用
+    // IP 白名单检查
+    if (token.subnet) {
+      const clientIp = req.ip || req.socket.remoteAddress || '';
+      const allowed = this.checkSubnet(clientIp, token.subnet);
+      if (!allowed) {
+        throw new UnauthorizedException('IP not in whitelist');
+      }
+    }
+
+    // 挂载到 request
     (req as any).token = token;
 
     // 更新最后使用时间
@@ -55,5 +79,13 @@ export class TokenAuthMiddleware implements NestMiddleware {
     await this.tokenRepo.save(token);
 
     next();
+  }
+
+  /** 简易 IP 白名单检查 */
+  private checkSubnet(clientIp: string, subnet: string): boolean {
+    const allowed = subnet.split(',').map((s) => s.trim());
+    // 简易实现：精确匹配或前缀匹配
+    const cleanIp = clientIp.replace(/^::ffff:/, '');
+    return allowed.some((a) => cleanIp.startsWith(a) || cleanIp === a);
   }
 }

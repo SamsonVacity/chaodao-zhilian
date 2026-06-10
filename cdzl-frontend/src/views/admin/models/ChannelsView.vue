@@ -44,6 +44,19 @@
             <el-tag>{{ getChannelType(row.type) }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="group" label="分组" width="120">
+          <template #default="{ row }">
+            <el-tag
+              v-for="g in (row.group || 'default').split(',').filter(Boolean)"
+              :key="g"
+              size="small"
+              type="success"
+              style="margin-right: 4px"
+            >
+              {{ g }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="baseUrl" label="Base URL" min-width="200" show-overflow-tooltip />
         <el-table-column prop="models" label="支持模型" min-width="180">
           <template #default="{ row }">
@@ -170,6 +183,18 @@
         <el-form-item label="优先级">
           <el-input-number v-model="formData.priority" :min="0" :max="100" />
         </el-form-item>
+        <el-form-item label="权重">
+          <el-input-number v-model="formData.weight" :min="0" :max="100" />
+          <div class="form-hint">同组多渠道时权重越高分配越多的请求</div>
+        </el-form-item>
+        <el-form-item label="分组">
+          <el-input v-model="formData.group" placeholder="default" />
+          <div class="form-hint">逗号分隔多组，如 "vip,default"</div>
+        </el-form-item>
+        <el-form-item label="模型映射">
+          <el-input v-model="formData.modelMapping" type="textarea" :rows="2" placeholder='{"gpt-4":"gpt-4o-mini"}' />
+          <div class="form-hint">JSON 格式：用户请求模型 → 实际调用模型</div>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
         </el-form-item>
@@ -289,6 +314,9 @@ const formData = reactive({
   baseUrl: '',
   apiKey: '',
   models: [] as string[],
+  group: 'default',
+  modelMapping: '',
+  weight: 0,
   priority: 0,
   remark: ''
 })
@@ -368,6 +396,9 @@ const handleAdd = () => {
   formData.baseUrl = ''
   formData.apiKey = ''
   formData.models = []
+  formData.group = 'default'
+  formData.modelMapping = ''
+  formData.weight = 0
   formData.priority = 0
   formData.remark = ''
   availableModels.value = [...defaultCompatModels]
@@ -381,8 +412,11 @@ const handleEdit = (row: any) => {
   formData.name = row.name
   formData.type = row.type
   formData.baseUrl = row.baseUrl
-  formData.apiKey = row.apiKey
+  formData.apiKey = row.apiKey ?? row.key
   formData.models = row.models || []
+  formData.group = row.group || 'default'
+  formData.modelMapping = row.modelMapping || ''
+  formData.weight = row.weight || 0
   formData.priority = row.priority
   formData.remark = row.remark
   if (row.type && row.type !== 'other') {

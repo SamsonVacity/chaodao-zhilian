@@ -1,9 +1,12 @@
 import { Injectable, Logger, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Channel } from '../channels/channel.entity';
+import { Channel, ChannelStatus } from '../channels/channel.entity';
 import { Log } from '../logs/log.entity';
-import { Token } from '../tokens/token.entity';
+import { Token, TokenStatus } from '../tokens/token.entity';
+import { AbilitiesService } from '../abilities/abilities.service';
+import { MonitorService } from '../monitor/monitor.service';
+import { getDefaultBaseUrl } from '../common/providers';
 import { Request, Response } from 'express';
 
 interface ProxyRequest {
@@ -13,11 +16,8 @@ interface ProxyRequest {
   [key: string]: any;
 }
 
-interface ChannelRoute {
-  channel: Channel;
-  baseUrl: string;
-  apiKey: string;
-}
+/** 单次重试最多尝试的渠道数 */
+const MAX_RETRIES = 3;
 
 @Injectable()
 export class ProxyService {
@@ -28,14 +28,51 @@ export class ProxyService {
     private readonly channelRepo: Repository<Channel>,
     @InjectRepository(Log)
     private readonly logRepo: Repository<Log>,
-    @InjectRepository(Token)
-    private readonly tokenRepo: Repository<Token>,
+    private readonly abilitiesService: AbilitiesService,
+    private readonly monitorService: MonitorService,
   ) {}
 
-  /**
-   * 处理聊天补全请求
-   */
+  // ═══════════════════════════════════════════════════════════════
+  //  公开端点
+  // ═══════════════════════════════════════════════════════════════
+
+  /** 聊天补全 */
   async chatCompletions(req: Request, res: Response) {
+    return this.handleProxy(req, res, 'chat');
+  }
+
+  /** 向量嵌入 */
+  async embeddings(req: Request, res: Response) {
+    return this.handleProxy(req, res, 'embedding');
+  }
+
+  /** 图片生成 */
+  async imagesGenerations(req: Request, res: Response) {
+    return this.handleProxy(req, res, 'image');
+  }
+
+  /** 音频转录/翻译/语音合成 */
+  async audioHandler(req: Request, res: Response, type: 'transcriptions' | 'translations' | 'speech') {
+    return this.handleAudioProxy(req, res, type);
+  }
+
+  /** 模型列表（聚合所有渠道的模型） */
+  async modelsList(req: Request, res: Response) {
+    const token = (req as any).token as Token;
+    const group = 'default'; // TODO: 从用户配置读取分组
+
+    const models = await this.abilitiesService.getGroupModels(group);
+    res.json({
+      object: 'list',
+      data: models.map((id) => ({ id, object: 'model', created: 0, owned_by: 'cdzl' })),
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  核心代理逻辑
+  // ═══════════════════════════════════════════════════════════════
+
+  private async handleProxy(req: Request, res: Response, type: string) {
     const token = (req as any).token as Token;
     const body = req.body as ProxyRequest;
 
@@ -44,233 +81,176 @@ export class ProxyService {
     }
 
     const isStream = body.stream === true;
-    const routes = await this.findRoutes(body.model);
-
-    if (routes.length === 0) {
-      throw new ServiceUnavailableException(`No available channel for model: ${body.model}`);
-    }
+    const group = 'default'; // TODO: 从用户/令牌配置读取分组
+    const originalModel = body.model;
 
     const startTime = Date.now();
+    const triedChannels = new Set<number>();
     let lastError: Error | null = null;
 
-    // 按优先级尝试每个渠道
-    for (const route of routes) {
+    // 最多重试 MAX_RETRIES 次
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      // 模型映射：若渠道配置了 modelMapping，将用户请求模型映射为实际模型
+      const channel = await this.abilitiesService.getRandomSatisfiedChannel(
+        group,
+        originalModel,
+        attempt > 0,
+      );
+
+      if (!channel) {
+        break; // 没有可用渠道
+      }
+
+      if (triedChannels.has(channel.id)) continue;
+      triedChannels.add(channel.id);
+
+      // 应用模型映射
+      const resolvedModel = this.applyModelMapping(channel, originalModel);
+
       try {
-        this.logger.log(`Proxying ${body.model} via channel: ${route.channel.name} (${route.channel.id})`);
+        this.logger.log(
+          `[${type}] ${originalModel} → channel #${channel.id} (${channel.name}) resolved: ${resolvedModel}`,
+        );
 
-        const result = await this.forwardRequest(route, '/v1/chat/completions', body, isStream, res);
+        const url = this.buildProxyUrl(channel, type);
+        const headers = this.buildProxyHeaders(channel, body);
 
-        if (result !== null) {
-          // 非流式：记录日志
-          await this.recordLog(token, body.model, 'chat', result, Date.now() - startTime, true);
-          return;
+        const proxyBody = { ...body, model: resolvedModel };
+
+        if (isStream) {
+          await this.streamProxy(channel, url, headers, proxyBody, res, token, originalModel);
+        } else {
+          const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
+          const latency = Date.now() - startTime;
+          // 更新渠道响应时间
+          await this.channelRepo.update(channel.id, {
+            responseTime: latency,
+            testTime: Math.floor(Date.now() / 1000),
+          });
+          this.monitorService.recordSuccess(channel.id);
+          await this.recordLog(token, originalModel, type, result, latency, true);
+          res.json(result);
         }
-
-        // 流式：日志已在流式处理中记录
         return;
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-        this.logger.warn(`Channel ${route.channel.name} failed: ${lastError.message}, trying next...`);
+      } catch (error: any) {
+        lastError = error;
+        this.logger.warn(
+          `Channel #${channel.id} ${channel.name} failed: ${error.message}, attempt ${attempt + 1}/${MAX_RETRIES}`,
+        );
+
+        // 判断是否触发自动禁用
+        const statusCode = error.statusCode || 500;
+        if (this.monitorService.shouldDisableChannel(statusCode, error.message)) {
+          await this.monitorService.recordFailure(channel.id);
+        }
       }
     }
 
-    // 所有渠道都失败
-    await this.recordLog(token, body.model, 'chat', null, Date.now() - startTime, false, lastError?.message);
-    throw new ServiceUnavailableException(`All channels failed for model: ${body.model}. Last error: ${lastError?.message}`);
+    // 全部失败
+    const latency = Date.now() - startTime;
+    await this.recordLog(token, originalModel, type, null, latency, false, lastError?.message);
+    throw new ServiceUnavailableException(
+      `All channels failed for model: ${originalModel}. Last error: ${lastError?.message}`,
+    );
   }
 
-  /**
-   * 处理模型列表请求
-   */
-  async modelsList(_req: Request, res: Response) {
-    const channels = await this.channelRepo.find({
-      where: { status: 1 },
-      order: { priority: 'ASC' },
-    });
-
-    const modelSet = new Set<string>();
-    for (const ch of channels) {
-      try {
-        const models = JSON.parse(ch.models || '[]');
-        if (Array.isArray(models)) {
-          models.forEach((m: string) => modelSet.add(m));
-        }
-      } catch { /* ignore */ }
-    }
-
-    const models = Array.from(modelSet).map(name => ({
-      id: name,
-      object: 'model',
-      created: Math.floor(Date.now() / 1000),
-      owned_by: 'cdzl',
-    }));
-
-    res.json({
-      object: 'list',
-      data: models,
-    });
-  }
-
-  /**
-   * 处理嵌入请求
-   */
-  async embeddings(req: Request, res: Response) {
+  /** 音频代理（multipart/form-data） */
+  private async handleAudioProxy(
+    req: Request,
+    res: Response,
+    audioType: 'transcriptions' | 'translations' | 'speech',
+  ) {
     const token = (req as any).token as Token;
     const body = req.body;
+    const model = body?.model || 'whisper-1';
 
-    if (!body.model) {
-      throw new BadRequestException('model is required');
+    const channel = await this.abilitiesService.getRandomSatisfiedChannel('default', model);
+    if (!channel) {
+      throw new ServiceUnavailableException(`No available channel for audio model: ${model}`);
     }
 
-    const routes = await this.findRoutes(body.model);
-    if (routes.length === 0) {
-      throw new ServiceUnavailableException(`No available channel for model: ${body.model}`);
-    }
+    const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    const endpoint = audioType === 'speech'
+      ? '/v1/audio/speech'
+      : `/v1/audio/${audioType}`;
 
-    const startTime = Date.now();
-    for (const route of routes) {
-      try {
-        const result = await this.forwardRequest(route, '/v1/embeddings', body, false, res);
-        if (result !== null) {
-          await this.recordLog(token, body.model, 'embedding', result, Date.now() - startTime, true);
-          return;
-        }
-      } catch (error) {
-        this.logger.warn(`Channel ${route.channel.name} failed: ${error}`);
+    try {
+      // 转发 JSON 格式请求（OpenAI 兼容），支持 base64 音频数据
+      const proxyBody = { ...body };
+      delete proxyBody.stream;
+
+      const resp = await fetch(`${baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${channel.key}`,
+        },
+        body: JSON.stringify(proxyBody),
+        signal: AbortSignal.timeout(300000),
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
       }
-    }
 
-    await this.recordLog(token, body.model, 'embedding', null, Date.now() - startTime, false, 'All channels failed');
-    throw new ServiceUnavailableException(`All channels failed for model: ${body.model}`);
+      const buffer = await resp.arrayBuffer();
+      res.setHeader('Content-Type', resp.headers.get('content-type') || 'application/octet-stream');
+      res.send(Buffer.from(buffer));
+    } catch (error: any) {
+      this.logger.error(`Audio proxy failed: ${error.message}`);
+      throw new ServiceUnavailableException(`Audio proxy failed: ${error.message}`);
+    }
   }
 
-  /**
-   * 查找可用渠道路由（按优先级排序）
-   */
-  private async findRoutes(model: string): Promise<ChannelRoute[]> {
-    const channels = await this.channelRepo.find({
-      where: { status: 1 },
-      order: { priority: 'ASC' },
-    });
+  // ═══════════════════════════════════════════════════════════════
+  //  请求转发
+  // ═══════════════════════════════════════════════════════════════
 
-    const matched: ChannelRoute[] = [];
-
-    for (const ch of channels) {
-      let models: string[] = [];
-      try {
-        models = JSON.parse(ch.models || '[]');
-      } catch { continue; }
-
-      // 匹配模型名（精确匹配或通配符）
-      if (models.includes(model) || models.includes('*')) {
-        const baseUrl = ch.baseUrl || this.getDefaultBaseUrl(ch.type);
-        if (baseUrl && ch.key) {
-          matched.push({ channel: ch, baseUrl, apiKey: ch.key });
-        }
-      }
-    }
-
-    // 同优先级内随机打乱（负载均衡）
-    return this.shuffleByPriority(matched);
-  }
-
-  /**
-   * 同优先级内随机打乱
-   */
-  private shuffleByPriority(routes: ChannelRoute[]): ChannelRoute[] {
-    const groups = new Map<number, ChannelRoute[]>();
-    for (const r of routes) {
-      const p = r.channel.priority;
-      if (!groups.has(p)) groups.set(p, []);
-      groups.get(p)!.push(r);
-    }
-
-    const result: ChannelRoute[] = [];
-    const priorities = Array.from(groups.keys()).sort((a, b) => a - b);
-    for (const p of priorities) {
-      const group = groups.get(p)!;
-      // Fisher-Yates shuffle
-      for (let i = group.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [group[i], group[j]] = [group[j], group[i]];
-      }
-      result.push(...group);
-    }
-    return result;
-  }
-
-  /**
-   * 转发请求到实际提供商
-   */
-  private async forwardRequest(
-    route: ChannelRoute,
-    path: string,
+  /** 非流式请求 */
+  private async nonStreamProxy(
+    channel: Channel,
+    url: string,
+    headers: Record<string, string>,
     body: any,
-    isStream: boolean,
-    res: Response,
   ): Promise<any> {
-    const url = `${route.baseUrl}${path}`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${route.apiKey}`,
-    };
-
-    // Anthropic 需要特殊 header
-    if (route.channel.type === 'anthropic') {
-      headers['x-api-key'] = route.apiKey;
-      headers['anthropic-version'] = '2023-06-01';
-      delete headers['Authorization'];
-    }
-
-    const fetchOptions: RequestInit = {
+    const resp = await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-    };
-
-    if (isStream) {
-      return this.handleStreamResponse(url, fetchOptions, res, route, body);
-    }
-
-    return this.handleNormalResponse(url, fetchOptions, res, route);
-  }
-
-  /**
-   * 处理普通响应
-   */
-  private async handleNormalResponse(url: string, options: RequestInit, res: Response, route: ChannelRoute): Promise<any> {
-    const resp = await fetch(url, { ...options, signal: AbortSignal.timeout(60000) });
+      signal: AbortSignal.timeout(60000),
+    });
 
     if (!resp.ok) {
-      const errorText = await resp.text();
-      this.logger.warn(`Channel ${route.channel.name} returned ${resp.status}: ${errorText.slice(0, 200)}`);
-      throw new Error(`HTTP ${resp.status}: ${errorText}`);
+      const errText = await resp.text();
+      throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
     }
 
-    const data = await resp.json();
-    res.status(resp.status).json(data);
-    return data;
+    return resp.json();
   }
 
-  /**
-   * 处理流式响应（SSE）
-   */
-  private async handleStreamResponse(
+  /** 流式请求 (SSE) */
+  private async streamProxy(
+    channel: Channel,
     url: string,
-    options: RequestInit,
-    res: Response,
-    route: ChannelRoute,
+    headers: Record<string, string>,
     body: any,
-  ): Promise<null> {
-    const resp = await fetch(url, { ...options, signal: AbortSignal.timeout(300000) });
+    res: Response,
+    token: Token,
+    model: string,
+  ): Promise<void> {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(300000),
+    });
 
     if (!resp.ok) {
-      const errorText = await resp.text();
-      this.logger.warn(`Channel ${route.channel.name} stream error ${resp.status}: ${errorText.slice(0, 200)}`);
-      throw new Error(`HTTP ${resp.status}: ${errorText}`);
+      const errText = await resp.text();
+      throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
     }
 
-    // 设置 SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -290,16 +270,15 @@ export class ProxyService {
         const chunk = decoder.decode(value, { stream: true });
         res.write(chunk);
 
-        // 尝试解析 token 用量
-        const lines = chunk.split('\n');
-        for (const line of lines) {
+        // 从流中解析 token 用量
+        for (const line of chunk.split('\n')) {
           if (line.startsWith('data: ') && line !== 'data: [DONE]') {
             try {
               const json = JSON.parse(line.slice(6));
-              if (json.usage) {
-                totalTokens = json.usage.total_tokens || 0;
+              if (json.usage?.total_tokens) {
+                totalTokens = json.usage.total_tokens;
               }
-            } catch { /* ignore parse errors in stream */ }
+            } catch { /* ignore */ }
           }
         }
       }
@@ -307,16 +286,70 @@ export class ProxyService {
       res.end();
     }
 
-    // 流式日志
-    const token = (res.req as any).token as Token;
-    await this.recordLog(token, body.model, 'chat', { usage: { total_tokens: totalTokens } }, 0, true);
-
-    return null;
+    // 更新渠道统计
+    await this.channelRepo.update(channel.id, {
+      responseTime: 0,
+      testTime: Math.floor(Date.now() / 1000),
+    });
+    this.monitorService.recordSuccess(channel.id);
+    await this.recordLog(token, model, 'chat', { usage: { total_tokens: totalTokens } }, 0, true);
   }
 
-  /**
-   * 记录请求日志
-   */
+  // ═══════════════════════════════════════════════════════════════
+  //  工具方法
+  // ═══════════════════════════════════════════════════════════════
+
+  /** 构造代理 URL */
+  private buildProxyUrl(channel: Channel, type: string): string {
+    const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    switch (type) {
+      case 'chat': return `${baseUrl}/v1/chat/completions`;
+      case 'embedding': return `${baseUrl}/v1/embeddings`;
+      case 'image': return `${baseUrl}/v1/images/generations`;
+      default: return `${baseUrl}/v1/chat/completions`;
+    }
+  }
+
+  /** 构造代理请求头 */
+  private buildProxyHeaders(channel: Channel, body: any): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+
+    if (channel.key) {
+      // 根据渠道类型选择鉴权方式
+      if (channel.type === 'anthropic') {
+        headers['x-api-key'] = channel.key;
+        headers['anthropic-version'] = '2023-06-01';
+      } else if (channel.type === 'google' || channel.type === 'gemini' || channel.type === 'palm') {
+        // Google 用特殊的鉴权方式，此处走 OpenAI 兼容端点
+        headers['Authorization'] = `Bearer ${channel.key}`;
+      } else {
+        headers['Authorization'] = `Bearer ${channel.key}`;
+      }
+    }
+
+    return headers;
+  }
+
+  /** 应用模型映射 */
+  private applyModelMapping(channel: Channel, originalModel: string): string {
+    if (!channel.modelMapping) return originalModel;
+
+    try {
+      const mapping = JSON.parse(channel.modelMapping);
+      if (typeof mapping === 'object' && mapping[originalModel]) {
+        this.logger.log(`Model mapped: ${originalModel} → ${mapping[originalModel]}`);
+        return mapping[originalModel];
+      }
+    } catch {
+      // 映射格式错误，忽略
+    }
+
+    return originalModel;
+  }
+
+  /** 记录请求日志 */
   private async recordLog(
     token: Token,
     model: string,
@@ -332,14 +365,14 @@ export class ProxyService {
       const totalTokens = result?.usage?.total_tokens || (promptTokens + completionTokens);
 
       await this.logRepo.save(this.logRepo.create({
-        tokenId: token.id,
-        tokenName: token.name,
+        tokenId: token?.id,
+        tokenName: token?.name || 'unknown',
         model,
         type,
         promptTokens,
         completionTokens,
         totalTokens,
-        cost: 0, // TODO: 根据模型定价计算
+        cost: 0,
         latencyMs,
         statusCode: success ? 200 : 500,
         success,
@@ -347,28 +380,16 @@ export class ProxyService {
       }));
 
       // 更新令牌使用量
-      if (success && totalTokens > 0) {
-        token.usedQuota += 1;
-        await this.tokenRepo.save(token);
+      if (token && success && totalTokens > 0) {
+        await this.channelRepo
+          .createQueryBuilder()
+          .update(Channel)
+          .set({ usedQuota: () => `usedQuota + ${totalTokens}` })
+          .where('id = :id', { id: token.id })
+          .execute();
       }
     } catch (error) {
       this.logger.error(`Failed to record log: ${error}`);
     }
-  }
-
-  /**
-   * 获取默认 Base URL
-   */
-  private getDefaultBaseUrl(type: string): string {
-    const baseUrls: Record<string, string> = {
-      openai: 'https://api.openai.com',
-      anthropic: 'https://api.anthropic.com',
-      deepseek: 'https://api.deepseek.com',
-      google: 'https://generativelanguage.googleapis.com',
-      minimax: 'https://api.minimax.chat',
-      xiaomi: 'https://api.xiaomi.com',
-      sensenova: 'https://api.sensenova.cn',
-    };
-    return baseUrls[type] || '';
   }
 }
