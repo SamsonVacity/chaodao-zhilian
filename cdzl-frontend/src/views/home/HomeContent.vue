@@ -124,21 +124,20 @@ const fetchActivities = async () => {
   }
 }
 
+const handleNewLog = (log: any) => {
+  const newActivity = formatActivity(log)
+  recentActivities.value.unshift(newActivity)
+  if (recentActivities.value.length > 5) {
+    recentActivities.value = recentActivities.value.slice(0, 5)
+  }
+}
+
 const setupWebSocket = () => {
   if (!isLoggedIn.value || !isAdmin.value) return
   
   const token = authStore.token || localStorage.getItem('token') || undefined
   auditSocket = wsManager.connect('/', token)
-  
-  auditSocket.on('newLog', (log: any) => {
-    // 将新日志添加到列表开头
-    const newActivity = formatActivity(log)
-    recentActivities.value.unshift(newActivity)
-    // 只保留最近 5 条
-    if (recentActivities.value.length > 5) {
-      recentActivities.value = recentActivities.value.slice(0, 5)
-    }
-  })
+  auditSocket.on('newLog', handleNewLog)
 }
 
 
@@ -150,6 +149,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (auditSocket) {
+    auditSocket.off('newLog', handleNewLog)
     wsManager.disconnect('/')
     auditSocket = null
   }
