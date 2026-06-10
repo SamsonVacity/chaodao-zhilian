@@ -462,20 +462,28 @@ const handlePriorityChange = async (row: any) => {
 // 测试连接
 const handleTest = async (row: any) => {
   try {
-    await request.post(`/models/channels/${row.id}/test`)
-    ElMessage.success('连接测试成功')
+    const res = await request.post(`/models/channels/${row.id}/test`)
+    const data = res?.data ?? res
+    if (data?.success) {
+      ElMessage.success(data.message || '连接测试成功')
+    } else {
+      ElMessage.error(data?.message || '连接测试失败')
+    }
   } catch (error) {
     console.error('连接测试失败:', error)
+    ElMessage.error('连接测试请求失败')
   }
 }
 
 // 批量测试
 const handleTestAll = async () => {
   try {
-    await request.post('/models/channels/test-all')
-    ElMessage.success('批量测试完成')
+    const res = await request.post('/models/channels/test-all')
+    const data = res?.data ?? res
+    ElMessage.success(data?.message || '批量测试完成')
   } catch (error) {
     console.error('批量测试失败:', error)
+    ElMessage.error('批量测试请求失败')
   }
 }
 
