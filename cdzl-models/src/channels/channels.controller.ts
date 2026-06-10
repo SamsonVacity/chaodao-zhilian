@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { ChannelsService } from './channels.service';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 
@@ -10,8 +10,11 @@ export class ChannelsController {
 
   @Get()
   @ApiOperation({ summary: '获取渠道列表' })
-  findAll() {
-    return this.channelsService.findAll();
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'pageSize', required: false })
+  @ApiQuery({ name: 'query', required: false })
+  findAll(@Query('page') page?: number, @Query('pageSize') pageSize?: number, @Query('query') query?: string) {
+    return this.channelsService.findAll({ page, pageSize, query });
   }
 
   @Post()
@@ -37,5 +40,11 @@ export class ChannelsController {
   @ApiOperation({ summary: '测试渠道连接' })
   testConnection(@Param('id') id: number) {
     return this.channelsService.testConnection(id);
+  }
+
+  @Post('test-all')
+  @ApiOperation({ summary: '批量测试所有渠道' })
+  testAll() {
+    return this.channelsService.testAll();
   }
 }

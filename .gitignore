@@ -31,3 +31,6 @@ SSH_ACCESS.md
 .dev-pids/
 .dev-logs/
 __pycache__/
+
+# Agent 代理配置 (敏感)
+.agent/
