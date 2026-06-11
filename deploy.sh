@@ -46,7 +46,7 @@ build_frontend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose build backend && docker compose up -d backend'
     log "backend 已重启"
 }
 
@@ -54,14 +54,14 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose up -d frontend'
     log "frontend 已重启"
 }
 
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose build metrics && docker compose up -d metrics'
     log "metrics 已重启"
 }
 
