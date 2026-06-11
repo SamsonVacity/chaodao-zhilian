@@ -1,9 +1,8 @@
 <!--
-  ServerDashboard — 服务器可视化仪表盘
-  左侧 25% 可折叠面板，深空毛玻璃风格
+  ServerDashboard — 服务器可视化仪表盘 v2
+  左侧 25% 可折叠面板，深空毛玻璃风格，卡片化布局
 -->
 <template>
-  <!-- 管理员才显示 -->
   <template v-if="isAdmin">
   <!-- 折叠态：迷你状态栏 -->
   <div v-if="collapsed" class="dashboard-collapsed" @click="collapsed = false">
@@ -48,19 +47,23 @@
 
       <div v-else-if="data" class="panel-body">
         <!-- 云服务器 -->
-        <section class="server-section">
-          <div class="section-header">
-            <span class="section-icon">☁</span>
-            <span class="section-title">云服务器</span>
-            <span v-if="data.cloud.status === 'online'" class="section-status online">● 在线</span>
-            <span v-else-if="data.cloud.status === 'offline'" class="section-status warning">○ 离线</span>
-            <span v-else class="section-status offline">○ 未连接</span>
-            <div v-if="data.cloud.status === 'online' && data.cloud.network" class="header-net">
-              <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
+        <section class="server-card animate-in" style="animation-delay: 80ms">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="card-icon cloud">☁</span>
+              <span class="card-title">云服务器</span>
+            </div>
+            <div class="card-meta">
+              <span v-if="data.cloud.status === 'online'" class="status-badge online">● 在线</span>
+              <span v-else-if="data.cloud.status === 'offline'" class="status-badge offline">○ 离线</span>
+              <span v-else class="status-badge unknown">○ 未连接</span>
             </div>
           </div>
-          <div class="section-body">
+          <div v-if="data.cloud.status === 'online' && data.cloud.network" class="net-bar">
+            <span class="net-up">↑ {{ formatSpeed(data.cloud.network.up_speed) }}</span>
+            <span class="net-down">↓ {{ formatSpeed(data.cloud.network.down_speed) }}</span>
+          </div>
+          <div class="card-body">
             <template v-if="data.cloud.status === 'online' && data.cloud.cpu && data.cloud.memory && data.cloud.disk">
               <MetricBar label="CPU" :history="history.cloud.cpu" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
               <MetricBar label="内存" :history="history.cloud.memory" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
@@ -73,24 +76,28 @@
                 :items="data.cloud.docker.containers"
               />
             </template>
-            <div v-else class="db-empty">{{ data.cloud.note || '暂未配置云服务器连接' }}</div>
+            <div v-else class="card-empty">{{ data.cloud.note || '暂未配置云服务器连接' }}</div>
           </div>
         </section>
 
         <!-- 本地服务器 -->
-        <section class="server-section">
-          <div class="section-header">
-            <span class="section-icon">⬡</span>
-            <span class="section-title">本地服务器</span>
-            <span class="section-status" :class="data.local.status">
-              {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
-            </span>
-            <div v-if="data.local.network" class="header-net">
-              <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
+        <section class="server-card animate-in" style="animation-delay: 160ms">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="card-icon local">⬡</span>
+              <span class="card-title">本地服务器</span>
+            </div>
+            <div class="card-meta">
+              <span class="status-badge" :class="data.local.status">
+                {{ data.local.status === 'online' ? '● 在线' : '○ 离线' }}
+              </span>
             </div>
           </div>
-          <div class="section-body">
+          <div v-if="data.local.network" class="net-bar">
+            <span class="net-up">↑ {{ formatSpeed(data.local.network.up_speed) }}</span>
+            <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
+          </div>
+          <div class="card-body">
             <MetricBar label="CPU" :history="history.local.cpu" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
             <MetricBar label="内存" :history="history.local.memory" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
             <MetricBar label="磁盘" :history="history.local.disk" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
@@ -105,19 +112,23 @@
         </section>
 
         <!-- NAS -->
-        <section class="server-section">
-          <div class="section-header">
-            <span class="section-icon">◫</span>
-            <span class="section-title">NAS</span>
-            <span class="section-status" :class="data.nas.status">
-              {{ data.nas.status === 'online' ? '● 在线' : data.nas.status === 'offline' ? '○ 离线' : '○ 未连接' }}
-            </span>
-            <div v-if="data.nas.status === 'online' && data.nas.network" class="header-net">
-              <span class="net-up">↑ {{ formatSpeed(data.nas.network.up_speed) }}</span>
-              <span class="net-down">↓ {{ formatSpeed(data.nas.network.down_speed) }}</span>
+        <section class="server-card animate-in" style="animation-delay: 240ms">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="card-icon nas">◫</span>
+              <span class="card-title">NAS</span>
+            </div>
+            <div class="card-meta">
+              <span class="status-badge" :class="data.nas.status">
+                {{ data.nas.status === 'online' ? '● 在线' : data.nas.status === 'offline' ? '○ 离线' : '○ 未连接' }}
+              </span>
             </div>
           </div>
-          <div class="section-body">
+          <div v-if="data.nas.status === 'online' && data.nas.network" class="net-bar">
+            <span class="net-up">↑ {{ formatSpeed(data.nas.network.up_speed) }}</span>
+            <span class="net-down">↓ {{ formatSpeed(data.nas.network.down_speed) }}</span>
+          </div>
+          <div class="card-body">
             <template v-if="data.nas.status === 'online' && data.nas.cpu && data.nas.memory && data.nas.disk">
               <MetricBar label="CPU" :history="history.nas.cpu" :percent="data.nas.cpu.usage" :displayValue="data.nas.cpu.usage.toFixed(1) + '%'" />
               <MetricBar label="内存" :history="history.nas.memory" :percent="data.nas.memory.percent" :displayValue="formatBytes(data.nas.memory.used) + ' / ' + formatBytes(data.nas.memory.total)" />
@@ -130,7 +141,7 @@
                 :items="data.nas.docker.containers"
               />
             </template>
-            <div v-else class="db-empty">{{ data.nas.note || '暂未收到 NAS 数据' }}</div>
+            <div v-else class="card-empty">{{ data.nas.note || '暂未收到 NAS 数据' }}</div>
           </div>
         </section>
       </div>
@@ -149,11 +160,10 @@ import ServiceList from './ServiceList.vue'
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 
-const collapsed = ref(true) // 默认折叠
+const collapsed = ref(true)
 
 const { data, isOnline, loading, lastUpdate, history, retry, start, stop } = useMetrics(5000)
 
-// 展开时开始轮询，折叠时停止
 watch(collapsed, (val) => {
   if (!val) {
     start()
@@ -162,7 +172,6 @@ watch(collapsed, (val) => {
   }
 })
 
-// 阈值判断
 function getThresholdClass(val?: number) {
   if (!val) return ''
   if (val >= 80) return 'val-critical'
@@ -194,7 +203,10 @@ function formatTime(date: Date): string {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+// ========================================
+// 折叠态
+// ========================================
 .dashboard-collapsed {
   position: fixed;
   left: 0;
@@ -203,80 +215,141 @@ function formatTime(date: Date): string {
   z-index: 1002;
   cursor: pointer;
 }
+
 .collapsed-indicator {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   padding: 12px 6px;
-  background: rgba(20, 20, 40, 0.7);
-  backdrop-filter: blur(12px);
-  border-radius: 0 8px 8px 0;
+  background: rgba(15, 15, 35, 0.75);
+  backdrop-filter: blur(16px);
+  border-radius: 0 10px 10px 0;
   border: 1px solid rgba(255,255,255,0.06);
   border-left: none;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+
+  &:hover {
+    background: rgba(25, 25, 55, 0.9);
+    padding-right: 10px;
+    border-color: rgba(99, 102, 241, 0.2);
+  }
+}
+
+.indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   transition: all 0.3s;
+
+  &.status-ok {
+    background: #34D399;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.6);
+  }
+  &.status-offline {
+    background: #EF4444;
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+  }
+  &.status-unknown {
+    background: #64748B;
+  }
 }
-.collapsed-indicator:hover {
-  background: rgba(30, 30, 60, 0.85);
-  padding-right: 10px;
-}
-.indicator-dot { width: 8px; height: 8px; border-radius: 50%; }
-.indicator-dot.status-ok { background: #10B981; box-shadow: 0 0 8px rgba(16,185,129,0.5); }
-.indicator-dot.status-offline { background: #EF4444; }
-.indicator-dot.status-unknown { background: #6B7280; }
+
 .indicator-label {
   font-size: 10px;
   color: rgba(255,255,255,0.4);
   writing-mode: vertical-rl;
   letter-spacing: 2px;
 }
+
 .mini-val {
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+
 .mini-label {
   font-size: 8px;
   color: rgba(255,255,255,0.3);
   letter-spacing: 0.5px;
 }
-.val-ok { color: #10B981; }
-.val-warning { color: #FBBF24; }
-.val-critical { color: #F87171; animation: pulse-warn 1.5s ease-in-out infinite; }
-@keyframes pulse-warn { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
+.val-ok { color: #34D399; }
+.val-warning { color: #FBBF24; }
+.val-critical {
+  color: #F87171;
+  animation: pulse-warn 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse-warn {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+// ========================================
+// 展开态面板
+// ========================================
 .server-dashboard {
   position: fixed;
   left: 0;
   top: 0;
   bottom: 0;
   width: 25%;
-  min-width: 280px;
-  max-width: 400px;
+  min-width: 300px;
+  max-width: 420px;
   z-index: 1002;
-  background: rgba(20, 20, 40, 0.6);
-  backdrop-filter: blur(20px);
+  background: rgba(12, 12, 30, 0.65);
+  backdrop-filter: blur(24px);
   border-right: 1px solid rgba(255,255,255,0.06);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(180deg, rgba(99,102,241,0.3) 0%, transparent 30%, transparent 70%, rgba(99,102,241,0.15) 100%);
+    pointer-events: none;
+  }
 }
-.slide-enter-active, .slide-leave-active {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+
+.slide-enter-active,
+.slide-leave-active {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.slide-enter-from, .slide-leave-to {
+.slide-enter-from,
+.slide-leave-to {
   transform: translateX(-100%);
 }
 
+// ========================================
+// 面板头部
+// ========================================
 .panel-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 16px 12px;
+  padding: 18px 18px 14px;
   border-bottom: 1px solid rgba(255,255,255,0.06);
   flex-shrink: 0;
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 18px;
+    right: 18px;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(99,102,241,0.4), transparent);
+  }
 }
+
 .header-title {
   display: flex;
   align-items: center;
@@ -286,32 +359,49 @@ function formatTime(date: Date): string {
   color: rgba(255,255,255,0.9);
   letter-spacing: 0.5px;
 }
-.title-icon { color: #6366F1; font-size: 16px; }
-.header-actions { display: flex; align-items: center; gap: 10px; }
+
+.title-icon {
+  color: #818CF8;
+  font-size: 16px;
+  text-shadow: 0 0 8px rgba(129, 140, 248, 0.5);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .update-time {
   font-size: 11px;
   color: rgba(255,255,255,0.3);
   font-variant-numeric: tabular-nums;
 }
+
 .btn-collapse {
   background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.15);
+  border: 1px solid rgba(255,255,255,0.1);
   color: rgba(255,255,255,0.6);
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   transition: all 0.2s;
-}
-.btn-collapse:hover {
-  background: rgba(255,255,255,0.12);
-  color: rgba(255,255,255,0.9);
+
+  &:hover {
+    background: rgba(99, 102, 241, 0.15);
+    border-color: rgba(99, 102, 241, 0.3);
+    color: #A5B4FC;
+  }
 }
 
+// ========================================
+// 离线 / 加载态
+// ========================================
 .offline-placeholder {
   flex: 1;
   display: flex;
@@ -321,21 +411,47 @@ function formatTime(date: Date): string {
   gap: 8px;
   padding: 32px;
 }
-.offline-icon { font-size: 32px; color: #F59E0B; }
-.offline-title { font-size: 15px; font-weight: 600; color: rgba(255,255,255,0.8); }
-.offline-desc { font-size: 12px; color: rgba(255,255,255,0.4); }
-.offline-hint { font-size: 11px; color: rgba(255,255,255,0.25); }
+
+.offline-icon {
+  font-size: 36px;
+  color: #F59E0B;
+  filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.4));
+}
+
+.offline-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.8);
+}
+
+.offline-desc {
+  font-size: 12px;
+  color: rgba(255,255,255,0.4);
+}
+
+.offline-hint {
+  font-size: 11px;
+  color: rgba(255,255,255,0.25);
+}
+
 .btn-retry {
-  margin-top: 8px;
-  padding: 6px 20px;
-  background: rgba(99, 102, 241, 0.15);
+  margin-top: 10px;
+  padding: 7px 24px;
+  background: rgba(99, 102, 241, 0.12);
   border: 1px solid rgba(99, 102, 241, 0.3);
-  color: #818CF8;
-  border-radius: 6px;
+  color: #A5B4FC;
+  border-radius: 8px;
   cursor: pointer;
   font-size: 12px;
+  font-weight: 500;
+  transition: all 0.2s;
+
+  &:hover {
+    background: rgba(99, 102, 241, 0.22);
+    border-color: rgba(99, 102, 241, 0.5);
+    transform: translateY(-1px);
+  }
 }
-.btn-retry:hover { background: rgba(99, 102, 241, 0.25); }
 
 .loading-state {
   flex: 1;
@@ -347,74 +463,179 @@ function formatTime(date: Date): string {
   color: rgba(255,255,255,0.4);
   font-size: 13px;
 }
+
 .loading-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid rgba(99, 102, 241, 0.2);
-  border-top-color: #6366F1;
+  width: 28px;
+  height: 28px;
+  border: 2.5px solid rgba(99, 102, 241, 0.15);
+  border-top-color: #818CF8;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+// ========================================
+// 面板主体
+// ========================================
 .panel-body {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 16px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.panel-body::-webkit-scrollbar { width: 3px; }
-.panel-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
 
-.server-section {
-  margin-bottom: 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid rgba(255,255,255,0.04);
+.panel-body::-webkit-scrollbar { width: 3px; }
+.panel-body::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.06);
+  border-radius: 3px;
 }
-.server-section:last-child { border-bottom: none; margin-bottom: 0; }
-.section-header {
+
+// ========================================
+// 服务器卡片
+// ========================================
+.server-card {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 14px 16px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+
+  &:hover {
+    border-color: rgba(99, 102, 241, 0.2);
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.card-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
+  justify-content: space-between;
+  margin-bottom: 8px;
 }
-.section-icon { font-size: 14px; color: #818CF8; }
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: rgba(255,255,255,0.85);
-  letter-spacing: 0.5px;
-}
-.section-status { font-size: 11px; margin-left: auto; }
-.section-status.online { color: #10B981; }
-.section-status.offline { color: #EF4444; }
 
-.header-net {
-  display: flex;
-  gap: 6px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  margin-left: 8px;
-}
-.net-up { color: #10B981; }
-.net-down { color: #6366F1; }
-
-.db-item {
+.card-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 0;
-  font-size: 12px;
 }
-.db-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.db-ok { background: #10B981; box-shadow: 0 0 6px rgba(16,185,129,0.4); }
-.db-type { color: rgba(255,255,255,0.6); font-weight: 600; min-width: 60px; }
-.db-host { color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; flex: 1; }
-.db-conn { color: rgba(255,255,255,0.35); font-size: 11px; }
-.db-status { font-size: 13px; }
-.text-ok { color: #10B981; }
-.db-empty { color: rgba(255,255,255,0.2); font-size: 12px; text-align: center; padding: 8px 0; }
 
+.card-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+
+  &.cloud {
+    background: rgba(99, 102, 241, 0.12);
+    color: #818CF8;
+  }
+  &.local {
+    background: rgba(16, 185, 129, 0.12);
+    color: #34D399;
+  }
+  &.nas {
+    background: rgba(245, 158, 11, 0.12);
+    color: #FBBF24;
+  }
+}
+
+.card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.88);
+  letter-spacing: 0.3px;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.05);
+
+  &.online {
+    color: #34D399;
+    background: rgba(52, 211, 153, 0.1);
+  }
+  &.offline {
+    color: #F87171;
+    background: rgba(248, 113, 113, 0.1);
+  }
+  &.unknown {
+    color: #94A3B8;
+    background: rgba(148, 163, 184, 0.08);
+  }
+}
+
+.net-bar {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+  padding: 4px 10px;
+  background: rgba(255,255,255,0.03);
+  border-radius: 6px;
+}
+
+.net-up { color: #34D399; }
+.net-down { color: #818CF8; }
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.card-empty {
+  color: rgba(255,255,255,0.2);
+  font-size: 12px;
+  text-align: center;
+  padding: 12px 0;
+}
+
+// ========================================
+// 动画
+// ========================================
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+// ========================================
+// 响应式
+// ========================================
 @media (max-width: 767px) {
-  .server-dashboard { width: 85%; min-width: unset; max-width: unset; }
+  .server-dashboard {
+    width: 85%;
+    min-width: unset;
+    max-width: unset;
+  }
 }
 </style>
