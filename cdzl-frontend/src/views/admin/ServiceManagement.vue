@@ -343,90 +343,297 @@ onMounted(fetchServices)
 
 <style lang="scss" scoped>
 .service-management {
-  .page-header {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+// ========================================
+// 页面标题栏
+// ========================================
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  .header-left {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 20px;
+    align-items: baseline;
+    gap: 12px;
 
-    .header-left {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-
-      .page-title {
-        font-size: 20px;
-        font-weight: 600;
-        color: rgba(255, 255, 255, 0.85);
-        margin: 0;
-      }
-
-      .service-count {
-        font-size: 13px;
-        color: rgba(255, 255, 255, 0.55);
-      }
-    }
-  }
-
-  .service-table {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 8px;
-    overflow: hidden;
-
-    .service-cell {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-
-      .service-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 8px;
-        background: rgba(64, 158, 255, 0.1);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #409eff;
-      }
-
-      .service-info {
-        display: flex;
-        flex-direction: column;
-
-        .service-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
-        .service-key { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-family: monospace; }
-      }
+    .page-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #fff;
+      margin: 0;
     }
 
-    .service-url {
-      font-size: 13px;
-      color: #409eff;
-      text-decoration: none;
-
-      &:hover { text-decoration: underline; }
-    }
-
-    .internal-url {
+    .service-count {
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.55);
-      font-family: monospace;
-    }
-
-    .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
-
-    .action-group {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
+      color: rgba(255, 255, 255, 0.35);
     }
   }
 }
+
+// ========================================
+// 服务表格 — 磨砂卡片
+// ========================================
+.service-table {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: 80ms;
+  transition: border-color 0.3s;
+
+  &:hover {
+    border-color: rgba(99, 102, 241, 0.2);
+  }
+
+  .service-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .service-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: rgba(99, 102, 241, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #818CF8;
+    }
+
+    .service-info {
+      display: flex;
+      flex-direction: column;
+
+      .service-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.82); }
+      .service-key { font-size: 12px; color: rgba(255, 255, 255, 0.4); font-family: monospace; }
+    }
+  }
+
+  .service-url {
+    font-size: 13px;
+    color: #A5B4FC;
+    text-decoration: none;
+
+    &:hover { text-decoration: underline; }
+  }
+
+  .internal-url {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.4);
+    font-family: monospace;
+  }
+
+  .desc-text { font-size: 13px; color: rgba(255, 255, 255, 0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.55); }
+
+  .action-group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+}
+
+// ========================================
+// Element Plus 深色覆盖
+// ========================================
+:deep(.el-table) {
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.03);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.5);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.06);
+  --el-table-current-row-bg-color: rgba(99, 102, 241, 0.08);
+  --el-table-expanded-cell-bg-color: transparent;
+
+  &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .el-table__body tr:hover > td.el-table__cell {
+    background: rgba(99, 102, 241, 0.06) !important;
+  }
+
+  &::before { display: none; }
+}
+
+:deep(.el-dialog) {
+  --el-dialog-bg-color: rgba(20, 20, 40, 0.95);
+  --el-dialog-border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 20px 24px;
+
+    .el-dialog__title {
+      color: #fff;
+      font-weight: 600;
+    }
+  }
+
+  .el-dialog__body {
+    padding: 24px;
+  }
+
+  .el-dialog__footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 16px 24px;
+  }
+}
+
+:deep(.el-form-item__label) {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+:deep(.el-input__wrapper),
+:deep(.el-select .el-input__wrapper) {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  box-shadow: none !important;
+  transition: border-color 0.2s;
+
+  &:hover {
+    border-color: rgba(99, 102, 241, 0.25);
+  }
+
+  &.is-focus {
+    border-color: rgba(99, 102, 241, 0.4);
+  }
+}
+
+:deep(.el-input__inner) {
+  color: rgba(255, 255, 255, 0.82);
+
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.3);
+  }
+}
+
+:deep(.el-input__prefix .el-icon) {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+:deep(.el-button--primary) {
+  --el-button-bg-color: rgba(99, 102, 241, 0.85);
+  --el-button-border-color: rgba(99, 102, 241, 0.6);
+  --el-button-hover-bg-color: #818CF8;
+  --el-button-hover-border-color: #818CF8;
+}
+
+:deep(.el-button:not(.el-button--primary):not(.el-button--danger)) {
+  --el-button-bg-color: rgba(255, 255, 255, 0.06);
+  --el-button-border-color: rgba(255, 255, 255, 0.08);
+  --el-button-text-color: rgba(255, 255, 255, 0.6);
+  --el-button-hover-bg-color: rgba(99, 102, 241, 0.12);
+  --el-button-hover-border-color: rgba(99, 102, 241, 0.3);
+  --el-button-hover-text-color: #A5B4FC;
+}
+
+:deep(.el-tag--dark) {
+  border: none;
+}
+
+:deep(.el-switch.is-checked .el-switch__core) {
+  background: rgba(99, 102, 241, 0.85);
+  border-color: rgba(99, 102, 241, 0.85);
+}
+
+:deep(.el-divider__text) {
+  background: rgba(10, 10, 26, 0.95);
+  color: rgba(255, 255, 255, 0.45);
+}
+
+:deep(.el-divider) {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:deep(.el-input-number) {
+  --el-input-number-bg-color: rgba(255, 255, 255, 0.06);
+  --el-input-number-border-color: rgba(255, 255, 255, 0.08);
+
+  .el-input-number__decrease,
+  .el-input-number__increase {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.6);
+
+    &:hover {
+      color: #A5B4FC;
+    }
+  }
+}
+
+:deep(.el-color-picker) {
+  --el-color-picker-border-color: rgba(255, 255, 255, 0.08);
+}
+
+:deep(.el-popper) {
+  --el-bg-color-overlay: rgba(20, 20, 40, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+
+  .el-dropdown-menu__item {
+    color: rgba(255, 255, 255, 0.75);
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.12);
+      color: #A5B4FC;
+    }
+  }
+}
+
+// ========================================
+// 动画
+// ========================================
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+// ========================================
+// 移动端适配
+// ========================================
 @media (max-width: 767px) {
-  .service-management {
-    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; .el-button { width: 100%; } }
-    .service-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+
+    .header-left {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+
+      .page-title { font-size: 18px; }
+    }
+
+    .el-button { width: 100%; }
+  }
+
+  .service-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 }
 </style>
