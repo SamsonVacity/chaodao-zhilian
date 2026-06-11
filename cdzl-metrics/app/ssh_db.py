@@ -68,6 +68,15 @@ def _init_tables(conn):
             command_count INTEGER DEFAULT 0,
             FOREIGN KEY (host_id) REFERENCES ssh_hosts(id)
         );
+
+        CREATE TABLE IF NOT EXISTS ssh_audit_logs (
+            id TEXT PRIMARY KEY,
+            host_id TEXT,
+            action TEXT NOT NULL,
+            target TEXT,
+            detail TEXT,
+            created_at TEXT DEFAULT (datetime('now'))
+        );
     """)
     conn.commit()
 
@@ -227,3 +236,31 @@ def _row_to_dict(row) -> dict:
     if "is_favorite" in d:
         d["is_favorite"] = bool(d["is_favorite"])
     return d
+
+
+# ========== Audit Log ==========
+
+def log_audit(host_id: str | None, action: str, target: str | None = None, detail: str | None = None):
+    conn = _get_conn()
+    log_id = str(uuid.uuid4())
+    conn.execute(
+        """INSERT INTO ssh_audit_logs (id, host_id, action, target, detail, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (log_id, host_id, action, target, detail, datetime.utcnow().isoformat()),
+    )
+    conn.commit()
+
+
+def list_audit_logs(host_id: str | None = None, limit: int = 100) -> list:
+    conn = _get_conn()
+    if host_id:
+        rows = conn.execute(
+            "SELECT * FROM ssh_audit_logs WHERE host_id = ? ORDER BY created_at DESC LIMIT ?",
+            (host_id, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM ssh_audit_logs ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [_row_to_dict(r) for r in rows]

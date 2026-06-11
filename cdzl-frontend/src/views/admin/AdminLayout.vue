@@ -71,6 +71,10 @@
           <el-icon><Connection /></el-icon>
           <span>终端管理</span>
         </el-menu-item>
+        <el-menu-item index="/admin/keys">
+          <el-icon><Key /></el-icon>
+          <span>密钥管理</span>
+        </el-menu-item>
       </el-menu>
 
       <!-- 内容区域 -->
@@ -90,7 +94,7 @@ import request from '@/api/request'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
   Odometer,
-  MagicStick, SwitchButton, Connection
+  MagicStick, SwitchButton, Connection, Key
 } from '@element-plus/icons-vue'
 
 const route = useRoute()

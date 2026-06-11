@@ -1,6 +1,6 @@
 /**
  * SSH 终端模块 API
- * 对接 cdzl-metrics 服务的 /api/hosts、/api/ssh-keys、/ws/ssh
+ * 对接 cdzl-metrics 服务的 /api/hosts、/api/ssh-keys、/api/sftp、/ws/ssh
  */
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
@@ -100,8 +100,10 @@ export const createKey = (data: KeyCreateDto) =>
 export const deleteKey = (id: string) =>
   metricsRequest.delete(`/api/ssh-keys/${id}`)
 
-export const generateKey = (name?: string) =>
-  metricsRequest.post<{ data: SshKey }>('/api/ssh-keys/generate', null, { params: { name } }).then(r => r.data.data)
+export const generateKey = (name?: string, keyType?: string) =>
+  metricsRequest.post<{ data: SshKey }>('/api/ssh-keys/generate', null, {
+    params: { name, key_type: keyType }
+  }).then(r => r.data.data)
 
 // ========== WebSocket SSH ==========
 
@@ -118,3 +120,59 @@ export function buildSshWsUrl(hostId: string): string {
   })()
   return `${protocol}//${host}/metrics-api/ws/ssh?hostId=${hostId}&token=${token}`
 }
+
+// ========== SFTP API ==========
+
+export interface SftpEntry {
+  name: string
+  size: number
+  mode: number
+  mode_str: string
+  size_str: string
+  mtime: string | null
+  is_dir: boolean
+  is_link: boolean
+}
+
+export const sftpList = (hostId: string, path: string = '/') =>
+  metricsRequest.get<{ data: SftpEntry[]; path: string }>(`/api/sftp/${hostId}/list`, { params: { path } }).then(r => r.data)
+
+export const sftpUpload = (hostId: string, dirPath: string, file: File) => {
+  const formData = new FormData()
+  formData.append('path', dirPath)
+  formData.append('file', file)
+  return metricsRequest.post(`/api/sftp/${hostId}/upload`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }).then(r => r.data)
+}
+
+export const sftpDownloadUrl = (hostId: string, path: string) => {
+  const base = metricsBase
+  return `${base}/api/sftp/${hostId}/download?path=${encodeURIComponent(path)}`
+}
+
+export const sftpDelete = (hostId: string, path: string) =>
+  metricsRequest.delete(`/api/sftp/${hostId}/delete`, { params: { path } }).then(r => r.data)
+
+export const sftpRename = (hostId: string, oldPath: string, newPath: string) =>
+  metricsRequest.put(`/api/sftp/${hostId}/rename`, { old_path: oldPath, new_path: newPath }).then(r => r.data)
+
+export const sftpChmod = (hostId: string, path: string, mode: number) =>
+  metricsRequest.put(`/api/sftp/${hostId}/chmod`, { path, mode }).then(r => r.data)
+
+export const sftpMkdir = (hostId: string, path: string, mode: number = 0o755) =>
+  metricsRequest.post(`/api/sftp/${hostId}/mkdir`, { path, mode }).then(r => r.data)
+
+// ========== Audit Log API ==========
+
+export interface AuditLog {
+  id: string
+  host_id: string | null
+  action: string
+  target: string | null
+  detail: string | null
+  created_at: string
+}
+
+export const getAuditLogs = (params?: { host_id?: string; limit?: number }) =>
+  metricsRequest.get<{ data: AuditLog[]; total: number }>('/api/audit-logs', { params }).then(r => r.data)

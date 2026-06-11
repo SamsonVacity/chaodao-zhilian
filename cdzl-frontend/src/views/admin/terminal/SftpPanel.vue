@@ -1,0 +1,529 @@
+<!--
+  SFTP 文件管理面板
+  支持浏览、上传、下载、删除、重命名
+-->
+<template>
+  <div class="sftp-panel">
+    <!-- 顶部工具栏 -->
+    <div class="sftp-toolbar">
+      <div class="sftp-breadcrumb">
+        <el-icon class="sftp-icon"><Folder /></el-icon>
+        <template v-for="(seg, i) in pathSegments" :key="i">
+          <span
+            class="sftp-crumb"
+            :class="{ active: i === pathSegments.length - 1 }"
+            @click="navigateTo(pathSegments.slice(0, i + 1).join('/') || '/')"
+          >
+            {{ seg || '/' }}
+          </span>
+          <span v-if="i < pathSegments.length - 1" class="sftp-sep">/</span>
+        </template>
+      </div>
+      <div class="sftp-actions">
+        <el-tooltip content="上传文件">
+          <el-button size="small" circle @click="triggerUpload">
+            <el-icon><Upload /></el-icon>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip content="刷新">
+          <el-button size="small" circle @click="fetchList">
+            <el-icon><Refresh /></el-icon>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip content="新建文件夹">
+          <el-button size="small" circle @click="showNewFolderDialog = true">
+            <el-icon><FolderAdd /></el-icon>
+          </el-button>
+        </el-tooltip>
+      </div>
+      <input
+        ref="fileInputRef"
+        type="file"
+        multiple
+        style="display: none"
+        @change="handleFileUpload"
+      />
+    </div>
+
+    <!-- 文件列表 -->
+    <div class="sftp-filelist" v-loading="loading">
+      <!-- 返回上级 -->
+      <div
+        v-if="currentPath !== '/'"
+        class="sftp-row sftp-row-parent"
+        @dblclick="goUp"
+      >
+        <div class="sftp-cell-name">
+          <el-icon class="sftp-file-icon sftp-folder-icon"><Folder /></el-icon>
+          <span>..</span>
+        </div>
+        <div class="sftp-cell-size">-</div>
+        <div class="sftp-cell-mode">-</div>
+        <div class="sftp-cell-mtime">-</div>
+        <div class="sftp-cell-actions"></div>
+      </div>
+
+      <div
+        v-for="item in files"
+        :key="item.name"
+        class="sftp-row"
+        :class="{ selected: selectedFile === item.name }"
+        @click="selectedFile = item.name"
+        @dblclick="item.is_dir ? navigateTo(joinPath(currentPath, item.name)) : downloadFile(item)"
+      >
+        <div class="sftp-cell-name">
+          <el-icon
+            class="sftp-file-icon"
+            :class="item.is_dir ? 'sftp-folder-icon' : item.is_link ? 'sftp-link-icon' : 'sftp-file-icon-file'"
+          >
+            <Folder v-if="item.is_dir" />
+            <Document v-else />
+          </el-icon>
+          <span class="sftp-filename">{{ item.name }}</span>
+          <el-tag v-if="item.is_link" size="small" type="info" class="sftp-link-tag">link</el-tag>
+        </div>
+        <div class="sftp-cell-size">{{ item.is_dir ? '-' : item.size_str }}</div>
+        <div class="sftp-cell-mode">{{ item.mode_str || '-' }}</div>
+        <div class="sftp-cell-mtime">{{ formatTime(item.mtime) }}</div>
+        <div class="sftp-cell-actions">
+          <el-dropdown trigger="click" @command="(cmd: string) => handleFileCommand(cmd, item)">
+            <el-icon class="sftp-more-btn" @click.stop><MoreFilled /></el-icon>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="!item.is_dir" command="download">
+                  <el-icon><Download /></el-icon>下载
+                </el-dropdown-item>
+                <el-dropdown-item command="rename">
+                  <el-icon><Edit /></el-icon>重命名
+                </el-dropdown-item>
+                <el-dropdown-item command="chmod">
+                  <el-icon><Lock /></el-icon>修改权限
+                </el-dropdown-item>
+                <el-dropdown-item divided command="delete" class="danger-item">
+                  <el-icon><Delete /></el-icon>删除
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </div>
+
+      <!-- 空目录 -->
+      <div v-if="!loading && files.length === 0 && currentPath === '/'" class="sftp-empty">
+        <el-icon :size="40" color="rgba(255,255,255,0.15)"><Folder /></el-icon>
+        <p>空目录</p>
+      </div>
+    </div>
+
+    <!-- 底部状态 -->
+    <div class="sftp-status">
+      <span>{{ files.length }} 项</span>
+      <span v-if="selectedFile">{{ selectedFile }}</span>
+    </div>
+
+    <!-- 重命名弹窗 -->
+    <el-dialog v-model="showRenameDialog" title="重命名" width="400px" class="sftp-dialog">
+      <el-input v-model="renameValue" placeholder="新名称" @keyup.enter="doRename" />
+      <template #footer>
+        <el-button @click="showRenameDialog = false">取消</el-button>
+        <el-button type="primary" @click="doRename" :loading="operating">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改权限弹窗 -->
+    <el-dialog v-model="showChmodDialog" title="修改权限" width="400px" class="sftp-dialog">
+      <el-input v-model="chmodValue" placeholder="八进制权限，如 755" />
+      <template #footer>
+        <el-button @click="showChmodDialog = false">取消</el-button>
+        <el-button type="primary" @click="doChmod" :loading="operating">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 新建文件夹弹窗 -->
+    <el-dialog v-model="showNewFolderDialog" title="新建文件夹" width="400px" class="sftp-dialog">
+      <el-input v-model="newFolderName" placeholder="文件夹名称" @keyup.enter="doNewFolder" />
+      <template #footer>
+        <el-button @click="showNewFolderDialog = false">取消</el-button>
+        <el-button type="primary" @click="doNewFolder" :loading="operating">创建</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch, onMounted } from 'vue'
+import {
+  Folder, Document, Upload, Download, Refresh, MoreFilled,
+  Edit, Delete, Lock, FolderAdd
+} from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  sftpList, sftpUpload, sftpDownloadUrl, sftpDelete, sftpRename, sftpChmod, sftpMkdir,
+  type SftpEntry
+} from '@/api/terminal'
+
+const props = defineProps<{
+  hostId: string
+}>()
+
+const loading = ref(false)
+const operating = ref(false)
+const files = ref<SftpEntry[]>([])
+const currentPath = ref('/')
+const selectedFile = ref('')
+
+const fileInputRef = ref<HTMLInputElement>()
+const showRenameDialog = ref(false)
+const showChmodDialog = ref(false)
+const showNewFolderDialog = ref(false)
+const renameValue = ref('')
+const chmodValue = ref('')
+const newFolderName = ref('')
+const renameTarget = ref('')
+const chmodTarget = ref('')
+
+const pathSegments = computed(() => {
+  const parts = currentPath.value.split('/').filter(Boolean)
+  return ['/', ...parts]
+})
+
+const joinPath = (base: string, name: string) => {
+  return base === '/' ? `/${name}` : `${base}/${name}`
+}
+
+const formatTime = (mtime: string | null) => {
+  if (!mtime) return '-'
+  try {
+    const d = new Date(mtime)
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return mtime
+  }
+}
+
+const fetchList = async () => {
+  loading.value = true
+  try {
+    const res = await sftpList(props.hostId, currentPath.value)
+    files.value = res.data
+    currentPath.value = res.path
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.detail || '加载失败')
+    files.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+const navigateTo = (path: string) => {
+  currentPath.value = path
+  selectedFile.value = ''
+  fetchList()
+}
+
+const goUp = () => {
+  const parts = currentPath.value.split('/').filter(Boolean)
+  parts.pop()
+  navigateTo('/' + parts.join('/'))
+}
+
+const triggerUpload = () => {
+  fileInputRef.value?.click()
+}
+
+const handleFileUpload = async (e: Event) => {
+  const input = e.target as HTMLInputElement
+  const fileList = input.files
+  if (!fileList || fileList.length === 0) return
+
+  for (const file of Array.from(fileList)) {
+    try {
+      await sftpUpload(props.hostId, currentPath.value, file)
+      ElMessage.success(`已上传 ${file.name}`)
+    } catch {
+      ElMessage.error(`上传 ${file.name} 失败`)
+    }
+  }
+  input.value = ''
+  fetchList()
+}
+
+const downloadFile = (item: SftpEntry) => {
+  const url = sftpDownloadUrl(props.hostId, joinPath(currentPath.value, item.name))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = item.name
+  a.click()
+}
+
+const handleFileCommand = async (cmd: string, item: SftpEntry) => {
+  const fullPath = joinPath(currentPath.value, item.name)
+  if (cmd === 'download') {
+    downloadFile(item)
+  } else if (cmd === 'delete') {
+    try {
+      await ElMessageBox.confirm(`确定删除「${item.name}」吗？`, '删除文件', { type: 'warning' })
+      await sftpDelete(props.hostId, fullPath)
+      ElMessage.success('已删除')
+      fetchList()
+    } catch { /* cancelled */ }
+  } else if (cmd === 'rename') {
+    renameTarget.value = fullPath
+    renameValue.value = item.name
+    showRenameDialog.value = true
+  } else if (cmd === 'chmod') {
+    chmodTarget.value = fullPath
+    chmodValue.value = item.mode ? String(item.mode & 0o777).padStart(3, '0') : '644'
+    showChmodDialog.value = true
+  }
+}
+
+const doRename = async () => {
+  if (!renameValue.value.trim()) return
+  operating.value = true
+  try {
+    const dir = renameTarget.value.substring(0, renameTarget.value.lastIndexOf('/'))
+    const newPath = dir + '/' + renameValue.value.trim()
+    await sftpRename(props.hostId, renameTarget.value, newPath)
+    ElMessage.success('已重命名')
+    showRenameDialog.value = false
+    fetchList()
+  } catch {
+    ElMessage.error('重命名失败')
+  } finally {
+    operating.value = false
+  }
+}
+
+const doChmod = async () => {
+  const mode = parseInt(chmodValue.value, 8)
+  if (isNaN(mode)) {
+    ElMessage.error('请输入有效的八进制权限')
+    return
+  }
+  operating.value = true
+  try {
+    await sftpChmod(props.hostId, chmodTarget.value, mode)
+    ElMessage.success('权限已修改')
+    showChmodDialog.value = false
+    fetchList()
+  } catch {
+    ElMessage.error('修改权限失败')
+  } finally {
+    operating.value = false
+  }
+}
+
+const doNewFolder = async () => {
+  if (!newFolderName.value.trim()) return
+  operating.value = true
+  try {
+    const dirPath = joinPath(currentPath.value, newFolderName.value.trim())
+    await sftpMkdir(props.hostId, dirPath)
+    ElMessage.success('文件夹已创建')
+    showNewFolderDialog.value = false
+    fetchList()
+  } catch {
+    ElMessage.error('创建失败')
+  } finally {
+    operating.value = false
+  }
+}
+
+watch(() => props.hostId, () => {
+  currentPath.value = '/'
+  fetchList()
+})
+
+onMounted(() => {
+  if (props.hostId) fetchList()
+})
+</script>
+
+<style lang="scss" scoped>
+.sftp-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #0A0A1A;
+}
+
+.sftp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  gap: 12px;
+}
+
+.sftp-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+  overflow-x: auto;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+
+  &::-webkit-scrollbar { height: 0; }
+}
+
+.sftp-icon {
+  margin-right: 6px;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.sftp-crumb {
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: all 0.15s;
+
+  &:hover { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.8); }
+  &.active { color: rgba(255, 255, 255, 0.85); font-weight: 500; }
+}
+
+.sftp-sep { opacity: 0.3; margin: 0 1px; }
+
+.sftp-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+
+  .el-button {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.6);
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.15);
+      border-color: rgba(99, 102, 241, 0.3);
+      color: #A5B4FC;
+    }
+  }
+}
+
+.sftp-filelist {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+
+  &::-webkit-scrollbar { width: 4px; }
+  &::-webkit-scrollbar-track { background: transparent; }
+  &::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
+}
+
+.sftp-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: all 0.15s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  &.selected {
+    background: rgba(99, 102, 241, 0.1);
+    border-color: rgba(99, 102, 241, 0.15);
+  }
+
+  &.sftp-row-parent {
+    color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.sftp-cell-name {
+  flex: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sftp-filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.sftp-cell-size { flex: 1; font-size: 12px; color: rgba(255, 255, 255, 0.4); }
+.sftp-cell-mode { flex: 1; font-size: 12px; color: rgba(255, 255, 255, 0.35); font-family: monospace; }
+.sftp-cell-mtime { flex: 1; font-size: 12px; color: rgba(255, 255, 255, 0.35); }
+.sftp-cell-actions { width: 40px; text-align: center; flex-shrink: 0; }
+
+.sftp-file-icon { font-size: 16px; flex-shrink: 0; }
+.sftp-folder-icon { color: #FBBF24; }
+.sftp-file-icon-file { color: rgba(255, 255, 255, 0.35); }
+.sftp-link-icon { color: #22D3EE; }
+
+.sftp-link-tag {
+  font-size: 10px;
+  padding: 0 4px;
+  height: 16px;
+  line-height: 14px;
+}
+
+.sftp-more-btn {
+  opacity: 0;
+  transition: opacity 0.15s;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  padding: 4px;
+
+  &:hover { color: rgba(255, 255, 255, 0.8); }
+}
+
+.sftp-row:hover .sftp-more-btn { opacity: 1; }
+
+.sftp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  gap: 8px;
+
+  p { color: rgba(255, 255, 255, 0.3); font-size: 13px; margin: 0; }
+}
+
+.sftp-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 16px;
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.danger-item { color: #F87171 !important; }
+
+.sftp-dialog {
+  :deep(.el-dialog) {
+    background: rgba(20, 20, 40, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+
+    .el-dialog__header {
+      .el-dialog__title { color: #fff; }
+    }
+
+    .el-input__wrapper {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: none;
+    }
+
+    .el-input__inner { color: rgba(255, 255, 255, 0.85); }
+  }
+}
+</style>

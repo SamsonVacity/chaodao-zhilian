@@ -1,23 +1,26 @@
 """
 SSH 终端模块 — 路由 + WebSocket 代理
-提供主机 CRUD、密钥管理、WebSocket SSH 终端
+提供主机 CRUD、密钥管理、WebSocket SSH 终端、SFTP 文件管理、审计日志
 """
 import asyncio
+import io
 import json
 import logging
-import threading
-import time
+import stat
 import uuid
+from datetime import datetime
 from typing import Optional
 
 import paramiko
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException, UploadFile, File, Form
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.ssh_db import (
     create_host, get_host, list_hosts, update_host, delete_host,
     create_key, get_key, list_keys, delete_key,
     create_session, end_session,
+    log_audit, list_audit_logs,
 )
 
 logger = logging.getLogger("ssh")
@@ -147,21 +150,287 @@ async def api_delete_key(key_id: str):
 
 
 @router.post("/api/ssh-keys/generate")
-async def api_generate_key(name: str = "Generated Key"):
-    """Generate a new Ed25519 key pair"""
-    key = paramiko.Ed25519Key.generate()
+async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519"):
+    """Generate a new key pair"""
+    if key_type == "rsa":
+        key = paramiko.RSAKey.generate(2048)
+        pub_line = f"ssh-rsa {key.get_base64()} {name}"
+    else:
+        key = paramiko.Ed25519Key.generate()
+        pub_line = f"ssh-ed25519 {key.get_base64()} {name}"
     private_str = key.export_private_key().decode("utf-8")
-    public_str = key.get_base64()
     fingerprint = key.get_fingerprint().hex()
-    # Store the generated key (in production, encrypt the private key)
     key_data = create_key({
         "name": name,
-        "type": "ed25519",
-        "public_key": f"ssh-ed25519 {public_str} {name}",
+        "type": key_type,
+        "public_key": pub_line,
         "private_key_encrypted": private_str,
         "fingerprint": fingerprint,
     })
     return {"data": key_data}
+
+
+# ========== SFTP Helper ==========
+
+@router.get("/api/audit-logs")
+async def api_list_audit_logs(host_id: Optional[str] = Query(None), limit: int = Query(100)):
+    """获取审计日志"""
+    logs = list_audit_logs(host_id=host_id, limit=limit)
+    return {"data": logs, "total": len(logs)}
+
+
+def _get_sftp_client(host_id: str):
+    """创建 paramiko SFTP 客户端"""
+    host = get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404, detail="Host not found")
+
+    connect_kwargs = {
+        "hostname": host["hostname"],
+        "port": host["port"],
+        "username": host["username"],
+        "timeout": 10,
+    }
+    if host.get("auth_type") == "key" and host.get("key_id"):
+        key = get_key(host["key_id"])
+        if key and key.get("private_key_encrypted"):
+            pkey = paramiko.Ed25519Key.from_private_key_file(
+                key["private_key_encrypted"]
+            ) if key["type"] == "ed25519" else paramiko.RSAKey.from_private_key_file(
+                key["private_key_encrypted"]
+            )
+            connect_kwargs["pkey"] = pkey
+        else:
+            raise HTTPException(status_code=400, detail="Key not found")
+    elif host.get("password"):
+        connect_kwargs["password"] = host["password"]
+    else:
+        raise HTTPException(status_code=400, detail="No authentication method configured")
+
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(**connect_kwargs)
+    sftp = client.open_sftp()
+    return client, sftp
+
+
+def _format_mode(mode: int) -> str:
+    """将 stat mode 转为 rwxrwxrwx 字符串"""
+    return stat.filemode(mode)
+
+
+def _format_size(size: int) -> str:
+    """格式化文件大小"""
+    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+        if size < 1024:
+            return f"{size:.1f} {unit}" if unit != 'B' else f"{size} B"
+        size /= 1024
+    return f"{size:.1f} PB"
+
+
+# ========== SFTP API ==========
+
+@router.get("/api/sftp/{host_id}/list")
+async def sftp_list(host_id: str, path: str = "/"):
+    """列目录"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _list():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                entries = sftp.listdir_attr(path)
+                items = []
+                for entry in entries:
+                    items.append({
+                        "name": entry.filename,
+                        "size": entry.st_size,
+                        "mode": entry.st_mode,
+                        "mode_str": _format_mode(entry.st_mode) if entry.st_mode else "",
+                        "size_str": _format_size(entry.st_size),
+                        "mtime": datetime.fromtimestamp(entry.st_mtime).isoformat() if entry.st_mtime else None,
+                        "is_dir": stat.S_ISDIR(entry.st_mode) if entry.st_mode else False,
+                        "is_link": stat.S_ISLNK(entry.st_mode) if entry.st_mode else False,
+                    })
+                # Sort: directories first, then by name
+                items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+                return items
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        items = await loop.run_in_executor(None, _list)
+        log_audit(host_id, "sftp_list", path)
+        return {"data": items, "path": path}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP list error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/api/sftp/{host_id}/upload")
+async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...)):
+    """上传文件"""
+    loop = asyncio.get_event_loop()
+    try:
+        content = await file.read()
+
+        def _upload():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                full_path = path.rstrip('/') + '/' + file.filename
+                sftp.putfo(io.BytesIO(content), full_path)
+                return full_path
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        result = await loop.run_in_executor(None, _upload)
+        log_audit(host_id, "sftp_upload", result, detail=f"{len(content)} bytes")
+        return {"message": "uploaded", "path": result}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP upload error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/api/sftp/{host_id}/download")
+async def sftp_download(host_id: str, path: str = Query(...)):
+    """下载文件"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _download():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                f = sftp.open(path, "rb")
+                data = f.read()
+                f.close()
+                return data
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        data = await loop.run_in_executor(None, _download)
+        filename = path.split("/")[-1] or "download"
+        log_audit(host_id, "sftp_download", path)
+        return StreamingResponse(
+            io.BytesIO(data),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP download error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/api/sftp/{host_id}/delete")
+async def sftp_delete(host_id: str, path: str = Query(...)):
+    """删除文件或目录"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _delete():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                try:
+                    sftp.unlink(path)
+                except IOError:
+                    sftp.rmdir(path)
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        await loop.run_in_executor(None, _delete)
+        log_audit(host_id, "sftp_delete", path)
+        return {"message": "deleted", "path": path}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP delete error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class SftpRename(BaseModel):
+    old_path: str
+    new_path: str
+
+@router.put("/api/sftp/{host_id}/rename")
+async def sftp_rename(host_id: str, body: SftpRename):
+    """重命名"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _rename():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                sftp.rename(body.old_path, body.new_path)
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        await loop.run_in_executor(None, _rename)
+        log_audit(host_id, "sftp_rename", f"{body.old_path} -> {body.new_path}")
+        return {"message": "renamed"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP rename error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class SftpChmod(BaseModel):
+    path: str
+    mode: int  # 八进制，如 0o755
+
+@router.put("/api/sftp/{host_id}/chmod")
+async def sftp_chmod(host_id: str, body: SftpChmod):
+    """修改权限"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _chmod():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                sftp.chmod(body.path, body.mode)
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        await loop.run_in_executor(None, _chmod)
+        log_audit(host_id, "sftp_chmod", body.path, detail=f"mode={oct(body.mode)}")
+        return {"message": "chmod done"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP chmod error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class SftpMkdir(BaseModel):
+    path: str
+    mode: int = 0o755
+
+@router.post("/api/sftp/{host_id}/mkdir")
+async def sftp_mkdir(host_id: str, body: SftpMkdir):
+    """创建目录"""
+    loop = asyncio.get_event_loop()
+    try:
+        def _mkdir():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                sftp.mkdir(body.path, body.mode)
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        await loop.run_in_executor(None, _mkdir)
+        log_audit(host_id, "sftp_mkdir", body.path)
+        return {"message": "mkdir done", "path": body.path}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP mkdir error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ========== WebSocket SSH Proxy ==========
@@ -230,6 +499,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...)):
         channel.invoke_shell()
 
         session_id = create_session(hostId)
+        log_audit(hostId, "ssh_connect", detail=f"{host['username']}@{host['hostname']}:{host['port']}")
         await websocket.send_json({"type": "connected", "sessionId": session_id})
 
         # Start reading from SSH channel in background
@@ -277,6 +547,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...)):
     finally:
         if session_id:
             end_session(session_id, command_count)
+            log_audit(hostId, "ssh_disconnect", detail=f"commands={command_count}, duration={session_id}")
         if channel:
             try:
                 channel.close()

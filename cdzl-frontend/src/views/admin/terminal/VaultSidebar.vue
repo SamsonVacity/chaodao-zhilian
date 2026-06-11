@@ -1,6 +1,6 @@
 <!--
   Vault 主机列表侧栏
-  支持分组、搜索、收藏筛选
+  支持分组、搜索、收藏筛选、服务器状态显示
 -->
 <template>
   <div class="vault-sidebar">
@@ -34,6 +34,13 @@
         收藏
         <span class="vs-filter-count">{{ favoriteCount }}</span>
       </div>
+      <div
+        class="vs-filter-chip refresh-chip"
+        @click="refreshStatus"
+        v-loading="statusLoading"
+      >
+        <el-icon><Refresh /></el-icon>
+      </div>
     </div>
 
     <!-- 主机列表 -->
@@ -58,6 +65,23 @@
             <div class="vs-host-detail">
               {{ host.username }}@{{ host.hostname }}:{{ host.port }}
             </div>
+          </div>
+          <!-- 服务器状态指示 -->
+          <div
+            v-if="hostStatus[host.hostname]"
+            class="vs-host-status"
+            @click.stop="showStatus(host)"
+          >
+            <el-tooltip placement="right" :show-after="200">
+              <template #content>
+                <div class="vs-status-tooltip">
+                  <div>CPU: {{ hostStatus[host.hostname]?.cpu }}%</div>
+                  <div>内存: {{ hostStatus[host.hostname]?.memory }}%</div>
+                  <div>磁盘: {{ hostStatus[host.hostname]?.disk }}%</div>
+                </div>
+              </template>
+              <span class="vs-status-dot" :class="getStatusClass(host.hostname)" />
+            </el-tooltip>
           </div>
           <div class="vs-host-actions">
             <el-dropdown trigger="click" @command="(cmd: string) => handleCommand(cmd, host)">
@@ -94,8 +118,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { Search, Monitor, Star, MoreFilled, Connection, Edit, Promotion, Delete } from '@element-plus/icons-vue'
+import { ref, computed, onMounted } from 'vue'
+import { Search, Monitor, Star, MoreFilled, Connection, Edit, Promotion, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { testHost, type SshHost } from '@/api/terminal'
 
@@ -114,6 +138,8 @@ const emit = defineEmits<{
 
 const searchText = ref('')
 const activeFilter = ref<'all' | 'favorites'>('all')
+const statusLoading = ref(false)
+const hostStatus = ref<Record<string, { cpu: number; memory: number; disk: number; online: boolean }>>({})
 
 const favoriteCount = computed(() => props.hosts.filter(h => h.is_favorite).length)
 
@@ -131,6 +157,59 @@ const filteredHosts = computed(() => {
   }
   return list
 })
+
+const refreshStatus = async () => {
+  statusLoading.value = true
+  try {
+    const metricsBase = import.meta.env.VITE_METRICS_API_URL || '/metrics-api'
+
+    const fetchServerStatus = async (url: string) => {
+      try {
+        const res = await fetch(`${metricsBase}${url}`)
+        if (!res.ok) return null
+        return await res.json()
+      } catch { return null }
+    }
+
+    const localData = await fetchServerStatus('/v1/local')
+    if (localData?.cpu) {
+      hostStatus.value['192.168.31.168'] = {
+        cpu: localData.cpu.percent || 0,
+        memory: localData.memory?.percent || 0,
+        disk: localData.disk?.percent || 0,
+        online: true,
+      }
+    }
+
+    const cloudData = await fetchServerStatus('/v1/cloud')
+    if (cloudData?.cpu) {
+      hostStatus.value['YOUR_DEPLOY_HOST'] = {
+        cpu: cloudData.cpu.percent || 0,
+        memory: cloudData.memory?.percent || 0,
+        disk: cloudData.disk?.percent || 0,
+        online: true,
+      }
+    }
+  } catch {
+    // ignore
+  } finally {
+    statusLoading.value = false
+  }
+}
+
+const getStatusClass = (hostname: string) => {
+  const s = hostStatus.value[hostname]
+  if (!s || !s.online) return 'offline'
+  if (s.cpu > 90 || s.memory > 90) return 'warning'
+  return 'online'
+}
+
+const showStatus = (host: SshHost) => {
+  const s = hostStatus.value[host.hostname]
+  if (s) {
+    ElMessage.info(`${host.name}: CPU ${s.cpu}% | 内存 ${s.memory}% | 磁盘 ${s.disk}%`)
+  }
+}
 
 const handleCommand = async (cmd: string, host: SshHost) => {
   if (cmd === 'connect') {
@@ -152,6 +231,10 @@ const handleCommand = async (cmd: string, host: SshHost) => {
     }
   }
 }
+
+onMounted(() => {
+  refreshStatus()
+})
 </script>
 
 <style lang="scss" scoped>
@@ -218,6 +301,11 @@ const handleCommand = async (cmd: string, host: SshHost) => {
   &.active {
     background: rgba(99, 102, 241, 0.15);
     color: #A5B4FC;
+  }
+
+  &.refresh-chip {
+    padding: 4px 8px;
+    margin-left: auto;
   }
 
   .vs-filter-count {
@@ -305,6 +393,30 @@ const handleCommand = async (cmd: string, host: SshHost) => {
 
 .vs-host-actions {
   flex-shrink: 0;
+}
+
+.vs-host-status {
+  flex-shrink: 0;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.vs-status-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748B;
+
+  &.online { background: #34D399; }
+  &.warning { background: #FBBF24; }
+  &.offline { background: #64748B; }
+}
+
+.vs-status-tooltip {
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .vs-host-more {

@@ -1,7 +1,7 @@
 <!--
   终端管理主页面
   左侧：Vault 主机列表
-  右侧：终端标签页区域
+  右侧：终端标签页区域 + 分屏 + SFTP
 -->
 <template>
   <div class="terminal-view">
@@ -53,16 +53,81 @@
           </div>
         </div>
 
-        <!-- 终端内容区 -->
-        <div class="tv-terminals">
-          <TerminalTab
-            v-for="tab in tabs"
-            :key="tab.id"
-            :tab="tab"
-            :active="tab.id === activeTabId"
-          />
-          <!-- 空状态 -->
-          <div v-if="tabs.length === 0" class="tv-empty">
+        <!-- 工具栏：分屏 + SFTP -->
+        <div class="tv-toolbar" v-if="activeTab">
+          <div class="tv-toolbar-left">
+            <el-tooltip content="横向分屏">
+              <el-button size="small" circle @click="splitHorizontal">
+                <el-icon><Rank /></el-icon>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="纵向分屏">
+              <el-button size="small" circle @click="splitVertical">
+                <el-icon><Grid /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </div>
+          <div class="tv-toolbar-right">
+            <el-tooltip content="SFTP 文件管理">
+              <el-button
+                size="small"
+                :type="showSftp ? 'primary' : 'default'"
+                circle
+                @click="showSftp = !showSftp"
+              >
+                <el-icon><Folder /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </div>
+        </div>
+
+        <!-- 终端 + SFTP 主内容区 -->
+        <div class="tv-content" v-if="activeTab">
+          <!-- 终端分屏区 -->
+          <div class="tv-terminals-split" :class="{ 'with-sftp': showSftp }">
+            <template v-if="activeTab">
+              <!-- 分屏布局 -->
+              <div
+                v-for="(pane, idx) in activeTabPanes"
+                :key="pane.id"
+                class="tv-pane"
+                :class="{ active: pane.id === activePaneId }"
+                :style="getPaneStyle(idx)"
+                @click="activePaneId = pane.id"
+              >
+                <TerminalTab
+                  :tab="pane.tab"
+                  :active="pane.id === activePaneId"
+                />
+                <!-- 分屏关闭按钮 -->
+                <el-icon
+                  v-if="activeTabPanes.length > 1"
+                  class="tv-pane-close"
+                  @click.stop="closePane(pane.id)"
+                >
+                  <Close />
+                </el-icon>
+                <!-- 拖拽分割线 -->
+                <div
+                  v-if="idx < activeTabPanes.length - 1"
+                  class="tv-pane-divider"
+                  :class="splitDirection === 'horizontal' ? 'divider-h' : 'divider-v'"
+                  @mousedown.stop="startDrag($event, idx)"
+                />
+              </div>
+            </template>
+          </div>
+
+          <!-- SFTP 面板 -->
+          <div v-if="showSftp" class="tv-sftp-area">
+            <div class="tv-sftp-divider" @mousedown.stop="startSftpDrag" />
+            <SftpPanel :host-id="activeTab.hostId" />
+          </div>
+        </div>
+
+        <!-- 无活动终端时的空状态 -->
+        <div v-if="tabs.length === 0" class="tv-empty-wrap">
+          <div class="tv-empty">
             <el-icon :size="64" color="rgba(255,255,255,0.15)"><Monitor /></el-icon>
             <p class="tv-empty-text">从左侧选择主机开始连接</p>
             <p class="tv-empty-hint">或点击「新建主机」添加服务器</p>
@@ -76,6 +141,9 @@
             {{ activeTab.hostname }}:{{ activeTab.port }}
           </span>
           <span class="tv-status-item">{{ activeTab.username }}@{{ activeTab.name }}</span>
+          <span class="tv-status-item" v-if="activeTabPanes.length > 1">
+            分屏: {{ activeTabPanes.length }}
+          </span>
         </div>
       </div>
     </div>
@@ -91,12 +159,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Monitor, Plus, Close } from '@element-plus/icons-vue'
+import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
+import { Monitor, Plus, Close, Rank, Grid, Folder } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
 import TerminalTab from './TerminalTab.vue'
 import HostDialog from './HostDialog.vue'
+import SftpPanel from './SftpPanel.vue'
 import {
   getHosts, deleteHost, getKeys,
   type SshHost, type SshKey
@@ -110,6 +179,14 @@ interface Tab {
   username: string
   hostId: string
   status: 'connecting' | 'connected' | 'disconnected' | 'error'
+  panes: TabPane[]
+  splitDirection: 'horizontal' | 'vertical'
+}
+
+interface TabPane {
+  id: string
+  tab: Tab
+  size: number
 }
 
 const hosts = ref<SshHost[]>([])
@@ -118,10 +195,30 @@ const sshKeys = ref<SshKey[]>([])
 const tabs = ref<Tab[]>([])
 const activeTabId = ref('')
 const activeHostId = ref('')
+const activePaneId = ref('')
 const showHostDialog = ref(false)
 const editingHost = ref<SshHost | null>(null)
+const showSftp = ref(false)
 
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value))
+
+const activeTabPanes = computed(() => {
+  if (!activeTab.value) return []
+  return activeTab.value.panes
+})
+
+const splitDirection = computed(() => activeTab.value?.splitDirection || 'horizontal')
+
+const getPaneStyle = (idx: number) => {
+  if (!activeTab.value) return {}
+  const panes = activeTab.value.panes
+  const total = panes.reduce((s, p) => s + p.size, 0)
+  const pct = (panes[idx].size / total) * 100
+  if (activeTab.value.splitDirection === 'horizontal') {
+    return { width: `${pct}%`, height: '100%' }
+  }
+  return { height: `${pct}%`, width: '100%' }
+}
 
 const fetchHosts = async () => {
   hostsLoading.value = true
@@ -142,15 +239,7 @@ const fetchKeys = async () => {
   } catch { /* ignore */ }
 }
 
-const connectHost = (host: SshHost) => {
-  // Check if already connected
-  const existing = tabs.value.find(t => t.hostId === host.id)
-  if (existing) {
-    activeTabId.value = existing.id
-    activeHostId.value = host.id
-    return
-  }
-
+const createTabFromHost = (host: SshHost): Tab => {
   const tab: Tab = {
     id: `tab-${Date.now()}`,
     name: host.name,
@@ -159,10 +248,28 @@ const connectHost = (host: SshHost) => {
     username: host.username,
     hostId: host.id,
     status: 'connecting',
+    panes: [],
+    splitDirection: 'horizontal',
   }
+  const paneId = `pane-${Date.now()}`
+  tab.panes = [{ id: paneId, tab, size: 1 }]
+  return tab
+}
+
+const connectHost = (host: SshHost) => {
+  const existing = tabs.value.find(t => t.hostId === host.id)
+  if (existing) {
+    activeTabId.value = existing.id
+    activeHostId.value = host.id
+    activePaneId.value = existing.panes[0]?.id || ''
+    return
+  }
+
+  const tab = createTabFromHost(host)
   tabs.value.push(tab)
   activeTabId.value = tab.id
   activeHostId.value = host.id
+  activePaneId.value = tab.panes[0].id
 }
 
 const closeTab = (tabId: string) => {
@@ -174,7 +281,121 @@ const closeTab = (tabId: string) => {
       ? tabs.value[Math.min(idx, tabs.value.length - 1)].id
       : ''
     activeHostId.value = activeTab.value?.hostId || ''
+    activePaneId.value = activeTab.value?.panes[0]?.id || ''
   }
+}
+
+const splitHorizontal = () => {
+  if (!activeTab.value) return
+  const dir = activeTab.value.splitDirection
+  if (dir !== 'horizontal') {
+    activeTab.value.splitDirection = 'horizontal'
+    activeTab.value.panes.forEach(p => p.size = 1)
+    return
+  }
+  const newPaneId = `pane-${Date.now()}`
+  activeTab.value.panes.push({
+    id: newPaneId,
+    tab: activeTab.value,
+    size: 1,
+  })
+  activePaneId.value = newPaneId
+}
+
+const splitVertical = () => {
+  if (!activeTab.value) return
+  const dir = activeTab.value.splitDirection
+  if (dir !== 'vertical') {
+    activeTab.value.splitDirection = 'vertical'
+    activeTab.value.panes.forEach(p => p.size = 1)
+    return
+  }
+  const newPaneId = `pane-${Date.now()}`
+  activeTab.value.panes.push({
+    id: newPaneId,
+    tab: activeTab.value,
+    size: 1,
+  })
+  activePaneId.value = newPaneId
+}
+
+const closePane = (paneId: string) => {
+  if (!activeTab.value) return
+  const idx = activeTab.value.panes.findIndex(p => p.id === paneId)
+  if (idx === -1) return
+  activeTab.value.panes.splice(idx, 1)
+  if (activePaneId.value === paneId) {
+    activePaneId.value = activeTab.value.panes[Math.min(idx, activeTab.value.panes.length - 1)]?.id || ''
+  }
+}
+
+// Drag resize for split panes
+let dragStartX = 0
+let dragStartY = 0
+let dragPaneIdx = -1
+
+const startDrag = (e: MouseEvent, idx: number) => {
+  dragStartX = e.clientX
+  dragStartY = e.clientY
+  dragPaneIdx = idx
+  document.addEventListener('mousemove', onDrag)
+  document.addEventListener('mouseup', stopDrag)
+}
+
+const onDrag = (e: MouseEvent) => {
+  if (dragPaneIdx < 0 || !activeTab.value) return
+  const panes = activeTab.value.panes
+  const idx = dragPaneIdx
+  if (idx >= panes.length - 1) return
+
+  const container = (e.target as HTMLElement).closest('.tv-terminals-split')
+  if (!container) return
+  const rect = container.getBoundingClientRect()
+
+  if (activeTab.value.splitDirection === 'horizontal') {
+    const dx = e.clientX - dragStartX
+    const totalWidth = rect.width
+    const delta = (dx / totalWidth) * (panes.reduce((s, p) => s + p.size, 0))
+    panes[idx].size = Math.max(0.1, panes[idx].size + delta)
+    panes[idx + 1].size = Math.max(0.1, panes[idx + 1].size - delta)
+  } else {
+    const dy = e.clientY - dragStartY
+    const totalHeight = rect.height
+    const delta = (dy / totalHeight) * (panes.reduce((s, p) => s + p.size, 0))
+    panes[idx].size = Math.max(0.1, panes[idx].size + delta)
+    panes[idx + 1].size = Math.max(0.1, panes[idx + 1].size - delta)
+  }
+  dragStartX = e.clientX
+  dragStartY = e.clientY
+}
+
+const stopDrag = () => {
+  dragPaneIdx = -1
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
+}
+
+// SFTP panel drag resize
+let sftpDragStartX = 0
+let sftpWidth = 400
+
+const startSftpDrag = (e: MouseEvent) => {
+  sftpDragStartX = e.clientX
+  document.addEventListener('mousemove', onSftpDrag)
+  document.addEventListener('mouseup', stopSftpDrag)
+}
+
+const onSftpDrag = (e: MouseEvent) => {
+  const dx = sftpDragStartX - e.clientX
+  sftpWidth = Math.max(300, Math.min(600, sftpWidth + dx))
+  const sftpArea = document.querySelector('.tv-sftp-area') as HTMLElement
+  if (sftpArea) sftpArea.style.width = `${sftpWidth}px`
+  sftpDragStartX = e.clientX
+}
+
+const stopSftpDrag = () => {
+  document.removeEventListener('mousemove', onSftpDrag)
+  document.removeEventListener('mouseup', stopSftpDrag)
 }
 
 const editHost = (host: SshHost) => {
@@ -192,7 +413,6 @@ const handleDeleteHost = async (host: SshHost) => {
     await deleteHost(host.id)
     ElMessage.success('主机已删除')
     fetchHosts()
-    // Close related tabs
     const relatedTabs = tabs.value.filter(t => t.hostId === host.id)
     relatedTabs.forEach(t => closeTab(t.id))
   } catch { /* cancelled */ }
@@ -204,13 +424,11 @@ const onHostSaved = () => {
   fetchHosts()
 }
 
-// Watch tab status changes from TerminalTab
 const updateTabStatus = (tabId: string, status: Tab['status']) => {
   const tab = tabs.value.find(t => t.id === tabId)
   if (tab) tab.status = status
 }
 
-// Provide tab status updater to child
 import { provide } from 'vue'
 provide('updateTabStatus', updateTabStatus)
 
@@ -340,16 +558,140 @@ onMounted(() => {
   }
 }
 
-// Terminal area
-.tv-terminals {
+// Toolbar
+.tv-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  flex-shrink: 0;
+
+  .el-button {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.5);
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.12);
+      border-color: rgba(99, 102, 241, 0.3);
+      color: #A5B4FC;
+    }
+  }
+}
+
+.tv-toolbar-left, .tv-toolbar-right {
+  display: flex;
+  gap: 4px;
+}
+
+// Content area with split panes + SFTP
+.tv-content {
   flex: 1;
-  position: relative;
+  display: flex;
   min-height: 0;
 }
 
-.tv-empty {
+.tv-terminals-split {
+  flex: 1;
+  display: flex;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  background: #0A0A1A;
+
+  &.with-sftp {
+    flex: 1;
+  }
+}
+
+.tv-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+
+  &.active {
+    border-color: rgba(99, 102, 241, 0.2);
+  }
+}
+
+.tv-pane-close {
   position: absolute;
-  inset: 0;
+  top: 4px;
+  right: 4px;
+  z-index: 10;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  color: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.15s;
+
+  &:hover {
+    background: rgba(248, 113, 113, 0.3);
+    color: #F87171;
+  }
+}
+
+.tv-pane-divider {
+  position: absolute;
+  z-index: 20;
+  background: transparent;
+  transition: background 0.15s;
+
+  &:hover { background: rgba(99, 102, 241, 0.4); }
+
+  &.divider-h {
+    right: -3px;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+  }
+
+  &.divider-v {
+    bottom: -3px;
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: row-resize;
+  }
+}
+
+// SFTP panel
+.tv-sftp-area {
+  width: 400px;
+  min-width: 300px;
+  display: flex;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tv-sftp-divider {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+  flex-shrink: 0;
+
+  &:hover { background: rgba(99, 102, 241, 0.4); }
+}
+
+// Empty state
+.tv-empty-wrap {
+  flex: 1;
+  display: flex;
+}
+
+.tv-empty {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -410,7 +752,10 @@ onMounted(() => {
     height: calc(100vh - 56px - 44px);
   }
 
-  .tv-status {
+  .tv-status { display: none; }
+  .tv-toolbar { display: none; }
+
+  .tv-sftp-area {
     display: none;
   }
 }
