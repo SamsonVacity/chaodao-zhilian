@@ -14,9 +14,6 @@
  *     /admin/audit     — 操作审计
  *     /admin/models    — AI 模型管理
  *   /product/:id       — 产品详情
- *   /star/:starId      — 星辰详情
- *     /star/:starId/        — 星辰概览
- *     /star/:starId/lumenx  — LumenX 子项目
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
@@ -97,16 +94,6 @@ const routes: RouteRecordRaw[] = [
     path: '/product/:id',
     name: 'ProductDetail',
     component: () => import('@/views/ProductDetailView.vue')
-  },
-  // 星辰详情页 — 包含概览和子项目
-  {
-    path: '/star/:starId',
-    name: 'StarDetail',
-    component: () => import('@/views/StarDetailView.vue'),
-    children: [
-      { path: '', name: 'StarOverview', component: () => import('@/views/star/StarOverview.vue') },
-      { path: 'lumenx', name: 'LumenX', component: () => import('@/views/star/CloudForgeLumenX.vue') }
-    ]
   }
 ]
 
