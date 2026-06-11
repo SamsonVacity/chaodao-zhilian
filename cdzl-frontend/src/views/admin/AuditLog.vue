@@ -9,10 +9,13 @@
         <h2 class="page-title">操作审计</h2>
         <span class="log-count">共 {{ total }} 条记录</span>
       </div>
-      <el-button @click="fetchLogs" :loading="loading">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
+      <el-button
+        circle
+        :icon="Refresh"
+        :loading="loading"
+        @click="fetchLogs"
+        class="refresh-btn"
+      />
     </div>
 
     <!-- 筛选栏 -->
@@ -206,88 +209,173 @@ onMounted(fetchLogs)
 
 <style lang="scss" scoped>
 .audit-log {
-  .page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  .header-left {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 20px;
-
-    .header-left {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-
-      .page-title {
-        font-size: 20px;
-        font-weight: 600;
-        color: rgba(255, 255, 255, 0.85);
-        margin: 0;
-      }
-
-      .log-count {
-        font-size: 13px;
-        color: rgba(255, 255, 255, 0.55);
-      }
-    }
-  }
-
-  .filter-bar {
-    display: flex;
+    align-items: baseline;
     gap: 12px;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
-    align-items: center;
-
-    .filter-select { width: 160px; }
   }
 
-  .audit-table {
-    background: rgba(255, 255, 255, 0.03);
-    border-radius: 8px;
-    overflow: hidden;
-
-    :deep(.el-table__header th) {
-      font-size: 12px;
-      padding: 8px 0;
-      color: rgba(255, 255, 255, 0.55);
-    }
-    :deep(.el-table__body td) {
-      font-size: 13px;
-      padding: 6px 0;
-    }
-
-    .time-text { font-size: 12px; color: rgba(255, 255, 255, 0.65); }
-
-    .user-cell {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13px;
-    }
-
-    .system-text { font-size: 13px; color: rgba(255, 255, 255, 0.45); font-style: italic; }
-    .resource-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
-
-    .resource-id {
-      font-size: 11px;
-      color: rgba(255, 255, 255, 0.5);
-      font-family: monospace;
-      word-break: break-all;
-    }
-
-    .ip-text {
-      font-size: 12px;
-      font-family: monospace;
-      color: rgba(255, 255, 255, 0.55);
-    }
-
-    .no-data { color: rgba(255, 255, 255, 0.45); }
+  .page-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #fff;
+    margin: 0;
   }
 
-  .pagination-bar {
+  .log-count {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.35);
+  }
+}
+
+.refresh-btn {
+  --el-button-bg-color: rgba(255, 255, 255, 0.06);
+  --el-button-border-color: rgba(255, 255, 255, 0.08);
+  --el-button-text-color: rgba(255, 255, 255, 0.6);
+  --el-button-hover-bg-color: rgba(99, 102, 241, 0.12);
+  --el-button-hover-border-color: rgba(99, 102, 241, 0.3);
+  --el-button-hover-text-color: #A5B4FC;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+
+  .filter-select {
+    width: 160px;
+  }
+
+  :deep(.el-select) {
+    --el-select-border-color-hover: rgba(99, 102, 241, 0.3);
+  }
+
+  :deep(.el-button) {
+    --el-button-bg-color: rgba(255, 255, 255, 0.06);
+    --el-button-border-color: rgba(255, 255, 255, 0.08);
+    --el-button-text-color: rgba(255, 255, 255, 0.6);
+    --el-button-hover-bg-color: rgba(99, 102, 241, 0.12);
+    --el-button-hover-border-color: rgba(99, 102, 241, 0.3);
+    --el-button-hover-text-color: #A5B4FC;
+  }
+
+  :deep(.el-button--primary) {
+    --el-button-bg-color: rgba(99, 102, 241, 0.2);
+    --el-button-border-color: rgba(99, 102, 241, 0.3);
+    --el-button-text-color: #A5B4FC;
+    --el-button-hover-bg-color: rgba(99, 102, 241, 0.3);
+    --el-button-hover-border-color: rgba(99, 102, 241, 0.5);
+    --el-button-hover-text-color: #C7D2FE;
+  }
+}
+
+.audit-table {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(12px);
+  padding: 20px;
+  overflow: hidden;
+  transition: border-color 0.3s;
+
+  &:hover {
+    border-color: rgba(99, 102, 241, 0.2);
+  }
+
+  :deep(.el-table__header th) {
+    font-size: 12px;
+    padding: 8px 0;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  :deep(.el-table__body td) {
+    font-size: 13px;
+    padding: 6px 0;
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  :deep(.el-table__empty-text) {
+    color: rgba(255, 255, 255, 0.35);
+  }
+
+  .time-text {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.65);
+  }
+
+  .user-cell {
     display: flex;
-    justify-content: flex-end;
-    margin-top: 16px;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  .system-text {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.45);
+    font-style: italic;
+  }
+
+  .resource-text {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.75);
+  }
+
+  .resource-id {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+    font-family: monospace;
+    word-break: break-all;
+  }
+
+  .ip-text {
+    font-size: 12px;
+    font-family: monospace;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .no-data {
+    color: rgba(255, 255, 255, 0.45);
+  }
+}
+
+.pagination-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+// 弹窗样式
+:deep(.el-dialog) {
+  background: rgba(20, 20, 40, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(16px);
+  border-radius: 14px;
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 16px 20px;
+
+    .el-dialog__title {
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 15px;
+      font-weight: 600;
+    }
+  }
+
+  .el-dialog__body {
+    padding: 20px;
   }
 }
 
@@ -296,21 +384,42 @@ onMounted(fetchLogs)
   font-size: 13px;
   line-height: 1.5;
   color: rgba(255, 255, 255, 0.85);
-  background: var(--bg-color);
+  background: rgba(255, 255, 255, 0.04);
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(12px);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 400px;
   overflow-y: auto;
 }
+
 @media (max-width: 767px) {
-  .audit-log {
-    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; }
-    .filter-bar { flex-direction: column; .filter-select { width: 100%; } }
-    .audit-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .pagination-bar { justify-content: center; }
+  .page-header {
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+
+    .filter-select {
+      width: 100%;
+    }
+  }
+
+  .audit-table {
+    padding: 16px;
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pagination-bar {
+    justify-content: center;
   }
 }
 </style>
