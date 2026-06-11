@@ -80,7 +80,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
       { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
       { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') },
-      { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') }
+      { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') },
+      { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') }
     ]
   },
   // AI 助手 — 全屏 iframe（独立于 AdminLayout）
