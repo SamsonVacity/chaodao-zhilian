@@ -1,197 +1,152 @@
 <!--
   终端管理主页面
-  Tab 1: 终端连接（左侧 Vault 主机列表 + 右侧终端标签页区域 + 分屏 + SFTP）
-  Tab 2: 主机管理（主机列表表格）
+  左侧：Vault 主机列表
+  右侧：终端标签页区域 + 分屏 + SFTP
 -->
 <template>
   <div class="terminal-view">
-    <!-- 统一页面标题栏 -->
-    <div class="page-header">
-      <div>
-        <h2><el-icon><Monitor /></el-icon> 终端管理</h2>
-        <p class="subtitle">WebSSH 远程终端连接</p>
+    <!-- 页面标题栏 -->
+    <div class="tv-header">
+      <div class="tv-header-left">
+        <h2 class="tv-title">
+          <el-icon><Monitor /></el-icon>
+          终端管理
+        </h2>
       </div>
-      <el-button @click="fetchHosts" :loading="hostsLoading">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
+      <div class="tv-header-right">
+        <el-button type="primary" @click="showHostDialog = true">
+          <el-icon><Plus /></el-icon>
+          新建主机
+        </el-button>
+      </div>
     </div>
 
-    <el-tabs v-model="activeTab" class="page-tabs">
-      <!-- Tab 1: 终端连接 -->
-      <el-tab-pane label="终端连接" name="terminal">
-        <div class="tv-body">
-          <!-- 左侧主机列表 -->
-          <VaultSidebar
-            :hosts="hosts"
-            :loading="hostsLoading"
-            :active-host-id="activeHostId"
-            @select-host="connectHost"
-            @edit-host="editHost"
-            @delete-host="handleDeleteHost"
-            @refresh="fetchHosts"
-          />
+    <div class="tv-body">
+      <!-- 左侧主机列表 -->
+      <VaultSidebar
+        :hosts="hosts"
+        :loading="hostsLoading"
+        :active-host-id="activeHostId"
+        @select-host="connectHost"
+        @edit-host="editHost"
+        @delete-host="handleDeleteHost"
+        @refresh="fetchHosts"
+      />
 
-          <!-- 右侧终端区域 -->
-          <div class="tv-main">
-            <!-- 终端标签页 -->
-            <div class="tv-tabs" v-if="tabs.length > 0">
-              <div
-                v-for="tab in tabs"
-                :key="tab.id"
-                class="tv-tab"
-                :class="{ active: tab.id === activeTabId }"
-                @click="activeTabId = tab.id"
-              >
-                <span class="tv-tab-dot" :class="tab.status" />
-                <span class="tv-tab-name">{{ tab.name }}</span>
-                <el-icon class="tv-tab-close" @click.stop="closeTab(tab.id)"><Close /></el-icon>
-              </div>
-              <div class="tv-tab-add" @click="showHostDialog = true">
-                <el-icon><Plus /></el-icon>
-              </div>
-            </div>
-
-            <!-- 工具栏：分屏 + SFTP -->
-            <div class="tv-toolbar" v-if="activeTerminalTab">
-              <div class="tv-toolbar-left">
-                <el-tooltip content="横向分屏">
-                  <el-button size="small" circle @click="splitHorizontal">
-                    <el-icon><Rank /></el-icon>
-                  </el-button>
-                </el-tooltip>
-                <el-tooltip content="纵向分屏">
-                  <el-button size="small" circle @click="splitVertical">
-                    <el-icon><Grid /></el-icon>
-                  </el-button>
-                </el-tooltip>
-              </div>
-              <div class="tv-toolbar-right">
-                <el-tooltip content="SFTP 文件管理">
-                  <el-button
-                    size="small"
-                    :type="showSftp ? 'primary' : 'default'"
-                    circle
-                    @click="showSftp = !showSftp"
-                  >
-                    <el-icon><Folder /></el-icon>
-                  </el-button>
-                </el-tooltip>
-              </div>
-            </div>
-
-            <!-- 终端 + SFTP 主内容区 -->
-            <div class="tv-content" v-if="activeTerminalTab">
-              <!-- 终端分屏区 -->
-              <div class="tv-terminals-split" :class="{ 'with-sftp': showSftp }">
-                <template v-if="activeTerminalTab">
-                  <!-- 分屏布局 -->
-                  <div
-                    v-for="(pane, idx) in activeTerminalTabPanes"
-                    :key="pane.id"
-                    class="tv-pane"
-                    :class="{ active: pane.id === activePaneId }"
-                    :style="getPaneStyle(idx)"
-                    @click="activePaneId = pane.id"
-                  >
-                    <TerminalTab
-                      :tab="pane.tab"
-                      :active="pane.id === activePaneId"
-                    />
-                    <!-- 分屏关闭按钮 -->
-                    <el-icon
-                      v-if="activeTerminalTabPanes.length > 1"
-                      class="tv-pane-close"
-                      @click.stop="closePane(pane.id)"
-                    >
-                      <Close />
-                    </el-icon>
-                    <!-- 拖拽分割线 -->
-                    <div
-                      v-if="idx < activeTerminalTabPanes.length - 1"
-                      class="tv-pane-divider"
-                      :class="splitDirection === 'horizontal' ? 'divider-h' : 'divider-v'"
-                      @mousedown.stop="startDrag($event, idx)"
-                    />
-                  </div>
-                </template>
-              </div>
-
-              <!-- SFTP 面板 -->
-              <div v-if="showSftp" class="tv-sftp-area">
-                <div class="tv-sftp-divider" @mousedown.stop="startSftpDrag" />
-                <SftpPanel :host-id="activeTerminalTab.hostId" />
-              </div>
-            </div>
-
-            <!-- 无活动终端时的空状态 -->
-            <div v-if="tabs.length === 0" class="tv-empty-wrap">
-              <div class="tv-empty">
-                <el-icon :size="64" color="rgba(255,255,255,0.15)"><Monitor /></el-icon>
-                <p class="tv-empty-text">从左侧选择主机开始连接</p>
-                <p class="tv-empty-hint">或点击「新建主机」添加服务器</p>
-              </div>
-            </div>
-
-            <!-- 底部状态栏 -->
-            <div class="tv-status" v-if="activeTerminalTab">
-              <span class="tv-status-item">
-                <span class="tv-status-dot" :class="activeTerminalTab.status" />
-                {{ activeTerminalTab.hostname }}:{{ activeTerminalTab.port }}
-              </span>
-              <span class="tv-status-item">{{ activeTerminalTab.username }}@{{ activeTerminalTab.name }}</span>
-              <span class="tv-status-item" v-if="activeTerminalTabPanes.length > 1">
-                分屏: {{ activeTerminalTabPanes.length }}
-              </span>
-            </div>
-          </div>
-        </div>
-      </el-tab-pane>
-
-      <!-- Tab 2: 主机管理 -->
-      <el-tab-pane label="主机管理" name="hosts">
-        <div class="hosts-panel">
-          <div class="hosts-toolbar">
-            <el-button type="primary" @click="showHostDialog = true">
-              <el-icon><Plus /></el-icon>
-              新建主机
-            </el-button>
-          </div>
-          <el-table
-            :data="hosts"
-            v-loading="hostsLoading"
-            stripe
-            class="hosts-table"
+      <!-- 右侧终端区域 -->
+      <div class="tv-main">
+        <!-- 终端标签页 -->
+        <div class="tv-tabs" v-if="tabs.length > 0">
+          <div
+            v-for="tab in tabs"
+            :key="tab.id"
+            class="tv-tab"
+            :class="{ active: tab.id === activeTabId }"
+            @click="activeTabId = tab.id"
           >
-            <el-table-column prop="name" label="主机名称" min-width="150" show-overflow-tooltip />
-            <el-table-column prop="hostname" label="地址" min-width="160" show-overflow-tooltip />
-            <el-table-column prop="port" label="端口" width="80" align="center" />
-            <el-table-column prop="username" label="用户名" width="120" show-overflow-tooltip />
-            <el-table-column prop="auth_type" label="认证方式" width="100" align="center">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.auth_type === 'key' ? 'success' : 'info'">
-                  {{ row.auth_type === 'key' ? '密钥' : '密码' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="group_name" label="分组" width="120" show-overflow-tooltip />
-            <el-table-column label="操作" width="200" fixed="right" align="center">
-              <template #default="{ row }">
-                <el-button link type="primary" size="small" @click="connectHost(row)">
-                  连接
-                </el-button>
-                <el-button link type="primary" size="small" @click="editHost(row)">
-                  编辑
-                </el-button>
-                <el-button link type="danger" size="small" @click="handleDeleteHost(row)">
-                  删除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+            <span class="tv-tab-dot" :class="tab.status" />
+            <span class="tv-tab-name">{{ tab.name }}</span>
+            <el-icon class="tv-tab-close" @click.stop="closeTab(tab.id)"><Close /></el-icon>
+          </div>
+          <div class="tv-tab-add" @click="showHostDialog = true">
+            <el-icon><Plus /></el-icon>
+          </div>
         </div>
-      </el-tab-pane>
-    </el-tabs>
+
+        <!-- 工具栏：分屏 + SFTP -->
+        <div class="tv-toolbar" v-if="activeTab">
+          <div class="tv-toolbar-left">
+            <el-tooltip content="横向分屏">
+              <el-button size="small" circle @click="splitHorizontal">
+                <el-icon><Rank /></el-icon>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="纵向分屏">
+              <el-button size="small" circle @click="splitVertical">
+                <el-icon><Grid /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </div>
+          <div class="tv-toolbar-right">
+            <el-tooltip content="SFTP 文件管理">
+              <el-button
+                size="small"
+                :type="showSftp ? 'primary' : 'default'"
+                circle
+                @click="showSftp = !showSftp"
+              >
+                <el-icon><Folder /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </div>
+        </div>
+
+        <!-- 终端 + SFTP 主内容区 -->
+        <div class="tv-content" v-if="activeTab">
+          <!-- 终端分屏区 -->
+          <div class="tv-terminals-split" :class="{ 'with-sftp': showSftp }">
+            <template v-if="activeTab">
+              <!-- 分屏布局 -->
+              <div
+                v-for="(pane, idx) in activeTabPanes"
+                :key="pane.id"
+                class="tv-pane"
+                :class="{ active: pane.id === activePaneId }"
+                :style="getPaneStyle(idx)"
+                @click="activePaneId = pane.id"
+              >
+                <TerminalTab
+                  :tab="pane.tab"
+                  :active="pane.id === activePaneId"
+                />
+                <!-- 分屏关闭按钮 -->
+                <el-icon
+                  v-if="activeTabPanes.length > 1"
+                  class="tv-pane-close"
+                  @click.stop="closePane(pane.id)"
+                >
+                  <Close />
+                </el-icon>
+                <!-- 拖拽分割线 -->
+                <div
+                  v-if="idx < activeTabPanes.length - 1"
+                  class="tv-pane-divider"
+                  :class="splitDirection === 'horizontal' ? 'divider-h' : 'divider-v'"
+                  @mousedown.stop="startDrag($event, idx)"
+                />
+              </div>
+            </template>
+          </div>
+
+          <!-- SFTP 面板 -->
+          <div v-if="showSftp" class="tv-sftp-area">
+            <div class="tv-sftp-divider" @mousedown.stop="startSftpDrag" />
+            <SftpPanel :host-id="activeTab.hostId" />
+          </div>
+        </div>
+
+        <!-- 无活动终端时的空状态 -->
+        <div v-if="tabs.length === 0" class="tv-empty-wrap">
+          <div class="tv-empty">
+            <el-icon :size="64" color="rgba(255,255,255,0.15)"><Monitor /></el-icon>
+            <p class="tv-empty-text">从左侧选择主机开始连接</p>
+            <p class="tv-empty-hint">或点击「新建主机」添加服务器</p>
+          </div>
+        </div>
+
+        <!-- 底部状态栏 -->
+        <div class="tv-status" v-if="activeTab">
+          <span class="tv-status-item">
+            <span class="tv-status-dot" :class="activeTab.status" />
+            {{ activeTab.hostname }}:{{ activeTab.port }}
+          </span>
+          <span class="tv-status-item">{{ activeTab.username }}@{{ activeTab.name }}</span>
+          <span class="tv-status-item" v-if="activeTabPanes.length > 1">
+            分屏: {{ activeTabPanes.length }}
+          </span>
+        </div>
+      </div>
+    </div>
 
     <!-- 主机编辑弹窗 -->
     <HostDialog
@@ -204,8 +159,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
-import { Monitor, Plus, Close, Rank, Grid, Folder, Refresh } from '@element-plus/icons-vue'
+import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Monitor, Plus, Close, Rank, Grid, Folder } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
 import TerminalTab from './TerminalTab.vue'
@@ -234,9 +190,9 @@ interface TabPane {
   size: number
 }
 
-const activeTab = ref('terminal')
 const hosts = ref<SshHost[]>([])
 const hostsLoading = ref(false)
+const route = useRoute()
 const sshKeys = ref<SshKey[]>([])
 const tabs = ref<Tab[]>([])
 const activeTabId = ref('')
@@ -246,21 +202,21 @@ const showHostDialog = ref(false)
 const editingHost = ref<SshHost | null>(null)
 const showSftp = ref(false)
 
-const activeTerminalTab = computed(() => tabs.value.find(t => t.id === activeTabId.value))
+const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value))
 
-const activeTerminalTabPanes = computed(() => {
-  if (!activeTerminalTab.value) return []
-  return activeTerminalTab.value.panes
+const activeTabPanes = computed(() => {
+  if (!activeTab.value) return []
+  return activeTab.value.panes
 })
 
-const splitDirection = computed(() => activeTerminalTab.value?.splitDirection || 'horizontal')
+const splitDirection = computed(() => activeTab.value?.splitDirection || 'horizontal')
 
 const getPaneStyle = (idx: number) => {
-  if (!activeTerminalTab.value) return {}
-  const panes = activeTerminalTab.value.panes
+  if (!activeTab.value) return {}
+  const panes = activeTab.value.panes
   const total = panes.reduce((s, p) => s + p.size, 0)
   const pct = (panes[idx].size / total) * 100
-  if (activeTerminalTab.value.splitDirection === 'horizontal') {
+  if (activeTab.value.splitDirection === 'horizontal') {
     return { width: `${pct}%`, height: '100%' }
   }
   return { height: `${pct}%`, width: '100%' }
@@ -308,7 +264,6 @@ const connectHost = (host: SshHost) => {
     activeTabId.value = existing.id
     activeHostId.value = host.id
     activePaneId.value = existing.panes[0]?.id || ''
-    activeTab.value = 'terminal'
     return
   }
 
@@ -317,7 +272,6 @@ const connectHost = (host: SshHost) => {
   activeTabId.value = tab.id
   activeHostId.value = host.id
   activePaneId.value = tab.panes[0].id
-  activeTab.value = 'terminal'
 }
 
 const closeTab = (tabId: string) => {
@@ -328,52 +282,52 @@ const closeTab = (tabId: string) => {
     activeTabId.value = tabs.value.length > 0
       ? tabs.value[Math.min(idx, tabs.value.length - 1)].id
       : ''
-    activeHostId.value = activeTerminalTab.value?.hostId || ''
-    activePaneId.value = activeTerminalTab.value?.panes[0]?.id || ''
+    activeHostId.value = activeTab.value?.hostId || ''
+    activePaneId.value = activeTab.value?.panes[0]?.id || ''
   }
 }
 
 const splitHorizontal = () => {
-  if (!activeTerminalTab.value) return
-  const dir = activeTerminalTab.value.splitDirection
+  if (!activeTab.value) return
+  const dir = activeTab.value.splitDirection
   if (dir !== 'horizontal') {
-    activeTerminalTab.value.splitDirection = 'horizontal'
-    activeTerminalTab.value.panes.forEach(p => p.size = 1)
+    activeTab.value.splitDirection = 'horizontal'
+    activeTab.value.panes.forEach(p => p.size = 1)
     return
   }
   const newPaneId = `pane-${Date.now()}`
-  activeTerminalTab.value.panes.push({
+  activeTab.value.panes.push({
     id: newPaneId,
-    tab: activeTerminalTab.value,
+    tab: activeTab.value,
     size: 1,
   })
   activePaneId.value = newPaneId
 }
 
 const splitVertical = () => {
-  if (!activeTerminalTab.value) return
-  const dir = activeTerminalTab.value.splitDirection
+  if (!activeTab.value) return
+  const dir = activeTab.value.splitDirection
   if (dir !== 'vertical') {
-    activeTerminalTab.value.splitDirection = 'vertical'
-    activeTerminalTab.value.panes.forEach(p => p.size = 1)
+    activeTab.value.splitDirection = 'vertical'
+    activeTab.value.panes.forEach(p => p.size = 1)
     return
   }
   const newPaneId = `pane-${Date.now()}`
-  activeTerminalTab.value.panes.push({
+  activeTab.value.panes.push({
     id: newPaneId,
-    tab: activeTerminalTab.value,
+    tab: activeTab.value,
     size: 1,
   })
   activePaneId.value = newPaneId
 }
 
 const closePane = (paneId: string) => {
-  if (!activeTerminalTab.value) return
-  const idx = activeTerminalTab.value.panes.findIndex(p => p.id === paneId)
+  if (!activeTab.value) return
+  const idx = activeTab.value.panes.findIndex(p => p.id === paneId)
   if (idx === -1) return
-  activeTerminalTab.value.panes.splice(idx, 1)
+  activeTab.value.panes.splice(idx, 1)
   if (activePaneId.value === paneId) {
-    activePaneId.value = activeTerminalTab.value.panes[Math.min(idx, activeTerminalTab.value.panes.length - 1)]?.id || ''
+    activePaneId.value = activeTab.value.panes[Math.min(idx, activeTab.value.panes.length - 1)]?.id || ''
   }
 }
 
@@ -391,8 +345,8 @@ const startDrag = (e: MouseEvent, idx: number) => {
 }
 
 const onDrag = (e: MouseEvent) => {
-  if (dragPaneIdx < 0 || !activeTerminalTab.value) return
-  const panes = activeTerminalTab.value.panes
+  if (dragPaneIdx < 0 || !activeTab.value) return
+  const panes = activeTab.value.panes
   const idx = dragPaneIdx
   if (idx >= panes.length - 1) return
 
@@ -400,7 +354,7 @@ const onDrag = (e: MouseEvent) => {
   if (!container) return
   const rect = container.getBoundingClientRect()
 
-  if (activeTerminalTab.value.splitDirection === 'horizontal') {
+  if (activeTab.value.splitDirection === 'horizontal') {
     const dx = e.clientX - dragStartX
     const totalWidth = rect.width
     const delta = (dx / totalWidth) * (panes.reduce((s, p) => s + p.size, 0))
@@ -483,6 +437,30 @@ provide('updateTabStatus', updateTabStatus)
 onMounted(() => {
   fetchHosts()
   fetchKeys()
+
+  // URL 参数自动连接（从服务器监控跳转）
+  const queryHost = route.query.host as string
+  if (queryHost) {
+    const checkHosts = () => {
+      const found = hosts.value.find(h => h.hostname === queryHost || h.name === queryHost)
+      if (found) {
+        connectHost(found)
+      } else if (hosts.value.length > 0) {
+        // 主机列表已加载但未找到匹配，尝试 ID
+        const byId = hosts.value.find(h => h.id === queryHost)
+        if (byId) connectHost(byId)
+      }
+    }
+    // 等待主机列表加载
+    const unwatch = watch(hosts, () => {
+      if (hosts.value.length > 0) {
+        checkHosts()
+        unwatch()
+      }
+    }, { immediate: true })
+    // 超时兜底
+    setTimeout(() => { unwatch() }, 10000)
+  }
 })
 </script>
 
@@ -490,54 +468,40 @@ onMounted(() => {
 .terminal-view {
   display: flex;
   flex-direction: column;
+  height: calc(100vh - 56px - 48px);
   margin: -24px;
   background: rgba(10, 10, 26, 0.4);
 }
 
-.page-header {
-  display: flex; justify-content: space-between; align-items: center;
+.tv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 16px 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
-  h2 { font-size: 18px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
-  .subtitle { font-size: 12px; color: rgba(255, 255, 255, 0.45); margin: 0; }
-}
 
-.page-tabs {
-  padding: 0 20px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+  .tv-header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
 
-  :deep(.el-tabs__header) { margin-bottom: 0; }
-  :deep(.el-tabs__nav-wrap)::after { background: rgba(255, 255, 255, 0.06); }
-  :deep(.el-tabs__item) { color: rgba(255, 255, 255, 0.55); font-size: 14px; height: 44px; line-height: 44px; &.is-active { color: #A5B4FC; font-weight: 500; } &:hover { color: rgba(255, 255, 255, 0.75); } }
-  :deep(.el-tabs__active-bar) { background: linear-gradient(90deg, #6366F1, #818CF8); height: 3px; border-radius: 2px; }
-  :deep(.el-tabs__content) { flex: 1; min-height: 0; }
-  :deep(.el-tab-pane) { height: 100%; }
-}
-
-.hosts-management {
-  padding: 0;
-}
-
-.hosts-table {
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(12px);
-  overflow: hidden;
-
-  .host-name { font-weight: 500; color: rgba(255, 255, 255, 0.85); }
-  .host-addr { font-size: 12px; color: rgba(255, 255, 255, 0.6); font-family: monospace; }
+  .tv-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #fff;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 }
 
 .tv-body {
   display: flex;
   flex: 1;
   min-height: 0;
-  height: 100%;
 }
 
 .tv-main {
@@ -800,46 +764,6 @@ onMounted(() => {
     &.connecting { background: #FBBF24; }
     &.disconnected { background: #64748B; }
     &.error { background: #F87171; }
-  }
-}
-
-// Hosts panel
-.hosts-panel {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.hosts-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 16px;
-}
-
-.hosts-table {
-  flex: 1;
-
-  :deep(.el-table__header th) {
-    background: rgba(0, 0, 0, 0.3);
-    color: rgba(255, 255, 255, 0.7);
-  }
-
-  :deep(.el-table__row) {
-    background: transparent;
-    color: rgba(255, 255, 255, 0.75);
-
-    &:hover > td {
-      background: rgba(99, 102, 241, 0.08);
-    }
-  }
-
-  :deep(.el-table__body tr.el-table__row--striped td.el-table__cell) {
-    background: rgba(255, 255, 255, 0.02);
-  }
-
-  :deep(td.el-table__cell),
-  :deep(th.el-table__cell) {
-    border-bottom-color: rgba(255, 255, 255, 0.06);
   }
 }
 
