@@ -22,6 +22,10 @@
       <el-tab-pane label="用户列表" name="users">
         <!-- 搜索筛选栏 -->
         <div class="filter-bar">
+          <el-button type="primary" @click="openCreateDialog">
+            <el-icon><Plus /></el-icon>
+            新增用户
+          </el-button>
           <el-input
             v-model="filters.keyword"
             placeholder="搜索用户名 / 邮箱 / 昵称"
@@ -239,6 +243,49 @@
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 新增用户弹窗 -->
+    <el-dialog
+      v-model="createDialogVisible"
+      title="新增用户"
+      width="500px"
+      destroy-on-close
+    >
+      <el-form
+        ref="createFormRef"
+        :model="createForm"
+        :rules="createRules"
+        label-width="80px"
+        label-position="right"
+      >
+        <el-form-item label="用户名" prop="username">
+          <el-input v-model="createForm.username" placeholder="登录用户名" />
+        </el-form-item>
+        <el-form-item label="邮箱" prop="email">
+          <el-input v-model="createForm.email" placeholder="用户邮箱" />
+        </el-form-item>
+        <el-form-item label="密码" prop="password">
+          <el-input v-model="createForm.password" type="password" show-password placeholder="登录密码" />
+        </el-form-item>
+        <el-form-item label="昵称">
+          <el-input v-model="createForm.nickname" placeholder="用户昵称（可选）" />
+        </el-form-item>
+        <el-form-item label="角色" prop="role">
+          <el-select v-model="createForm.role" style="width: 100%">
+            <el-option
+              v-for="(label, role) in UserRoleLabels"
+              :key="role"
+              :label="label"
+              :value="role"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="handleCreate">创建</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -246,9 +293,10 @@
 import { reactive, ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  User, UserFilled, Search, Edit, Lock, Delete, Refresh, Document
+  User, UserFilled, Search, Edit, Lock, Delete, Refresh, Document, Plus
 } from '@element-plus/icons-vue'
 import { getUsers, updateUser, deleteUser, UserRole, UserRoleLabels, type UserInfo } from '@/api/users'
+import { createUser } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
@@ -302,9 +350,11 @@ const fetchUsers = async () => {
       page: filters.page,
       limit: filters.limit,
     }) as any
-    const data = response.data || response
-    userList.value = data.items || data.data || []
-    total.value = data.meta?.total || data.total || 0
+    // 后端 TransformInterceptor 包装: { code, data: { items, meta }, message }
+    // request 拦截器返回 response.data → { code, data: { items, meta }, message }
+    const payload = response?.data ?? response
+    userList.value = payload?.items || payload?.data || []
+    total.value = payload?.meta?.total || payload?.total || 0
   } catch (err) {
     console.error('获取用户列表失败', err)
   } finally {
@@ -364,6 +414,66 @@ const handleDelete = async (user: UserInfo) => {
     fetchUsers()
   } catch (err) {
     console.error('删除用户失败', err)
+  }
+}
+
+// 新增用户
+const createDialogVisible = ref(false)
+const creating = ref(false)
+const createFormRef = ref()
+const createForm = reactive({
+  username: '',
+  email: '',
+  password: '',
+  nickname: '',
+  role: UserRole.USER as string,
+})
+const createRules = {
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { min: 3, max: 50, message: '用户名长度 3-50 个字符', trigger: 'blur' },
+  ],
+  email: [
+    { required: true, message: '请输入邮箱', trigger: 'blur' },
+    { type: 'email', message: '请输入有效邮箱', trigger: 'blur' },
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    { min: 6, message: '密码至少 6 个字符', trigger: 'blur' },
+  ],
+  role: [{ required: true, message: '请选择角色', trigger: 'change' }],
+}
+
+const openCreateDialog = () => {
+  createForm.username = ''
+  createForm.email = ''
+  createForm.password = ''
+  createForm.nickname = ''
+  createForm.role = UserRole.USER
+  createDialogVisible.value = true
+}
+
+const handleCreate = async () => {
+  if (!createFormRef.value) return
+  const valid = await createFormRef.value.validate().catch(() => false)
+  if (!valid) return
+
+  creating.value = true
+  try {
+    await createUser({
+      username: createForm.username,
+      email: createForm.email,
+      password: createForm.password,
+      role: createForm.role as UserRole,
+      nickname: createForm.nickname || undefined,
+    })
+    ElMessage.success('用户创建成功')
+    createDialogVisible.value = false
+    fetchUsers()
+  } catch (err) {
+    console.error('创建用户失败', err)
+  } finally {
+    creating.value = false
   }
 }
 

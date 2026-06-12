@@ -107,6 +107,11 @@ export const getUsers = (params?: QueryUserParams) => {
   return get<PaginatedResult<UserInfo>>('/users', params)
 }
 
+// 创建用户（管理员）
+export const createUser = (data: { username: string; email: string; password: string; role?: UserRole; nickname?: string }) => {
+  return post<UserInfo>('/users', data)
+}
+
 // 获取单个用户
 export const getUser = (id: string) => {
   return get<UserInfo>(`/users/${id}`)

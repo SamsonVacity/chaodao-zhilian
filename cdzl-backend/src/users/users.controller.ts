@@ -25,6 +25,14 @@ class UpdateUserDto {
   isActive?: boolean;
 }
 
+class CreateUserDto {
+  username: string;
+  email: string;
+  password: string;
+  role?: UserRole;
+  nickname?: string;
+}
+
 @ApiTags('用户管理')
 @Controller('users')
 @UseGuards(JwtAuthGuard)
@@ -66,6 +74,18 @@ export class UsersController {
     });
 
     return paginate(result.items, result.total, page, limit);
+  }
+
+  @Post()
+  @ApiOperation({ summary: '创建用户（管理员）' })
+  async createUser(
+    @Body() dto: CreateUserDto,
+    @CurrentUser() currentUser?: any,
+  ) {
+    this.requireAdmin(currentUser);
+    const user = await this.usersService.create(dto as any);
+    const { password, refreshToken, ...safeUser } = user as any;
+    return safeUser;
   }
 
   @Get(':id')
