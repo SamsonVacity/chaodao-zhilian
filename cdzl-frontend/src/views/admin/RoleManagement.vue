@@ -5,16 +5,16 @@
         <h2><el-icon><User /></el-icon>角色管理</h2>
         <p class="subtitle">管理系统角色和权限配置</p>
       </div>
-      <el-button circle :icon="Refresh" :loading="loading" @click="fetchRoles" />
+      <div class="header-actions">
+        <el-button type="primary" @click="openCreateDialog">
+          <el-icon><Plus /></el-icon>创建角色
+        </el-button>
+        <el-button circle :icon="Refresh" :loading="loading" @click="fetchRoles" />
+      </div>
     </div>
 
     <el-tabs v-model="activeTab" class="page-tabs">
       <el-tab-pane label="角色列表" name="roles">
-        <div class="tab-header">
-          <el-button type="primary" @click="openCreateDialog">
-            <el-icon><Plus /></el-icon>创建角色
-          </el-button>
-        </div>
         <el-table v-loading="loading" :data="roles" class="role-table" empty-text="暂无角色数据" stripe>
           <el-table-column label="角色" min-width="180">
             <template #default="{ row }">
@@ -255,6 +255,7 @@ onMounted(fetchRoles)
   display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;
   h2 { font-size: 20px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
   .subtitle { font-size: 14px; color: rgba(255, 255, 255, 0.45); margin: 0; }
+  .header-actions { display: flex; align-items: center; gap: 12px; }
 }
 
 .page-tabs {

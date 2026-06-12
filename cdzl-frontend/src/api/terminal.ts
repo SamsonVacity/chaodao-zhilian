@@ -118,7 +118,7 @@ export function buildSshWsUrl(hostId: string): string {
       return localStorage.getItem('token')
     }
   })()
-  return `${protocol}//${host}/metrics-api/ws/ssh?hostId=${hostId}&token=${token}`
+  return `${protocol}//${host}/ws/ssh?hostId=${hostId}&token=${token}`
 }
 
 // ========== SFTP API ==========
