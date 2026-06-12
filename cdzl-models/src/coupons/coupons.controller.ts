@@ -4,7 +4,7 @@ import { CouponsService } from './coupons.service';
 import { CreateCouponDto, BatchCreateCouponDto, RedeemCouponDto } from './dto/coupon.dto';
 
 @ApiTags('优惠券管理')
-@Controller('api/v1/coupons')
+@Controller('api/v1/models/coupons')
 export class CouponsController {
   constructor(private readonly couponsService: CouponsService) {}
 

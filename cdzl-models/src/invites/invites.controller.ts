@@ -3,7 +3,7 @@ import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { InvitesService } from './invites.service';
 
 @ApiTags('邀请管理')
-@Controller('api/v1/invites')
+@Controller('api/v1/models/invites')
 export class InvitesController {
   constructor(private readonly invitesService: InvitesService) {}
 

@@ -3,7 +3,7 @@ import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
 
 @ApiTags('管理 API')
-@Controller('api/v1/admin')
+@Controller('api/v1/models/admin')
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 

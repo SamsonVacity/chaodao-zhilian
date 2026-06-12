@@ -4,7 +4,7 @@ import { RatesService } from './rates.service';
 import { CreateRateDto, UpdateRateDto } from './dto/rate.dto';
 
 @ApiTags('费率管理')
-@Controller('api/v1/rates')
+@Controller('api/v1/models/rates')
 export class RatesController {
   constructor(private readonly ratesService: RatesService) {}
 
