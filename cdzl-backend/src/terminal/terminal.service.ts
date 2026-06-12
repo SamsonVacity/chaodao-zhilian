@@ -27,8 +27,10 @@ export class TerminalService {
     // 从仪表盘服务获取主机数据（主机数据存在 metrics 数据库）
     try {
       const http = require('http');
+      const metricsHost = process.env.METRICS_HOST || '172.18.0.2';
+      const metricsPort = process.env.METRICS_PORT || '18004';
       const data = await new Promise<any>((resolve, reject) => {
-        http.get(`http://127.0.0.1:18004/api/hosts/${id}`, (res: any) => {
+        http.get(`http://${metricsHost}:${metricsPort}/api/hosts/${id}`, (res: any) => {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
@@ -88,8 +90,10 @@ export class TerminalService {
   async findKeyById(id: string): Promise<SshKey | null> {
     try {
       const http = require('http');
+      const metricsHost = process.env.METRICS_HOST || '172.18.0.2';
+      const metricsPort = process.env.METRICS_PORT || '18004';
       const data = await new Promise<any>((resolve, reject) => {
-        http.get(`http://127.0.0.1:18004/api/ssh-keys/${id}`, (res: any) => {
+        http.get(`http://${metricsHost}:${metricsPort}/api/ssh-keys/${id}`, (res: any) => {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
