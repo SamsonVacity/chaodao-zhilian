@@ -49,6 +49,11 @@
       <el-tab-pane label="任务日志" name="task">
         <TaskLogsView />
       </el-tab-pane>
+
+      <!-- 额度中心 -->
+      <el-tab-pane label="额度中心" name="quota">
+        <QuotaView />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -65,6 +70,7 @@ import ModelsListView from './models/ModelsListView.vue'
 import UsageLogsView from './models/UsageLogsView.vue'
 import DrawLogsView from './models/DrawLogsView.vue'
 import TaskLogsView from './models/TaskLogsView.vue'
+import QuotaView from './models/QuotaView.vue'
 
 const activeTab = ref('dashboard')
 </script>
