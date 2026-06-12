@@ -1,40 +1,53 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { ApiProperty } from '@nestjs/swagger';
 
 @Entity('ssh_hosts')
 export class SshHost {
+  @ApiProperty({ description: '主机 ID' })
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column()
+  @ApiProperty({ description: '主机名称' })
+  @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @Column()
+  @ApiProperty({ description: '主机地址' })
+  @Column({ type: 'varchar', length: 255 })
   hostname: string;
 
-  @Column({ default: 22 })
+  @ApiProperty({ description: 'SSH 端口' })
+  @Column({ type: 'int', default: 22 })
   port: number;
 
-  @Column({ default: 'root' })
+  @ApiProperty({ description: '登录用户名' })
+  @Column({ type: 'varchar', length: 100, default: 'root' })
   username: string;
 
-  @Column({ nullable: true })
+  @ApiProperty({ description: '认证方式', enum: ['password', 'key'] })
+  @Column({ type: 'varchar', length: 20, default: 'password' })
   authType: string;
 
-  @Column({ nullable: true })
+  @ApiProperty({ description: '关联密钥 ID' })
+  @Column({ type: 'uuid', nullable: true })
   keyId: string;
 
-  @Column({ nullable: true })
+  @ApiProperty({ description: '加密后的密码' })
+  @Column({ type: 'text', nullable: true, select: false })
   passwordEncrypted: string;
 
-  @Column({ nullable: true })
+  @ApiProperty({ description: '分组名称' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
   groupName: string;
 
-  @Column({ nullable: true })
+  @ApiProperty({ description: '备注' })
+  @Column({ type: 'varchar', length: 500, nullable: true })
   remark: string;
 
+  @ApiProperty({ description: '创建时间' })
   @CreateDateColumn()
   createdAt: Date;
 
+  @ApiProperty({ description: '更新时间' })
   @UpdateDateColumn()
   updatedAt: Date;
 }
