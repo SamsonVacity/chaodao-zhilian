@@ -74,7 +74,12 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
 
     const session = this.sessions.get(client);
-    if (!session) return;
+    if (!session) {
+      this.logger.warn('Terminal WS: no session for message');
+      return;
+    }
+
+    this.logger.log(`Terminal WS message: type=${msg.type} hostId=${msg.hostId || '-'}`);
 
     if (msg.type === 'connect') {
       await this.handleConnect(client, session, msg.hostId);
@@ -90,11 +95,14 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   private async handleConnect(client: WebSocket, session: TerminalSession, hostId: string) {
+    this.logger.log(`Terminal WS handleConnect: hostId=${hostId}`);
     const host = await this.terminalService.findHostById(hostId);
     if (!host) {
+      this.logger.warn(`Terminal WS: host not found for id=${hostId}`);
       client.send(JSON.stringify({ type: 'error', message: '主机不存在' }));
       return;
     }
+    this.logger.log(`Terminal WS: host found: ${host.hostname}:${host.port}`);
 
     // Close existing SSH if any
     try { session.stream?.close(); } catch {}
