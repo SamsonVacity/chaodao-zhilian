@@ -15,6 +15,7 @@ import { RatesModule } from './rates/rates.module';
 import { CouponsModule } from './coupons/coupons.module';
 import { InvitesModule } from './invites/invites.module';
 import { AdminModule } from './admin/admin.module';
+import { CacheModule } from './cache/cache.module';
 import { Channel } from './channels/channel.entity';
 import { Token } from './tokens/token.entity';
 import { Model } from './models/model.entity';
@@ -52,6 +53,7 @@ import { Invite } from './invites/invite.entity';
     CouponsModule,
     InvitesModule,
     AdminModule,
+    CacheModule,
   ],
 })
 export class AppModule {}

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
 import { Channel } from '../channels/channel.entity';
+import { CacheService } from '../cache/cache.service';
 
 @Injectable()
 export class AbilitiesService {
@@ -13,6 +14,7 @@ export class AbilitiesService {
     private readonly abilityRepo: Repository<Ability>,
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    private readonly cacheService: CacheService,
   ) {}
 
   /**
@@ -71,6 +73,10 @@ export class AbilitiesService {
   }
 
   async getGroupModels(group: string): Promise<string[]> {
+    const cacheKey = `models:${group}`;
+    const cached = await this.cacheService.get<string[]>(cacheKey);
+    if (cached) return cached;
+
     const rows = await this.abilityRepo
       .createQueryBuilder('a')
       .select('DISTINCT a.model', 'model')
@@ -78,7 +84,10 @@ export class AbilitiesService {
       .andWhere('a.enabled = true')
       .orderBy('a.model', 'ASC')
       .getRawMany();
-    return rows.map((r: any) => r.model);
+    const models = rows.map((r: any) => r.model);
+
+    await this.cacheService.set(cacheKey, models, 60);
+    return models;
   }
 
   async rebuildAbilities(channel: Channel): Promise<void> {
@@ -109,6 +118,11 @@ export class AbilitiesService {
     this.logger.log(
       `重建 Ability: channel #${channel.id} → ${abilities.length} 条 (${models.length} 模型 × ${groups.length} 分组)`,
     );
+
+    // 清除相关缓存
+    for (const group of groups) {
+      await this.cacheService.del(`models:${group}`);
+    }
   }
 
   async removeAbilities(channelId: number): Promise<void> {
