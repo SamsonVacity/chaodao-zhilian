@@ -64,6 +64,11 @@
       <el-tab-pane label="邀请管理" name="invites">
         <InvitesView />
       </el-tab-pane>
+
+      <!-- API 文档 -->
+      <el-tab-pane label="API 文档" name="apidocs">
+        <ApiDocsView />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -83,6 +88,7 @@ import TaskLogsView from './models/TaskLogsView.vue'
 import QuotaView from './models/QuotaView.vue'
 import CouponsView from './models/CouponsView.vue'
 import InvitesView from './models/InvitesView.vue'
+import ApiDocsView from './models/ApiDocsView.vue'
 
 const activeTab = ref('dashboard')
 </script>
