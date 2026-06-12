@@ -82,7 +82,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="资源ID" min-width="140">
+      <el-table-column label="资源ID" min-width="100">
         <template #default="{ row }">
           <code class="resource-id" v-if="row.resourceId">{{ row.resourceId }}</code>
           <span v-else class="no-data">—</span>
@@ -206,6 +206,8 @@ onMounted(fetchLogs)
 
 <style lang="scss" scoped>
 .audit-log {
+  overflow-x: hidden;
+
   .page-header {
     display: flex;
     align-items: center;

@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|frontend|metrics|verify]
+# 用法: bash deploy.sh [all|backend|frontend|verify]
 
 set -e
 
@@ -46,7 +46,7 @@ build_frontend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose build backend && docker compose up -d backend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
     log "backend 已重启"
 }
 
@@ -54,16 +54,11 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose up -d frontend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
     log "frontend 已重启"
 }
 
-deploy_metrics() {
-    log "构建并重启 metrics..."
-    cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose build metrics && docker compose up -d metrics'
-    log "metrics 已重启"
-}
+
 
 # ===== 验证 =====
 verify() {
@@ -90,15 +85,6 @@ verify() {
         log "Frontend (18000): ✅ 正常"
     else
         err "Frontend (18000): ❌ HTTP $fe_status"
-        all_ok=false
-    fi
-
-    # Metrics (18004)
-    local mt_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18004/health 2>&1)
-    if [ "$mt_status" = "200" ]; then
-        log "Metrics (18004): ✅ 正常"
-    else
-        err "Metrics (18004): ❌ HTTP $mt_status"
         all_ok=false
     fi
 
@@ -141,7 +127,6 @@ case "$SERVICE" in
     all)
         deploy_backend
         deploy_frontend
-        deploy_metrics
         verify
         sync_cloud_nginx
         ;;
@@ -153,10 +138,7 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
-    metrics)
-        deploy_metrics
-        verify
-        ;;
+
     verify)
         verify
         ;;
@@ -168,7 +150,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|metrics|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|verify|push|cloud]"
         exit 1
         ;;
 esac

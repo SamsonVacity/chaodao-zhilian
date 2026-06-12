@@ -4,8 +4,6 @@
 -->
 <template>
   <div class="home-view">
-    <!-- 服务器监控仪表盘 -->
-    <ServerDashboard />
 
     <!-- 主内容：万千星辰（2D 或 3D） -->
     <StarfieldUniverse v-if="currentMode === '2d'" />
@@ -77,7 +75,6 @@ import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
 import StarfieldUniverse3D from '@/components/starfield/StarfieldUniverse3D.vue'
 import HomeContent from '@/views/home/HomeContent.vue'
-import ServerDashboard from '@/components/dashboard/ServerDashboard.vue'
 import { useStarfieldMode } from '@/composables/useStarfieldMode'
 
 const { currentMode, toggleMode } = useStarfieldMode()
