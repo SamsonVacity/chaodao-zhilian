@@ -116,7 +116,7 @@
           <div class="card-header">
             <div class="card-title-row">
               <span class="card-icon nas">◫</span>
-              <span class="card-title">NAS</span>
+              <span class="card-title">NAS 服务器</span>
             </div>
             <div class="card-meta">
               <span class="status-badge" :class="data.nas.status">

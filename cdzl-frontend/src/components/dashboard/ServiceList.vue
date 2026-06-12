@@ -12,7 +12,8 @@
       <div v-for="item in items" :key="item.name" class="svc-item">
         <span class="svc-dot" :class="item.status === 'running' ? 'dot-run' : 'dot-stop'"></span>
         <span class="svc-name">{{ item.name }}</span>
-        <span v-if="item.ports" class="svc-ports">{{ item.ports }}</span>
+        <span v-if="item.memory" class="svc-memory">{{ item.memory }}</span>
+        <span v-else-if="item.ports" class="svc-ports">{{ item.ports }}</span>
       </div>
       <div v-if="!items.length" class="svc-empty">暂无容器</div>
     </div>
@@ -24,7 +25,7 @@ defineProps<{
   title: string
   running: number
   total: number
-  items: Array<{ name: string; status: string; ports?: string }>
+  items: Array<{ name: string; status: string; ports?: string; memory?: string }>
 }>()
 </script>
 
@@ -91,9 +92,9 @@ defineProps<{
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.svc-ports {
-  color: rgba(255,255,255,0.3);
-  font-size: 10px;
+.svc-memory {
+  color: rgba(255,255,255,0.4);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
