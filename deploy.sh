@@ -21,12 +21,14 @@ err()  { echo -e "${RED}[✗]${NC} $1"; }
 
 sync_cloud_nginx() {
     log "同步 nginx 配置到云服务器..."
-    # 备份旧配置
+    # 提取本机 nginx.conf 中的端口映射，同步到云服务器
     ssh ubuntu@YOUR_DEPLOY_HOST "sudo cp /etc/nginx/sites-enabled/superlink /etc/nginx/sites-enabled/superlink.bak 2>/dev/null || true"
-    # 完整同步 nginx.conf
     scp "$PROJECT_DIR/nginx.conf" ubuntu@YOUR_DEPLOY_HOST:/tmp/cdzl-nginx.conf 2>/dev/null
     ssh ubuntu@YOUR_DEPLOY_HOST "
-        sudo cp /tmp/cdzl-nginx.conf /etc/nginx/sites-enabled/superlink
+        # 从本机 nginx.conf 提取 models 代理端口
+        MODELS_PORT=\$(grep -oP 'proxy_pass http://127.0.0.1:\K[0-9]+(?=/api/v1/models)' /tmp/cdzl-nginx.conf || echo '18003')
+        # 更新云服务器配置
+        sudo sed -i \"s|proxy_pass http://YOUR_HOST_IP:[0-9]*/api/v1/models/;|proxy_pass http://YOUR_HOST_IP:\$MODELS_PORT/api/v1/models/;|\" /etc/nginx/sites-enabled/superlink
         sudo nginx -t && sudo systemctl reload nginx
         rm -f /tmp/cdzl-nginx.conf
     " 2>/dev/null && log "云服务器 nginx 已同步" || warn "云服务器同步失败，请手动检查"
@@ -44,7 +46,7 @@ build_frontend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose build backend && docker compose up -d backend'
     log "backend 已重启"
 }
 
@@ -52,16 +54,10 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose up -d frontend'
     log "frontend 已重启"
 }
 
-deploy_metrics() {
-    log "构建并重启 metrics..."
-    cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
-    log "metrics 已重启"
-}
 
 # ===== 验证 =====
 verify() {
@@ -141,12 +137,6 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
-deploy_metrics() {
-    log "构建并重启 metrics..."
-    cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
-    log "metrics 已重启"
-}
     verify)
         verify
         ;;
