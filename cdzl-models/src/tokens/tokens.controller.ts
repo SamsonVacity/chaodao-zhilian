@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { TokensService } from './tokens.service';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
@@ -42,5 +42,43 @@ export class TokensController {
   @ApiOperation({ summary: '删除令牌' })
   async remove(@Param('id') id: number) {
     await this.tokensService.remove(id);
+  }
+
+  @Get(':id/balance')
+  @ApiOperation({ summary: '查询令牌余额和配额' })
+  async getBalance(@Param('id') id: number) {
+    const token = await this.tokensService.findOne(id);
+    return {
+      id: token.id,
+      name: token.name,
+      unlimitedQuota: token.unlimitedQuota,
+      remainQuota: token.remainQuota,
+      usedQuota: token.usedQuota,
+      dailyQuota: token.dailyQuota,
+      dailyUsed: token.dailyUsed,
+      monthlyQuota: token.monthlyQuota,
+      monthlyUsed: token.monthlyUsed,
+    };
+  }
+
+  @Post(':id/recharge')
+  @ApiOperation({ summary: '充值令牌额度' })
+  async recharge(
+    @Param('id') id: number,
+    @Body('amount') amount: number,
+  ) {
+    if (!amount || amount <= 0) {
+      throw new NotFoundException('充值金额必须大于 0');
+    }
+    const token = await this.tokensService.findOne(id);
+    token.remainQuota += amount;
+    token.unlimitedQuota = false;
+    if (token.status === 4) token.status = 1;
+    await this.tokensService.update(id, {
+      remainQuota: token.remainQuota,
+      unlimitedQuota: false,
+      status: token.status,
+    });
+    return { id: token.id, name: token.name, remainQuota: token.remainQuota, message: `充值 ${amount} 成功` };
   }
 }

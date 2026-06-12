@@ -29,6 +29,22 @@ export class CreateTokenDto {
   @ApiProperty({ description: 'IP 白名单 (逗号分隔)', required: false })
   @IsString() @IsOptional()
   subnet?: string;
+
+  @ApiProperty({ description: '每日配额 (0=不限制)', default: 0, required: false })
+  @IsInt() @Min(0) @IsOptional()
+  dailyQuota?: number;
+
+  @ApiProperty({ description: '每月配额 (0=不限制)', default: 0, required: false })
+  @IsInt() @Min(0) @IsOptional()
+  monthlyQuota?: number;
+
+  @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
+  @IsString() @IsOptional()
+  linkedUserId?: string;
+
+  @ApiProperty({ description: '关联用户角色', required: false })
+  @IsString() @IsOptional()
+  linkedUserRole?: string;
 }
 
 export class UpdateTokenDto {
@@ -59,4 +75,20 @@ export class UpdateTokenDto {
   @ApiProperty({ description: 'IP 白名单', required: false })
   @IsString() @IsOptional()
   subnet?: string;
+
+  @ApiProperty({ description: '每日配额', required: false })
+  @IsInt() @Min(0) @IsOptional()
+  dailyQuota?: number;
+
+  @ApiProperty({ description: '每月配额', required: false })
+  @IsInt() @Min(0) @IsOptional()
+  monthlyQuota?: number;
+
+  @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
+  @IsString() @IsOptional()
+  linkedUserId?: string;
+
+  @ApiProperty({ description: '关联用户角色', required: false })
+  @IsString() @IsOptional()
+  linkedUserRole?: string;
 }

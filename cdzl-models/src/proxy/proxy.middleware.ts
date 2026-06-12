@@ -3,18 +3,19 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Token, TokenStatus } from '../tokens/token.entity';
 import { Request, Response, NextFunction } from 'express';
+import * as jwt from 'jsonwebtoken';
 
 /**
  * 令牌验证中间件
  *
- * 从 Authorization: Bearer sk-xxx 提取令牌，验证：
- * 1. 令牌存在且 status=ENABLED
- * 2. 未过期
- * 3. 额度未用完
- * 4. IP 白名单（可选）
+ * 支持两种鉴权方式：
+ * - Bearer sk-xxx  → API Key 鉴权（原有逻辑）
+ * - Bearer eyJhbG… → JWT 鉴权（与 cdzl-backend 共享）
  */
 @Injectable()
 export class TokenAuthMiddleware implements NestMiddleware {
+  private readonly jwtSecret = process.env.JWT_SECRET || '';
+
   constructor(
     @InjectRepository(Token)
     private readonly tokenRepo: Repository<Token>,
@@ -31,6 +32,33 @@ export class TokenAuthMiddleware implements NestMiddleware {
       throw new UnauthorizedException('Empty bearer token');
     }
 
+    // 判断是 JWT 还是 API Key
+    const isJwt = key.startsWith('eyJ');
+
+    if (isJwt) {
+      // ──── JWT 鉴权 ────
+      if (!this.jwtSecret) {
+        throw new UnauthorizedException('JWT_SECRET not configured');
+      }
+      let payload: any;
+      try {
+        payload = jwt.verify(key, this.jwtSecret);
+      } catch (err: any) {
+        throw new UnauthorizedException(`Invalid JWT: ${err.message}`);
+      }
+      const userId = payload.sub || payload.userId || payload.id;
+      const role = payload.role || 'user';
+      (req as any).jwtUser = { userId, role, username: payload.username || payload.name };
+      const groupMap: Record<string, string> = {
+        admin: 'default', maintainer: 'default', senior: 'default',
+        user: 'default', guest: 'guest',
+      };
+      (req as any).group = groupMap[role] || 'default';
+      next();
+      return;
+    }
+
+    // ──── API Key 鉴权（原有逻辑）────
     const token = await this.tokenRepo.findOne({ where: { key } });
     if (!token) {
       throw new UnauthorizedException('Invalid API key');
@@ -61,6 +89,14 @@ export class TokenAuthMiddleware implements NestMiddleware {
       await this.tokenRepo.save(token);
       throw new UnauthorizedException('API key quota exhausted');
     }
+    // 每日配额检查
+    if (token.dailyQuota > 0 && token.dailyUsed >= token.dailyQuota) {
+      throw new UnauthorizedException('API key daily quota exhausted');
+    }
+    // 每月配额检查
+    if (token.monthlyQuota > 0 && token.monthlyUsed >= token.monthlyQuota) {
+      throw new UnauthorizedException('API key monthly quota exhausted');
+    }
 
     // IP 白名单检查
     if (token.subnet) {
@@ -73,6 +109,7 @@ export class TokenAuthMiddleware implements NestMiddleware {
 
     // 挂载到 request
     (req as any).token = token;
+    (req as any).group = 'default';
 
     // 更新最后使用时间
     token.lastUsedAt = new Date();

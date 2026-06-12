@@ -42,9 +42,41 @@ export class Token {
   @Column({ type: 'bigint', default: 0 })
   usedQuota: number;
 
+  @ApiProperty({ description: '每日配额 (0=不限制)' })
+  @Column({ type: 'bigint', default: 0 })
+  dailyQuota: number;
+
+  @ApiProperty({ description: '每月配额 (0=不限制)' })
+  @Column({ type: 'bigint', default: 0 })
+  monthlyQuota: number;
+
+  @ApiProperty({ description: '今日已用额度' })
+  @Column({ type: 'bigint', default: 0 })
+  dailyUsed: number;
+
+  @ApiProperty({ description: '本月已用额度' })
+  @Column({ type: 'bigint', default: 0 })
+  monthlyUsed: number;
+
+  @ApiProperty({ description: '上次每日重置时间', required: false })
+  @Column({ type: 'date', nullable: true })
+  lastDailyReset: string;
+
+  @ApiProperty({ description: '上次每月重置月份 (YYYY-MM)', required: false })
+  @Column({ type: 'varchar', length: 7, nullable: true })
+  lastMonthlyReset: string;
+
   @ApiProperty({ description: '允许的模型列表 (逗号分隔，空=全部允许)', required: false })
   @Column({ type: 'text', nullable: true })
   models: string;
+
+  @ApiProperty({ description: '关联用户 ID (UUID，来自 cdzl-backend)', required: false })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  linkedUserId: string;
+
+  @ApiProperty({ description: '关联用户角色', required: false })
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  linkedUserRole: string;
 
   @ApiProperty({ description: 'IP 白名单 (逗号分隔子网，空=不限制)', required: false })
   @Column({ type: 'varchar', length: 500, nullable: true })

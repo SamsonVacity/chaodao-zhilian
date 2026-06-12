@@ -59,7 +59,7 @@ export class ProxyService {
   /** 模型列表（聚合所有渠道的模型） */
   async modelsList(req: Request, res: Response) {
     const token = (req as any).token as Token;
-    const group = 'default'; // TODO: 从用户配置读取分组
+    const group = (req as any).group || 'default';
 
     const models = await this.abilitiesService.getGroupModels(group);
     res.json({
@@ -81,7 +81,7 @@ export class ProxyService {
     }
 
     const isStream = body.stream === true;
-    const group = 'default'; // TODO: 从用户/令牌配置读取分组
+    const group = (req as any).group || 'default';
     const originalModel = body.model;
 
     const startTime = Date.now();

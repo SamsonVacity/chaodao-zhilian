@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
+import { Cron } from '@nestjs/schedule';
 import { Token, TokenStatus } from './token.entity';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 
@@ -63,6 +64,10 @@ export class TokensService {
     if (dto.expiredTime !== undefined) token.expiredTime = dto.expiredTime;
     if (dto.models !== undefined) token.models = dto.models;
     if (dto.subnet !== undefined) token.subnet = dto.subnet;
+    if (dto.dailyQuota !== undefined) token.dailyQuota = dto.dailyQuota;
+    if (dto.monthlyQuota !== undefined) token.monthlyQuota = dto.monthlyQuota;
+    if (dto.linkedUserId !== undefined) token.linkedUserId = dto.linkedUserId;
+    if (dto.linkedUserRole !== undefined) token.linkedUserRole = dto.linkedUserRole;
     const saved = await this.tokenRepo.save(token);
     this.logger.log(`更新令牌: ${saved.name} (ID: ${saved.id})`);
     return saved;
@@ -89,9 +94,46 @@ export class TokensService {
       .set({
         usedQuota: () => `usedQuota + ${quota}`,
         remainQuota: () => `remainQuota - ${quota}`,
+        dailyUsed: () => `dailyUsed + ${quota}`,
+        monthlyUsed: () => `monthlyUsed + ${quota}`,
         lastUsedAt: new Date(),
       })
       .where('id = :id', { id })
       .execute();
+  }
+
+  /** 检查令牌配额是否充足 */
+  async checkQuota(token: Token): Promise<{ ok: boolean; reason?: string }> {
+    if (token.unlimitedQuota) return { ok: true };
+    if (token.remainQuota <= 0) return { ok: false, reason: '总额度已用尽' };
+    if (token.dailyQuota > 0 && token.dailyUsed >= token.dailyQuota) return { ok: false, reason: '今日配额已用尽' };
+    if (token.monthlyQuota > 0 && token.monthlyUsed >= token.monthlyQuota) return { ok: false, reason: '本月配额已用尽' };
+    return { ok: true };
+  }
+
+  /** 每日 00:05 重置每日配额 */
+  @Cron('5 0 * * *')
+  async resetDailyQuota() {
+    const today = new Date().toISOString().slice(0, 10);
+    const result = await this.tokenRepo.createQueryBuilder()
+      .update(Token)
+      .set({ dailyUsed: 0, lastDailyReset: today })
+      .where('dailyQuota > 0')
+      .andWhere('lastDailyReset IS NULL OR lastDailyReset < :today', { today })
+      .execute();
+    this.logger.log(`每日配额重置完成: ${result.affected} 个令牌`);
+  }
+
+  /** 每月 1 日 00:10 重置每月配额 */
+  @Cron('10 0 1 * *')
+  async resetMonthlyQuota() {
+    const month = new Date().toISOString().slice(0, 7);
+    const result = await this.tokenRepo.createQueryBuilder()
+      .update(Token)
+      .set({ monthlyUsed: 0, lastMonthlyReset: month })
+      .where('monthlyQuota > 0')
+      .andWhere('lastMonthlyReset IS NULL OR lastMonthlyReset < :month', { month })
+      .execute();
+    this.logger.log(`每月配额重置完成: ${result.affected} 个令牌`);
   }
 }
