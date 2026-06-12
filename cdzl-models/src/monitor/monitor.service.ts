@@ -90,6 +90,7 @@ export class MonitorService {
           .filter(Boolean);
         const testModel = models[0] || 'gpt-4o-mini';
 
+        const startTime = Date.now();
         const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
           method: 'POST',
           headers: {
@@ -103,16 +104,46 @@ export class MonitorService {
           }),
           signal: AbortSignal.timeout(15000),
         });
+        const latency = Date.now() - startTime;
 
         if (resp.ok) {
-          this.logger.log(`渠道 #${channel.id} 已恢复，重新启用`);
+          this.logger.log(`渠道 #${channel.id} 已恢复，延迟 ${latency}ms`);
           await this.channelRepo.update(channel.id, {
             status: ChannelStatus.ENABLED,
+            responseTime: latency,
+            testTime: Math.floor(Date.now() / 1000),
           });
           await this.abilitiesService.updateAbilityStatus(channel.id, true);
         }
       } catch {
         // 忽略恢复失败，下次再试
+      }
+    }
+  }
+
+  /**
+   * 定时任务：渠道延迟检测（每 5 分钟）
+   * 对高延迟渠道自动降权
+   */
+  @Cron('*/5 * * * *')
+  async checkChannelLatency(): Promise<void> {
+    const channels = await this.channelRepo.find({
+      where: { status: ChannelStatus.ENABLED },
+    });
+
+    const HIGH_LATENCY_THRESHOLD = 10000; // 10秒
+    const LATENCY_PENALTY_WEIGHT = 1; // 降权值
+
+    for (const channel of channels) {
+      // 如果响应时间超过阈值且有测试时间记录
+      if (channel.responseTime > HIGH_LATENCY_THRESHOLD && channel.testTime) {
+        const newWeight = Math.max(0, (channel.weight || 0) - LATENCY_PENALTY_WEIGHT);
+        if (newWeight !== channel.weight) {
+          this.logger.warn(
+            `渠道 #${channel.id} 延迟 ${channel.responseTime}ms，降权 ${channel.weight} → ${newWeight}`,
+          );
+          await this.channelRepo.update(channel.id, { weight: newWeight });
+        }
       }
     }
   }
