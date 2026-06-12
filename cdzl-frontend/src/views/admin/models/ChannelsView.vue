@@ -501,11 +501,22 @@ const handleTest = async (row: any) => {
     if (data?.success) {
       ElMessage.success(data.message || '连接测试成功')
     } else {
-      ElMessage.error(data?.message || '连接测试失败')
+      let errMsg = data?.message || '连接测试失败'
+      try {
+        const parsed = JSON.parse(errMsg)
+        if (parsed?.error?.message) errMsg = parsed.error.message
+      } catch {}
+      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+      ElMessage.error(errMsg)
     }
-  } catch (error) {
-    console.error('连接测试失败:', error)
-    ElMessage.error('连接测试请求失败')
+  } catch (error: any) {
+    let errMsg = error?.message || '连接测试请求失败'
+    try {
+      const parsed = JSON.parse(errMsg)
+      if (parsed?.error?.message) errMsg = parsed.error.message
+    } catch {}
+    errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+    ElMessage.error(errMsg)
   }
 }
 
