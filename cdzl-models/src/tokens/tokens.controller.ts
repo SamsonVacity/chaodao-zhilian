@@ -81,4 +81,38 @@ export class TokensController {
     });
     return { id: token.id, name: token.name, remainQuota: token.remainQuota, message: `充值 ${amount} 成功` };
   }
+
+  @Get('balance')
+  @ApiOperation({ summary: '总余额概览' })
+  async getOverallBalance() {
+    const tokens = await this.tokensService.findAll({ page: 1, pageSize: 1000 });
+    let totalRemain = 0;
+    let totalUsed = 0;
+    let totalDailyUsed = 0;
+    let totalMonthlyUsed = 0;
+    for (const t of tokens.data) {
+      totalRemain += t.remainQuota || 0;
+      totalUsed += t.usedQuota || 0;
+      totalDailyUsed += t.dailyUsed || 0;
+      totalMonthlyUsed += t.monthlyUsed || 0;
+    }
+    return { totalRemain, totalUsed, totalDailyUsed, totalMonthlyUsed };
+  }
+
+  @Get('usage')
+  @ApiOperation({ summary: '令牌使用量' })
+  async getUsage() {
+    const tokens = await this.tokensService.findAll({ page: 1, pageSize: 1000 });
+    let totalUsed = 0;
+    for (const t of tokens.data) {
+      totalUsed += t.usedQuota || 0;
+    }
+    return { totalUsed };
+  }
+
+  @Get('usage-history')
+  @ApiOperation({ summary: '使用历史' })
+  async getUsageHistory(@Query('range') range?: string) {
+    return { data: [], range: range || '7d' };
+  }
 }

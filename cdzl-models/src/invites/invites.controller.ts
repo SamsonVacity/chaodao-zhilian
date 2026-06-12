@@ -40,9 +40,15 @@ export class InvitesController {
     return this.invitesService.redeem(code, userId);
   }
 
-  @Get('stats/:creatorId')
+  @Get('stats')
   @ApiOperation({ summary: '邀请统计' })
-  getStats(@Param('creatorId') creatorId: number) {
+  getStatsAll() {
+    return this.invitesService.getStats(0);
+  }
+
+  @Get('stats/:creatorId')
+  @ApiOperation({ summary: '邀请统计（按创建者）' })
+  getStatsByCreator(@Param('creatorId') creatorId: number) {
     return this.invitesService.getStats(creatorId);
   }
 
