@@ -312,7 +312,7 @@ const fetchTokens = async () => {
     // cdzl-models 返回 { data: [...], total, page, pageSize }
     const resData = res?.data ?? res
     tokens.value = Array.isArray(resData) ? resData : (resData?.data || resData?.list || resData?.items || [])
-    total.value = res?.total ?? resData?.total ?? tokens.value.length
+    total.value = res?.data?.total ?? resData?.total ?? tokens.value.length
   } catch (error) {
     console.error('获取令牌列表失败:', error)
   } finally {
