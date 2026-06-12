@@ -1,5 +1,5 @@
-import { Controller, Get, Post } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Post, Body, Query } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger';
 import { SyncService } from './sync.service';
 
 @ApiTags('模型同步')
@@ -14,9 +14,27 @@ export class SyncController {
   }
 
   @Post('litellm')
-  @ApiOperation({ summary: '手动触发 LiteLLM 同步（补全国产模型等）' })
+  @ApiOperation({ summary: '手动触发 LiteLLM 同步' })
   async triggerLiteLLMSync() {
     return this.syncService.syncFromLiteLLM();
+  }
+
+  @Post('openrouter')
+  @ApiOperation({ summary: '手动触发 OpenRouter 同步' })
+  async triggerOpenRouterSync() {
+    return this.syncService.syncFromOpenRouter();
+  }
+
+  @Post('import')
+  @ApiOperation({ summary: '手动导入模型（CSV 或 JSON）' })
+  @ApiQuery({ name: 'format', enum: ['csv', 'json'], required: true })
+  @ApiBody({ schema: { type: 'string', example: 'name,type,provider\nmy-model,chat,custom' } })
+  async importModels(
+    @Body() body: any,
+    @Query('format') format: 'csv' | 'json' = 'json',
+  ) {
+    const data = typeof body === 'string' ? body : JSON.stringify(body);
+    return this.syncService.importModels(data, format);
   }
 
   @Get('status')
