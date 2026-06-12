@@ -72,7 +72,7 @@ function initTerminal() {
 
   terminal = new Terminal({
     theme: THEME,
-    fontFamily: '"Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Menlo, monospace',
+    fontFamily: '"Cascadia Code", "JetBrains Mono", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Microsoft YaHei", monospace',
     fontSize: 14,
     lineHeight: 1.3,
     cursorBlink: true,
