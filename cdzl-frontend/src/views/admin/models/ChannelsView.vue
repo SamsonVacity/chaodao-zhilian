@@ -501,11 +501,30 @@ const handleTest = async (row: any) => {
     if (data?.success) {
       ElMessage.success(data.message || '连接测试成功')
     } else {
-      ElMessage.error(data?.message || '连接测试失败')
+      // 解析错误信息，提取友好文本
+      let errMsg = data?.message || '连接测试失败'
+      try {
+        const parsed = JSON.parse(errMsg)
+        if (parsed?.error?.message) {
+          errMsg = parsed.error.message
+        }
+      } catch { /* 不是 JSON，直接用 */ }
+      // 清理 API key 等敏感信息显示
+      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+      ElMessage.error(errMsg)
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error('连接测试失败:', error)
-    ElMessage.error('连接测试请求失败')
+    let errMsg = '连接测试请求失败'
+    if (error?.response?.data?.message) {
+      errMsg = error.response.data.message
+      try {
+        const parsed = JSON.parse(errMsg)
+        if (parsed?.error?.message) errMsg = parsed.error.message
+      } catch {}
+      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+    }
+    ElMessage.error(errMsg)
   }
 }
 

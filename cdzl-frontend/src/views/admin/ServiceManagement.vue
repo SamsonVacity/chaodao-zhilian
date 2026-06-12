@@ -9,17 +9,16 @@
         <h2><el-icon><Monitor /></el-icon> 服务管理</h2>
         <p class="subtitle">管理系统服务注册和状态</p>
       </div>
-      <el-button circle :icon="Refresh" :loading="loading" @click="fetchServices" />
+      <div class="header-actions">
+        <el-button type="primary" @click="openCreateDialog">
+          <el-icon><Plus /></el-icon> 注册服务
+        </el-button>
+        <el-button circle :icon="Refresh" :loading="loading" @click="fetchServices" />
+      </div>
     </div>
 
     <el-tabs v-model="activeTab" class="page-tabs">
       <el-tab-pane label="服务列表" name="services">
-        <div class="tab-header">
-          <el-button type="primary" @click="openCreateDialog">
-            <el-icon><Plus /></el-icon> 注册服务
-          </el-button>
-        </div>
-
         <el-table v-loading="loading" :data="services" class="service-table" empty-text="暂无服务数据" stripe>
           <el-table-column label="服务" min-width="180">
             <template #default="{ row }">
@@ -253,6 +252,7 @@ onMounted(fetchServices)
     margin: 0 0 8px;
   }
   .subtitle { font-size: 14px; color: rgba(255, 255, 255, 0.45); margin: 0; }
+  .header-actions { display: flex; align-items: center; gap: 12px; }
 }
 
 .page-tabs {

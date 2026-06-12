@@ -13,7 +13,13 @@
         </h2>
         <p class="subtitle">管理系统用户、角色和权限</p>
       </div>
-      <el-button circle :icon="Refresh" :loading="loading" @click="fetchUsers" />
+      <div class="header-actions">
+        <el-button type="primary" @click="openCreateDialog">
+          <el-icon><Plus /></el-icon>
+          新增用户
+        </el-button>
+        <el-button circle :icon="Refresh" :loading="loading" @click="fetchUsers" />
+      </div>
     </div>
 
     <!-- Tab 切换 -->
@@ -22,10 +28,6 @@
       <el-tab-pane label="用户列表" name="users">
         <!-- 搜索筛选栏 -->
         <div class="filter-bar">
-          <el-button type="primary" @click="openCreateDialog">
-            <el-icon><Plus /></el-icon>
-            新增用户
-          </el-button>
           <el-input
             v-model="filters.keyword"
             placeholder="搜索用户名 / 邮箱 / 昵称"
@@ -506,6 +508,12 @@ onMounted(fetchUsers)
     font-size: 14px;
     color: rgba(255, 255, 255, 0.45);
     margin: 0;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
 }
 
