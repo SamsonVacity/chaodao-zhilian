@@ -6,15 +6,13 @@
         <p class="subtitle">管理系统角色和权限配置</p>
       </div>
       <el-button circle :icon="Refresh" :loading="loading" @click="fetchRoles" />
+      <el-button type="primary" @click="openCreateDialog">
+        <el-icon><Plus /></el-icon>创建角色
+      </el-button>
     </div>
 
     <el-tabs v-model="activeTab" class="page-tabs">
       <el-tab-pane label="角色列表" name="roles">
-        <div class="tab-header">
-          <el-button type="primary" @click="openCreateDialog">
-            <el-icon><Plus /></el-icon>创建角色
-          </el-button>
-        </div>
         <el-table v-loading="loading" :data="roles" class="role-table" empty-text="暂无角色数据" stripe>
           <el-table-column label="角色" min-width="180">
             <template #default="{ row }">
@@ -264,7 +262,6 @@ onMounted(fetchRoles)
   :deep(.el-tabs__active-bar) { background: linear-gradient(90deg, #6366F1, #818CF8); height: 3px; border-radius: 2px; }
 }
 
-.tab-header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
 
 .role-table {
   background: rgba(255, 255, 255, 0.04); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.07); backdrop-filter: blur(12px); overflow: hidden;
