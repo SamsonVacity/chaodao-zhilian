@@ -9,8 +9,6 @@ export class TokensController {
   constructor(private readonly tokensService: TokensService) {}
 
   @Get()
-  @ApiOperation({ summary: '获取令牌列表' })
-  @Get()
   @ApiOperation({ summary: '令牌列表' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'pageSize', required: false })

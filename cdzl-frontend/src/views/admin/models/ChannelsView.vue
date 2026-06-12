@@ -354,15 +354,15 @@ const fetchChannels = async () => {
         query: searchQuery.value
       }
     })
-    // cdzl-models 返回数组直接（无 wrapper），也可能被包在 { data: [...] } 里
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    // cdzl-models 返回 { data: [...], total }
+    const resData = res?.data ?? res
+    const list = Array.isArray(resData) ? resData : (resData?.data || resData?.list || resData?.items || [])
     // 解析 models JSON 字符串为数组
     channels.value = list.map((ch: any) => ({
       ...ch,
       models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
     }))
-    total.value = data?.total ?? channels.value.length
+    total.value = res?.total ?? resData?.total ?? channels.value.length
   } catch (error) {
     console.error('获取渠道列表失败:', error)
   } finally {

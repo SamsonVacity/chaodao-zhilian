@@ -16,8 +16,17 @@ export class ChannelsService {
     private readonly abilitiesService: AbilitiesService,
   ) {}
 
-  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<Channel[]> {
-    return this.channelRepo.find({ order: { priority: 'DESC', id: 'DESC' } });
+  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: Channel[]; total: number }> {
+    const page = params?.page || 1;
+    const pageSize = Math.min(params?.pageSize || 20, 100);
+    const qb = this.channelRepo.createQueryBuilder('ch');
+    if (params?.query) {
+      qb.andWhere('ch.name LIKE :q', { q: `%${params.query}%` });
+    }
+    qb.orderBy('ch.priority', 'DESC').addOrderBy('ch.id', 'DESC');
+    qb.skip((page - 1) * pageSize).take(pageSize);
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total };
   }
 
   async findOne(id: number): Promise<Channel> {
@@ -108,7 +117,7 @@ export class ChannelsService {
   }
 
   async testAll(): Promise<any> {
-    const channels = await this.findAll();
+    const { data: channels } = await this.findAll();
     const results: any[] = [];
     for (const ch of channels) {
       try {

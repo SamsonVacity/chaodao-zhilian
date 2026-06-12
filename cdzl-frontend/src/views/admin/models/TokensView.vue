@@ -48,24 +48,24 @@
         <el-table-column prop="models" label="可用模型" min-width="180">
           <template #default="{ row }">
             <el-tag
-              v-for="model in row.models?.slice(0, 2)"
+              v-for="model in parseModels(row.models).slice(0, 2)"
               :key="model"
               size="small"
               class="model-tag"
             >
               {{ model }}
             </el-tag>
-            <el-tag v-if="row.models?.length > 2" size="small" type="info">
-              +{{ row.models.length - 2 }}
+            <el-tag v-if="parseModels(row.models).length > 2" size="small" type="info">
+              +{{ parseModels(row.models).length - 2 }}
             </el-tag>
-            <el-tag v-if="row.models?.length === 0" size="small" type="warning">
+            <el-tag v-if="parseModels(row.models).length === 0" size="small" type="warning">
               全部模型
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="quota" label="额度" width="120">
+        <el-table-column prop="remainQuota" label="剩余额度" width="120">
           <template #default="{ row }">
-            {{ row.quota === -1 ? '无限' : formatQuota(row.quota) }}
+            {{ row.unlimitedQuota ? '无限' : formatQuota(row.remainQuota) }}
           </template>
         </el-table-column>
         <el-table-column prop="usedQuota" label="已用额度" width="120">
@@ -73,9 +73,9 @@
             {{ formatQuota(row.usedQuota) }}
           </template>
         </el-table-column>
-        <el-table-column prop="expiresAt" label="过期时间" width="180">
+        <el-table-column prop="expiredTime" label="过期时间" width="180">
           <template #default="{ row }">
-            {{ row.expiresAt ? formatTime(row.expiresAt) : '永不过期' }}
+            {{ row.expiredTime === -1 ? '永不过期' : formatTimestamp(row.expiredTime) }}
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
@@ -145,20 +145,21 @@
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
-            v-model="formData.quota"
-            :min="-1"
+            v-model="formData.remainQuota"
+            :min="0"
             :max="1000000"
             :step="1000"
+            :disabled="formData.unlimitedQuota"
           />
-          <span class="quota-hint">-1 表示无限额度</span>
+          <el-checkbox v-model="formData.unlimitedQuota" style="margin-left: 12px;">无限额度</el-checkbox>
         </el-form-item>
         <el-form-item label="过期时间">
           <el-date-picker
-            v-model="formData.expiresAt"
+            v-model="formData.expiredTime"
             type="datetime"
             placeholder="留空表示永不过期"
             format="YYYY-MM-DD HH:mm:ss"
-            value-format="YYYY-MM-DD HH:mm:ss"
+            value-format="x"
           />
         </el-form-item>
         <el-form-item label="状态">
@@ -224,8 +225,9 @@ const formData = reactive({
   id: null as number | null,
   name: '',
   models: [] as string[],
-  quota: -1,
-  expiresAt: '',
+  remainQuota: 0,
+  unlimitedQuota: true,
+  expiredTime: -1 as number,
   status: 1,
   remark: ''
 })
@@ -239,12 +241,39 @@ const formRules: FormRules = {
 
 // 格式化额度
 const formatQuota = (quota: number) => {
+  if (!quota && quota !== 0) return '0'
   if (quota >= 1000000) {
     return (quota / 1000000).toFixed(1) + 'M'
   } else if (quota >= 1000) {
     return (quota / 1000).toFixed(1) + 'K'
   }
   return quota.toString()
+}
+
+// 解析模型列表（后端存储为逗号分隔字符串）
+const parseModels = (models: any): string[] => {
+  if (Array.isArray(models)) return models
+  if (typeof models === 'string' && models) {
+    try {
+      const parsed = JSON.parse(models)
+      if (Array.isArray(parsed)) return parsed
+    } catch {
+      return models.split(',').map(m => m.trim()).filter(Boolean)
+    }
+  }
+  return []
+}
+
+// 格式化时间戳
+const formatTimestamp = (ts: number) => {
+  if (!ts || ts <= 0) return ''
+  return new Date(ts * 1000).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 }
 
 // 格式化时间
@@ -280,10 +309,10 @@ const fetchTokens = async () => {
         query: searchQuery.value
       }
     })
-    // cdzl-models 返回数组直接（无 wrapper）
-    const data = res?.data ?? res
-    tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
-    total.value = data?.total ?? tokens.value.length
+    // cdzl-models 返回 { data: [...], total, page, pageSize }
+    const resData = res?.data ?? res
+    tokens.value = Array.isArray(resData) ? resData : (resData?.data || resData?.list || resData?.items || [])
+    total.value = res?.total ?? resData?.total ?? tokens.value.length
   } catch (error) {
     console.error('获取令牌列表失败:', error)
   } finally {
@@ -314,8 +343,9 @@ const handleAdd = () => {
   formData.id = null
   formData.name = ''
   formData.models = []
-  formData.quota = -1
-  formData.expiresAt = ''
+  formData.remainQuota = 0
+  formData.unlimitedQuota = true
+  formData.expiredTime = -1
   formData.status = 1
   formData.remark = ''
   dialogVisible.value = true
@@ -326,11 +356,12 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
-  formData.models = row.models || []
-  formData.quota = row.quota
-  formData.expiresAt = row.expiresAt
+  formData.models = parseModels(row.models)
+  formData.remainQuota = row.remainQuota || 0
+  formData.unlimitedQuota = row.unlimitedQuota ?? true
+  formData.expiredTime = row.expiredTime || -1
   formData.status = row.status
-  formData.remark = row.remark
+  formData.remark = row.remark || ''
   dialogVisible.value = true
 }
 
@@ -342,11 +373,20 @@ const handleSubmit = async () => {
 
     submitting.value = true
     try {
+      const payload = {
+        name: formData.name,
+        models: formData.models.length > 0 ? formData.models.join(',') : null,
+        remainQuota: formData.unlimitedQuota ? 0 : formData.remainQuota,
+        unlimitedQuota: formData.unlimitedQuota,
+        expiredTime: formData.expiredTime || -1,
+        status: formData.status,
+        remark: formData.remark,
+      }
       if (dialogType.value === 'add') {
-        await request.post('/models/tokens', formData)
+        await request.post('/models/tokens', payload)
         ElMessage.success('令牌创建成功')
       } else {
-        await request.put(`/models/tokens/${formData.id}`, formData)
+        await request.put(`/models/tokens/${formData.id}`, payload)
         ElMessage.success('令牌更新成功')
       }
       dialogVisible.value = false
