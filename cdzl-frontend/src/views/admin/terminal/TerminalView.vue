@@ -204,7 +204,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
+import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Monitor, Plus, Close, Rank, Grid, Folder, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
@@ -480,9 +481,23 @@ const updateTabStatus = (tabId: string, status: Tab['status']) => {
 import { provide } from 'vue'
 provide('updateTabStatus', updateTabStatus)
 
+const route = useRoute()
+
 onMounted(() => {
   fetchHosts()
   fetchKeys()
+
+  const queryHost = route.query.host as string
+  if (queryHost) {
+    const checkHosts = () => {
+      const found = hosts.value.find(h => h.hostname === queryHost || h.name === queryHost)
+      if (found) {
+        activeTab.value = 'terminal'
+        connectHost(found)
+      }
+    }
+    watch(hosts, checkHosts, { once: true })
+  }
 })
 </script>
 
