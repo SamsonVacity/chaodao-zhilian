@@ -159,8 +159,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
 import { Monitor, Plus, Close, Rank, Grid, Folder } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
@@ -192,7 +191,6 @@ interface TabPane {
 
 const hosts = ref<SshHost[]>([])
 const hostsLoading = ref(false)
-const route = useRoute()
 const sshKeys = ref<SshKey[]>([])
 const tabs = ref<Tab[]>([])
 const activeTabId = ref('')
@@ -437,30 +435,6 @@ provide('updateTabStatus', updateTabStatus)
 onMounted(() => {
   fetchHosts()
   fetchKeys()
-
-  // URL 参数自动连接（从服务器监控跳转）
-  const queryHost = route.query.host as string
-  if (queryHost) {
-    const checkHosts = () => {
-      const found = hosts.value.find(h => h.hostname === queryHost || h.name === queryHost)
-      if (found) {
-        connectHost(found)
-      } else if (hosts.value.length > 0) {
-        // 主机列表已加载但未找到匹配，尝试 ID
-        const byId = hosts.value.find(h => h.id === queryHost)
-        if (byId) connectHost(byId)
-      }
-    }
-    // 等待主机列表加载
-    const unwatch = watch(hosts, () => {
-      if (hosts.value.length > 0) {
-        checkHosts()
-        unwatch()
-      }
-    }, { immediate: true })
-    // 超时兜底
-    setTimeout(() => { unwatch() }, 10000)
-  }
 })
 </script>
 

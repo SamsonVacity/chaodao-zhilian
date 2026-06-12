@@ -31,13 +31,13 @@ export interface SshHost {
   hostname: string
   port: number
   username: string
-  groupName: string
+  group_name: string
   tags: string[]
-  isFavorite: boolean
-  keyId?: string
-  authType: string
+  is_favorite: boolean
+  key_id?: string
+  auth_type: string
   password?: string
-  createdBy?: string
+  created_by?: string
   created_at: string
   updated_at: string
 }
@@ -47,11 +47,11 @@ export interface HostCreateDto {
   hostname: string
   port?: number
   username: string
-  groupName?: string
+  group_name?: string
   tags?: string[]
-  isFavorite?: boolean
-  keyId?: string
-  authType?: string
+  is_favorite?: boolean
+  key_id?: string
+  auth_type?: string
   password?: string
 }
 
@@ -118,7 +118,7 @@ export function buildSshWsUrl(hostId: string): string {
       return localStorage.getItem('token')
     }
   })()
-  return `${protocol}//${host}/ws/ssh?hostId=${hostId}&token=${token}`
+  return `${protocol}//${host}/metrics-api/ws/ssh?hostId=${hostId}&token=${token}`
 }
 
 // ========== SFTP API ==========

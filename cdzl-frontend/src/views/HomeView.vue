@@ -1,15 +1,21 @@
 <!--
   首页 — 星辰宇宙主界面
-  包含：顶部导航栏（登录/用户菜单）
+  包含：StarfieldUniverse 星辰组件 + 顶部导航栏（登录/用户菜单）
 -->
 <template>
   <div class="home-view">
 
-    <!-- 星辰宇宙 2D 动画 -->
-    <StarfieldUniverse />
+    <!-- 主内容：万千星辰（2D 或 3D） -->
+    <StarfieldUniverse v-if="currentMode === '2d'" />
+    <StarfieldUniverse3D v-else />
 
     <!-- 首页内容层 -->
     <HomeContent />
+
+    <!-- 2D/3D 切换按钮 -->
+    <button class="mode-toggle" @click="toggleMode" :title="currentMode === '2d' ? '切换到 3D 视图' : '切换到 2D 视图'">
+      {{ currentMode === '2d' ? '🌍 3D' : '🔭 2D' }}
+    </button>
     
     <!-- 顶部导航栏 -->
     <header class="app-header">
@@ -66,17 +72,12 @@ import {
   Setting, SwitchButton, MagicStick
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import HomeContent from '@/views/home/HomeContent.vue'
-<<<<<<< HEAD
-<<<<<<< HEAD
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
-=======
-=======
->>>>>>> dev/productix-main
+import StarfieldUniverse3D from '@/components/starfield/StarfieldUniverse3D.vue'
+import HomeContent from '@/views/home/HomeContent.vue'
 import { useStarfieldMode } from '@/composables/useStarfieldMode'
 
 const { currentMode, toggleMode } = useStarfieldMode()
->>>>>>> dev/backbase-main
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -148,8 +149,6 @@ const handleUserCommand = async (command: string) => {
   min-height: 100vh;
   width: 100vw;
   overflow: hidden;
-  background: #06060f;
-  position: relative;
 }
 
 .app-header {
@@ -215,6 +214,31 @@ const handleUserCommand = async (command: string) => {
 
 .mr-5 {
   margin-right: 8px;
+}
+
+// 2D/3D 切换按钮
+.mode-toggle {
+  position: fixed;
+  top: 80px;
+  right: 24px;
+  z-index: 1001;
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(10, 10, 30, 0.6);
+  backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  letter-spacing: 1px;
+
+  &:hover {
+    background: rgba(99, 102, 241, 0.2);
+    border-color: rgba(99, 102, 241, 0.4);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.2);
+  }
 }
 
 // ========================================

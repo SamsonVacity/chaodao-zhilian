@@ -60,7 +60,7 @@
           <div class="vs-host-info">
             <div class="vs-host-name">
               <span>{{ host.name }}</span>
-              <el-icon v-if="host.isFavorite" class="vs-host-fav" :size="12"><Star /></el-icon>
+              <el-icon v-if="host.is_favorite" class="vs-host-fav" :size="12"><Star /></el-icon>
             </div>
             <div class="vs-host-detail">
               {{ host.username }}@{{ host.hostname }}:{{ host.port }}
@@ -141,12 +141,12 @@ const activeFilter = ref<'all' | 'favorites'>('all')
 const statusLoading = ref(false)
 const hostStatus = ref<Record<string, { cpu: number; memory: number; disk: number; online: boolean }>>({})
 
-const favoriteCount = computed(() => props.hosts.filter(h => h.isFavorite).length)
+const favoriteCount = computed(() => props.hosts.filter(h => h.is_favorite).length)
 
 const filteredHosts = computed(() => {
   let list = props.hosts
   if (activeFilter.value === 'favorites') {
-    list = list.filter(h => h.isFavorite)
+    list = list.filter(h => h.is_favorite)
   }
   if (searchText.value) {
     const q = searchText.value.toLowerCase()

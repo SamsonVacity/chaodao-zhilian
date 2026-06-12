@@ -30,22 +30,22 @@
       </el-form-item>
 
       <el-form-item label="分组">
-        <el-input v-model="form.groupName" placeholder="default" />
+        <el-input v-model="form.group_name" placeholder="default" />
       </el-form-item>
 
       <el-form-item label="认证方式">
-        <el-radio-group v-model="form.authType">
+        <el-radio-group v-model="form.auth_type">
           <el-radio value="password">密码</el-radio>
           <el-radio value="key">密钥</el-radio>
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item v-if="form.authType === 'password'" label="密码" prop="password">
+      <el-form-item v-if="form.auth_type === 'password'" label="密码" prop="password">
         <el-input v-model="form.password" type="password" show-password placeholder="SSH 密码" />
       </el-form-item>
 
-      <el-form-item v-if="form.authType === 'key'" label="密钥">
-        <el-select v-model="form.keyId" placeholder="选择密钥" clearable style="width: 100%">
+      <el-form-item v-if="form.auth_type === 'key'" label="密钥">
+        <el-select v-model="form.key_id" placeholder="选择密钥" clearable style="width: 100%">
           <el-option
             v-for="key in keys"
             :key="key.id"
@@ -56,7 +56,7 @@
       </el-form-item>
 
       <el-form-item label="收藏">
-        <el-switch v-model="form.isFavorite" />
+        <el-switch v-model="form.is_favorite" />
       </el-form-item>
     </el-form>
 
@@ -94,11 +94,11 @@ const form = reactive({
   hostname: '',
   port: 22,
   username: 'root',
-  groupName: 'default',
-  authType: 'password' as 'password' | 'key',
+  group_name: 'default',
+  auth_type: 'password' as 'password' | 'key',
   password: '',
-  keyId: '',
-  isFavorite: false,
+  key_id: '',
+  is_favorite: false,
 })
 
 const rules: FormRules = {
@@ -113,21 +113,21 @@ const initForm = () => {
     form.hostname = props.host.hostname
     form.port = props.host.port
     form.username = props.host.username
-    form.groupName = props.host.groupName
-    form.authType = props.host.authType as 'password' | 'key'
+    form.group_name = props.host.group_name
+    form.auth_type = props.host.auth_type as 'password' | 'key'
     form.password = props.host.password || ''
-    form.keyId = props.host.keyId || ''
-    form.isFavorite = props.host.isFavorite
+    form.key_id = props.host.key_id || ''
+    form.is_favorite = props.host.is_favorite
   } else {
     form.name = ''
     form.hostname = ''
     form.port = 22
     form.username = 'root'
-    form.groupName = 'default'
-    form.authType = 'password'
+    form.group_name = 'default'
+    form.auth_type = 'password'
     form.password = ''
-    form.keyId = ''
-    form.isFavorite = false
+    form.key_id = ''
+    form.is_favorite = false
   }
 }
 
@@ -143,11 +143,11 @@ const handleSave = async () => {
       hostname: form.hostname,
       port: form.port,
       username: form.username,
-      groupName: form.groupName || 'default',
-      authType: form.authType,
-      password: form.authType === 'password' ? form.password : undefined,
-      keyId: form.authType === 'key' ? form.keyId || undefined : undefined,
-      isFavorite: form.isFavorite,
+      group_name: form.group_name || 'default',
+      auth_type: form.auth_type,
+      password: form.auth_type === 'password' ? form.password : undefined,
+      key_id: form.auth_type === 'key' ? form.key_id || undefined : undefined,
+      is_favorite: form.is_favorite,
     }
 
     if (props.host) {

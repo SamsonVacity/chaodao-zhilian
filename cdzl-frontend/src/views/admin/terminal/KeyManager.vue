@@ -4,89 +4,69 @@
 -->
 <template>
   <div class="key-manager">
-    <div class="page-header">
-      <div>
-        <h2><el-icon><Key /></el-icon> 密钥管理</h2>
-        <p class="subtitle">管理 SSH 密钥对</p>
+    <div class="km-header">
+      <h2 class="km-title">
+        <el-icon><Key /></el-icon>
+        密钥管理
+      </h2>
+      <div class="km-actions">
+        <el-button type="primary" @click="showGenerateDialog = true">
+          <el-icon><Plus /></el-icon>
+          生成密钥
+        </el-button>
+        <el-button @click="showUploadDialog = true">
+          <el-icon><Upload /></el-icon>
+          上传密钥
+        </el-button>
       </div>
-      <el-button circle @click="fetchKeys">
-        <el-icon><Refresh /></el-icon>
-      </el-button>
     </div>
 
-    <el-tabs v-model="activeTab" class="page-tabs">
-      <el-tab-pane label="密钥列表" name="keys">
-        <div class="km-actions">
-          <el-button type="primary" @click="showGenerateDialog = true">
-            <el-icon><Plus /></el-icon>
-            生成密钥
-          </el-button>
-          <el-button @click="showUploadDialog = true">
-            <el-icon><Upload /></el-icon>
-            上传密钥
-          </el-button>
-        </div>
-
-        <div class="km-table-wrap" v-loading="loading">
-          <el-table :data="keys" class="km-table" empty-text="暂无密钥">
-            <el-table-column label="名称" min-width="160">
-              <template #default="{ row }">
-                <div class="km-key-name">
-                  <el-icon class="km-key-icon" :class="`km-type-${row.type}`"><Key /></el-icon>
-                  {{ row.name }}
-                </div>
+    <!-- 密钥列表 -->
+    <div class="km-table-wrap" v-loading="loading">
+      <el-table :data="keys" class="km-table" empty-text="暂无密钥">
+        <el-table-column label="名称" min-width="160">
+          <template #default="{ row }">
+            <div class="km-key-name">
+              <el-icon class="km-key-icon" :class="`km-type-${row.type}`"><Key /></el-icon>
+              {{ row.name }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="类型" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.type === 'ed25519' ? 'success' : row.type === 'rsa' ? 'primary' : 'info'">
+              {{ row.type }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="指纹" min-width="200">
+          <template #default="{ row }">
+            <code class="km-fingerprint">{{ row.fingerprint || '-' }}</code>
+          </template>
+        </el-table-column>
+        <el-table-column label="公钥" min-width="300">
+          <template #default="{ row }">
+            <div class="km-pubkey" :title="row.public_key">{{ row.public_key }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="160">
+          <template #default="{ row }">
+            {{ formatTime(row.created_at) }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="80" fixed="right">
+          <template #default="{ row }">
+            <el-popconfirm title="确定删除此密钥？" @confirm="handleDelete(row.id)">
+              <template #reference>
+                <el-button type="danger" link size="small">
+                  <el-icon><Delete /></el-icon>
+                </el-button>
               </template>
-            </el-table-column>
-            <el-table-column label="类型" width="100">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.type === 'ed25519' ? 'success' : row.type === 'rsa' ? 'primary' : 'info'">
-                  {{ row.type }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="指纹" min-width="200">
-              <template #default="{ row }">
-                <code class="km-fingerprint">{{ row.fingerprint || '-' }}</code>
-              </template>
-            </el-table-column>
-            <el-table-column label="公钥" min-width="300">
-              <template #default="{ row }">
-                <div class="km-pubkey" :title="row.public_key">{{ row.public_key }}</div>
-              </template>
-            </el-table-column>
-            <el-table-column label="创建时间" width="160">
-              <template #default="{ row }">
-                {{ formatTime(row.created_at) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="80" fixed="right">
-              <template #default="{ row }">
-                <el-popconfirm title="确定删除此密钥？" @confirm="handleDelete(row.id)">
-                  <template #reference>
-                    <el-button type="danger" link size="small">
-                      <el-icon><Delete /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popconfirm>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-      </el-tab-pane>
-
-      <el-tab-pane label="使用统计" name="stats">
-        <div class="km-stats">
-          <div class="km-stat-card">
-            <div class="km-stat-value">{{ keys.length }}</div>
-            <div class="km-stat-label">密钥总数</div>
-          </div>
-          <div class="km-stat-card" v-for="(count, type) in keysByType" :key="type">
-            <div class="km-stat-value">{{ count }}</div>
-            <div class="km-stat-label">{{ type }} 类型</div>
-          </div>
-        </div>
-      </el-tab-pane>
-    </el-tabs>
+            </el-popconfirm>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <!-- 生成密钥弹窗 -->
     <el-dialog v-model="showGenerateDialog" title="生成密钥对" width="440px" class="km-dialog">
@@ -134,8 +114,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { Key, Plus, Upload, Delete, Refresh } from '@element-plus/icons-vue'
+import { ref, onMounted } from 'vue'
+import { Key, Plus, Upload, Delete } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getKeys, createKey, deleteKey, generateKey, type SshKey } from '@/api/terminal'
 
@@ -144,21 +124,11 @@ const loading = ref(false)
 const generating = ref(false)
 const uploading = ref(false)
 
-const activeTab = ref('keys')
-
 const showGenerateDialog = ref(false)
 const showUploadDialog = ref(false)
 
 const genForm = ref({ name: 'Generated Key', type: 'ed25519' })
 const uploadForm = ref({ name: '', public_key: '', private_key_path: '' })
-
-const keysByType = computed(() => {
-  const map: Record<string, number> = {}
-  for (const k of keys.value) {
-    map[k.type] = (map[k.type] || 0) + 1
-  }
-  return map
-})
 
 const formatTime = (t: string) => {
   if (!t) return '-'
@@ -239,40 +209,26 @@ onMounted(() => fetchKeys())
   max-width: 1200px;
 }
 
-.page-header {
+.km-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   margin-bottom: 20px;
-
-  h2 {
-    font-size: 20px;
-    font-weight: 600;
-    color: #fff;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 8px;
-  }
-
-  .subtitle {
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.45);
-    margin: 0;
-  }
 }
 
-.page-tabs {
-  :deep(.el-tabs__header) { margin-bottom: 20px; }
-  :deep(.el-tabs__nav-wrap)::after { background: rgba(255, 255, 255, 0.06); }
-  :deep(.el-tabs__item) { color: rgba(255, 255, 255, 0.55); font-size: 14px; height: 44px; line-height: 44px; &.is-active { color: #A5B4FC; font-weight: 500; } &:hover { color: rgba(255, 255, 255, 0.75); } }
-  :deep(.el-tabs__active-bar) { background: linear-gradient(90deg, #6366F1, #818CF8); height: 3px; border-radius: 2px; }
+.km-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .km-actions {
   display: flex;
   gap: 8px;
-  margin-bottom: 16px;
 }
 
 .km-table-wrap {
@@ -320,33 +276,6 @@ onMounted(() => fetchKeys())
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.km-stats {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.km-stat-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-  padding: 24px 32px;
-  min-width: 160px;
-  text-align: center;
-}
-
-.km-stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: #A5B4FC;
-  margin-bottom: 8px;
-}
-
-.km-stat-label {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.45);
 }
 
 .km-dialog {

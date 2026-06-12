@@ -1,90 +1,107 @@
+<!--
+  管理后台 — 角色管理
+  包含：角色 CRUD、权限标识编辑、排序、启用/禁用
+-->
 <template>
   <div class="role-management">
     <div class="page-header">
       <div class="header-left">
-        <h2><el-icon><User /></el-icon>角色管理</h2>
-        <p class="subtitle">管理系统角色和权限配置</p>
+        <h2 class="page-title">角色管理</h2>
+        <span class="role-count">共 {{ roles.length }} 个角色</span>
       </div>
-      <div class="header-actions">
-        <el-button type="primary" @click="openCreateDialog">
-          <el-icon><Plus /></el-icon>创建角色
-        </el-button>
-        <el-button circle :icon="Refresh" :loading="loading" @click="fetchRoles" />
-      </div>
+      <el-button type="primary" @click="openCreateDialog">
+        <el-icon><Plus /></el-icon>
+        创建角色
+      </el-button>
     </div>
 
-    <el-tabs v-model="activeTab" class="page-tabs">
-      <el-tab-pane label="角色列表" name="roles">
-        <el-table v-loading="loading" :data="roles" class="role-table" empty-text="暂无角色数据" stripe>
-          <el-table-column label="角色" min-width="180">
-            <template #default="{ row }">
-              <div class="role-cell">
-                <span class="role-name">{{ row.displayName }}</span>
-                <code class="role-key">{{ row.name }}</code>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="description" label="描述" min-width="200">
-            <template #default="{ row }"><span class="desc-text">{{ row.description || '—' }}</span></template>
-          </el-table-column>
-          <el-table-column label="权限" min-width="240">
-            <template #default="{ row }">
-              <div class="perm-tags">
-                <el-tag v-for="perm in (row.permissions || []).slice(0, 5)" :key="perm" size="small" effect="plain" class="perm-tag">{{ perm }}</el-tag>
-                <el-tag v-if="(row.permissions || []).length > 5" size="small" type="info" effect="plain">+{{ row.permissions.length - 5 }}</el-tag>
-                <span v-if="!row.permissions?.length" class="no-perms">无权限</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="排序" width="80" prop="sortOrder" />
-          <el-table-column label="状态" width="80">
-            <template #default="{ row }">
-              <el-tag :type="row.isActive ? 'success' : 'danger'" size="small">{{ row.isActive ? '启用' : '禁用' }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="创建时间" width="160">
-            <template #default="{ row }"><span class="time-text">{{ formatTime(row.createdAt) }}</span></template>
-          </el-table-column>
-          <el-table-column label="操作" width="160" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" size="small" @click="openEditDialog(row)"><el-icon><Edit /></el-icon> 编辑</el-button>
-              <el-popconfirm title="确定要删除该角色吗？" confirm-button-text="删除" cancel-button-text="取消" confirm-button-type="danger" @confirm="handleDelete(row)">
-                <template #reference>
-                  <el-button link type="danger" size="small"><el-icon><Delete /></el-icon> 删除</el-button>
-                </template>
-              </el-popconfirm>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-tab-pane>
-
-      <el-tab-pane label="权限矩阵" name="matrix">
-        <div class="permission-matrix" v-if="roles.length > 0 && allPermissions.length > 0">
-          <div class="matrix-table-wrap">
-            <table class="matrix-table">
-              <thead>
-                <tr>
-                  <th>权限</th>
-                  <th v-for="role in roles" :key="role.id">{{ role.displayName }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="perm in allPermissions" :key="perm">
-                  <td class="perm-name">{{ perm }}</td>
-                  <td v-for="role in roles" :key="role.id" class="perm-check">
-                    <el-icon v-if="role.permissions?.includes(perm)" class="check-icon"><Check /></el-icon>
-                    <span v-else class="no-check">—</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+    <!-- 角色列表 -->
+    <el-table v-loading="loading" :data="roles" class="role-table" empty-text="暂无角色数据" stripe>
+      <el-table-column label="角色" min-width="180">
+        <template #default="{ row }">
+          <div class="role-cell">
+            <span class="role-name">{{ row.displayName }}</span>
+            <code class="role-key">{{ row.name }}</code>
           </div>
-        </div>
-        <div v-else class="empty-matrix">暂无权限数据</div>
-      </el-tab-pane>
-    </el-tabs>
+        </template>
+      </el-table-column>
 
-    <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑角色' : '创建角色'" width="560px" destroy-on-close>
+      <el-table-column prop="description" label="描述" min-width="200">
+        <template #default="{ row }">
+          <span class="desc-text">{{ row.description || '—' }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="权限" min-width="240">
+        <template #default="{ row }">
+          <div class="perm-tags">
+            <el-tag
+              v-for="perm in (row.permissions || []).slice(0, 5)"
+              :key="perm"
+              size="small"
+              effect="plain"
+              class="perm-tag"
+            >
+              {{ perm }}
+            </el-tag>
+            <el-tag
+              v-if="(row.permissions || []).length > 5"
+              size="small"
+              type="info"
+              effect="plain"
+            >
+              +{{ row.permissions.length - 5 }}
+            </el-tag>
+            <span v-if="!row.permissions?.length" class="no-perms">无权限</span>
+          </div>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="排序" width="80" prop="sortOrder" />
+
+      <el-table-column label="状态" width="80">
+        <template #default="{ row }">
+          <el-tag :type="row.isActive ? 'success' : 'danger'" size="small">
+            {{ row.isActive ? '启用' : '禁用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="创建时间" width="160">
+        <template #default="{ row }">
+          <span class="time-text">{{ formatTime(row.createdAt) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作" width="160" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" size="small" class="action-btn" @click="openEditDialog(row)">
+            <el-icon><Edit /></el-icon> 编辑
+          </el-button>
+          <el-popconfirm
+            title="确定要删除该角色吗？"
+            confirm-button-text="删除"
+            cancel-button-text="取消"
+            confirm-button-type="danger"
+            @confirm="handleDelete(row)"
+          >
+            <template #reference>
+              <el-button link type="danger" size="small" class="action-btn">
+                <el-icon><Delete /></el-icon> 删除
+              </el-button>
+            </template>
+          </el-popconfirm>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 创建/编辑角色弹窗 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="isEditing ? '编辑角色' : '创建角色'"
+      width="560px"
+      destroy-on-close
+    >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="角色标识" prop="name">
           <el-input v-model="form.name" placeholder="英文标识，如 editor" :disabled="isEditing" />
@@ -98,11 +115,27 @@
         <el-form-item label="权限列表">
           <div class="perm-editor">
             <div class="perm-input-row">
-              <el-input v-model="newPerm" placeholder="输入权限标识，如 user:read" size="small" @keyup.enter="addPerm" />
-              <el-button size="small" type="primary" @click="addPerm" :disabled="!newPerm.trim()">添加</el-button>
+              <el-input
+                v-model="newPerm"
+                placeholder="输入权限标识，如 user:read"
+                size="small"
+                @keyup.enter="addPerm"
+              />
+              <el-button size="small" type="primary" @click="addPerm" :disabled="!newPerm.trim()">
+                添加
+              </el-button>
             </div>
             <div class="perm-list" v-if="form.permissions.length">
-              <el-tag v-for="(perm, idx) in form.permissions" :key="idx" closable size="small" @close="form.permissions.splice(idx, 1)">{{ perm }}</el-tag>
+              <el-tag
+                v-for="(perm, idx) in form.permissions"
+                :key="idx"
+                closable
+                size="small"
+                @close="form.permissions.splice(idx, 1)"
+                class="perm-tag"
+              >
+                {{ perm }}
+              </el-tag>
             </div>
             <span v-else class="no-perms-hint">暂无权限，添加权限标识</span>
           </div>
@@ -116,7 +149,9 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">{{ isEditing ? '保存' : '创建' }}</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave">
+          {{ isEditing ? '保存' : '创建' }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -125,12 +160,11 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus, Edit, Delete, User, Refresh, Check } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { getRoles, createRole, updateRole, deleteRole, type Role } from '@/api/admin'
 
 const loading = ref(false)
 const saving = ref(false)
-const activeTab = ref('roles')
 const roles = ref<Role[]>([])
 const dialogVisible = ref(false)
 const isEditing = ref(false)
@@ -150,12 +184,6 @@ const rules = {
   name: [{ required: true, message: '请输入角色标识', trigger: 'blur' }],
   displayName: [{ required: true, message: '请输入显示名称', trigger: 'blur' }],
 }
-
-const allPermissions = computed(() => {
-  const perms = new Set<string>()
-  roles.value.forEach(r => (r.permissions || []).forEach(p => perms.add(p)))
-  return Array.from(perms).sort()
-})
 
 const formatTime = (dateStr: string) => {
   if (!dateStr) return ''
@@ -249,71 +277,90 @@ onMounted(fetchRoles)
 </script>
 
 <style lang="scss" scoped>
-.role-management { max-width: 1400px; margin: 0 auto; }
+.role-management {
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
 
-.page-header {
-  display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;
-  h2 { font-size: 20px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .subtitle { font-size: 14px; color: rgba(255, 255, 255, 0.45); margin: 0; }
-  .header-actions { display: flex; align-items: center; gap: 12px; }
-}
+    .header-left {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
 
-.page-tabs {
-  :deep(.el-tabs__header) { margin-bottom: 20px; }
-  :deep(.el-tabs__nav-wrap)::after { background: rgba(255, 255, 255, 0.06); }
-  :deep(.el-tabs__item) { color: rgba(255, 255, 255, 0.55); font-size: 14px; height: 44px; line-height: 44px; &.is-active { color: #A5B4FC; font-weight: 500; } &:hover { color: rgba(255, 255, 255, 0.75); } }
-  :deep(.el-tabs__active-bar) { background: linear-gradient(90deg, #6366F1, #818CF8); height: 3px; border-radius: 2px; }
-}
+      .page-title {
+        font-size: 20px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.85);
+        margin: 0;
+      }
 
-.tab-header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+      .role-count {
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.55);
+      }
+    }
+  }
 
-.role-table {
-  background: rgba(255, 255, 255, 0.04); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.07); backdrop-filter: blur(12px); overflow: hidden;
-  .role-cell { display: flex; flex-direction: column; gap: 2px; .role-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.82); } .role-key { font-size: 12px; color: rgba(255, 255, 255, 0.4); font-family: monospace; } }
-  .desc-text, .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.55); }
-  .perm-tags { display: flex; flex-wrap: wrap; gap: 4px; .perm-tag { font-size: 11px; } .no-perms { font-size: 12px; color: rgba(255, 255, 255, 0.4); font-style: italic; } }
-}
+  .role-table {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    overflow: hidden;
 
-.permission-matrix {
-  .matrix-table-wrap { overflow-x: auto; background: rgba(255, 255, 255, 0.04); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.07); backdrop-filter: blur(12px); }
-  .matrix-table { width: 100%; border-collapse: collapse; font-size: 13px;
-    th, td { padding: 10px 14px; border: 1px solid rgba(255, 255, 255, 0.06); text-align: center; }
-    th { background: rgba(255, 255, 255, 0.03); color: rgba(255, 255, 255, 0.65); font-weight: 500; white-space: nowrap; }
-    .perm-name { text-align: left; font-weight: 500; color: rgba(255, 255, 255, 0.75); white-space: nowrap; }
-    .check-icon { color: #34D399; font-size: 16px; }
-    .no-check { color: rgba(255, 255, 255, 0.2); }
+    .role-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .role-name { font-weight: 500; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
+      .role-key { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-family: monospace; }
+    }
+
+    .desc-text { font-size: 13px; color: var(--text-regular); }
+    .time-text { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+
+    .action-btn {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .perm-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+
+      .perm-tag { font-size: 11px; }
+      .no-perms { font-size: 12px; color: rgba(255, 255, 255, 0.55); font-style: italic; }
+    }
   }
 }
 
-.empty-matrix { text-align: center; padding: 60px 0; color: rgba(255, 255, 255, 0.3); font-size: 14px; }
+.perm-editor {
+  width: 100%;
 
-.perm-editor { width: 100%; .perm-input-row { display: flex; gap: 8px; margin-bottom: 8px; } .perm-list { display: flex; flex-wrap: wrap; gap: 6px; } .no-perms-hint { font-size: 12px; color: rgba(255, 255, 255, 0.4); } }
+  .perm-input-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
 
-:deep(.el-table) { --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent; --el-table-header-bg-color: rgba(255, 255, 255, 0.03); --el-table-header-text-color: rgba(255, 255, 255, 0.5); --el-table-text-color: rgba(255, 255, 255, 0.75); --el-table-border-color: rgba(255, 255, 255, 0.06); --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.06); &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell { background: rgba(255, 255, 255, 0.02); } .el-table__body tr:hover > td.el-table__cell { background: rgba(99, 102, 241, 0.06) !important; } &::before { display: none; } }
+  .perm-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 
-:deep(.el-dialog) { --el-dialog-bg-color: rgba(20, 20, 40, 0.95); --el-dialog-border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.08); backdrop-filter: blur(20px); .el-dialog__header { border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding: 20px 24px; .el-dialog__title { color: #fff; font-weight: 600; } } .el-dialog__body { padding: 24px; } .el-dialog__footer { border-top: 1px solid rgba(255, 255, 255, 0.06); padding: 16px 24px; } }
-
-:deep(.el-form-item__label) { color: rgba(255, 255, 255, 0.55); }
-
-:deep(.el-input__wrapper), :deep(.el-select .el-input__wrapper) { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; box-shadow: none !important; &:hover { border-color: rgba(99, 102, 241, 0.25); } &.is-focus { border-color: rgba(99, 102, 241, 0.4); } }
-
-:deep(.el-input__inner) { color: rgba(255, 255, 255, 0.82); &::placeholder { color: rgba(255, 255, 255, 0.3); } }
-
-:deep(.el-button--primary) { --el-button-bg-color: rgba(99, 102, 241, 0.85); --el-button-border-color: rgba(99, 102, 241, 0.6); --el-button-hover-bg-color: #818CF8; --el-button-hover-border-color: #818CF8; }
-
-:deep(.el-button:not(.el-button--primary):not(.el-button--danger)) { --el-button-bg-color: rgba(255, 255, 255, 0.06); --el-button-border-color: rgba(255, 255, 255, 0.08); --el-button-text-color: rgba(255, 255, 255, 0.6); --el-button-hover-bg-color: rgba(99, 102, 241, 0.12); --el-button-hover-border-color: rgba(99, 102, 241, 0.3); --el-button-hover-text-color: #A5B4FC; }
-
-:deep(.el-switch.is-checked .el-switch__core) { background: rgba(99, 102, 241, 0.85); border-color: rgba(99, 102, 241, 0.85); }
-
-@media (max-width: 767px) {
-  .page-header { flex-direction: column; align-items: flex-start; gap: 12px; }
-  .role-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .no-perms-hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+  }
 }
-
-:deep(.el-table__body td) {
-  font-size: 13px;
-  padding: 6px 0;
-  color: rgba(255, 255, 255, 0.82);
+@media (max-width: 767px) {
+  .role-management {
+    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; .el-button { width: 100%; } }
+    .role-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
 }
 :deep(.el-table__body td) {
   font-size: 13px;

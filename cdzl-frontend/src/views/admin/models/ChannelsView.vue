@@ -354,15 +354,15 @@ const fetchChannels = async () => {
         query: searchQuery.value
       }
     })
-    // cdzl-models 返回 { data: [...], total }
-    const resData = res?.data ?? res
-    const list = Array.isArray(resData) ? resData : (resData?.data || resData?.list || resData?.items || [])
+    // cdzl-models 返回数组直接（无 wrapper），也可能被包在 { data: [...] } 里
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
     // 解析 models JSON 字符串为数组
     channels.value = list.map((ch: any) => ({
       ...ch,
       models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
     }))
-    total.value = res?.data?.total ?? resData?.total ?? channels.value.length
+    total.value = data?.total ?? channels.value.length
   } catch (error) {
     console.error('获取渠道列表失败:', error)
   } finally {
@@ -501,30 +501,11 @@ const handleTest = async (row: any) => {
     if (data?.success) {
       ElMessage.success(data.message || '连接测试成功')
     } else {
-      // 解析错误信息，提取友好文本
-      let errMsg = data?.message || '连接测试失败'
-      try {
-        const parsed = JSON.parse(errMsg)
-        if (parsed?.error?.message) {
-          errMsg = parsed.error.message
-        }
-      } catch { /* 不是 JSON，直接用 */ }
-      // 清理 API key 等敏感信息显示
-      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
-      ElMessage.error(errMsg)
+      ElMessage.error(data?.message || '连接测试失败')
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error('连接测试失败:', error)
-    let errMsg = '连接测试请求失败'
-    if (error?.response?.data?.message) {
-      errMsg = error.response.data.message
-      try {
-        const parsed = JSON.parse(errMsg)
-        if (parsed?.error?.message) errMsg = parsed.error.message
-      } catch {}
-      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
-    }
-    ElMessage.error(errMsg)
+    ElMessage.error('连接测试请求失败')
   }
 }
 
