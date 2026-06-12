@@ -35,6 +35,16 @@
         empty-text="暂未创建令牌"
       >
         <el-table-column prop="name" label="令牌名称" min-width="150" />
+        <el-table-column label="关联用户" width="150">
+          <template #default="{ row }">
+            <div v-if="row.userId" class="user-cell">
+              <el-tag size="small" type="primary">
+                {{ getUserName(row.userId) }}
+              </el-tag>
+            </div>
+            <span v-else class="no-user">未关联</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="key" label="令牌 Key" min-width="200">
           <template #default="{ row }">
             <div class="key-cell">
@@ -128,6 +138,23 @@
         <el-form-item label="令牌名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入令牌名称" />
         </el-form-item>
+        <el-form-item label="关联用户">
+          <el-select
+            v-model="formData.userId"
+            filterable
+            clearable
+            placeholder="选择关联用户（可选）"
+            :loading="usersLoading"
+          >
+            <el-option
+              v-for="user in usersList"
+              :key="user.id"
+              :label="`${user.username} (${user.role})`"
+              :value="user.id"
+            />
+          </el-select>
+          <div class="form-hint">关联后该令牌归属此用户</div>
+        </el-form-item>
         <el-form-item label="可用模型">
           <el-select
             v-model="formData.models"
@@ -185,11 +212,34 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Plus, Search, Edit, Delete, CopyDocument } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+
+// 用户列表
+const usersList = ref<any[]>([])
+const usersLoading = ref(false)
+
+const fetchUsers = async () => {
+  usersLoading.value = true
+  try {
+    const res = await request.get('/admin/users', { params: { pageSize: 200 } })
+    const data = res?.data ?? res
+    usersList.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+  } catch (error) {
+    console.error('获取用户列表失败:', error)
+  } finally {
+    usersLoading.value = false
+  }
+}
+
+// 用户名映射
+const getUserName = (userId: number) => {
+  const user = usersList.value.find((u: any) => u.id === userId)
+  return user ? user.username : `用户 #${userId}`
+}
 
 // 可用模型（从 API 动态获取）
 const availableModels = ref<string[]>([])
@@ -223,6 +273,7 @@ const submitting = ref(false)
 const formData = reactive({
   id: null as number | null,
   name: '',
+  userId: null as number | null,
   models: [] as string[],
   quota: -1,
   expiresAt: '',
@@ -313,6 +364,7 @@ const handleAdd = () => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = ''
+  formData.userId = null
   formData.models = []
   formData.quota = -1
   formData.expiresAt = ''
@@ -326,6 +378,7 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
+  formData.userId = row.userId || null
   formData.models = row.models || []
   formData.quota = row.quota
   formData.expiresAt = row.expiresAt
@@ -379,6 +432,7 @@ const handleDelete = async (row: any) => {
 onMounted(() => {
   fetchAvailableModels()
   fetchTokens()
+  fetchUsers()
 })
 </script>
 
@@ -437,6 +491,18 @@ onMounted(() => {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.75);
   }
+}
+
+// 用户单元格
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.no-user {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.35);
 }
 
 // 模型标签
