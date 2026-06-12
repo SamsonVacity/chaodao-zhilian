@@ -131,6 +131,7 @@ function connectWs() {
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
+    console.log('[WebSocket] 连接成功:', wsUrl)
     updateTabStatus?.(props.tab.id, 'connecting')
   }
 
@@ -160,13 +161,19 @@ function connectWs() {
     } catch { /* ignore parse errors */ }
   }
 
-  ws.onclose = () => {
+  ws.onclose = (e) => {
+    console.log('[WebSocket] 连接关闭:', e.code, e.reason)
     updateTabStatus?.(props.tab.id, 'disconnected')
+    if (e.code !== 1000) {
+      terminal?.write(`\r\n\x1b[33m连接关闭: code=${e.code} reason=${e.reason || 'none'}\x1b[0m\r\n`)
+    }
   }
 
-  ws.onerror = () => {
+  ws.onerror = (e) => {
     updateTabStatus?.(props.tab.id, 'error')
+    console.error('[WebSocket] 连接失败:', wsUrl, e)
     terminal?.write('\r\n\x1b[31mWebSocket 连接失败\x1b[0m\r\n')
+    terminal?.write(`\x1b[90mURL: ${wsUrl}\x1b[0m\r\n`)
   }
 }
 

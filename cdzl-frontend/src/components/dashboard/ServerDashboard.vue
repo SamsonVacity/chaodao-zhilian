@@ -269,14 +269,14 @@ function formatTime(date: Date): string {
 }
 
 .mini-val {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .mini-label {
-  font-size: 8px;
+  font-size: 10px;
   color: rgba(255,255,255,0.3);
   letter-spacing: 0.5px;
 }
@@ -302,8 +302,8 @@ function formatTime(date: Date): string {
   top: 0;
   bottom: 0;
   width: 25%;
-  min-width: 300px;
-  max-width: 420px;
+  min-width: 280px;
+  max-width: 380px;
   z-index: 1002;
   background: rgba(12, 12, 30, 0.65);
   backdrop-filter: blur(24px);
@@ -379,7 +379,7 @@ function formatTime(date: Date): string {
 }
 
 .update-time {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.3);
   font-variant-numeric: tabular-nums;
 }
@@ -560,7 +560,7 @@ function formatTime(date: Date): string {
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: rgba(255,255,255,0.88);
   letter-spacing: 0.3px;

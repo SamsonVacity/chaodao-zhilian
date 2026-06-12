@@ -36,7 +36,7 @@ defineProps<{
   margin-bottom: 8px;
 }
 .list-title {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.4);
   letter-spacing: 1px;
   text-transform: uppercase;
