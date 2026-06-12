@@ -132,6 +132,8 @@ function connectWs() {
 
   ws.onopen = () => {
     updateTabStatus?.(props.tab.id, 'connecting')
+    // 通知后端发起 SSH 连接
+    ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
   }
 
   ws.onmessage = (event) => {

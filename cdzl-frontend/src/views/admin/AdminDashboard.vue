@@ -81,32 +81,6 @@
         </div>
       </div>
     </div>
-
-    <!-- 最近操作 -->
-    <div class="chart-card animate-in full-width" style="animation-delay: 480ms">
-      <div class="chart-card-header">
-        <h3 class="chart-title">最近操作</h3>
-        <el-button link type="primary" size="small" @click="$router.push('/admin/audit')">
-          查看全部
-        </el-button>
-      </div>
-      <div class="audit-list" v-if="recentAudits.length > 0">
-        <div v-for="log in recentAudits" :key="log.id" class="audit-row">
-          <div class="audit-avatar">
-            {{ log.user?.nickname?.[0] || log.user?.username?.[0] || '?' }}
-          </div>
-          <div class="audit-info">
-            <span class="audit-action">{{ log.user?.nickname || log.user?.username || '未知' }}</span>
-            <span class="audit-detail">{{ auditActionLabel(log.action) }} {{ log.resource }}</span>
-          </div>
-          <span class="audit-time">{{ formatTime(log.createdAt) }}</span>
-        </div>
-      </div>
-      <div v-else-if="loading" class="skeleton-list">
-        <div v-for="n in 3" :key="n" class="skeleton-row audit-skeleton"></div>
-      </div>
-      <div v-else class="empty-text">暂无操作记录</div>
-    </div>
   </div>
 </template>
 
@@ -147,30 +121,9 @@ const roleData = ref<{ name: string; value: number }[]>([])
 const services = ref<AdminService[]>([])
 const healthyCount = ref(0)
 
-// 最近操作
-const recentAudits = ref<AuditLog[]>([])
-
 const statusLabel = (s: string) => {
   const map: Record<string, string> = { healthy: '正常', warning: '告警', error: '异常', unknown: '未知' }
   return map[s] || s
-}
-
-const auditActionLabel = (action: string) => {
-  const map: Record<string, string> = {
-    create: '创建', update: '更新', delete: '删除', login: '登录',
-    logout: '登出', grant: '授权', revoke: '撤销',
-  }
-  return map[action] || action
-}
-
-const formatTime = (ts: string) => {
-  const d = new Date(ts)
-  const now = Date.now()
-  const diff = now - d.getTime()
-  if (diff < 60000) return '刚刚'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 const roleLabels: Record<string, string> = {
@@ -180,10 +133,9 @@ const roleLabels: Record<string, string> = {
 const fetchData = async () => {
   loading.value = true
   try {
-    const [usersRes, servicesRes, auditRes] = await Promise.allSettled([
+    const [usersRes, servicesRes] = await Promise.allSettled([
       adminRequest.get('/admin/users/stats'),
       getAdminServices(),
-      getAuditLogs({ page: 1, limit: 5 }),
     ])
 
     // 用户统计
@@ -209,12 +161,6 @@ const fetchData = async () => {
     }
 
     // 最近操作
-    if (auditRes.status === 'fulfilled') {
-      const raw = auditRes.value as any
-      const auditData = raw?.data ?? raw
-      recentAudits.value = Array.isArray(auditData?.data) ? auditData.data : (Array.isArray(auditData) ? auditData : [])
-    }
-
     lastUpdated.value = new Date()
     updateLastUpdatedText()
 
