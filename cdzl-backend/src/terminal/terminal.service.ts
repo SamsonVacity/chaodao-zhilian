@@ -28,21 +28,39 @@ export class TerminalService {
     this.logger.log(`findHostById: id=${id}`);
     try {
       const http = require('http');
-      const metricsHost = process.env.METRICS_HOST || '172.18.0.2';
+      const metricsHost = process.env.METRICS_HOST || 'cdzl-metrics';
       const metricsPort = process.env.METRICS_PORT || '18004';
-      this.logger.log(`findHostById: fetching from http://${metricsHost}:${metricsPort}/api/hosts/${id}`);
+      const url = `http://${metricsHost}:${metricsPort}/api/hosts`;
+      this.logger.log(`findHostById: fetching from ${url}`);
       const data = await new Promise<any>((resolve, reject) => {
-        http.get(`http://${metricsHost}:${metricsPort}/api/hosts`, (res: any) => {
+        const req = http.get(url, (res: any) => {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
-            try { resolve(JSON.parse(body)); } catch { resolve(null); }
+            try { resolve(JSON.parse(body)); } catch (e) {
+              this.logger.error(`findHostById: JSON parse error: ${e}`);
+              resolve(null);
+            }
           });
-        }).on('error', reject);
+        });
+        req.on('error', (e: Error) => {
+          this.logger.error(`findHostById: HTTP error: ${e.message}`);
+          reject(e);
+        });
+        req.setTimeout(5000, () => {
+          req.destroy();
+          reject(new Error('metrics service timeout'));
+        });
       });
-      if (!data?.data) return null;
+      if (!data?.data) {
+        this.logger.warn(`findHostById: no data from metrics service`);
+        return null;
+      }
       const h = data.data.find((x: any) => x.id === id);
-      if (!h) return null;
+      if (!h) {
+        this.logger.warn(`findHostById: host not found in ${data.data.length} hosts, id=${id}`);
+        return null;
+      }
       // 转换 snake_case -> camelCase 并映射字段
       return {
         id: h.id,
@@ -93,16 +111,25 @@ export class TerminalService {
   async findKeyById(id: string): Promise<SshKey | null> {
     try {
       const http = require('http');
-      const metricsHost = process.env.METRICS_HOST || '172.18.0.2';
+      const metricsHost = process.env.METRICS_HOST || 'cdzl-metrics';
       const metricsPort = process.env.METRICS_PORT || '18004';
+      const url = `http://${metricsHost}:${metricsPort}/api/ssh-keys/${id}`;
       const data = await new Promise<any>((resolve, reject) => {
-        http.get(`http://${metricsHost}:${metricsPort}/api/ssh-keys/${id}`, (res: any) => {
+        const req = http.get(url, (res: any) => {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
             try { resolve(JSON.parse(body)); } catch { resolve(null); }
           });
-        }).on('error', reject);
+        });
+        req.on('error', (e: Error) => {
+          this.logger.error(`findKeyById: HTTP error: ${e.message}`);
+          reject(e);
+        });
+        req.setTimeout(5000, () => {
+          req.destroy();
+          reject(new Error('metrics service timeout'));
+        });
       });
       if (!data?.data) return null;
       const k = data.data;

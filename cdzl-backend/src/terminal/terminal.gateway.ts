@@ -96,13 +96,24 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
   private async handleConnect(client: WebSocket, session: TerminalSession, hostId: string) {
     this.logger.log(`Terminal WS handleConnect: hostId=${hostId}`);
-    const host = await this.terminalService.findHostById(hostId);
-    if (!host) {
-      this.logger.warn(`Terminal WS: host not found for id=${hostId}`);
-      client.send(JSON.stringify({ type: 'error', message: '主机不存在' }));
+    let host;
+    try {
+      host = await this.terminalService.findHostById(hostId);
+    } catch (err: any) {
+      this.logger.error(`Terminal WS: findHostById error: ${err.message}`);
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: 'error', message: `查找主机失败: ${err.message}` }));
+      }
       return;
     }
-    this.logger.log(`Terminal WS: host found: ${host.hostname}:${host.port}`);
+    if (!host) {
+      this.logger.warn(`Terminal WS: host not found for id=${hostId}`);
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: 'error', message: '主机不存在' }));
+      }
+      return;
+    }
+    this.logger.log(`Terminal WS: host found: ${host.hostname}:${host.port}, user=${host.username}, authType=${host.authType}, hasPassword=${!!host.passwordEncrypted}`);
 
     // Close existing SSH if any
     try { session.stream?.close(); } catch {}
@@ -112,11 +123,20 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     session.sshClient = sshClient;
 
     sshClient.on('ready', () => {
+      this.logger.log(`Terminal WS: SSH ready for ${host.hostname}`);
+      if (client.readyState !== WebSocket.OPEN) {
+        this.logger.warn('Terminal WS: client closed before SSH ready');
+        sshClient.end();
+        return;
+      }
       client.send(JSON.stringify({ type: 'connected' }));
       const shellOpts: ssh2.PseudoTtyOptions = { term: 'xterm-256color', cols: 120, rows: 30 };
       sshClient.shell(shellOpts, (err, stream) => {
         if (err) {
-          client.send(JSON.stringify({ type: 'error', message: err.message }));
+          this.logger.error(`Terminal WS: shell error: ${err.message}`);
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'error', message: err.message }));
+          }
           this.cleanup(client);
           return;
         }
@@ -136,18 +156,25 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         });
 
         stream.on('close', () => {
-          client.send(JSON.stringify({ type: 'disconnected' }));
+          this.logger.log(`Terminal WS: SSH stream closed for ${host.hostname}`);
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'disconnected' }));
+          }
           this.cleanup(client);
         });
       });
     });
 
     sshClient.on('error', (err) => {
-      this.logger.error(`SSH error: ${err.message}`);
+      this.logger.error(`Terminal WS: SSH error for ${host?.hostname || hostId}: ${err.message}`);
       if (client.readyState === WebSocket.OPEN) {
-        client.send(JSON.stringify({ type: 'error', message: err.message }));
+        client.send(JSON.stringify({ type: 'error', message: `SSH 连接失败: ${err.message}` }));
       }
       this.cleanup(client);
+    });
+
+    sshClient.on('close', () => {
+      this.logger.log(`Terminal WS: SSH connection closed for ${host?.hostname || hostId}`);
     });
 
     const connectConfig: ssh2.ConnectConfig = {
@@ -162,11 +189,24 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       const key = await this.terminalService.findKeyById(host.keyId);
       if (key?.privateKeyEncrypted) {
         connectConfig.privateKey = key.privateKeyEncrypted;
+      } else {
+        this.logger.warn(`Terminal WS: key not found for keyId=${host.keyId}`);
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify({ type: 'error', message: 'SSH 密钥未找到' }));
+        }
+        return;
       }
     } else if (host.passwordEncrypted) {
       connectConfig.password = host.passwordEncrypted;
+    } else {
+      this.logger.warn(`Terminal WS: no auth method for host ${host.hostname}`);
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: 'error', message: '未配置认证信息' }));
+      }
+      return;
     }
 
+    this.logger.log(`Terminal WS: connecting SSH to ${host.username}@${host.hostname}:${host.port}`);
     sshClient.connect(connectConfig);
   }
 
