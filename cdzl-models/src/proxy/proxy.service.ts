@@ -6,6 +6,7 @@ import { Log } from '../logs/log.entity';
 import { Token, TokenStatus } from '../tokens/token.entity';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { MonitorService } from '../monitor/monitor.service';
+import { TokensService } from '../tokens/tokens.service';
 import { getDefaultBaseUrl } from '../common/providers';
 import { Request, Response } from 'express';
 
@@ -30,6 +31,7 @@ export class ProxyService {
     private readonly logRepo: Repository<Log>,
     private readonly abilitiesService: AbilitiesService,
     private readonly monitorService: MonitorService,
+    private readonly tokensService: TokensService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════
@@ -163,8 +165,9 @@ export class ProxyService {
     const token = (req as any).token as Token;
     const body = req.body;
     const model = body?.model || 'whisper-1';
+    const group = (req as any).group || 'default';
 
-    const channel = await this.abilitiesService.getRandomSatisfiedChannel('default', model);
+    const channel = await this.abilitiesService.getRandomSatisfiedChannel(group, model);
     if (!channel) {
       throw new ServiceUnavailableException(`No available channel for audio model: ${model}`);
     }
@@ -379,14 +382,9 @@ export class ProxyService {
         errorMessage,
       }));
 
-      // 更新令牌使用量
+      // 更新令牌使用量（扣减配额）
       if (token && success && totalTokens > 0) {
-        await this.channelRepo
-          .createQueryBuilder()
-          .update(Channel)
-          .set({ usedQuota: () => `usedQuota + ${totalTokens}` })
-          .where('id = :id', { id: token.id })
-          .execute();
+        await this.tokensService.incrementUsage(token.id, totalTokens);
       }
     } catch (error) {
       this.logger.error(`Failed to record log: ${error}`);

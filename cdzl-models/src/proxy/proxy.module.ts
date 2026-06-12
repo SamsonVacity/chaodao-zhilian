@@ -6,9 +6,10 @@ import { Log } from '../logs/log.entity';
 import { ProxyController } from './proxy.controller';
 import { ProxyService } from './proxy.service';
 import { TokenAuthMiddleware } from './proxy.middleware';
+import { TokensModule } from '../tokens/tokens.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Channel, Token, Log])],
+  imports: [TypeOrmModule.forFeature([Channel, Token, Log]), TokensModule],
   controllers: [ProxyController],
   providers: [ProxyService, TokenAuthMiddleware],
 })
