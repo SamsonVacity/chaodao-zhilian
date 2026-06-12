@@ -564,6 +564,14 @@ function formatTime(date: Date): string {
   font-weight: 600;
   color: rgba(255,255,255,0.88);
   letter-spacing: 0.3px;
+
+  &.clickable {
+    cursor: pointer;
+    transition: color 0.2s;
+    &:hover {
+      color: #A5B4FC;
+    }
+  }
 }
 
 .card-meta {
