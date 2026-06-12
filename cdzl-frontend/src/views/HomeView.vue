@@ -6,8 +6,7 @@
   <div class="home-view">
 
     <!-- 主内容：万千星辰（2D 或 3D） -->
-    <StarfieldUniverse v-if="currentMode === '2d'" />
-    <StarfieldUniverse3D v-else />
+    <StarfieldUniverse />
 
     <!-- 首页内容层 -->
     <HomeContent />
@@ -73,7 +72,6 @@ import {
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
-import StarfieldUniverse3D from '@/components/starfield/StarfieldUniverse3D.vue'
 import HomeContent from '@/views/home/HomeContent.vue'
 import { useStarfieldMode } from '@/composables/useStarfieldMode'
 
