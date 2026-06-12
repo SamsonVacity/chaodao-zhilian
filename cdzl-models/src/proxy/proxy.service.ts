@@ -7,6 +7,7 @@ import { Token, TokenStatus } from '../tokens/token.entity';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { MonitorService } from '../monitor/monitor.service';
 import { TokensService } from '../tokens/tokens.service';
+import { RatesService } from '../rates/rates.service';
 import { getDefaultBaseUrl } from '../common/providers';
 import { Request, Response } from 'express';
 
@@ -32,6 +33,7 @@ export class ProxyService {
     private readonly abilitiesService: AbilitiesService,
     private readonly monitorService: MonitorService,
     private readonly tokensService: TokensService,
+    private readonly ratesService: RatesService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════
@@ -367,6 +369,10 @@ export class ProxyService {
       const completionTokens = result?.usage?.completion_tokens || 0;
       const totalTokens = result?.usage?.total_tokens || (promptTokens + completionTokens);
 
+      // 计算费用
+      const rate = await this.ratesService.findRate(model);
+      const cost = this.ratesService.calculateCost(model, promptTokens, completionTokens, rate);
+
       await this.logRepo.save(this.logRepo.create({
         tokenId: token?.id,
         tokenName: token?.name || 'unknown',
@@ -375,7 +381,7 @@ export class ProxyService {
         promptTokens,
         completionTokens,
         totalTokens,
-        cost: 0,
+        cost: Math.round(cost * 10000) / 10000,
         latencyMs,
         statusCode: success ? 200 : 500,
         success,

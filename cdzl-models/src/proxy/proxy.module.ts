@@ -7,9 +7,10 @@ import { ProxyController } from './proxy.controller';
 import { ProxyService } from './proxy.service';
 import { TokenAuthMiddleware } from './proxy.middleware';
 import { TokensModule } from '../tokens/tokens.module';
+import { RatesModule } from '../rates/rates.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Channel, Token, Log]), TokensModule],
+  imports: [TypeOrmModule.forFeature([Channel, Token, Log]), TokensModule, RatesModule],
   controllers: [ProxyController],
   providers: [ProxyService, TokenAuthMiddleware],
 })

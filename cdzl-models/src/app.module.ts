@@ -11,11 +11,13 @@ import { SyncModule } from './sync/sync.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { AbilitiesModule } from './abilities/abilities.module';
 import { MonitorModule } from './monitor/monitor.module';
+import { RatesModule } from './rates/rates.module';
 import { Channel } from './channels/channel.entity';
 import { Token } from './tokens/token.entity';
 import { Model } from './models/model.entity';
 import { Log } from './logs/log.entity';
 import { Ability } from './abilities/ability.entity';
+import { Rate } from './rates/rate.entity';
 
 @Module({
   imports: [
@@ -26,7 +28,7 @@ import { Ability } from './abilities/ability.entity';
       useFactory: (config: ConfigService) => ({
         type: 'better-sqlite3',
         database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
-        entities: [Channel, Token, Model, Log, Ability],
+        entities: [Channel, Token, Model, Log, Ability, Rate],
         synchronize: true,
         logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
       }),
@@ -41,6 +43,7 @@ import { Ability } from './abilities/ability.entity';
     ProxyModule,
     AbilitiesModule,
     MonitorModule,
+    RatesModule,
   ],
 })
 export class AppModule {}
