@@ -1,113 +1,145 @@
 import {
   WebSocketGateway,
-  WebSocketServer,
-  SubscribeMessage,
+  OnGatewayInit,
   OnGatewayConnection,
   OnGatewayDisconnect,
-  ConnectedSocket,
-  MessageBody,
 } from '@nestjs/websockets';
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Server, Socket } from 'socket.io';
-import { TerminalService } from './terminal.service';
+import * as http from 'http';
 import * as ssh2 from 'ssh2';
+import { TerminalService } from './terminal.service';
+import { WebSocket, WebSocketServer } from 'ws';
 
 interface TerminalSession {
   sshClient: ssh2.Client;
   stream?: ssh2.ClientChannel;
+  user?: { id: string; username: string; role: string };
 }
 
-@WebSocketGateway({ cors: { origin: true, credentials: true }, namespace: '/terminal' })
-export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  @WebSocketServer()
-  server: Server;
-
+@WebSocketGateway({ path: '/ws/ssh' })
+export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(TerminalGateway.name);
-  private sessions = new Map<string, TerminalSession>();
-  private heartbeatTimers = new Map<string, NodeJS.Timeout>();
+  private wss: WebSocketServer;
+  private sessions = new Map<WebSocket, TerminalSession>();
 
   constructor(
     private terminalService: TerminalService,
     private jwtService: JwtService,
   ) {}
 
-  async handleConnection(client: Socket) {
+  afterInit(server: any) {
+    this.wss = new WebSocketServer({ noServer: true });
+    this.logger.log('Terminal WebSocket gateway initialized (raw WS)');
+  }
+
+  handleConnection(client: WebSocket, req: http.IncomingMessage) {
     try {
-      const token = client.handshake.auth?.token || client.handshake.query?.token;
+      const url = new URL(req.url || '', 'http://localhost');
+      const token = url.searchParams.get('token') || '';
       if (!token) {
-        this.logger.warn(`Terminal connection rejected: no token from ${client.id}`);
-        client.emit('error', { message: '未提供认证 Token' });
-        client.disconnect(true);
+        this.logger.warn('Terminal WS rejected: no token');
+        client.close(4001, 'No token');
         return;
       }
 
-      const payload = this.jwtService.verify(token as string);
-      (client as any).user = { id: payload.sub, username: payload.username, role: payload.role };
-      this.logger.log(`Terminal client connected: ${client.id} (user: ${payload.username})`);
+      const payload = this.jwtService.verify(token);
+      const user = { id: payload.sub, username: payload.username, role: payload.role };
+      this.sessions.set(client, { sshClient: new ssh2.Client(), user });
+      this.logger.log(`Terminal WS connected: user=${user.username}`);
 
-      this.startHeartbeat(client);
-    } catch (err) {
-      this.logger.warn(`Terminal connection rejected: invalid token from ${client.id}`);
-      client.emit('error', { message: 'Token 无效或已过期' });
-      client.disconnect(true);
+      client.on('message', (data: Buffer) => this.handleMessage(client, data));
+      client.on('close', () => this.handleDisconnect(client));
+      client.on('error', (err) => {
+        this.logger.error(`Terminal WS error: ${err.message}`);
+        this.cleanup(client);
+      });
+    } catch (err: any) {
+      this.logger.warn(`Terminal WS rejected: ${err.message}`);
+      client.close(4003, 'Invalid token');
     }
   }
 
-  handleDisconnect(client: Socket) {
-    this.logger.log(`Terminal client disconnected: ${client.id}`);
-    this.stopHeartbeat(client.id);
-    this.cleanupSession(client.id);
+  handleDisconnect(client: WebSocket) {
+    this.logger.log('Terminal WS disconnected');
+    this.cleanup(client);
   }
 
-  @SubscribeMessage('connect')
-  async handleConnect(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { hostId: string },
-  ) {
-    const host = await this.terminalService.findHostById(data.hostId);
-    if (!host) {
-      client.emit('error', { message: '主机不存在' });
+  private async handleMessage(client: WebSocket, raw: Buffer) {
+    let msg: any;
+    try {
+      msg = JSON.parse(raw.toString('utf-8'));
+    } catch {
       return;
     }
 
-    this.cleanupSession(client.id);
+    const session = this.sessions.get(client);
+    if (!session) return;
+
+    if (msg.type === 'connect') {
+      await this.handleConnect(client, session, msg.hostId);
+    } else if (msg.type === 'input') {
+      if (session.stream) {
+        session.stream.write(msg.data);
+      }
+    } else if (msg.type === 'resize') {
+      if (session.stream) {
+        session.stream.setWindow(msg.rows, msg.cols, 0, 0);
+      }
+    }
+  }
+
+  private async handleConnect(client: WebSocket, session: TerminalSession, hostId: string) {
+    const host = await this.terminalService.findHostById(hostId);
+    if (!host) {
+      client.send(JSON.stringify({ type: 'error', message: '主机不存在' }));
+      return;
+    }
+
+    // Close existing SSH if any
+    try { session.stream?.close(); } catch {}
+    try { session.sshClient.end(); } catch {}
 
     const sshClient = new ssh2.Client();
-    const session: TerminalSession = { sshClient };
-    this.sessions.set(client.id, session);
+    session.sshClient = sshClient;
 
     sshClient.on('ready', () => {
-      client.emit('connected');
+      client.send(JSON.stringify({ type: 'connected' }));
       const shellOpts: ssh2.PseudoTtyOptions = { term: 'xterm-256color', cols: 120, rows: 30 };
       sshClient.shell(shellOpts, (err, stream) => {
         if (err) {
-          client.emit('error', { message: err.message });
-          this.cleanupSession(client.id);
+          client.send(JSON.stringify({ type: 'error', message: err.message }));
+          this.cleanup(client);
           return;
         }
 
         session.stream = stream;
 
         stream.on('data', (chunk: Buffer) => {
-          client.emit('output', chunk.toString('utf-8'));
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'output', data: chunk.toString('utf-8') }));
+          }
         });
 
         stream.stderr.on('data', (chunk: Buffer) => {
-          client.emit('output', chunk.toString('utf-8'));
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'output', data: chunk.toString('utf-8') }));
+          }
         });
 
         stream.on('close', () => {
-          client.emit('disconnected');
-          this.cleanupSession(client.id);
+          client.send(JSON.stringify({ type: 'disconnected' }));
+          this.cleanup(client);
         });
       });
     });
 
     sshClient.on('error', (err) => {
-      this.logger.error(`SSH error for ${client.id}: ${err.message}`);
-      client.emit('error', { message: err.message });
-      this.cleanupSession(client.id);
+      this.logger.error(`SSH error: ${err.message}`);
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: 'error', message: err.message }));
+      }
+      this.cleanup(client);
     });
 
     const connectConfig: ssh2.ConnectConfig = {
@@ -130,47 +162,24 @@ export class TerminalGateway implements OnGatewayConnection, OnGatewayDisconnect
     sshClient.connect(connectConfig);
   }
 
-  @SubscribeMessage('input')
-  handleInput(@ConnectedSocket() client: Socket, @MessageBody() data: string) {
-    const session = this.sessions.get(client.id);
-    if (session?.stream) {
-      session.stream.write(data);
-    }
-  }
-
-  @SubscribeMessage('resize')
-  handleResize(@ConnectedSocket() client: Socket, @MessageBody() data: { cols: number; rows: number }) {
-    const session = this.sessions.get(client.id);
-    if (session?.stream) {
-      session.stream.setWindow(data.rows, data.cols, 0, 0);
-    }
-  }
-
-  private startHeartbeat(client: Socket) {
-    const interval = setInterval(() => {
-      client.emit('ping');
-    }, 30000);
-    this.heartbeatTimers.set(client.id, interval);
-
-    client.on('pong', () => {
-      // client alive
-    });
-  }
-
-  private stopHeartbeat(clientId: string) {
-    const timer = this.heartbeatTimers.get(clientId);
-    if (timer) {
-      clearInterval(timer);
-      this.heartbeatTimers.delete(clientId);
-    }
-  }
-
-  private cleanupSession(clientId: string) {
-    const session = this.sessions.get(clientId);
+  private cleanup(client: WebSocket) {
+    const session = this.sessions.get(client);
     if (session) {
       try { session.stream?.close(); } catch {}
       try { session.sshClient.end(); } catch {}
-      this.sessions.delete(clientId);
+      this.sessions.delete(client);
+    }
+  }
+
+  /** Upgrade handler for NestJS HTTP server */
+  handleUpgrade(req: http.IncomingMessage, socket: any, head: Buffer) {
+    const url = new URL(req.url || '', 'http://localhost');
+    if (url.pathname === '/ws/ssh') {
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        this.handleConnection(ws, req);
+      });
+    } else {
+      socket.destroy();
     }
   }
 }

@@ -24,7 +24,10 @@ export class TerminalService {
   }
 
   async findHostById(id: string): Promise<SshHost | null> {
-    return this.hostRepo.findOneBy({ id });
+    return this.hostRepo.createQueryBuilder('h')
+      .addSelect('h.passwordEncrypted')
+      .where('h.id = :id', { id })
+      .getOne();
   }
 
   async createHost(data: Partial<SshHost>): Promise<SshHost> {
@@ -64,6 +67,53 @@ export class TerminalService {
     if (!key) throw new NotFoundException('密钥不存在');
     await this.keyRepo.remove(key);
     return { deleted: true };
+  }
+
+  async testConnection(id: string): Promise<{ status: string; message: string }> {
+    const host = await this.findHostById(id);
+    if (!host) throw new NotFoundException('主机不存在');
+
+    return new Promise((resolve) => {
+      const ssh = new (require('ssh2').Client)();
+      const timeout = setTimeout(() => {
+        ssh.end();
+        resolve({ status: 'error', message: '连接超时 (10s)' });
+      }, 10000);
+
+      ssh.on('ready', () => {
+        clearTimeout(timeout);
+        ssh.end();
+        resolve({ status: 'ok', message: '连接成功' });
+      });
+
+      ssh.on('error', (err: Error) => {
+        clearTimeout(timeout);
+        resolve({ status: 'error', message: err.message });
+      });
+
+      const config: any = {
+        host: host.hostname,
+        port: host.port,
+        username: host.username,
+        readyTimeout: 10000,
+      };
+
+      if (host.authType === 'key' && host.keyId) {
+        this.findKeyById(host.keyId).then((key) => {
+          if (key?.privateKeyEncrypted) config.privateKey = key.privateKeyEncrypted;
+          ssh.connect(config);
+        }).catch(() => {
+          clearTimeout(timeout);
+          resolve({ status: 'error', message: '密钥加载失败' });
+        });
+      } else if (host.passwordEncrypted) {
+        config.password = host.passwordEncrypted;
+        ssh.connect(config);
+      } else {
+        clearTimeout(timeout);
+        resolve({ status: 'error', message: '未配置认证信息' });
+      }
+    });
   }
 
   async generateKeyPair(keyType: string = 'ed25519'): Promise<{ publicKey: string; privateKey: string; fingerprint: string }> {

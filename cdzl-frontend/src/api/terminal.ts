@@ -31,13 +31,13 @@ export interface SshHost {
   hostname: string
   port: number
   username: string
-  group_name: string
+  groupName: string
   tags: string[]
-  is_favorite: boolean
-  key_id?: string
-  auth_type: string
+  isFavorite: boolean
+  keyId?: string
+  authType: string
   password?: string
-  created_by?: string
+  createdBy?: string
   created_at: string
   updated_at: string
 }
@@ -47,11 +47,11 @@ export interface HostCreateDto {
   hostname: string
   port?: number
   username: string
-  group_name?: string
+  groupName?: string
   tags?: string[]
-  is_favorite?: boolean
-  key_id?: string
-  auth_type?: string
+  isFavorite?: boolean
+  keyId?: string
+  authType?: string
   password?: string
 }
 

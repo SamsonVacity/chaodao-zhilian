@@ -36,12 +36,24 @@ export class SshHost {
   passwordEncrypted: string;
 
   @ApiProperty({ description: '分组名称' })
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 100, nullable: true, default: 'default' })
   groupName: string;
+
+  @ApiProperty({ description: '标签' })
+  @Column({ type: 'simple-json', nullable: true })
+  tags: string[];
+
+  @ApiProperty({ description: '是否收藏' })
+  @Column({ type: 'boolean', default: false })
+  isFavorite: boolean;
 
   @ApiProperty({ description: '备注' })
   @Column({ type: 'varchar', length: 500, nullable: true })
   remark: string;
+
+  @ApiProperty({ description: '创建者' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  createdBy: string;
 
   @ApiProperty({ description: '创建时间' })
   @CreateDateColumn()

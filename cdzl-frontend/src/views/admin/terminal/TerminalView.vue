@@ -167,14 +167,14 @@
             <el-table-column prop="hostname" label="地址" min-width="160" show-overflow-tooltip />
             <el-table-column prop="port" label="端口" width="80" align="center" />
             <el-table-column prop="username" label="用户名" width="120" show-overflow-tooltip />
-            <el-table-column prop="auth_type" label="认证方式" width="100" align="center">
+            <el-table-column prop="authType" label="认证方式" width="100" align="center">
               <template #default="{ row }">
-                <el-tag size="small" :type="row.auth_type === 'key' ? 'success' : 'info'">
-                  {{ row.auth_type === 'key' ? '密钥' : '密码' }}
+                <el-tag size="small" :type="row.authType === 'key' ? 'success' : 'info'">
+                  {{ row.authType === 'key' ? '密钥' : '密码' }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="group_name" label="分组" width="120" show-overflow-tooltip />
+            <el-table-column prop="groupName" label="分组" width="120" show-overflow-tooltip />
             <el-table-column label="操作" width="200" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button link type="primary" size="small" @click="connectHost(row)">
@@ -480,8 +480,6 @@ const updateTabStatus = (tabId: string, status: Tab['status']) => {
 
 import { provide } from 'vue'
 provide('updateTabStatus', updateTabStatus)
-
-const route = useRoute()
 
 const route = useRoute()
 
