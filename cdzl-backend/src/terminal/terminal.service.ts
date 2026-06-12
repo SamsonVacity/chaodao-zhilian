@@ -25,10 +25,12 @@ export class TerminalService {
 
   async findHostById(id: string): Promise<SshHost | null> {
     // 从仪表盘服务获取主机数据（主机数据存在 metrics 数据库）
+    this.logger.log(`findHostById: id=${id}`);
     try {
       const http = require('http');
       const metricsHost = process.env.METRICS_HOST || '172.18.0.2';
       const metricsPort = process.env.METRICS_PORT || '18004';
+      this.logger.log(`findHostById: fetching from http://${metricsHost}:${metricsPort}/api/hosts/${id}`);
       const data = await new Promise<any>((resolve, reject) => {
         http.get(`http://${metricsHost}:${metricsPort}/api/hosts/${id}`, (res: any) => {
           let body = '';
