@@ -42,6 +42,11 @@
           <el-table-column label="访问地址" min-width="180" show-overflow-tooltip>
             <template #default="{ row }"><a :href="row.url" target="_blank" class="service-url">{{ row.url }}</a></template>
           </el-table-column>
+          <el-table-column label="星辰" width="80" align="center">
+            <template #default="{ row }">
+              <el-switch v-model="row.showOnStar" size="small" @change="handleStarToggle(row)" />
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="160" fixed="right" align="center">
             <template #default="{ row }">
               <div class="action-group">
@@ -205,6 +210,16 @@ const handleSave = async () => {
     console.error('保存失败', err)
   } finally {
     saving.value = false
+  }
+}
+
+const handleStarToggle = async (service: AdminService) => {
+  try {
+    await updateService(service.id, { showOnStar: service.showOnStar })
+    ElMessage.success(service.showOnStar ? '已在星辰展示' : '已从星辰隐藏')
+  } catch (err) {
+    console.error('更新星辰展示失败', err)
+    service.showOnStar = !service.showOnStar // 回滚
   }
 }
 
