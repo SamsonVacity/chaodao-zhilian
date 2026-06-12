@@ -227,7 +227,6 @@ export const createService = (data: CreateServiceDto) => post<AdminService>('/ad
 export const updateService = (id: string, data: UpdateServiceDto) => put<AdminService>(`/admin/services/${id}`, data)
 export const updateServiceStatus = (id: string, status: string) => patch(`/admin/services/${id}/status`, { status })
 export const deleteService = (id: string) => del(`/admin/services/${id}`)
-export const getStarfieldServices = () => get<AdminService[]>('/admin/services/starfield/visible')
 
 // === 操作审计 ===
 

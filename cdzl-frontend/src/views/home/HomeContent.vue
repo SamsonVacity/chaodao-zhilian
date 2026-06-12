@@ -1,6 +1,6 @@
 <!--
   首页内容层
-  悬浮在 StarfieldUniverse 之上，包含：欢迎区、最近活动时间线（管理员可见）
+  包含：欢迎区、最近活动时间线（管理员可见）
 -->
 <template>
   <div class="home-content">

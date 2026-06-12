@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { HomeFilled, Star, MagicStick, User } from '@element-plus/icons-vue'
+import { HomeFilled, User } from '@element-plus/icons-vue'
 
 const route = useRoute()
 
@@ -34,7 +34,6 @@ interface Tab {
 
 const tabs: Tab[] = [
   { id: 'home', label: '首页', icon: HomeFilled, route: '/', matchPaths: ['/'] },
-  { id: 'star', label: '星辰', icon: Star, route: '/star/quantum-core', matchPaths: ['/star'] },
   { id: 'profile', label: '我的', icon: User, route: '/profile', matchPaths: ['/profile', '/settings'] },
 ]
 

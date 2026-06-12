@@ -138,6 +138,7 @@ const handleUserCommand = async (command: string) => {
   min-height: 100vh;
   width: 100vw;
   overflow: hidden;
+  background: linear-gradient(135deg, #0a0a1a 0%, #1a1a3e 25%, #0d0d2b 50%, #1a0a2e 75%, #0a0a1a 100%);
 }
 
 .app-header {
