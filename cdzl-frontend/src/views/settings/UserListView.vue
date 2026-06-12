@@ -296,7 +296,7 @@ import {
   User, UserFilled, Search, Edit, Lock, Delete, Refresh, Document, Plus
 } from '@element-plus/icons-vue'
 import { getUsers, updateUser, deleteUser, UserRole, UserRoleLabels, type UserInfo } from '@/api/users'
-import { createUser } from '@/api/admin'
+import { createUser } from '@/api/users'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
