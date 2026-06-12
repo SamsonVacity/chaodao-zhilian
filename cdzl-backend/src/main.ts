@@ -14,6 +14,7 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
+import { TerminalGateway } from './terminal/terminal.gateway';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -66,6 +67,17 @@ async function bootstrap() {
   // 启动服务
   const port = configService.get<number>('APP_PORT', 18002);
   await app.listen(port);
+
+  // 注册 raw WebSocket 升级处理（终端 SSH）
+  const httpServer = app.getHttpServer();
+  const terminalGw = app.get(TerminalGateway);
+  httpServer.on('upgrade', (req: any, socket: any, head: Buffer) => {
+    const url = new URL(req.url || '', 'http://localhost');
+    if (url.pathname === '/ws/ssh') {
+      terminalGw.handleUpgrade(req, socket, head);
+    }
+  });
+
   logger.log(`Application running on http://localhost:${port}${prefix}`);
   logger.log(`Swagger docs at http://localhost:${port}${prefix}/docs`);
 }
