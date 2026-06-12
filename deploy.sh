@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|frontend|metrics|verify]
+# 用法: bash deploy.sh [all|backend|frontend|verify]
 
 set -e
 
@@ -91,15 +91,6 @@ verify() {
         all_ok=false
     fi
 
-    # Metrics (18004)
-    local mt_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18004/health 2>&1)
-    if [ "$mt_status" = "200" ]; then
-        log "Metrics (18004): ✅ 正常"
-    else
-        err "Metrics (18004): ❌ HTTP $mt_status"
-        all_ok=false
-    fi
-
     # 容器状态
     log "容器状态:"
     cd "$PROJECT_DIR"
@@ -139,7 +130,6 @@ case "$SERVICE" in
     all)
         deploy_backend
         deploy_frontend
-        deploy_metrics
         verify
         sync_cloud_nginx
         ;;
@@ -151,10 +141,7 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
-    metrics)
-        deploy_metrics
-        verify
-        ;;
+
     verify)
         verify
         ;;
@@ -166,7 +153,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|metrics|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|verify|push|cloud]"
         exit 1
         ;;
 esac

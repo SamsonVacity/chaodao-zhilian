@@ -394,4 +394,10 @@ onMounted(fetchServices)
   .page-header { flex-direction: column; align-items: flex-start; gap: 12px; .el-button { width: 100%; } }
   .service-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
+
+:deep(.el-table__body td) {
+  font-size: 13px;
+  padding: 6px 0;
+  color: rgba(255, 255, 255, 0.82);
+}
 </style>

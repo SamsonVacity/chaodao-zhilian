@@ -72,24 +72,4 @@ services:
       - NAS_REDIS_PASSWORD=${NAS_REDIS_PASSWORD:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-  # ─── 本机指标采集推送 ───
-  metrics-post-local:
-    build:
-      context: ./cdzl-metrics-naspost
-      dockerfile: Dockerfile
-    image: cdzl-metrics-naspost:latest
-    container_name: cdzl-metrics-naspost-local
-    restart: always
-    network_mode: host
-    environment:
-      - ROLE=nas
-      - CENTRAL_URL=http://127.0.0.1:18004
-      - INTERVAL=10
-      - HOST_NAME=nas-server
-      - DISK_PATH=/
-      - DOCKER_ENABLED=true
-      - DB_ENABLED=true
-      - PG_HOST=192.168.31.168
-      - PG_PORT=5433
-      - PG_USER=superlink
-      - PG_PASSWORD=REDACTED
+

@@ -4,8 +4,6 @@
 -->
 <template>
   <div class="home-view">
-    <!-- 服务器监控仪表盘 -->
-    <ServerDashboard />
 
     <!-- 星辰宇宙 2D 动画 -->
     <StarfieldUniverse />
@@ -69,8 +67,14 @@ import {
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import HomeContent from '@/views/home/HomeContent.vue'
+<<<<<<< HEAD
 import ServerDashboard from '@/components/dashboard/ServerDashboard.vue'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
+=======
+import { useStarfieldMode } from '@/composables/useStarfieldMode'
+
+const { currentMode, toggleMode } = useStarfieldMode()
+>>>>>>> dev/backbase-main
 
 const router = useRouter()
 const authStore = useAuthStore()
