@@ -447,7 +447,7 @@ onMounted(() => {
         connectHost(found)
       } else if (hosts.value.length > 0) {
         // 主机列表已加载但未找到匹配，尝试 ID
-n        const byId = hosts.value.find(h => h.id === queryHost)
+        const byId = hosts.value.find(h => h.id === queryHost)
         if (byId) connectHost(byId)
       }
     }
