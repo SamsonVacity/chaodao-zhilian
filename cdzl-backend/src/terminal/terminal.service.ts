@@ -24,7 +24,7 @@ export class TerminalService {
   }
 
   async findHostById(id: string): Promise<SshHost | null> {
-    return this.hostRepo.findOne({ where: { id }, select: ['id', 'name', 'hostname', 'port', 'username', 'authType', 'keyId', 'passwordEncrypted', 'groupName', 'remark', 'createdAt', 'updatedAt'] });
+    return this.hostRepo.findOneBy({ id });
   }
 
   async createHost(data: Partial<SshHost>): Promise<SshHost> {
@@ -51,7 +51,7 @@ export class TerminalService {
   }
 
   async findKeyById(id: string): Promise<SshKey | null> {
-    return this.keyRepo.findOne({ where: { id }, select: ['id', 'name', 'type', 'publicKey', 'privateKeyEncrypted', 'fingerprint', 'createdAt'] });
+    return this.keyRepo.findOneBy({ id });
   }
 
   async createKey(data: Partial<SshKey>): Promise<SshKey> {
@@ -66,18 +66,22 @@ export class TerminalService {
     return { deleted: true };
   }
 
-  async generateKeyPair(type: 'ed25519' | 'rsa' = 'ed25519'): Promise<{ publicKey: string; privateKey: string; fingerprint: string }> {
-    const keyType = type === 'ed25519' ? 'ed25519' : 'rsa';
-    const options: any = { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } };
+  async generateKeyPair(keyType: string = 'ed25519'): Promise<{ publicKey: string; privateKey: string; fingerprint: string }> {
+    const options: any = {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    };
     if (keyType === 'rsa') {
       options.modulusLength = 4096;
     }
 
-    const { publicKey, privateKey } = await generateKeyPairAsync(keyType, options);
+    const result = await generateKeyPairAsync(keyType as any, options);
+    const publicKey = result.publicKey as string;
+    const privateKey = result.privateKey as string;
 
     const parsedKey = createPublicKey(publicKey);
-    const sshPublicKey = parsedKey.export({ type: 'spki', format: 'der' });
-    const fingerprint = createHash('sha256').update(sshPublicKey).digest('hex');
+    const derKey = parsedKey.export({ type: 'spki', format: 'der' });
+    const fingerprint = createHash('sha256').update(derKey).digest('hex');
 
     return { publicKey, privateKey, fingerprint };
   }
