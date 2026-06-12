@@ -1,0 +1,557 @@
+<!--
+  管理 API 文档
+  展示系统级管理 API 端点
+-->
+<template>
+  <div class="api-docs-view">
+    <!-- 搜索栏 -->
+    <div class="search-bar">
+      <el-input
+        v-model="searchQuery"
+        placeholder="搜索 API 端点..."
+        clearable
+        size="large"
+      >
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
+    </div>
+
+    <!-- API 分组 -->
+    <div v-for="group in filteredGroups" :key="group.name" class="api-group">
+      <el-card class="group-card" shadow="hover">
+        <template #header>
+          <div class="group-header">
+            <div class="group-title">
+              <el-icon :size="20"><component :is="group.icon" /></el-icon>
+              <span>{{ group.name }}</span>
+            </div>
+            <el-tag size="small" type="info">{{ group.apis.length }} 个接口</el-tag>
+          </div>
+        </template>
+
+        <div class="api-list">
+          <div
+            v-for="api in group.apis"
+            :key="api.path"
+            class="api-item"
+            :class="{ 'is-expanded': expandedApi === api.path }"
+          >
+            <div class="api-brief" @click="toggleApi(api.path)">
+              <div class="api-method-path">
+                <el-tag
+                  :type="getMethodType(api.method)"
+                  size="small"
+                  effect="dark"
+                  class="method-tag"
+                >
+                  {{ api.method }}
+                </el-tag>
+                <code class="api-path">{{ api.path }}</code>
+              </div>
+              <div class="api-summary">{{ api.summary }}</div>
+              <el-icon class="expand-icon">
+                <ArrowDown v-if="expandedApi !== api.path" />
+                <ArrowUp v-else />
+              </el-icon>
+            </div>
+
+            <!-- 展开详情 -->
+            <div v-if="expandedApi === api.path" class="api-detail">
+              <div v-if="api.description" class="api-desc">
+                <p>{{ api.description }}</p>
+              </div>
+
+              <!-- 请求参数 -->
+              <div v-if="api.params?.length" class="detail-section">
+                <h4>请求参数</h4>
+                <el-table :data="api.params" size="small" border>
+                  <el-table-column prop="name" label="参数名" width="150" />
+                  <el-table-column prop="type" label="类型" width="100" />
+                  <el-table-column prop="required" label="必填" width="80">
+                    <template #default="{ row }">
+                      <el-tag :type="row.required ? 'danger' : 'info'" size="small">
+                        {{ row.required ? '是' : '否' }}
+                      </el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="desc" label="说明" />
+                </el-table>
+              </div>
+
+              <!-- 请求体 -->
+              <div v-if="api.body" class="detail-section">
+                <h4>请求体</h4>
+                <pre class="code-block"><code>{{ api.body }}</code></pre>
+              </div>
+
+              <!-- 响应示例 -->
+              <div v-if="api.response" class="detail-section">
+                <h4>响应示例</h4>
+                <pre class="code-block"><code>{{ api.response }}</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </el-card>
+    </div>
+
+    <el-empty v-if="!filteredGroups.length" description="未找到匹配的 API" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { Search, ArrowDown, ArrowUp, Key, Ticket, User, Setting, DataLine, Operation } from '@element-plus/icons-vue'
+
+const searchQuery = ref('')
+const expandedApi = ref('')
+
+interface ApiParam {
+  name: string
+  type: string
+  required: boolean
+  desc: string
+}
+
+interface ApiDoc {
+  method: string
+  path: string
+  summary: string
+  description?: string
+  params?: ApiParam[]
+  body?: string
+  response?: string
+}
+
+interface ApiGroup {
+  name: string
+  icon: any
+  apis: ApiDoc[]
+}
+
+// API 文档数据
+const apiGroups = ref<ApiGroup[]>([
+  {
+    name: '令牌管理',
+    icon: Key,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/tokens',
+        summary: '获取令牌列表',
+        params: [
+          { name: 'page', type: 'number', required: false, desc: '页码，默认 1' },
+          { name: 'pageSize', type: 'number', required: false, desc: '每页数量，默认 20' },
+          { name: 'query', type: 'string', required: false, desc: '搜索关键词' }
+        ],
+        response: `{
+  "list": [{ "id": 1, "name": "我的令牌", "key": "sk-xxx...", "status": 1 }],
+  "total": 10
+}`
+      },
+      {
+        method: 'POST',
+        path: '/api/tokens',
+        summary: '创建令牌',
+        body: `{
+  "name": "新令牌",
+  "userId": 1,
+  "models": "gpt-4o,claude-3.5",
+  "unlimitedQuota": false,
+  "remainQuota": 100000,
+  "expiredTime": -1
+}`,
+        response: `{ "id": 1, "name": "新令牌", "key": "sk-abc123..." }`
+      },
+      {
+        method: 'PUT',
+        path: '/api/tokens/:id',
+        summary: '更新令牌',
+        params: [
+          { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
+        ]
+      },
+      {
+        method: 'DELETE',
+        path: '/api/tokens/:id',
+        summary: '删除令牌',
+        params: [
+          { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
+        ]
+      },
+      {
+        method: 'GET',
+        path: '/api/tokens/:id/balance',
+        summary: '查询令牌余额',
+        response: `{ "balance": 50000, "maxQuota": 100000, "unlimitedQuota": false }`
+      },
+      {
+        method: 'POST',
+        path: '/api/tokens/:id/recharge',
+        summary: '充值令牌额度',
+        body: `{ "amount": 10000 }`
+      }
+    ]
+  },
+  {
+    name: '优惠券管理',
+    icon: Ticket,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/coupons',
+        summary: '获取优惠券列表',
+        params: [
+          { name: 'page', type: 'number', required: false, desc: '页码' },
+          { name: 'pageSize', type: 'number', required: false, desc: '每页数量' },
+          { name: 'status', type: 'string', required: false, desc: '状态筛选: unused/used/expired' }
+        ]
+      },
+      {
+        method: 'POST',
+        path: '/api/coupons/generate',
+        summary: '批量生成优惠券',
+        body: `{
+  "count": 10,
+  "type": "amount",
+  "value": 1000,
+  "maxUse": 1,
+  "expireTime": "2026-12-31T23:59:59",
+  "remark": "活动批次"
+}`,
+        response: `{ "generated": 10, "codes": ["COUP-ABC123", "..."] }`
+      },
+      {
+        method: 'POST',
+        path: '/api/coupons/redeem',
+        summary: '兑换优惠券',
+        body: `{ "code": "COUP-ABC123" }`,
+        response: `{ "success": true, "value": 1000 }`
+      },
+      {
+        method: 'GET',
+        path: '/api/coupons/stats',
+        summary: '优惠券统计',
+        response: `{ "total": 100, "unused": 80, "used": 15, "expired": 5 }`
+      },
+      {
+        method: 'DELETE',
+        path: '/api/coupons/:id',
+        summary: '删除优惠券'
+      }
+    ]
+  },
+  {
+    name: '邀请管理',
+    icon: User,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/invites',
+        summary: '获取邀请码列表'
+      },
+      {
+        method: 'POST',
+        path: '/api/invites/generate',
+        summary: '生成邀请码',
+        body: `{ "count": 10, "reward": 1000 }`,
+        response: `{ "generated": 10, "codes": ["INV-XYZ789", "..."] }`
+      },
+      {
+        method: 'GET',
+        path: '/api/invites/stats',
+        summary: '邀请统计',
+        response: `{ "totalCodes": 50, "totalInvited": 30, "totalReward": 30000 }`
+      },
+      {
+        method: 'DELETE',
+        path: '/api/invites/:id',
+        summary: '删除邀请码'
+      }
+    ]
+  },
+  {
+    name: '渠道管理',
+    icon: Operation,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/channels',
+        summary: '获取渠道列表'
+      },
+      {
+        method: 'POST',
+        path: '/api/channels',
+        summary: '添加渠道',
+        body: `{
+  "name": "OpenAI",
+  "type": "openai",
+  "baseUrl": "https://api.openai.com/v1",
+  "key": "sk-xxx",
+  "models": "gpt-4o,gpt-4o-mini",
+  "weight": 50,
+  "priority": 0
+}`
+      },
+      {
+        method: 'PUT',
+        path: '/api/channels/:id',
+        summary: '更新渠道'
+      },
+      {
+        method: 'DELETE',
+        path: '/api/channels/:id',
+        summary: '删除渠道'
+      },
+      {
+        method: 'POST',
+        path: '/api/channels/:id/test',
+        summary: '测试渠道连接',
+        response: `{ "success": true, "message": "连接测试成功", "latency": 230 }`
+      },
+      {
+        method: 'POST',
+        path: '/api/channels/test-all',
+        summary: '批量测试所有渠道'
+      },
+      {
+        method: 'PUT',
+        path: '/api/settings',
+        summary: '更新系统设置（含负载均衡策略）',
+        body: `{ "balanceStrategy": "weight" }`
+      }
+    ]
+  },
+  {
+    name: '系统管理',
+    icon: Setting,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/admin/stats',
+        summary: '系统统计数据'
+      },
+      {
+        method: 'GET',
+        path: '/api/admin/channels',
+        summary: '管理渠道列表'
+      },
+      {
+        method: 'GET',
+        path: '/api/admin/tokens',
+        summary: '管理令牌列表'
+      },
+      {
+        method: 'POST',
+        path: '/api/admin/sync',
+        summary: '触发模型同步'
+      },
+      {
+        method: 'GET',
+        path: '/api/admin/logs',
+        summary: '操作日志',
+        params: [
+          { name: 'page', type: 'number', required: false, desc: '页码' },
+          { name: 'pageSize', type: 'number', required: false, desc: '每页数量' }
+        ]
+      }
+    ]
+  }
+])
+
+// 过滤
+const filteredGroups = computed(() => {
+  if (!searchQuery.value) return apiGroups.value
+  const q = searchQuery.value.toLowerCase()
+  return apiGroups.value
+    .map(group => ({
+      ...group,
+      apis: group.apis.filter(
+        api =>
+          api.path.toLowerCase().includes(q) ||
+          api.summary.toLowerCase().includes(q)
+      )
+    }))
+    .filter(group => group.apis.length > 0)
+})
+
+// 方法颜色
+const getMethodType = (method: string): '' | 'success' | 'warning' | 'danger' | 'info' => {
+  const map: Record<string, '' | 'success' | 'warning' | 'danger' | 'info'> = {
+    GET: 'success',
+    POST: '',
+    PUT: 'warning',
+    DELETE: 'danger',
+    PATCH: 'info'
+  }
+  return map[method] || 'info'
+}
+
+// 展开/收起
+const toggleApi = (path: string) => {
+  expandedApi.value = expandedApi.value === path ? '' : path
+}
+</script>
+
+<style lang="scss" scoped>
+.api-docs-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1000px;
+}
+
+.search-bar {
+  :deep(.el-input__wrapper) {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+}
+
+// API 分组
+.api-group {
+  .group-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(12px);
+
+    .group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      .group-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 16px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.9);
+      }
+    }
+  }
+}
+
+// API 项
+.api-item {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  .api-brief {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    cursor: pointer;
+    transition: background 0.2s;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.05);
+    }
+
+    .api-method-path {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 300px;
+
+      .method-tag {
+        width: 60px;
+        text-align: center;
+        font-weight: 600;
+      }
+
+      .api-path {
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.85);
+        font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+      }
+    }
+
+    .api-summary {
+      flex: 1;
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+    .expand-icon {
+      color: rgba(255, 255, 255, 0.4);
+      transition: transform 0.2s;
+    }
+  }
+
+  .api-detail {
+    padding: 16px 0 16px 76px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+
+    .api-desc {
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+    .detail-section {
+      margin-bottom: 16px;
+
+      h4 {
+        font-size: 13px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.7);
+        margin-bottom: 8px;
+      }
+    }
+  }
+}
+
+// 代码块
+.code-block {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 12px 16px;
+  overflow-x: auto;
+
+  code {
+    font-size: 13px;
+    color: #A5B4FC;
+    font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+    line-height: 1.5;
+  }
+}
+
+// 表格样式
+:deep(.el-table) {
+  background: rgba(0, 0, 0, 0.2);
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+}
+
+// 移动端适配
+@media (max-width: 767px) {
+  .api-item .api-brief {
+    flex-wrap: wrap;
+
+    .api-method-path {
+      min-width: 100%;
+    }
+
+    .api-summary {
+      width: 100%;
+    }
+  }
+
+  .api-item .api-detail {
+    padding-left: 0;
+  }
+}
+</style>

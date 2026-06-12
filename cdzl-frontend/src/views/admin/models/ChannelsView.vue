@@ -29,6 +29,42 @@
       </div>
     </div>
 
+    <!-- 负载均衡策略配置 -->
+    <el-card class="strategy-card" shadow="hover">
+      <template #header>
+        <div class="strategy-header">
+          <span class="strategy-title">
+            <el-icon><Operation /></el-icon>
+            负载均衡策略
+          </span>
+          <el-tag type="info" size="small">全局配置</el-tag>
+        </div>
+      </template>
+      <div class="strategy-content">
+        <div class="strategy-options">
+          <el-radio-group v-model="balanceStrategy" @change="handleStrategyChange">
+            <el-radio-button value="weight">
+              <el-icon><Histogram /></el-icon>
+              权重优先
+            </el-radio-button>
+            <el-radio-button value="latency">
+              <el-icon><Timer /></el-icon>
+              延迟优先
+            </el-radio-button>
+            <el-radio-button value="random">
+              <el-icon><RefreshRight /></el-icon>
+              随机
+            </el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="strategy-desc">
+          <el-text type="info" size="small">
+            {{ getStrategyDesc(balanceStrategy) }}
+          </el-text>
+        </div>
+      </div>
+    </el-card>
+
     <!-- 渠道列表 -->
     <el-card class="table-card" shadow="hover">
       <el-table
@@ -55,6 +91,47 @@
             >
               {{ g }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="权重" width="200">
+          <template #default="{ row }">
+            <div class="weight-cell">
+              <el-progress
+                :percentage="row.weight || 0"
+                :stroke-width="8"
+                :color="getWeightColor(row.weight)"
+                :show-text="false"
+              />
+              <span class="weight-value">{{ row.weight || 0 }}</span>
+              <el-slider
+                v-model="row.weight"
+                :min="0"
+                :max="100"
+                :step="5"
+                size="small"
+                class="weight-slider"
+                @change="handleWeightChange(row)"
+              />
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="健康状态" width="160">
+          <template #default="{ row }">
+            <div class="health-cell">
+              <el-tag
+                :type="getHealthType(row)"
+                size="small"
+                effect="dark"
+              >
+                <el-icon v-if="getHealthStatus(row) === 'good'"><CircleCheckFilled /></el-icon>
+                <el-icon v-else-if="getHealthStatus(row) === 'warning'"><WarningFilled /></el-icon>
+                <el-icon v-else><CircleCloseFilled /></el-icon>
+                {{ getHealthLabel(row) }}
+              </el-tag>
+              <div v-if="row.responseTime" class="latency-info">
+                {{ row.responseTime }}ms
+              </div>
+            </div>
           </template>
         </el-table-column>
         <el-table-column prop="baseUrl" label="Base URL" min-width="200" show-overflow-tooltip />
@@ -211,7 +288,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -290,6 +367,77 @@ const handleTypeChange = (type: string) => {
   formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
   fetchModelsByProvider(type)
+}
+
+// 负载均衡策略
+const balanceStrategy = ref<'weight' | 'latency' | 'random'>('weight')
+
+// 策略描述
+const getStrategyDesc = (strategy: string) => {
+  const descMap: Record<string, string> = {
+    weight: '同优先级组内按权重比例分配请求，权重越高获得越多流量',
+    latency: '优先选择响应时间最短的渠道，自动适配网络波动',
+    random: '同优先级组内完全随机选择渠道，简单均匀分配'
+  }
+  return descMap[strategy] || ''
+}
+
+// 策略变更
+const handleStrategyChange = async (val: string) => {
+  try {
+    await request.put('/models/settings', { balanceStrategy: val })
+    ElMessage.success('负载均衡策略更新成功')
+  } catch {
+    // 静默处理，后端可能暂未实现
+    console.warn('策略保存失败，后端可能暂未实现此接口')
+  }
+}
+
+// 权重颜色
+const getWeightColor = (weight: number) => {
+  if (weight >= 80) return '#22c55e'
+  if (weight >= 50) return '#3b82f6'
+  if (weight >= 20) return '#f59e0b'
+  return '#94a3b8'
+}
+
+// 权重变更
+const handleWeightChange = async (row: any) => {
+  try {
+    await request.put(`/models/channels/${row.id}`, { weight: row.weight })
+    ElMessage.success('权重更新成功')
+  } catch (error) {
+    console.error('权重更新失败:', error)
+  }
+}
+
+// 健康状态判断
+const getHealthStatus = (row: any): 'good' | 'warning' | 'bad' => {
+  if (row.status !== 1) return 'bad'
+  if (!row.testTime) return 'warning'
+  // 测试结果解析
+  try {
+    const result = row.testResult ? JSON.parse(row.testResult) : null
+    if (result && result.success === false) return 'bad'
+  } catch {}
+  // 响应时间判断
+  if (row.responseTime > 0) {
+    if (row.responseTime < 2000) return 'good'
+    if (row.responseTime < 5000) return 'warning'
+    return 'bad'
+  }
+  return 'good'
+}
+
+const getHealthType = (row: any): '' | 'success' | 'warning' | 'danger' => {
+  const status = getHealthStatus(row)
+  return status === 'good' ? 'success' : status === 'warning' ? 'warning' : 'danger'
+}
+
+const getHealthLabel = (row: any) => {
+  if (row.status !== 1) return '已禁用'
+  const status = getHealthStatus(row)
+  return status === 'good' ? '正常' : status === 'warning' ? '较慢' : '异常'
 }
 
 // 列表数据
@@ -532,10 +680,24 @@ const handleTestAll = async () => {
   }
 }
 
+// 加载负载均衡策略
+const fetchStrategy = async () => {
+  try {
+    const res = await request.get('/models/settings')
+    const data = res?.data ?? res
+    if (data?.balanceStrategy) {
+      balanceStrategy.value = data.balanceStrategy
+    }
+  } catch {
+    // 静默处理，后端可能暂未实现
+  }
+}
+
 // 初始化
 onMounted(() => {
   fetchProviders()
   fetchChannels()
+  fetchStrategy()
 })
 </script>
 
@@ -555,6 +717,103 @@ onMounted(() => {
   .search-box {
     margin-left: auto;
     width: 300px;
+  }
+}
+
+// 策略卡片
+.strategy-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+
+  .strategy-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .strategy-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.9);
+    }
+  }
+
+  .strategy-content {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+
+    .strategy-desc {
+      flex: 1;
+    }
+  }
+}
+
+:deep(.el-radio-button__inner) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  &:hover {
+    color: #A5B4FC;
+  }
+}
+
+:deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
+  background: rgba(99, 102, 241, 0.3);
+  border-color: rgba(99, 102, 241, 0.6);
+  color: #fff;
+}
+
+// 权重单元格
+.weight-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+
+  .el-progress {
+    flex: 1;
+  }
+
+  .weight-value {
+    min-width: 28px;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .weight-slider {
+    display: none;
+    width: 100px;
+  }
+
+  &:hover .weight-slider {
+    display: block;
+  }
+
+  &:hover .el-progress {
+    display: none;
+  }
+}
+
+// 健康状态单元格
+.health-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .latency-info {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    padding-left: 2px;
   }
 }
 

@@ -49,6 +49,26 @@
       <el-tab-pane label="任务日志" name="task">
         <TaskLogsView />
       </el-tab-pane>
+
+      <!-- 额度中心 -->
+      <el-tab-pane label="额度中心" name="quota">
+        <QuotaView />
+      </el-tab-pane>
+
+      <!-- 优惠券管理 -->
+      <el-tab-pane label="优惠券" name="coupons">
+        <CouponsView />
+      </el-tab-pane>
+
+      <!-- 邀请管理 -->
+      <el-tab-pane label="邀请管理" name="invites">
+        <InvitesView />
+      </el-tab-pane>
+
+      <!-- API 文档 -->
+      <el-tab-pane label="API 文档" name="apidocs">
+        <ApiDocsView />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -65,6 +85,10 @@ import ModelsListView from './models/ModelsListView.vue'
 import UsageLogsView from './models/UsageLogsView.vue'
 import DrawLogsView from './models/DrawLogsView.vue'
 import TaskLogsView from './models/TaskLogsView.vue'
+import QuotaView from './models/QuotaView.vue'
+import CouponsView from './models/CouponsView.vue'
+import InvitesView from './models/InvitesView.vue'
+import ApiDocsView from './models/ApiDocsView.vue'
 
 const activeTab = ref('dashboard')
 </script>
