@@ -16,16 +16,22 @@ export class AbilitiesService {
   ) {}
 
   /**
-   * 获取一个随机满足条件的渠道
-   * 优先级策略：取最高优先级组内的随机一条
+   * 获取一个满足条件的渠道
+   * 策略：
+   * 1. 按优先级分组（最高优先级组优先）
+   * 2. 同优先级内按渠道权重加权随机
    */
   async getRandomSatisfiedChannel(
     group: string,
     model: string,
     ignoreFirstPriority = false,
   ): Promise<Channel | null> {
+    // 查询可用的 ability 记录，join channel 获取权重
     let qb = this.abilityRepo
       .createQueryBuilder('a')
+      .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
+      .addSelect('a.channelId', 'a_channelId')
+      .addSelect('c.weight', 'channelWeight')
       .where('a.group = :group', { group })
       .andWhere('a.model = :model', { model })
       .andWhere('a.enabled = true');
@@ -42,10 +48,26 @@ export class AbilitiesService {
       qb.setParameters(maxPq.getParameters());
     }
 
-    const row = await qb.orderBy('RANDOM()').limit(1).getOne();
-    if (!row) return null;
+    const rows = await qb.getRawMany();
+    if (!rows.length) return null;
 
-    return this.channelRepo.findOne({ where: { id: row.channelId } });
+    // 加权随机选择（权重 +1 防止全零）
+    const weighted = rows.map((r: any) => ({
+      channelId: r.a_channelId || r.channelId,
+      weight: Math.max(1, Number(r.channelWeight) || 0),
+    }));
+
+    const totalWeight = weighted.reduce((sum, w) => sum + w.weight, 0);
+    let rand = Math.random() * totalWeight;
+    for (const w of weighted) {
+      rand -= w.weight;
+      if (rand <= 0) {
+        return this.channelRepo.findOne({ where: { id: w.channelId } });
+      }
+    }
+
+    // 兜底：返回第一个
+    return this.channelRepo.findOne({ where: { id: weighted[0].channelId } });
   }
 
   async getGroupModels(group: string): Promise<string[]> {
