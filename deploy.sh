@@ -59,6 +59,7 @@ deploy_frontend() {
 }
 
 
+
 # ===== 验证 =====
 verify() {
     log "验证服务..."
@@ -137,6 +138,7 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
+
     verify)
         verify
         ;;
