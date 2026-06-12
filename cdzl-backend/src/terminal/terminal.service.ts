@@ -32,7 +32,7 @@ export class TerminalService {
       const metricsPort = process.env.METRICS_PORT || '18004';
       this.logger.log(`findHostById: fetching from http://${metricsHost}:${metricsPort}/api/hosts/${id}`);
       const data = await new Promise<any>((resolve, reject) => {
-        http.get(`http://${metricsHost}:${metricsPort}/api/hosts/${id}`, (res: any) => {
+        http.get(`http://${metricsHost}:${metricsPort}/api/hosts`, (res: any) => {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
@@ -41,7 +41,8 @@ export class TerminalService {
         }).on('error', reject);
       });
       if (!data?.data) return null;
-      const h = data.data;
+      const h = data.data.find((x: any) => x.id === id);
+      if (!h) return null;
       // 转换 snake_case -> camelCase 并映射字段
       return {
         id: h.id,
