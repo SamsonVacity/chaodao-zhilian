@@ -98,15 +98,11 @@ const routes: RouteRecordRaw[] = [
     name: 'ProductDetail',
     component: () => import('@/views/ProductDetailView.vue')
   },
-  // 星辰详情页 — 包含概览和子项目
+  // 星辰详情页
   {
     path: '/star/:starId',
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
-    children: [
-      { path: '', name: 'StarOverview', component: () => import('@/views/star/StarOverview.vue') },
-      { path: 'lumenx', name: 'LumenX', component: () => import('@/views/star/CloudForgeLumenX.vue') }
-    ]
   }
 ]
 
