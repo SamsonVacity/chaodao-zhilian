@@ -19,6 +19,7 @@ import { PermissionsModule } from './permissions/permissions.module';
 import { AuditModule } from './audit/audit.module';
 import { RolesModule } from './roles/roles.module';
 import { OpenclawModule } from './openclaw/openclaw.module';
+import { TerminalModule } from './terminal/terminal.module';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { OpenclawModule } from './openclaw/openclaw.module';
     AuditModule,        // 操作审计模块
     RolesModule,        // 角色管理模块
     OpenclawModule,     // OpenClaw 配置模块
+    TerminalModule,     // 终端管理模块
   ],
 })
 export class AppModule {}
