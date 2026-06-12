@@ -65,9 +65,9 @@
           </div>
           <div class="card-body">
             <template v-if="data.cloud.status === 'online' && data.cloud.cpu && data.cloud.memory && data.cloud.disk">
-              <MetricBar label="CPU" :history="history.cloud.cpu" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
-              <MetricBar label="内存" :history="history.cloud.memory" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
-              <MetricBar label="磁盘" :history="history.cloud.disk" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
+              <MetricBar label="CPU" :percent="data.cloud.cpu.usage" :displayValue="data.cloud.cpu.usage.toFixed(1) + '%'" />
+              <MetricBar label="内存" :percent="data.cloud.memory.percent" :displayValue="formatBytes(data.cloud.memory.used) + ' / ' + formatBytes(data.cloud.memory.total)" />
+              <MetricBar label="磁盘" :percent="data.cloud.disk.percent" :displayValue="formatBytes(data.cloud.disk.used) + ' / ' + formatBytes(data.cloud.disk.total)" />
               <ServiceList
                 v-if="data.cloud.docker && data.cloud.docker.total > 0"
                 title="Docker"
@@ -98,9 +98,9 @@
             <span class="net-down">↓ {{ formatSpeed(data.local.network.down_speed) }}</span>
           </div>
           <div class="card-body">
-            <MetricBar label="CPU" :history="history.local.cpu" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
-            <MetricBar label="内存" :history="history.local.memory" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
-            <MetricBar label="磁盘" :history="history.local.disk" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
+            <MetricBar label="CPU" :percent="data.local.cpu.usage" :displayValue="data.local.cpu.usage.toFixed(1) + '%'" />
+            <MetricBar label="内存" :percent="data.local.memory.percent" :displayValue="formatBytes(data.local.memory.used) + ' / ' + formatBytes(data.local.memory.total)" />
+            <MetricBar label="磁盘" :percent="data.local.disk.percent" :displayValue="formatBytes(data.local.disk.used) + ' / ' + formatBytes(data.local.disk.total)" />
             <ServiceList
               v-if="data.local.docker"
               title="Docker"
@@ -130,9 +130,9 @@
           </div>
           <div class="card-body">
             <template v-if="data.nas.status === 'online' && data.nas.cpu && data.nas.memory && data.nas.disk">
-              <MetricBar label="CPU" :history="history.nas.cpu" :percent="data.nas.cpu.usage" :displayValue="data.nas.cpu.usage.toFixed(1) + '%'" />
-              <MetricBar label="内存" :history="history.nas.memory" :percent="data.nas.memory.percent" :displayValue="formatBytes(data.nas.memory.used) + ' / ' + formatBytes(data.nas.memory.total)" />
-              <MetricBar label="磁盘" :history="history.nas.disk" :percent="data.nas.disk.percent" :displayValue="formatBytes(data.nas.disk.used) + ' / ' + formatBytes(data.nas.disk.total)" />
+              <MetricBar label="CPU" :percent="data.nas.cpu.usage" :displayValue="data.nas.cpu.usage.toFixed(1) + '%'" />
+              <MetricBar label="内存" :percent="data.nas.memory.percent" :displayValue="formatBytes(data.nas.memory.used) + ' / ' + formatBytes(data.nas.memory.total)" />
+              <MetricBar label="磁盘" :percent="data.nas.disk.percent" :displayValue="formatBytes(data.nas.disk.used) + ' / ' + formatBytes(data.nas.disk.total)" />
               <ServiceList
                 v-if="data.nas.docker && data.nas.docker.total > 0"
                 title="Docker"
