@@ -4,168 +4,193 @@
 -->
 <template>
   <div class="user-list-page">
+    <!-- 页面标题 -->
     <div class="page-header">
       <div class="header-left">
-        <h2 class="page-title">
+        <h2>
           <el-icon><User /></el-icon>
           用户管理
         </h2>
-        <span class="user-count">共 {{ total }} 个用户</span>
+        <p class="subtitle">管理系统用户、角色和权限</p>
       </div>
-      <div class="header-right">
-        <el-button type="primary" @click="$router.push('/settings/permissions')">
-          <el-icon><Lock /></el-icon>
-          权限管理
-        </el-button>
-      </div>
+      <el-button circle :icon="Refresh" :loading="loading" @click="fetchUsers" />
     </div>
 
-    <!-- 搜索筛选栏 -->
-    <div class="filter-bar">
-      <el-input
-        v-model="filters.keyword"
-        placeholder="搜索用户名 / 邮箱 / 昵称"
-        clearable
-        :prefix-icon="Search"
-        class="search-input"
-        @keyup.enter="handleSearch"
-        @clear="handleSearch"
-      />
-      <el-select
-        v-model="filters.role"
-        placeholder="角色筛选"
-        clearable
-        class="filter-select"
-        @change="handleSearch"
-      >
-        <el-option
-          v-for="(label, role) in UserRoleLabels"
-          :key="role"
-          :label="label"
-          :value="role"
-        />
-      </el-select>
-      <el-select
-        v-model="filters.isActive"
-        placeholder="状态筛选"
-        clearable
-        class="filter-select"
-        @change="handleSearch"
-      >
-        <el-option label="已激活" :value="true" />
-        <el-option label="已禁用" :value="false" />
-      </el-select>
-      <el-button type="primary" @click="handleSearch">
-        <el-icon><Search /></el-icon>
-        搜索
-      </el-button>
-    </div>
+    <!-- Tab 切换 -->
+    <el-tabs v-model="activeTab" class="page-tabs">
+      <!-- 用户列表 -->
+      <el-tab-pane label="用户列表" name="users">
+        <!-- 搜索筛选栏 -->
+        <div class="filter-bar">
+          <el-input
+            v-model="filters.keyword"
+            placeholder="搜索用户名 / 邮箱 / 昵称"
+            clearable
+            :prefix-icon="Search"
+            class="search-input"
+            @keyup.enter="handleSearch"
+            @clear="handleSearch"
+          />
+          <el-select
+            v-model="filters.role"
+            placeholder="角色筛选"
+            clearable
+            class="filter-select"
+            @change="handleSearch"
+          >
+            <el-option
+              v-for="(label, role) in UserRoleLabels"
+              :key="role"
+              :label="label"
+              :value="role"
+            />
+          </el-select>
+          <el-select
+            v-model="filters.isActive"
+            placeholder="状态筛选"
+            clearable
+            class="filter-select"
+            @change="handleSearch"
+          >
+            <el-option label="已激活" :value="true" />
+            <el-option label="已禁用" :value="false" />
+          </el-select>
+          <el-button type="primary" @click="handleSearch">
+            <el-icon><Search /></el-icon>
+            搜索
+          </el-button>
+        </div>
 
-    <!-- 用户表格 -->
-    <el-table
-      v-loading="loading"
-      :data="userList"
-      class="user-table"
-      empty-text="暂无用户数据"
-      stripe
-    >
-      <el-table-column label="用户" min-width="220">
-        <template #default="{ row }">
-          <div class="user-cell">
-            <el-avatar :size="36" :icon="UserFilled" :src="row.avatar" />
-            <div class="user-info">
-              <span class="user-name">
-                {{ row.nickname || row.username }}
-                <el-tag v-if="currentUser?.id === row.id" size="small" type="info" class="me-tag">我</el-tag>
-              </span>
-              <span class="user-email">{{ row.email }}</span>
+        <!-- 用户表格 -->
+        <el-table
+          v-loading="loading"
+          :data="userList"
+          class="user-table"
+          empty-text="暂无用户数据"
+          stripe
+        >
+          <el-table-column label="用户" min-width="220">
+            <template #default="{ row }">
+              <div class="user-cell">
+                <el-avatar :size="36" :icon="UserFilled" :src="row.avatar" />
+                <div class="user-info">
+                  <span class="user-name">
+                    {{ row.nickname || row.username }}
+                    <el-tag v-if="currentUser?.id === row.id" size="small" type="info" class="me-tag">我</el-tag>
+                  </span>
+                  <span class="user-email">{{ row.email }}</span>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="username" label="用户名" width="130" />
+
+          <el-table-column label="角色" width="130">
+            <template #default="{ row }">
+              <el-tag
+                :color="getRoleColor(row.role)"
+                effect="dark"
+                size="small"
+                style="color: #fff; border: none;"
+              >
+                {{ UserRoleLabels[row.role as UserRole] || row.role }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.isActive ? 'success' : 'danger'" effect="light" size="small">
+                {{ row.isActive ? '正常' : '禁用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="最后登录" width="170">
+            <template #default="{ row }">
+              <span class="time-text">{{ row.lastLoginAt ? formatTime(row.lastLoginAt) : '从未登录' }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="注册时间" width="170">
+            <template #default="{ row }">
+              <span class="time-text">{{ formatTime(row.createdAt) }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <div class="action-btns">
+                <el-button link type="primary" size="small" @click="openEditDialog(row)">
+                  <el-icon><Edit /></el-icon>
+                  编辑
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  @click="$router.push(`/settings/permissions?userId=${row.id}`)"
+                >
+                  <el-icon><Lock /></el-icon>
+                  权限
+                </el-button>
+                <el-popconfirm
+                  v-if="currentUser?.id !== row.id"
+                  title="确定要删除该用户吗？此操作不可恢复"
+                  confirm-button-text="删除"
+                  cancel-button-text="取消"
+                  confirm-button-type="danger"
+                  @confirm="handleDelete(row)"
+                >
+                  <template #reference>
+                    <el-button link type="danger" size="small">
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </template>
+                </el-popconfirm>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 分页 -->
+        <div class="pagination-bar">
+          <el-pagination
+            v-model:current-page="filters.page"
+            v-model:page-size="filters.limit"
+            :total="total"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next, jumper"
+            @size-change="handleSearch"
+            @current-change="handleSearch"
+          />
+        </div>
+      </el-tab-pane>
+
+      <!-- 角色分布 -->
+      <el-tab-pane label="角色分布" name="roles">
+        <div class="role-stats">
+          <div v-for="(label, role) in UserRoleLabels" :key="role" class="role-stat-card">
+            <div class="role-stat-icon" :style="{ background: getRoleColor(role) }">
+              <el-icon><User /></el-icon>
+            </div>
+            <div class="role-stat-info">
+              <span class="role-stat-label">{{ label }}</span>
+              <span class="role-stat-count">{{ getRoleCount(role) }} 人</span>
             </div>
           </div>
-        </template>
-      </el-table-column>
+        </div>
+      </el-tab-pane>
 
-      <el-table-column prop="username" label="用户名" width="130" />
-
-      <el-table-column label="角色" width="130">
-        <template #default="{ row }">
-          <el-tag
-            :color="getRoleColor(row.role)"
-            effect="dark"
-            size="small"
-            style="color: #fff; border: none;"
-          >
-            {{ UserRoleLabels[row.role as UserRole] || row.role }}
-          </el-tag>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.isActive ? 'success' : 'danger'" effect="light" size="small">
-            {{ row.isActive ? '正常' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="最后登录" width="170">
-        <template #default="{ row }">
-          <span class="time-text">{{ row.lastLoginAt ? formatTime(row.lastLoginAt) : '从未登录' }}</span>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="注册时间" width="170">
-        <template #default="{ row }">
-          <span class="time-text">{{ formatTime(row.createdAt) }}</span>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="操作" width="200" fixed="right">
-        <template #default="{ row }">
-          <div class="action-btns">
-            <el-button link type="primary" size="small" @click="openEditDialog(row)">
-              <el-icon><Edit /></el-icon>
-              编辑
-            </el-button>
-            <el-button
-              link
-              type="primary"
-              size="small"
-              @click="$router.push(`/settings/permissions?userId=${row.id}`)"
-            >
-              <el-icon><Lock /></el-icon>
-              权限
-            </el-button>
-            <el-popconfirm
-              v-if="currentUser?.id !== row.id"
-              title="确定要删除该用户吗？此操作不可恢复"
-              confirm-button-text="删除"
-              cancel-button-text="取消"
-              confirm-button-type="danger"
-              @confirm="handleDelete(row)"
-            >
-              <template #reference>
-                <el-button link type="danger" size="small">
-                  <el-icon><Delete /></el-icon>
-                </el-button>
-              </template>
-            </el-popconfirm>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 分页 -->
-    <div class="pagination-bar">
-      <el-pagination
-        v-model:current-page="filters.page"
-        v-model:page-size="filters.limit"
-        :total="total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        @size-change="handleSearch"
-        @current-change="handleSearch"
-      />
-    </div>
+      <!-- 操作日志 -->
+      <el-tab-pane label="操作日志" name="logs">
+        <div class="coming-soon">
+          <el-icon :size="48"><Document /></el-icon>
+          <p>操作日志功能开发中...</p>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
 
     <!-- 编辑用户弹窗 -->
     <el-dialog
@@ -221,13 +246,14 @@
 import { reactive, ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  User, UserFilled, Search, Edit, Lock, Delete
+  User, UserFilled, Search, Edit, Lock, Delete, Refresh, Document
 } from '@element-plus/icons-vue'
 import { getUsers, updateUser, deleteUser, UserRole, UserRoleLabels, type UserInfo } from '@/api/users'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
 const currentUser = computed(() => authStore.user)
+const activeTab = ref('users')
 
 const loading = ref(false)
 const saving = ref(false)
@@ -260,6 +286,10 @@ const getRoleColor = (role: string) => {
     [UserRole.GUEST]: '#909399',
   }
   return map[role] || '#909399'
+}
+
+const getRoleCount = (role: string) => {
+  return userList.value.filter(u => u.role === role).length
 }
 
 const fetchUsers = async () => {
@@ -342,38 +372,133 @@ onMounted(fetchUsers)
 
 <style lang="scss" scoped>
 .user-list-page {
-  padding: 24px;
   max-width: 1400px;
   margin: 0 auto;
-  min-height: 100vh;
-  background: var(--bg-color);
 }
 
 .page-header {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  align-items: center;
+  margin-bottom: 24px;
 
-  .header-left {
+  h2 {
+    font-size: 20px;
+    font-weight: 600;
+    color: #fff;
     display: flex;
-    align-items: baseline;
-    gap: 12px;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
 
-    .page-title {
-      font-size: 22px;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.85);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 0;
+  .subtitle {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.45);
+    margin: 0;
+  }
+}
+
+// Tab 样式
+.page-tabs {
+  :deep(.el-tabs__header) {
+    margin-bottom: 20px;
+  }
+
+  :deep(.el-tabs__nav-wrap) {
+    &::after {
+      background: rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  :deep(.el-tabs__item) {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 14px;
+    height: 44px;
+    line-height: 44px;
+
+    &.is-active {
+      color: #A5B4FC;
+      font-weight: 500;
     }
 
-    .user-count {
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.55);
+    &:hover {
+      color: rgba(255, 255, 255, 0.75);
     }
+  }
+
+  :deep(.el-tabs__active-bar) {
+    background: linear-gradient(90deg, #6366F1, #818CF8);
+    height: 3px;
+    border-radius: 2px;
+  }
+}
+
+// 角色统计卡片
+.role-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.role-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  transition: all 0.3s;
+
+  &:hover {
+    border-color: rgba(99, 102, 241, 0.2);
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.role-stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 20px;
+}
+
+.role-stat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.role-stat-label {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 500;
+}
+
+.role-stat-count {
+  font-size: 24px;
+  font-weight: 700;
+  color: #fff;
+}
+
+// 占位内容
+.coming-soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 0;
+  color: rgba(255, 255, 255, 0.3);
+
+  p {
+    margin-top: 16px;
+    font-size: 14px;
   }
 }
 
