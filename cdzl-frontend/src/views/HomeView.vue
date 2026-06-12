@@ -68,9 +68,12 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import HomeContent from '@/views/home/HomeContent.vue'
 <<<<<<< HEAD
+<<<<<<< HEAD
 import ServerDashboard from '@/components/dashboard/ServerDashboard.vue'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
 =======
+=======
+>>>>>>> dev/productix-main
 import { useStarfieldMode } from '@/composables/useStarfieldMode'
 
 const { currentMode, toggleMode } = useStarfieldMode()

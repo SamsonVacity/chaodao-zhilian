@@ -400,4 +400,9 @@ onMounted(fetchServices)
   padding: 6px 0;
   color: rgba(255, 255, 255, 0.82);
 }
+:deep(.el-table__body td) {
+  font-size: 13px;
+  padding: 6px 0;
+  color: rgba(255, 255, 255, 0.82);
+}
 </style>

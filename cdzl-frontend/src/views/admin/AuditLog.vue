@@ -9,12 +9,123 @@
         <h2><el-icon><Document /></el-icon> 操作审计</h2>
         <p class="subtitle">查看系统操作审计日志</p>
       </div>
+<<<<<<< HEAD
       <el-button
         circle
         :icon="Refresh"
         :loading="loading"
         @click="fetchLogs"
         class="refresh-btn"
+=======
+      <el-button @click="fetchLogs" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+        刷新
+      </el-button>
+    </div>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+      <el-select
+        v-model="filters.action"
+        placeholder="操作类型"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="创建" value="create" />
+        <el-option label="更新" value="update" />
+        <el-option label="删除" value="delete" />
+        <el-option label="登录" value="login" />
+        <el-option label="登出" value="logout" />
+      </el-select>
+      <el-select
+        v-model="filters.resource"
+        placeholder="资源类型"
+        clearable
+        class="filter-select"
+        @change="handleSearch"
+      >
+        <el-option label="用户" value="user" />
+        <el-option label="角色" value="role" />
+        <el-option label="服务" value="service" />
+        <el-option label="权限" value="permission" />
+        <el-option label="认证" value="auth" />
+      </el-select>
+      <el-button type="primary" @click="handleSearch">
+        <el-icon><Search /></el-icon>
+        搜索
+      </el-button>
+      <el-button @click="resetFilters">重置</el-button>
+    </div>
+
+    <!-- 审计日志表格 -->
+    <el-table v-loading="loading" :data="logs" class="audit-table" empty-text="暂无操作日志" stripe>
+      <el-table-column label="时间" width="150" fixed="left">
+        <template #default="{ row }">
+          <span class="time-text">{{ formatTime(row.createdAt) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作者" min-width="120">
+        <template #default="{ row }">
+          <div class="user-cell" v-if="row.user">
+            <el-avatar :size="24" :icon="UserIcon" :src="row.user.avatar" />
+            <span>{{ row.user.nickname || row.user.username }}</span>
+          </div>
+          <span v-else class="system-text">系统</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="操作" min-width="100">
+        <template #default="{ row }">
+          <el-tag :type="actionType(row.action)" size="small" effect="plain">
+            {{ actionLabel(row.action) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="资源类型" min-width="100">
+        <template #default="{ row }">
+          <span class="resource-text">{{ resourceLabel(row.resource) }}</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="资源ID" min-width="100">
+        <template #default="{ row }">
+          <code class="resource-id" v-if="row.resourceId">{{ row.resourceId }}</code>
+          <span v-else class="no-data">—</span>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="IP 地址" min-width="120">
+        <template #default="{ row }">
+          <code class="ip-text">{{ row.ip || '—' }}</code>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="详情" width="110" fixed="right">
+        <template #default="{ row }">
+          <div class="details-cell" v-if="row.details">
+            <el-button link type="primary" size="small" @click="showDetails(row)">
+              <el-icon><View /></el-icon> 详情
+            </el-button>
+          </div>
+          <span v-else class="no-data">—</span>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 分页 -->
+    <div class="pagination-bar">
+      <el-pagination
+        v-model:current-page="filters.page"
+        v-model:page-size="filters.limit"
+        :total="total"
+        :page-sizes="[20, 50, 100]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSearch"
+        @current-change="fetchLogs"
+>>>>>>> dev/productix-main
       />
     </div>
 
@@ -239,6 +350,7 @@ onMounted(fetchLogs)
 
 <style lang="scss" scoped>
 .audit-log {
+<<<<<<< HEAD
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -254,6 +366,11 @@ onMounted(fetchLogs)
     font-weight: 700;
     color: #fff;
     margin: 0;
+=======
+  overflow-x: hidden;
+
+  .page-header {
+>>>>>>> dev/productix-main
     display: flex;
     align-items: center;
     gap: 8px;

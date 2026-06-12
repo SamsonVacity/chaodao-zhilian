@@ -59,7 +59,7 @@ deploy_frontend() {
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
+    echo '***REDACTED***' | sudo -S bash -c 'cd "" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
     log "metrics 已重启"
 }
 
@@ -141,7 +141,12 @@ case "$SERVICE" in
         deploy_frontend
         verify
         ;;
-
+deploy_metrics() {
+    log "构建并重启 metrics..."
+    cd "$PROJECT_DIR"
+    echo '***REDACTED***' | sudo -S bash -c 'cd "" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
+    log "metrics 已重启"
+}
     verify)
         verify
         ;;
