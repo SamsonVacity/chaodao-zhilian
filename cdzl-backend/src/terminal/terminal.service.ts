@@ -24,10 +24,42 @@ export class TerminalService {
   }
 
   async findHostById(id: string): Promise<SshHost | null> {
-    return this.hostRepo.createQueryBuilder('h')
-      .addSelect('h.passwordEncrypted')
-      .where('h.id = :id', { id })
-      .getOne();
+    // 从仪表盘服务获取主机数据（主机数据存在 metrics 数据库）
+    try {
+      const http = require('http');
+      const data = await new Promise<any>((resolve, reject) => {
+        http.get(`http://127.0.0.1:18004/api/hosts/${id}`, (res: any) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => body += chunk.toString());
+          res.on('end', () => {
+            try { resolve(JSON.parse(body)); } catch { resolve(null); }
+          });
+        }).on('error', reject);
+      });
+      if (!data?.data) return null;
+      const h = data.data;
+      // 转换 snake_case -> camelCase 并映射字段
+      return {
+        id: h.id,
+        name: h.name,
+        hostname: h.hostname,
+        port: h.port,
+        username: h.username,
+        authType: h.auth_type || h.authType || 'password',
+        keyId: h.key_id || h.keyId || null,
+        passwordEncrypted: h.password || h.passwordEncrypted || null,
+        groupName: h.group_name || h.groupName || 'default',
+        tags: h.tags || [],
+        isFavorite: h.is_favorite || h.isFavorite || false,
+        createdBy: h.created_by || h.createdBy || null,
+        remark: h.remark || null,
+        createdAt: h.created_at || h.createdAt || new Date(),
+        updatedAt: h.updated_at || h.updatedAt || new Date(),
+      } as SshHost;
+    } catch (err) {
+      this.logger.error(`获取主机失败: ${err}`);
+      return null;
+    }
   }
 
   async createHost(data: Partial<SshHost>): Promise<SshHost> {
@@ -54,7 +86,32 @@ export class TerminalService {
   }
 
   async findKeyById(id: string): Promise<SshKey | null> {
-    return this.keyRepo.findOneBy({ id });
+    try {
+      const http = require('http');
+      const data = await new Promise<any>((resolve, reject) => {
+        http.get(`http://127.0.0.1:18004/api/ssh-keys/${id}`, (res: any) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => body += chunk.toString());
+          res.on('end', () => {
+            try { resolve(JSON.parse(body)); } catch { resolve(null); }
+          });
+        }).on('error', reject);
+      });
+      if (!data?.data) return null;
+      const k = data.data;
+      return {
+        id: k.id,
+        name: k.name,
+        type: k.type || 'ed25519',
+        publicKey: k.public_key || k.publicKey || '',
+        privateKeyEncrypted: k.private_key || k.privateKeyEncrypted || null,
+        fingerprint: k.fingerprint || null,
+        createdAt: k.created_at || k.createdAt || new Date(),
+      } as SshKey;
+    } catch (err) {
+      this.logger.error(`获取密钥失败: ${err}`);
+      return null;
+    }
   }
 
   async createKey(data: Partial<SshKey>): Promise<SshKey> {
