@@ -85,7 +85,7 @@
           <div class="card-header">
             <div class="card-title-row">
               <span class="card-icon local">⬡</span>
-              <span class="card-title">本地服务器</span>
+              <span class="card-title clickable" @click="navigateToTerminal">本地服务器</span>
             </div>
             <div class="card-meta">
               <span class="status-badge" :class="data.local.status">
@@ -152,12 +152,18 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useMetrics } from '@/composables/useMetrics'
 import { useAuthStore } from '@/stores/auth'
 import MetricBar from './MetricBar.vue'
 import ServiceList from './ServiceList.vue'
 
+const router = useRouter()
 const authStore = useAuthStore()
+
+const navigateToTerminal = () => {
+  router.push('/admin/terminal')
+}
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const collapsed = ref(true)

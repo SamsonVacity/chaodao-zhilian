@@ -483,6 +483,8 @@ provide('updateTabStatus', updateTabStatus)
 
 const route = useRoute()
 
+const route = useRoute()
+
 onMounted(() => {
   fetchHosts()
   fetchKeys()
