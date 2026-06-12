@@ -362,7 +362,7 @@ const fetchChannels = async () => {
       ...ch,
       models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
     }))
-    total.value = res?.total ?? resData?.total ?? channels.value.length
+    total.value = res?.data?.total ?? resData?.total ?? channels.value.length
   } catch (error) {
     console.error('获取渠道列表失败:', error)
   } finally {
