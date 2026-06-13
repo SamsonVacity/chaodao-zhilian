@@ -221,11 +221,43 @@ import { Plus, Search, Edit, Delete, CopyDocument, User } from '@element-plus/ic
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { formatQuota, formatTime } from '@/utils/format'
 
 const router = useRouter()
 
+/** 令牌数据类型 */
+interface Token {
+  id: number
+  name: string
+  key: string
+  userId?: number
+  linkedUserId?: string
+  status: number
+  unlimitedQuota: boolean
+  remainQuota: number
+  usedQuota: number
+  dailyQuota: number
+  dailyUsed: number
+  monthlyQuota: number
+  monthlyUsed: number
+  expiredTime: number
+  models?: string
+  subnet?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 用户数据类型 */
+interface UserOption {
+  id: number
+  username: string
+  nickname?: string
+  email?: string
+  role?: string
+}
+
 // 用户列表
-const usersList = ref<any[]>([])
+const usersList = ref<UserOption[]>([])
 const usersLoading = ref(false)
 
 const fetchUsers = async () => {
@@ -267,7 +299,7 @@ const fetchAvailableModels = async () => {
 }
 
 // 列表数据
-const tokens = ref([])
+const tokens = ref<Token[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const currentPage = ref(1)
@@ -297,29 +329,6 @@ const formRules: FormRules = {
   name: [
     { required: true, message: '请输入令牌名称', trigger: 'blur' }
   ]
-}
-
-// 格式化额度
-const formatQuota = (quota: number) => {
-  if (quota == null || isNaN(quota)) return '0'
-  if (quota >= 1000000) {
-    return (quota / 1000000).toFixed(1) + 'M'
-  } else if (quota >= 1000) {
-    return (quota / 1000).toFixed(1) + 'K'
-  }
-  return quota.toString()
-}
-
-// 格式化时间
-const formatTime = (dateStr: string) => {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
 }
 
 // 复制到剪贴板
