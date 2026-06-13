@@ -19,20 +19,10 @@
       </div>
       <div class="header-right">
         <el-tag type="danger" size="small" effect="dark">管理员</el-tag>
-        <el-dropdown trigger="click" @command="handleCommand">
-          <span class="admin-user-dropdown">
-            <el-icon><User /></el-icon>
-            {{ user?.nickname || user?.username }}
-            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-          </span>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item divided command="logout">
-                <el-icon><SwitchButton /></el-icon>退出登录
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <span class="admin-user-name">
+          <el-icon><User /></el-icon>
+          {{ user?.nickname || user?.username }}
+        </span>
       </div>
     </div>
 
@@ -43,25 +33,9 @@
         class="admin-sidebar"
         router
       >
-        <el-menu-item index="/admin/dashboard">
+        <el-menu-item index="/admin/center">
           <el-icon><Odometer /></el-icon>
-          <span>仪表盘</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/users">
-          <el-icon><User /></el-icon>
-          <span>用户管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/roles">
-          <el-icon><UserFilled /></el-icon>
-          <span>角色管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/services">
-          <el-icon><Monitor /></el-icon>
-          <span>服务管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/audit">
-          <el-icon><Document /></el-icon>
-          <span>操作审计</span>
+          <span>管理中心</span>
         </el-menu-item>
         <el-menu-item index="/admin/models">
           <el-icon><Monitor /></el-icon>
@@ -70,10 +44,6 @@
         <el-menu-item index="/admin/terminal">
           <el-icon><Connection /></el-icon>
           <span>终端管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/keys">
-          <el-icon><Key /></el-icon>
-          <span>密钥管理</span>
         </el-menu-item>
       </el-menu>
 
@@ -91,8 +61,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import {
-  ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
-  Odometer, SwitchButton, Connection, Key
+  ArrowLeft, Setting, Monitor,
+  Odometer, Connection, User
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -122,9 +92,6 @@ const handleCommand = async (command: string) => {
         ElMessage.error('获取 AI 助手授权失败，请稍后重试')
       }
     }
-  } else if (command === 'logout') {
-    authStore.logout()
-    router.push('/login')
   }
 }
 </script>
@@ -175,23 +142,14 @@ const handleCommand = async (command: string) => {
     letter-spacing: 1px;
   }
 
-  .admin-user-dropdown {
+  .admin-user-name {
     display: flex;
     align-items: center;
     gap: 6px;
     font-size: 14px;
     color: rgba(255, 255, 255, 0.75);
-    cursor: pointer;
     padding: 6px 12px;
     border-radius: 8px;
-    transition: all 0.2s;
-    border: 1px solid transparent;
-
-    &:hover {
-      background: rgba(99, 102, 241, 0.1);
-      border-color: rgba(99, 102, 241, 0.2);
-      color: #fff;
-    }
   }
 }
 
@@ -274,10 +232,9 @@ const handleCommand = async (command: string) => {
       .el-button--text { font-size: 12px; padding: 4px; }
     }
 
-    .admin-user-dropdown {
+    .admin-user-name {
       padding: 4px 8px;
       font-size: 13px;
-      span { display: none; }
     }
   }
 

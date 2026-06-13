@@ -74,16 +74,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresAdmin: true },
     children: [
-      { path: '', redirect: '/admin/dashboard' },
-      { path: 'dashboard', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboard.vue') },
-      { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
+      { path: '', redirect: '/admin/center' },
+      { path: 'center', name: 'AdminCenter', component: () => import('@/views/admin/AdminCenter.vue') },
       { path: 'users/:id', name: 'AdminUserDetail', component: () => import('@/views/admin/AdminUserDetail.vue') },
-      { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
-      { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
-      { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') },
       { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') },
-      { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') },
-      { path: 'keys', name: 'AdminKeys', component: () => import('@/views/admin/terminal/KeyManager.vue') }
+      { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') }
     ]
   },
   // AI 助手 — 全屏 iframe（独立于 AdminLayout）

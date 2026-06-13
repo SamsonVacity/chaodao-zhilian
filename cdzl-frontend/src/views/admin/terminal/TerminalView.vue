@@ -1,7 +1,7 @@
 <!--
   终端管理主页面
   左侧：Vault 主机列表
-  右侧：终端标签页区域 + 分屏 + SFTP
+  右侧：终端标签页区域 + 密钥管理 + SFTP
 -->
 <template>
   <div class="terminal-view" @keydown="handleGlobalKeydown">
@@ -57,10 +57,32 @@
         @refresh="fetchHosts"
       />
 
-      <!-- 右侧终端区域 -->
+      <!-- 右侧区域 -->
       <div class="tv-main">
-        <!-- 终端标签页 -->
-        <div class="tv-tabs" v-if="tabs.length > 0">
+        <!-- 顶部功能标签 -->
+        <div class="tv-view-tabs">
+          <div
+            class="tv-view-tab"
+            :class="{ active: activeView === 'terminal' }"
+            @click="activeView = 'terminal'"
+          >
+            <el-icon><Monitor /></el-icon>
+            <span>终端</span>
+          </div>
+          <div
+            class="tv-view-tab"
+            :class="{ active: activeView === 'keys' }"
+            @click="activeView = 'keys'"
+          >
+            <el-icon><Key /></el-icon>
+            <span>密钥管理</span>
+          </div>
+        </div>
+
+        <!-- 终端视图 -->
+        <template v-if="activeView === 'terminal'">
+          <!-- 终端标签页 -->
+          <div class="tv-tabs" v-if="tabs.length > 0">
           <div
             v-for="tab in tabs"
             :key="tab.id"
@@ -185,6 +207,12 @@
             Ctrl+F 搜索 · Ctrl+Tab 切换
           </span>
         </div>
+        </template>
+
+        <!-- 密钥管理视图 -->
+        <template v-if="activeView === 'keys'">
+          <KeyManager />
+        </template>
       </div>
     </div>
 
@@ -201,12 +229,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue'
 import { useRoute } from 'vue-router'
-import { Monitor, Plus, Close, Rank, Grid, Folder, Search, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { Monitor, Plus, Close, Rank, Grid, Folder, Search, ArrowUp, ArrowDown, Key } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
 import TerminalTab from './TerminalTab.vue'
 import HostDialog from './HostDialog.vue'
 import SftpPanel from './SftpPanel.vue'
+import KeyManager from './KeyManager.vue'
 import {
   getHosts, deleteHost, getKeys,
   type SshHost, type SshKey
@@ -245,6 +274,7 @@ const showSearch = ref(false)
 const searchQuery = ref('')
 const searchInputRef = ref()
 const terminalTabRefs = ref<any[]>([])
+const activeView = ref<'terminal' | 'keys'>('terminal')
 
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value))
 
@@ -680,6 +710,38 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+// View tabs (Terminal / Keys)
+.tv-view-tabs {
+  display: flex;
+  gap: 0;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+
+  .tv-view-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 20px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.45);
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+
+    &:hover {
+      color: rgba(255, 255, 255, 0.7);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    &.active {
+      color: #A5B4FC;
+      border-bottom-color: #6366F1;
+    }
+  }
 }
 
 // Tabs

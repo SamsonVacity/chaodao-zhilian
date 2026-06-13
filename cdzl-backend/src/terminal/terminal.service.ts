@@ -1,30 +1,42 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { SshHost } from './entities/ssh-host.entity';
-import { SshKey } from './entities/ssh-key.entity';
 import { generateKeyPair, createPublicKey, createHash } from 'crypto';
 import { promisify } from 'util';
 
 const generateKeyPairAsync = promisify(generateKeyPair);
 
+interface SshHost {
+  id: string;
+  name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  authType: string;
+  keyId?: string;
+  passwordEncrypted?: string;
+  groupName: string;
+  tags: string[];
+  isFavorite: boolean;
+  createdBy?: string;
+  remark?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface SshKey {
+  id: string;
+  name: string;
+  type: string;
+  publicKey: string;
+  privateKeyEncrypted?: string;
+  fingerprint?: string;
+  createdAt: Date;
+}
+
 @Injectable()
 export class TerminalService {
   private readonly logger = new Logger(TerminalService.name);
 
-  constructor(
-    @InjectRepository(SshHost)
-    private hostRepo: Repository<SshHost>,
-    @InjectRepository(SshKey)
-    private keyRepo: Repository<SshKey>,
-  ) {}
-
-  async findAllHosts(): Promise<SshHost[]> {
-    return this.hostRepo.find({ order: { createdAt: 'DESC' } });
-  }
-
   async findHostById(id: string): Promise<SshHost | null> {
-    // 从仪表盘服务获取主机数据（主机数据存在 metrics 数据库）
     this.logger.log(`findHostById: id=${id}`);
     try {
       const http = require('http');
@@ -61,7 +73,6 @@ export class TerminalService {
         this.logger.warn(`findHostById: host not found in ${data.data.length} hosts, id=${id}`);
         return null;
       }
-      // 转换 snake_case -> camelCase 并映射字段
       return {
         id: h.id,
         name: h.name,
@@ -83,29 +94,6 @@ export class TerminalService {
       this.logger.error(`获取主机失败: ${err}`);
       return null;
     }
-  }
-
-  async createHost(data: Partial<SshHost>): Promise<SshHost> {
-    const host = this.hostRepo.create(data);
-    return this.hostRepo.save(host);
-  }
-
-  async updateHost(id: string, data: Partial<SshHost>): Promise<SshHost> {
-    const host = await this.hostRepo.findOneBy({ id });
-    if (!host) throw new NotFoundException('主机不存在');
-    Object.assign(host, data);
-    return this.hostRepo.save(host);
-  }
-
-  async deleteHost(id: string): Promise<{ deleted: boolean }> {
-    const host = await this.hostRepo.findOneBy({ id });
-    if (!host) throw new NotFoundException('主机不存在');
-    await this.hostRepo.remove(host);
-    return { deleted: true };
-  }
-
-  async findAllKeys(): Promise<SshKey[]> {
-    return this.keyRepo.find({ order: { createdAt: 'DESC' } });
   }
 
   async findKeyById(id: string): Promise<SshKey | null> {
@@ -146,18 +134,6 @@ export class TerminalService {
       this.logger.error(`获取密钥失败: ${err}`);
       return null;
     }
-  }
-
-  async createKey(data: Partial<SshKey>): Promise<SshKey> {
-    const key = this.keyRepo.create(data);
-    return this.keyRepo.save(key);
-  }
-
-  async deleteKey(id: string): Promise<{ deleted: boolean }> {
-    const key = await this.keyRepo.findOneBy({ id });
-    if (!key) throw new NotFoundException('密钥不存在');
-    await this.keyRepo.remove(key);
-    return { deleted: true };
   }
 
   async testConnection(id: string): Promise<{ status: string; message: string }> {

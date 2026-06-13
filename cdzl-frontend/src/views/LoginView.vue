@@ -396,25 +396,6 @@ onUnmounted(() => {
     pointer-events: none;
   }
 
-  /* 流光扫过层 */
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      105deg,
-      transparent 0%,
-      transparent 35%,
-      rgba(124, 58, 237, 0.03) 45%,
-      rgba(6, 182, 212, 0.04) 50%,
-      rgba(124, 58, 237, 0.03) 55%,
-      transparent 65%,
-      transparent 100%
-    );
-    animation: lightSweep 12s ease-in-out infinite;
-    z-index: 1;
-    pointer-events: none;
-  }
 }
 
 .effects-canvas {
@@ -614,10 +595,7 @@ onUnmounted(() => {
   to { transform: rotate(360deg); }
 }
 
-@keyframes lightSweep {
-  0%, 100% { transform: translateX(-120%); }
-  50% { transform: translateX(120%); }
-}
+
 
 // ========================================
 // 移动端适配

@@ -60,9 +60,17 @@ let resizeObserver: ResizeObserver | null = null
 let reconnectAttempts = 0
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let manualClose = false
+let sessionId = `tab-${props.tab.id}-${Date.now()}`
+let pingInterval: ReturnType<typeof setInterval> | null = null
+let lastActivity = Date.now()
+let visibilityHandler: (() => void) | null = null
 
-const MAX_RECONNECT_ATTEMPTS = 5
+const MAX_RECONNECT_ATTEMPTS = 10
 const BASE_RECONNECT_DELAY = 1000
+const PING_INTERVAL = 25000
+const PONG_TIMEOUT = 5000
+let pongTimer: ReturnType<typeof setTimeout> | null = null
+let pongReceived = true
 
 const THEME = {
   background: '#0A0A1A',
@@ -155,7 +163,7 @@ function connectWs() {
   showReconnect.value = false
   manualClose = false
 
-  const wsUrl = buildSshWsUrl(props.tab.hostId)
+  const wsUrl = buildSshWsUrl(props.tab.hostId, sessionId)
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
@@ -163,6 +171,7 @@ function connectWs() {
     reconnecting.value = false
     updateTabStatus?.(props.tab.id, 'connecting')
     ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
+    startPing()
   }
 
   ws.onmessage = (event) => {
@@ -170,6 +179,7 @@ function connectWs() {
       const msg = JSON.parse(event.data)
       if (msg.type === 'output') {
         terminal?.write(msg.data)
+        lastActivity = Date.now()
       } else if (msg.type === 'connected') {
         updateTabStatus?.(props.tab.id, 'connected')
         terminal?.focus()
@@ -187,19 +197,58 @@ function connectWs() {
         updateTabStatus?.(props.tab.id, 'disconnected')
         terminal?.write('\r\n\x1b[33m连接已断开\x1b[0m\r\n')
         if (!manualClose) scheduleReconnect()
+      } else if (msg.type === 'pong') {
+        pongReceived = true
+        if (pongTimer) {
+          clearTimeout(pongTimer)
+          pongTimer = null
+        }
       }
     } catch { /* ignore parse errors */ }
   }
 
   ws.onclose = () => {
+    stopPing()
     updateTabStatus?.(props.tab.id, 'disconnected')
     if (!manualClose) scheduleReconnect()
   }
 
   ws.onerror = () => {
+    stopPing()
     updateTabStatus?.(props.tab.id, 'error')
     terminal?.write('\r\n\x1b[31mWebSocket 连接失败\x1b[0m\r\n')
   }
+}
+
+function startPing() {
+  stopPing()
+  pongReceived = true
+  pingInterval = setInterval(() => {
+    if (!pongReceived) {
+      pongTimer = setTimeout(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.close()
+        }
+      }, PONG_TIMEOUT)
+      return
+    }
+    pongReceived = false
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'ping' }))
+    }
+  }, PING_INTERVAL)
+}
+
+function stopPing() {
+  if (pingInterval) {
+    clearInterval(pingInterval)
+    pingInterval = null
+  }
+  if (pongTimer) {
+    clearTimeout(pongTimer)
+    pongTimer = null
+  }
+  pongReceived = true
 }
 
 function scheduleReconnect() {
@@ -232,6 +281,7 @@ function manualReconnect() {
 
 function cleanup() {
   manualClose = true
+  stopPing()
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
@@ -274,9 +324,25 @@ watch(() => props.active, (isActive) => {
 
 onMounted(() => {
   initTerminal()
+
+  visibilityHandler = () => {
+    if (document.visibilityState === 'visible') {
+      if (ws && ws.readyState === WebSocket.CLOSED && !manualClose) {
+        terminal?.write('\r\n\x1b[36m页面重新可见，正在重连...\x1b[0m\r\n')
+        connectWs()
+      } else if (ws && ws.readyState === WebSocket.OPEN) {
+        fitAddon?.fit()
+        terminal?.focus()
+      }
+    }
+  }
+  document.addEventListener('visibilitychange', visibilityHandler)
 })
 
 onUnmounted(() => {
+  if (visibilityHandler) {
+    document.removeEventListener('visibilitychange', visibilityHandler)
+  }
   cleanup()
 })
 </script>
