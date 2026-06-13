@@ -113,6 +113,46 @@ export class LogsService {
     };
   }
 
+  /** 按 tokenId 列表聚合用量统计 */
+  async getUsageStatsByTokenIds(tokenIds: number[]) {
+    if (!tokenIds.length) {
+      return { totalTokens: 0, totalCost: 0, todayTokens: 0, monthTokens: 0 };
+    }
+
+    const totalResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.totalTokens)', 'totalTokens')
+      .addSelect('SUM(log.cost)', 'totalCost')
+      .where('log.tokenId IN (:...tokenIds)', { tokenIds })
+      .getRawOne();
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.totalTokens)', 'todayTokens')
+      .where('log.tokenId IN (:...tokenIds)', { tokenIds })
+      .andWhere('log.createdAt >= :today', { today })
+      .getRawOne();
+
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const monthResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('SUM(log.totalTokens)', 'monthTokens')
+      .where('log.tokenId IN (:...tokenIds)', { tokenIds })
+      .andWhere('log.createdAt >= :monthStart', { monthStart })
+      .getRawOne();
+
+    return {
+      totalTokens: parseInt(totalResult?.totalTokens) || 0,
+      totalCost: parseFloat(totalResult?.totalCost) || 0,
+      todayTokens: parseInt(todayResult?.todayTokens) || 0,
+      monthTokens: parseInt(monthResult?.monthTokens) || 0,
+    };
+  }
+
   async getDrawLogs(query: LogQuery) {
     return this.findAll({ ...query, type: 'image' });
   }
