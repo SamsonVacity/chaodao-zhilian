@@ -152,7 +152,7 @@ const handleUserCommand = async (command: string) => {
   padding: 12px 32px 0;
   min-height: 64px;
   overflow: visible;
-  background: linear-gradient(180deg, rgba(10, 10, 26, 0.5) 0%, rgba(10, 10, 26, 0.1) 70%, transparent 100%);
+  background: linear-gradient(180deg, rgba(5, 5, 16, 0.5) 0%, rgba(5, 5, 16, 0.1) 70%, transparent 100%);
   border-bottom: none;
   box-shadow: none;
   z-index: 1000;
@@ -165,7 +165,7 @@ const handleUserCommand = async (command: string) => {
       transition: all 0.3s;
 
       &:hover {
-        filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.5));
+        filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.5));
       }
     }
   }
@@ -183,14 +183,14 @@ const handleUserCommand = async (command: string) => {
       padding: 6px 14px;
       border-radius: 10px;
       transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.05);
       
       &:hover {
-        background: rgba(99, 102, 241, 0.12);
-        border-color: rgba(99, 102, 241, 0.3);
+        background: rgba(124, 58, 237, 0.1);
+        border-color: rgba(124, 58, 237, 0.25);
         transform: translateY(-1px);
-        box-shadow: 0 4px 16px rgba(99, 102, 241, 0.15);
+        box-shadow: 0 4px 16px rgba(124, 58, 237, 0.12);
       }
       
       .username {

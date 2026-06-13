@@ -366,12 +366,12 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
 
-  /* CSS 星云渐变背景 - 替代 blackhole-bg.jpg */
+  /* CSS 星云渐变背景 - 深空宇宙 */
   background:
-    radial-gradient(ellipse at 50% 50%, rgba(96, 165, 250, 0.08) 0%, transparent 50%),
-    radial-gradient(ellipse at 30% 70%, rgba(120, 60, 200, 0.06) 0%, transparent 40%),
-    radial-gradient(ellipse at 70% 30%, rgba(60, 40, 120, 0.05) 0%, transparent 45%),
-    linear-gradient(180deg, #06060f 0%, #0a0a1a 50%, #080818 100%);
+    radial-gradient(ellipse at 50% 50%, rgba(6, 182, 212, 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 30% 70%, rgba(124, 58, 237, 0.05) 0%, transparent 40%),
+    radial-gradient(ellipse at 70% 30%, rgba(8, 8, 20, 0.08) 0%, transparent 45%),
+    linear-gradient(180deg, #030308 0%, #050510 50%, #080818 100%);
 
   /* 星云旋转层 */
   &::before {
@@ -383,13 +383,13 @@ onUnmounted(() => {
     background:
       conic-gradient(from 0deg at 50% 50%,
         transparent 0deg,
-        rgba(96, 165, 250, 0.04) 30deg,
+        rgba(124, 58, 237, 0.04) 30deg,
         transparent 60deg,
-        rgba(167, 139, 250, 0.03) 120deg,
+        rgba(6, 182, 212, 0.03) 120deg,
         transparent 150deg,
-        rgba(244, 114, 182, 0.03) 210deg,
+        rgba(245, 158, 11, 0.02) 210deg,
         transparent 240deg,
-        rgba(96, 165, 250, 0.04) 300deg,
+        rgba(124, 58, 237, 0.04) 300deg,
         transparent 360deg);
     animation: nebulaRotate 180s linear infinite;
     z-index: 0;
@@ -405,9 +405,9 @@ onUnmounted(() => {
       105deg,
       transparent 0%,
       transparent 35%,
-      rgba(96, 165, 250, 0.03) 45%,
-      rgba(167, 139, 250, 0.05) 50%,
-      rgba(96, 165, 250, 0.03) 55%,
+      rgba(124, 58, 237, 0.03) 45%,
+      rgba(6, 182, 212, 0.04) 50%,
+      rgba(124, 58, 237, 0.03) 55%,
       transparent 65%,
       transparent 100%
     );
@@ -442,12 +442,12 @@ onUnmounted(() => {
   z-index: 10;
   width: 420px;
   padding: 48px 40px;
-  background: rgba(20, 20, 40, 0.7);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 8, 20, 0.75);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 20px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 60px rgba(99, 102, 241, 0.08);
+  box-shadow: 0 8px 48px rgba(0, 0, 0, 0.55), 0 0 64px rgba(124, 58, 237, 0.06);
 
   .close-btn {
     position: absolute;
@@ -483,7 +483,7 @@ onUnmounted(() => {
     font-size: 36px;
     font-weight: 300;
     letter-spacing: 8px;
-    background: linear-gradient(135deg, #6366F1 0%, #818CF8 40%, #A5B4FC 70%);
+    background: linear-gradient(135deg, #7C3AED 0%, #8B5CF6 30%, #06B6D4 70%, #22D3EE 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -505,19 +505,19 @@ onUnmounted(() => {
   :deep(.el-input__wrapper) {
     padding: 14px 16px;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
     box-shadow: none;
     transition: all 0.3s ease;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(99, 102, 241, 0.3);
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(124, 58, 237, 0.25);
     }
     &.is-focus {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: #818CF8;
-      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+      background: rgba(255, 255, 255, 0.08);
+      border-color: #8B5CF6;
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
     }
   }
 
@@ -561,15 +561,15 @@ onUnmounted(() => {
   letter-spacing: 4px;
   border: none;
   border-radius: 12px;
-  background: linear-gradient(135deg, #6366F1 0%, #818CF8 100%);
+  background: linear-gradient(135deg, #7C3AED 0%, #8B5CF6 50%, #06B6D4 100%);
   color: #fff;
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 4px 20px rgba(99, 102, 241, 0.30);
+  box-shadow: 0 4px 24px rgba(124, 58, 237, 0.35);
 
   &:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 32px rgba(99, 102, 241, 0.40);
+    box-shadow: 0 8px 36px rgba(124, 58, 237, 0.45);
   }
 
   &:active {

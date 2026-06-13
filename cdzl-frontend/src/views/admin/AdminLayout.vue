@@ -132,11 +132,11 @@ const handleCommand = async (command: string) => {
 <style lang="scss" scoped>
 .admin-layout {
   min-height: 100vh;
-  background: linear-gradient(180deg, #0A0A1A 0%, #1E1B4B 100%);
+  background: linear-gradient(180deg, #050510 0%, #0C0C1D 50%, #12122A 100%);
 }
 
 // ========================================
-// 顶部导航栏 - 透明玻璃
+// 顶部导航栏 - 深空玻璃
 // ========================================
 .admin-header {
   display: flex;
@@ -144,10 +144,10 @@ const handleCommand = async (command: string) => {
   justify-content: space-between;
   padding: 0 24px;
   height: 56px;
-  background: rgba(10, 10, 26, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(8, 8, 20, 0.88);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   position: sticky;
   top: 0;
   z-index: 100;
@@ -204,21 +204,21 @@ const handleCommand = async (command: string) => {
 }
 
 // ========================================
-// 侧边栏 - 深色+渐变高亮
+// 侧边栏 - 深空渐变
 // ========================================
 .admin-sidebar {
   width: 220px;
   min-height: 100%;
-  background: rgba(10, 10, 26, 0.6);
-  backdrop-filter: blur(12px);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(8, 8, 20, 0.65);
+  backdrop-filter: blur(16px);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
   padding-top: 8px;
 
   // 覆盖 el-menu 深色
   --el-menu-bg-color: transparent;
-  --el-menu-text-color: rgba(255, 255, 255, 0.6);
-  --el-menu-hover-bg-color: rgba(99, 102, 241, 0.08);
-  --el-menu-active-color: #A5B4FC;
+  --el-menu-text-color: rgba(255, 255, 255, 0.55);
+  --el-menu-hover-bg-color: rgba(124, 58, 237, 0.08);
+  --el-menu-active-color: #A78BFA;
 
   :deep(.el-menu-item) {
     height: 48px;
@@ -226,20 +226,21 @@ const handleCommand = async (command: string) => {
     font-size: 14px;
     margin: 2px 8px;
     border-radius: 10px;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     border-left: 3px solid transparent;
     padding-left: 16px !important;
 
     &:hover {
-      background: rgba(99, 102, 241, 0.1);
-      border-left-color: rgba(99, 102, 241, 0.4);
+      background: rgba(124, 58, 237, 0.08);
+      border-left-color: rgba(124, 58, 237, 0.3);
     }
 
     &.is-active {
-      background: linear-gradient(90deg, rgba(99, 102, 241, 0.15), rgba(99, 102, 241, 0.05));
-      border-left-color: #6366F1;
-      color: #A5B4FC;
+      background: linear-gradient(90deg, rgba(124, 58, 237, 0.12), rgba(6, 182, 212, 0.04));
+      border-left-color: #7C3AED;
+      color: #A78BFA;
       font-weight: 500;
+      box-shadow: inset 0 0 16px rgba(124, 58, 237, 0.08);
     }
   }
 }

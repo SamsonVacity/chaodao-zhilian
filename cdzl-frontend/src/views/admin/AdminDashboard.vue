@@ -43,7 +43,7 @@
     <!-- 图表区 -->
     <div class="chart-grid">
       <!-- 左：用户角色分布 -->
-      <div class="chart-card animate-in" style="animation-delay: 320ms">
+      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 320ms">
         <div class="chart-card-header">
           <h3 class="chart-title">用户角色分布</h3>
         </div>
@@ -53,10 +53,10 @@
             <div class="skeleton-circle"></div>
           </div>
         </div>
-      </div>
+      </GlowCard>
 
       <!-- 右：服务健康状态 -->
-      <div class="chart-card animate-in" style="animation-delay: 400ms">
+      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 400ms">
         <div class="chart-card-header">
           <h3 class="chart-title">服务健康状态</h3>
           <div class="svc-summary" v-if="services.length > 0">
@@ -79,7 +79,7 @@
             <div v-for="n in 4" :key="n" class="skeleton-row"></div>
           </div>
         </div>
-      </div>
+      </GlowCard>
     </div>
   </div>
 </template>
@@ -89,6 +89,7 @@ import { ref, onMounted, nextTick, onUnmounted } from 'vue'
 import { Refresh, User, UserFilled, Monitor, CircleCheck } from '@element-plus/icons-vue'
 import { getAdminServices, getAuditLogs, type AdminService, type AuditLog } from '@/api/admin'
 import adminRequest from '@/api/admin'
+import GlowCard from '@/components/GlowCard.vue'
 
 const loading = ref(false)
 const lastUpdated = ref<Date | null>(null)
@@ -108,10 +109,10 @@ const updateLastUpdatedText = () => {
 
 // KPI
 const kpiCards = ref([
-  { label: '总用户', icon: User, value: '-', bgColor: 'rgba(99,102,241,0.12)', iconColor: '#818CF8' },
-  { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(16,185,129,0.12)', iconColor: '#34D399' },
-  { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.12)', iconColor: '#FBBF24' },
-  { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(236,72,153,0.12)', iconColor: '#F472B6' },
+  { label: '总用户', icon: User, value: '-', bgColor: 'rgba(124,58,237,0.1)', iconColor: '#A78BFA' },
+  { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(6,182,212,0.1)', iconColor: '#22D3EE' },
+  { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.1)', iconColor: '#FBBF24' },
+  { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(16,185,129,0.1)', iconColor: '#34D399' },
 ])
 
 // 角色饼图
@@ -194,20 +195,20 @@ const renderRolePie = async () => {
   chartInstance.setOption({
     tooltip: {
       trigger: 'item',
-      backgroundColor: 'rgba(10, 10, 26, 0.92)',
-      borderColor: 'rgba(99, 102, 241, 0.3)',
+      backgroundColor: 'rgba(8, 8, 20, 0.94)',
+      borderColor: 'rgba(124, 58, 237, 0.25)',
       borderWidth: 1,
       textStyle: { color: '#fff', fontSize: 13 },
       formatter: '{b}: {c} ({d}%)',
     },
     legend: {
       bottom: 8,
-      textStyle: { color: 'rgba(255,255,255,0.55)', fontSize: 12 },
+      textStyle: { color: 'rgba(255,255,255,0.5)', fontSize: 12 },
       itemWidth: 10,
       itemHeight: 10,
       itemGap: 16,
     },
-    color: ['#818CF8', '#F472B6', '#FBBF24', '#34D399', '#94A3B8'],
+    color: ['#8B5CF6', '#22D3EE', '#FBBF24', '#34D399', '#94A3B8'],
     series: [{
       type: 'pie',
       radius: ['42%', '68%'],
@@ -215,12 +216,12 @@ const renderRolePie = async () => {
       avoidLabelOverlap: true,
       itemStyle: {
         borderRadius: 6,
-        borderColor: 'rgba(10,10,26,0.6)',
+        borderColor: 'rgba(5,5,16,0.6)',
         borderWidth: 2,
       },
       label: {
         show: true,
-        color: 'rgba(255,255,255,0.7)',
+        color: 'rgba(255,255,255,0.65)',
         fontSize: 12,
         formatter: '{b}\n{d}%',
       },
@@ -228,7 +229,7 @@ const renderRolePie = async () => {
         scaleSize: 6,
         itemStyle: {
           shadowBlur: 16,
-          shadowColor: 'rgba(99,102,241,0.3)',
+          shadowColor: 'rgba(124, 58, 237, 0.3)',
         },
       },
       data: roleData.value,
@@ -345,18 +346,18 @@ onUnmounted(() => {
   gap: 14px;
   padding: 20px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(12px);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: rgba(12, 12, 29, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
   cursor: default;
 
   &:hover {
-    border-color: rgba(99, 102, 241, 0.25);
-    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(124, 58, 237, 0.2);
+    background: rgba(12, 12, 29, 0.75);
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), 0 0 24px rgba(124, 58, 237, 0.1);
   }
 
   &.kpi-loading .kpi-value {
@@ -415,21 +416,11 @@ onUnmounted(() => {
   gap: 16px;
 }
 
-.chart-card {
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(12px);
-  padding: 20px;
+.chart-glow-card {
   animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: border-color 0.3s;
 
-  &:hover {
-    border-color: rgba(99, 102, 241, 0.2);
-  }
-
-  &.full-width {
-    grid-column: 1 / -1;
+  :deep(.glow-card__inner) {
+    padding: 20px;
   }
 
   .chart-card-header {
@@ -508,14 +499,14 @@ onUnmounted(() => {
   gap: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.04);
   transition: all 0.2s;
   cursor: default;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(99, 102, 241, 0.15);
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(124, 58, 237, 0.12);
   }
 
   .svc-dot {
@@ -590,8 +581,8 @@ onUnmounted(() => {
     width: 32px;
     height: 32px;
     border-radius: 8px;
-    background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2));
-    color: #A5B4FC;
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(6, 182, 212, 0.15));
+    color: #A78BFA;
     display: flex;
     align-items: center;
     justify-content: center;

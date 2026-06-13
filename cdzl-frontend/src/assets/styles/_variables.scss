@@ -1,50 +1,71 @@
 /**
- * UI 升级 - 全局设计变量
- * 风格：Motion-Driven + 玻璃拟态，深色为主
+ * 宇宙科技风 - 全局设计变量 v2
+ * 风格：深空宇宙 + 玻璃拟态 + 发光动效
+ * 三色系统：紫(Violet) + 青(Cyan) + 琥珀(Amber)
  */
 
 // ========================================
-// 颜色系统
+// 色彩系统 - 宇宙三色
 // ========================================
-$color-primary: #6366F1;
-$color-primary-light: #818CF8;
-$color-primary-lighter: #A5B4FC;
-$color-primary-dark: #4F46E5;
-$color-accent: #059669;
-$color-accent-light: #34D399;
 
-// 背景系统
-$color-bg-deep: #0A0A1A;
-$color-bg-surface: #1E1B4B;
-$color-bg-card: rgba(255, 255, 255, 0.05);
-$color-bg-card-hover: rgba(255, 255, 255, 0.08);
-$color-bg-input: rgba(255, 255, 255, 0.06);
-$color-bg-glass: rgba(20, 20, 40, 0.6);
+// 主色：紫 Violet — 宇宙核心
+$color-primary: #7C3AED;
+$color-primary-light: #8B5CF6;
+$color-primary-lighter: #A78BFA;
+$color-primary-dark: #6D28D9;
+$color-primary-glow: rgba(124, 58, 237, 0.4);
+
+// 辅色：青 Cyan — 科技感
+$color-secondary: #06B6D4;
+$color-secondary-light: #22D3EE;
+$color-secondary-lighter: #67E8F9;
+$color-secondary-dark: #0891B2;
+$color-secondary-glow: rgba(6, 182, 212, 0.4);
+
+// 强调色：琥珀 Amber — 高亮
+$color-accent: #F59E0B;
+$color-accent-light: #FBBF24;
+$color-accent-lighter: #FCD34D;
+$color-accent-glow: rgba(245, 158, 11, 0.4);
+
+// 背景系统 — 深空
+$color-bg-deep: #050510;
+$color-bg-surface: #0C0C1D;
+$color-bg-elevated: #12122A;
+$color-bg-card: rgba(255, 255, 255, 0.04);
+$color-bg-card-hover: rgba(255, 255, 255, 0.07);
+$color-bg-input: rgba(255, 255, 255, 0.05);
+$color-bg-glass: rgba(12, 12, 29, 0.7);
 
 // 前景/文字
 $color-text-primary: #FFFFFF;
-$color-text-regular: rgba(255, 255, 255, 0.85);
+$color-text-regular: rgba(255, 255, 255, 0.88);
 $color-text-secondary: rgba(255, 255, 255, 0.55);
-$color-text-muted: rgba(255, 255, 255, 0.3);
+$color-text-muted: rgba(255, 255, 255, 0.28);
 
-// 边框
-$color-border: rgba(255, 255, 255, 0.08);
-$color-border-focus: rgba(99, 102, 241, 0.4);
-$color-border-hover: rgba(255, 255, 255, 0.15);
+// 边框 — 微光
+$color-border: rgba(255, 255, 255, 0.07);
+$color-border-focus: rgba(124, 58, 237, 0.5);
+$color-border-hover: rgba(255, 255, 255, 0.14);
 
 // 功能性
 $color-destructive: #EF4444;
 $color-warning: #F59E0B;
 $color-success: #10B981;
-$color-info: #3B82F6;
+$color-info: #06B6D4;
 
-// 特效渐变
+// ========================================
+// 渐变系统
+// ========================================
 $gradient-primary: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+$gradient-secondary: linear-gradient(135deg, $color-secondary 0%, $color-secondary-light 100%);
 $gradient-accent: linear-gradient(135deg, $color-accent 0%, $color-accent-light 100%);
-$gradient-bg: linear-gradient(180deg, $color-bg-deep 0%, $color-bg-surface 100%);
-$gradient-card: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(129, 140, 248, 0.03) 100%);
-$gradient-button: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
-$gradient-glow: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+$gradient-cosmic: linear-gradient(135deg, $color-primary 0%, $color-secondary 50%, $color-accent 100%);
+$gradient-bg: linear-gradient(180deg, $color-bg-deep 0%, $color-bg-surface 50%, $color-bg-elevated 100%);
+$gradient-card: linear-gradient(135deg, rgba(124, 58, 237, 0.06) 0%, rgba(6, 182, 212, 0.03) 100%);
+$gradient-glow-violet: radial-gradient(circle, rgba(124, 58, 237, 0.2) 0%, transparent 70%);
+$gradient-glow-cyan: radial-gradient(circle, rgba(6, 182, 212, 0.15) 0%, transparent 70%);
+$gradient-glow-amber: radial-gradient(circle, rgba(245, 158, 11, 0.12) 0%, transparent 70%);
 
 // ========================================
 // 字体系统
@@ -76,28 +97,27 @@ $line-height-relaxed: 1.75;
 // 圆角系统
 // ========================================
 $radius-sm: 6px;
-$radius-md: 8px;
-$radius-lg: 12px;
-$radius-xl: 16px;
-$radius-2xl: 20px;
+$radius-md: 10px;
+$radius-lg: 14px;
+$radius-xl: 18px;
+$radius-2xl: 24px;
 $radius-full: 9999px;
 
 // ========================================
-// 阴影系统（玻璃拟态下以 glow 为主）
+// 阴影系统 — 发光为主
 // ========================================
-$shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-$shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-$shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
-$shadow-glow: 0 0 20px rgba(99, 102, 241, 0.3);
-$shadow-glow-lg: 0 0 40px rgba(99, 102, 241, 0.4);
+$shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+$shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
+$shadow-lg: 0 8px 40px rgba(0, 0, 0, 0.6);
+$shadow-glow-violet: 0 0 24px rgba(124, 58, 237, 0.35);
+$shadow-glow-cyan: 0 0 24px rgba(6, 182, 212, 0.3);
+$shadow-glow-amber: 0 0 20px rgba(245, 158, 11, 0.3);
+$shadow-glow-lg: 0 0 48px rgba(124, 58, 237, 0.4);
 
 // 玻璃拟态预设
-$glass-bg: rgba(255, 255, 255, 0.05);
-$glass-border: 1px solid rgba(255, 255, 255, 0.08);
-$glass-blur: blur(20px);
-$glass-card: background-color rgba(20, 20, 40, 0.6),
-  border 1px solid rgba(255, 255, 255, 0.08),
-  backdrop-filter blur(20px);
+$glass-bg: rgba(255, 255, 255, 0.04);
+$glass-border: 1px solid rgba(255, 255, 255, 0.07);
+$glass-blur: blur(24px);
 
 // ========================================
 // 响应式断点
@@ -107,7 +127,6 @@ $breakpoint-md: 768px;
 $breakpoint-lg: 1024px;
 $breakpoint-xl: 1440px;
 
-// 响应式 mixins
 @mixin mobile { @media (max-width: #{$breakpoint-md - 1px}) { @content; } }
 @mixin tablet { @media (min-width: $breakpoint-md) and (max-width: #{$breakpoint-lg - 1px}) { @content; } }
 @mixin desktop { @media (min-width: $breakpoint-lg) { @content; } }
@@ -141,8 +160,8 @@ $easing-spring: cubic-bezier(0.68, -0.55, 0.265, 1.55);
 @mixin hover-lift {
   transition: transform $duration-normal $easing-smooth, box-shadow $duration-normal $easing-default;
   &:hover {
-    transform: translateY(-2px);
-    box-shadow: $shadow-md;
+    transform: translateY(-3px);
+    box-shadow: $shadow-md, $shadow-glow-violet;
   }
 }
 
@@ -150,18 +169,27 @@ $easing-spring: cubic-bezier(0.68, -0.55, 0.265, 1.55);
   transition: border-color $duration-normal $easing-default, box-shadow $duration-normal $easing-default;
   &:focus {
     border-color: $color-primary-light;
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.25);
     outline: none;
   }
 }
 
 @mixin glass {
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(12, 12, 29, 0.65);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 @mixin glass-hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(12, 12, 29, 0.8);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+@mixin glow-border($color: $color-primary) {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: border-color 0.3s, box-shadow 0.3s;
+  &:hover {
+    border-color: rgba($color, 0.3);
+    box-shadow: 0 0 20px rgba($color, 0.15);
+  }
 }

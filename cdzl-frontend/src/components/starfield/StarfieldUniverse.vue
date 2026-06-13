@@ -1261,18 +1261,18 @@ onUnmounted(() => {
     letter-spacing: 20px;
     background: linear-gradient(
       90deg,
-      #60a5fa 0%,
-      #a78bfa 20%,
-      #f472b6 40%,
-      #fbbf24 60%,
-      #60a5fa 80%,
-      #a78bfa 100%
+      #7C3AED 0%,
+      #8B5CF6 20%,
+      #06B6D4 40%,
+      #22D3EE 60%,
+      #7C3AED 80%,
+      #8B5CF6 100%
     );
     background-size: 200% 100%;
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
-    filter: drop-shadow(0 0 60px rgba(96,165,250,0.4));
+    filter: drop-shadow(0 0 60px rgba(124, 58, 237, 0.4));
     animation: titlePulse 4s ease-in-out infinite, titleShimmer 8s linear infinite;
   }
   
@@ -1286,8 +1286,8 @@ onUnmounted(() => {
 }
 
 @keyframes titlePulse {
-  0%, 100% { filter: drop-shadow(0 0 60px rgba(96,165,250,0.4)); }
-  50% { filter: drop-shadow(0 0 100px rgba(167,139,250,0.6)) drop-shadow(0 0 200px rgba(96,165,250,0.2)); }
+  0%, 100% { filter: drop-shadow(0 0 60px rgba(124, 58, 237, 0.4)); }
+  50% { filter: drop-shadow(0 0 100px rgba(124, 58, 237, 0.55)) drop-shadow(0 0 200px rgba(6, 182, 212, 0.2)); }
 }
 
 @keyframes titleShimmer {
@@ -1319,14 +1319,14 @@ onUnmounted(() => {
   z-index: 10;
   font-size: 18px;
   font-weight: 500;
-  background: linear-gradient(135deg, rgba(255,255,255,0.9), rgba(167,139,250,0.9), rgba(96,165,250,0.9));
+  background: linear-gradient(135deg, rgba(255,255,255,0.9), rgba(167,139,250,0.9), rgba(6,182,212,0.9));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
   letter-spacing: 4px;
   animation: hintPulse 3s ease-in-out infinite;
   pointer-events: none;
-  filter: drop-shadow(0 0 16px rgba(99,102,241,0.4));
+  filter: drop-shadow(0 0 16px rgba(124, 58, 237, 0.4));
 }
 
 @keyframes hintPulse {
@@ -1349,14 +1349,14 @@ onUnmounted(() => {
 }
 
 .modal {
-  background: rgba(20,20,40,0.9);
-  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(8,8,20,0.92);
+  border: 1px solid rgba(255,255,255,0.08);
   border-radius: 20px;
   padding: 48px;
   max-width: 520px;
   width: 90%;
   position: relative;
-  box-shadow: 0 0 80px rgba(96,165,250,0.15);
+  box-shadow: 0 0 80px rgba(124, 58, 237, 0.12);
   
   .close-btn {
     position: absolute;
@@ -1414,8 +1414,8 @@ onUnmounted(() => {
       padding: 4px 12px;
       border-radius: 20px;
       font-size: 12px;
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
       color: rgba(255,255,255,0.6);
     }
   }
@@ -1431,8 +1431,11 @@ onUnmounted(() => {
     cursor: pointer;
     letter-spacing: 2px;
     color: #fff;
-    transition: transform 0.2s;
-    &:hover { transform: translateY(-2px); }
+    transition: transform 0.2s, box-shadow 0.2s;
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(124, 58, 237, 0.3);
+    }
   }
 }
 
