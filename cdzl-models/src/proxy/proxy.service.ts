@@ -8,6 +8,7 @@ import { AbilitiesService } from '../abilities/abilities.service';
 import { MonitorService } from '../monitor/monitor.service';
 import { TokensService } from '../tokens/tokens.service';
 import { RatesService } from '../rates/rates.service';
+import { ChannelMetricsService } from '../common/channel-metrics.service';
 import { getDefaultBaseUrl } from '../common/providers';
 import { Request, Response } from 'express';
 
@@ -34,6 +35,7 @@ export class ProxyService {
     private readonly monitorService: MonitorService,
     private readonly tokensService: TokensService,
     private readonly ratesService: RatesService,
+    private readonly metricsService: ChannelMetricsService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════
@@ -111,6 +113,10 @@ export class ProxyService {
       // 应用模型映射
       const resolvedModel = this.applyModelMapping(channel, originalModel);
 
+      // 并发追踪 +1 + RPM 记录
+      this.metricsService.incrementConcurrency(channel.id);
+      this.metricsService.recordRequest(channel.id);
+
       try {
         this.logger.log(
           `[${type}] ${originalModel} → channel #${channel.id} (${channel.name}) resolved: ${resolvedModel}`,
@@ -132,12 +138,21 @@ export class ProxyService {
             testTime: Math.floor(Date.now() / 1000),
           });
           this.monitorService.recordSuccess(channel.id);
+          // 记录 token 使用量到 TPM
+          const totalTokens = result?.usage?.total_tokens || 0;
+          if (totalTokens > 0) {
+            this.metricsService.recordTokens(channel.id, totalTokens);
+          }
           await this.recordLog(token, originalModel, type, result, latency, true);
           res.json(result);
         }
+        // 并发追踪 -1
+        this.metricsService.decrementConcurrency(channel.id);
         return;
       } catch (error: any) {
         lastError = error;
+        // 并发追踪 -1
+        this.metricsService.decrementConcurrency(channel.id);
         this.logger.warn(
           `Channel #${channel.id} ${channel.name} failed: ${error.message}, attempt ${attempt + 1}/${MAX_RETRIES}`,
         );
@@ -291,12 +306,15 @@ export class ProxyService {
       res.end();
     }
 
-    // 更新渠道统计
+    // 更新渠道统计 + TPM 记录
     await this.channelRepo.update(channel.id, {
       responseTime: 0,
       testTime: Math.floor(Date.now() / 1000),
     });
     this.monitorService.recordSuccess(channel.id);
+    if (totalTokens > 0) {
+      this.metricsService.recordTokens(channel.id, totalTokens);
+    }
     await this.recordLog(token, model, 'chat', { usage: { total_tokens: totalTokens } }, 0, true);
   }
 

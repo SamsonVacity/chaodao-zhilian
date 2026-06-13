@@ -2,8 +2,19 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
-import { Channel } from '../channels/channel.entity';
+import { Channel, RoutingStrategy } from '../channels/channel.entity';
 import { CacheService } from '../cache/cache.service';
+import { ChannelMetricsService } from '../common/channel-metrics.service';
+
+interface CandidateRow {
+  channelId: number;
+  channelWeight: number;
+  routingStrategy: string;
+  responseTime: number;
+  balance: number;
+  rpmLimit: number;
+  tpmLimit: number;
+}
 
 @Injectable()
 export class AbilitiesService {
@@ -15,25 +26,36 @@ export class AbilitiesService {
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
     private readonly cacheService: CacheService,
+    private readonly metricsService: ChannelMetricsService,
   ) {}
 
   /**
    * 获取一个满足条件的渠道
-   * 策略：
-   * 1. 按优先级分组（最高优先级组优先）
-   * 2. 同优先级内按渠道权重加权随机
+   *
+   * 策略（按渠道 routingStrategy 字段分派）：
+   * - weighted-random：按优先级分组 + 同优先级内加权随机（默认，现有行为）
+   * - least-busy：选当前并发请求最少的
+   * - latency-based：选延迟最低的
+   * - cost-based：选余额最高的（余额越高越便宜）
+   *
+   * 所有策略都会先过滤掉 RPM/TPM 超限的渠道。
    */
   async getRandomSatisfiedChannel(
     group: string,
     model: string,
     ignoreFirstPriority = false,
   ): Promise<Channel | null> {
-    // 查询可用的 ability 记录，join channel 获取权重
+    // 查询候选渠道，包含路由所需字段
     let qb = this.abilityRepo
       .createQueryBuilder('a')
       .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
       .addSelect('a.channelId', 'a_channelId')
       .addSelect('c.weight', 'channelWeight')
+      .addSelect('c.routingStrategy', 'routingStrategy')
+      .addSelect('c.responseTime', 'responseTime')
+      .addSelect('c.balance', 'balance')
+      .addSelect('c.rpmLimit', 'rpmLimit')
+      .addSelect('c.tpmLimit', 'tpmLimit')
       .where('a.group = :group', { group })
       .andWhere('a.model = :model', { model })
       .andWhere('a.enabled = true');
@@ -50,26 +72,171 @@ export class AbilitiesService {
       qb.setParameters(maxPq.getParameters());
     }
 
-    const rows = await qb.getRawMany();
+    const rows: CandidateRow[] = await qb.getRawMany();
     if (!rows.length) return null;
 
-    // 加权随机选择（权重 +1 防止全零）
-    const weighted = rows.map((r: any) => ({
-      channelId: r.a_channelId || r.channelId,
-      weight: Math.max(1, Number(r.channelWeight) || 0),
+    // 过滤 RPM/TPM 超限的渠道
+    const eligible = rows.filter((r) => {
+      const id = r.channelId;
+      if (this.metricsService.isRpmExceeded(id, Number(r.rpmLimit) || 0)) {
+        this.logger.debug(`Channel #${id} RPM exceeded, skipping`);
+        return false;
+      }
+      if (this.metricsService.isTpmExceeded(id, Number(r.tpmLimit) || 0)) {
+        this.logger.debug(`Channel #${id} TPM exceeded, skipping`);
+        return false;
+      }
+      return true;
+    });
+
+    if (!eligible.length) {
+      this.logger.warn(`All channels RPM/TPM exceeded for ${group}/${model}`);
+      return null;
+    }
+
+    // 按 routingStrategy 分组，每组内选一个
+    const byStrategy = new Map<string, CandidateRow[]>();
+    for (const r of eligible) {
+      const strategy = r.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM;
+      if (!byStrategy.has(strategy)) byStrategy.set(strategy, []);
+      byStrategy.get(strategy)!.push(r);
+    }
+
+    // 每个策略组内选一个，汇总所有选中的候选
+    const finalCandidates: { channelId: number; score: number }[] = [];
+
+    for (const [strategy, candidates] of byStrategy) {
+      const picked = this.pickByStrategy(strategy as RoutingStrategy, candidates);
+      if (picked) finalCandidates.push(picked);
+    }
+
+    if (!finalCandidates.length) return null;
+
+    // 多策略组时，按 score 加权随机（score 统一为正数）
+    const selected = this.weightedPick(finalCandidates);
+    return this.channelRepo.findOne({ where: { id: selected } });
+  }
+
+  /**
+   * 在一组候选渠道中，按指定策略选出一个
+   * 返回 { channelId, score }，score 用于跨策略组的加权随机
+   */
+  private pickByStrategy(
+    strategy: RoutingStrategy,
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } | null {
+    if (!candidates.length) return null;
+
+    switch (strategy) {
+      case RoutingStrategy.LEAST_BUSY:
+        return this.pickLeastBusy(candidates);
+      case RoutingStrategy.LATENCY_BASED:
+        return this.pickLatencyBased(candidates);
+      case RoutingStrategy.COST_BASED:
+        return this.pickCostBased(candidates);
+      case RoutingStrategy.WEIGHTED_RANDOM:
+      default:
+        return this.pickWeightedRandom(candidates);
+    }
+  }
+
+  /** 加权随机（现有逻辑） */
+  private pickWeightedRandom(
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } {
+    const weighted = candidates.map((c) => ({
+      channelId: c.channelId,
+      weight: Math.max(1, Number(c.channelWeight) || 0),
     }));
 
     const totalWeight = weighted.reduce((sum, w) => sum + w.weight, 0);
     let rand = Math.random() * totalWeight;
     for (const w of weighted) {
       rand -= w.weight;
-      if (rand <= 0) {
-        return this.channelRepo.findOne({ where: { id: w.channelId } });
+      if (rand <= 0) return { channelId: w.channelId, score: w.weight };
+    }
+    return { channelId: weighted[0].channelId, score: weighted[0].weight };
+  }
+
+  /** 最少并发 */
+  private pickLeastBusy(
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } {
+    let best = candidates[0];
+    let bestConcurrency = this.metricsService.getConcurrency(best.channelId);
+
+    for (let i = 1; i < candidates.length; i++) {
+      const c = candidates[i];
+      const concurrency = this.metricsService.getConcurrency(c.channelId);
+      if (concurrency < bestConcurrency) {
+        best = c;
+        bestConcurrency = concurrency;
       }
     }
 
-    // 兜底：返回第一个
-    return this.channelRepo.findOne({ where: { id: weighted[0].channelId } });
+    // score = 反并发（越少分越高），+1 防除零
+    return { channelId: best.channelId, score: 1 / (bestConcurrency + 1) };
+  }
+
+  /** 最低延迟 */
+  private pickLatencyBased(
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } {
+    let best = candidates[0];
+    let bestLatency = Number(best.responseTime) || 999999;
+
+    for (let i = 1; i < candidates.length; i++) {
+      const c = candidates[i];
+      const latency = Number(c.responseTime) || 999999;
+      if (latency < bestLatency) {
+        best = c;
+        bestLatency = latency;
+      }
+    }
+
+    // score = 反延迟（越低分越高），+1 防除零
+    return { channelId: best.channelId, score: 1 / (bestLatency + 1) };
+  }
+
+  /** 最低成本（余额越高 = 越便宜） */
+  private pickCostBased(
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } {
+    let best = candidates[0];
+    let bestBalance = Number(best.balance) || 0;
+
+    for (let i = 1; i < candidates.length; i++) {
+      const c = candidates[i];
+      const balance = Number(c.balance) || 0;
+      if (balance > bestBalance) {
+        best = c;
+        bestBalance = balance;
+      }
+    }
+
+    return { channelId: best.channelId, score: bestBalance + 1 };
+  }
+
+  /** 多策略组间的加权随机 */
+  private weightedPick(
+    candidates: { channelId: number; score: number }[],
+  ): number {
+    if (candidates.length === 1) return candidates[0].channelId;
+
+    // 归一化 score 为正权重
+    const minScore = Math.min(...candidates.map((c) => c.score));
+    const adjusted = candidates.map((c) => ({
+      channelId: c.channelId,
+      weight: Math.max(1, c.score - minScore + 1),
+    }));
+
+    const totalWeight = adjusted.reduce((sum, w) => sum + w.weight, 0);
+    let rand = Math.random() * totalWeight;
+    for (const w of adjusted) {
+      rand -= w.weight;
+      if (rand <= 0) return w.channelId;
+    }
+    return adjusted[0].channelId;
   }
 
   async getGroupModels(group: string): Promise<string[]> {
