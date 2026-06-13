@@ -71,10 +71,6 @@
           <el-icon><Connection /></el-icon>
           <span>终端管理</span>
         </el-menu-item>
-        <el-menu-item index="/admin/keys">
-          <el-icon><Key /></el-icon>
-          <span>密钥管理</span>
-        </el-menu-item>
       </el-menu>
 
       <!-- 内容区域 -->
@@ -92,7 +88,7 @@ import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
-  Odometer, SwitchButton, Connection, Key
+  Odometer, SwitchButton, Connection
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
