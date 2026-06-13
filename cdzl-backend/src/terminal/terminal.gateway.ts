@@ -8,6 +8,7 @@ import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as http from 'http';
 import * as ssh2 from 'ssh2';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { TerminalService } from './terminal.service';
@@ -43,9 +44,9 @@ function saveKnownHosts(hosts: KnownHost[]) {
   fs.writeFileSync(KNOWN_HOSTS_FILE, JSON.stringify(hosts, null, 2));
 }
 
-function verifyHostKey(hostname: string, port: number, key: ssh2.ParsedKey): boolean {
-  const fingerprint = key.getFingerprint('hex');
-  const keyType = key.type;
+function verifyHostKey(hostname: string, port: number, key: Buffer): boolean {
+  // Compute fingerprint from raw host key buffer
+  const fingerprint = crypto.createHash('sha256').update(key).digest('hex');
   const hosts = loadKnownHosts();
 
   const existing = hosts.find(h => h.hostname === hostname && h.port === port);
@@ -54,7 +55,7 @@ function verifyHostKey(hostname: string, port: number, key: ssh2.ParsedKey): boo
     hosts.push({
       hostname,
       port,
-      keyType,
+      keyType: 'unknown',
       fingerprint,
       firstSeen: new Date().toISOString(),
       lastSeen: new Date().toISOString(),
@@ -246,7 +247,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       username: host.username,
       readyTimeout: 10000,
       keepaliveInterval: 10000,
-      hostVerifier: (key: ssh2.ParsedKey) => {
+      hostVerifier: (key: Buffer) => {
         const accepted = verifyHostKey(host.hostname, host.port, key);
         if (!accepted) {
           this.logger.error(
