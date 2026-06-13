@@ -16,7 +16,36 @@ async function seed() {
   const categoriesService = app.get(CategoriesService);
   const productsService = app.get(ProductsService);
 
-  // Create admin user if not exists (使用 pbkdf2，与主后端统一)
+  // ===== 1. 创建默认角色 =====
+  const ds = app.get(require('typeorm').DataSource);
+  
+  const defaultRoles = [
+    { name: 'admin', displayName: '管理员', description: '系统管理员，拥有全部权限', permissions: ['*'], sortOrder: 1, avatar: '/avatars/avatar-admin.svg' },
+    { name: 'maintainer', displayName: '维护者', description: '系统维护者，可管理指定模块', permissions: ['read:all', 'write:modules', 'manage:tokens', 'manage:channels'], sortOrder: 2, avatar: '/avatars/avatar-admin.svg' },
+    { name: 'editor', displayName: '编辑者', description: '内容编辑者，可编辑和发布内容', permissions: ['read:all', 'write:content', 'publish:content'], sortOrder: 3, avatar: '/avatars/avatar-editor.svg' },
+    { name: 'senior', displayName: '高级用户', description: '高级用户，拥有扩展权限', permissions: ['read:all', 'write:own', 'use:advanced'], sortOrder: 4, avatar: '/avatars/avatar-user.svg' },
+    { name: 'user', displayName: '普通用户', description: '基础用户权限', permissions: ['read:public', 'write:own'], sortOrder: 5, avatar: '/avatars/avatar-user.svg' },
+    { name: 'guest', displayName: '访客', description: '仅可查看公开内容', permissions: ['read:public'], sortOrder: 6, avatar: '/avatars/avatar-guest.svg' },
+    { name: 'vip', displayName: 'VIP', description: 'VIP 用户，享受高级服务', permissions: ['read:all', 'write:own', 'use:premium', 'use:advanced'], sortOrder: 7, avatar: '/avatars/avatar-vip.svg' },
+  ];
+
+  for (const role of defaultRoles) {
+    const exists = await ds.query(`SELECT 1 FROM roles WHERE name = $1`, [role.name]);
+    if (exists.length === 0) {
+      await ds.query(
+        `INSERT INTO roles (name, "displayName", description, permissions, "sortOrder") VALUES ($1, $2, $3, $4, $5)`,
+        [role.name, role.displayName, role.description, JSON.stringify(role.permissions), role.sortOrder],
+      );
+      console.log(`✅ Role "${role.displayName}" created`);
+    } else {
+      console.log(`ℹ️  Role "${role.displayName}" already exists`);
+    }
+  }
+
+  // ===== 2. 创建管理员用户并关联角色 =====
+  const adminRole = await ds.query(`SELECT id FROM roles WHERE name = 'admin'`);
+  const adminRoleId = adminRole[0]?.id;
+
   let admin = await usersService.findByUsername('admin');
   if (!admin) {
     const hashedPassword = hashPassword('admin123');
@@ -25,14 +54,35 @@ async function seed() {
       email: 'admin@superlink.dev',
       password: hashedPassword,
       nickname: '管理员',
-      role: 'admin' as any,
+      role: 'admin',
+      roleId: adminRoleId,
     });
     console.log('✅ Admin user created (role=admin, pw=pbkdf2)');
-  } else if (admin.role !== 'admin') {
-    await usersService.update(admin.id, { role: 'admin' as any });
+  } else if (admin.role !== 'admin' || admin.roleId !== adminRoleId) {
+    await usersService.update(admin.id, { role: 'admin', roleId: adminRoleId });
     console.log('✅ Admin user role updated to admin');
   } else {
     console.log('ℹ️  Admin user already exists');
+  }
+
+  // ===== 3. 创建测试用户 =====
+  const userRole = await ds.query(`SELECT id FROM roles WHERE name = 'user'`);
+  const userRoleId = userRole[0]?.id;
+
+  let testUser = await usersService.findByUsername('test');
+  if (!testUser) {
+    const hashedPassword = hashPassword('test123');
+    testUser = await usersService.create({
+      username: 'test',
+      email: 'test@superlink.dev',
+      password: hashedPassword,
+      nickname: '测试用户',
+      role: 'user',
+      roleId: userRoleId,
+    });
+    console.log('✅ Test user created (role=user, pw=test123)');
+  } else {
+    console.log('ℹ️  Test user already exists');
   }
 
   // Create categories
@@ -97,26 +147,6 @@ async function seed() {
   for (const svc of serviceData) {
     await servicesService.create(svc as any);
     console.log(`✅ Service "${svc.displayName}" created`);
-  }
-
-  // Create default roles (roles 表是 admin-backend 的 entity，用原生 SQL)
-  const ds = app.get(require('typeorm').DataSource);
-  const defaultRoles = [
-    { name: 'admin', displayName: '管理员', description: '系统管理员', permissions: JSON.stringify(['*']), sortOrder: 1 },
-    { name: 'user', displayName: '普通用户', description: '基础权限', permissions: JSON.stringify(['read:own', 'write:own']), sortOrder: 2 },
-    { name: 'moderator', displayName: '审核员', description: '内容审核', permissions: JSON.stringify(['read:all', 'write:own', 'moderate']), sortOrder: 3 },
-  ];
-  for (const role of defaultRoles) {
-    const exists = await ds.query(`SELECT 1 FROM roles WHERE name = $1`, [role.name]);
-    if (exists.length === 0) {
-      await ds.query(
-        `INSERT INTO roles (name, "displayName", description, permissions, "sortOrder") VALUES ($1, $2, $3, $4, $5)`,
-        [role.name, role.displayName, role.description, role.permissions, role.sortOrder],
-      );
-      console.log(`✅ Role "${role.displayName}" created`);
-    } else {
-      console.log(`ℹ️  Role "${role.displayName}" already exists`);
-    }
   }
 
   console.log('\n🎉 Seed complete!');

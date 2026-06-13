@@ -1,6 +1,12 @@
-import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import * as jwt from 'jsonwebtoken';
+
+/**
+ * 角色检查装饰器
+ */
+export const ROLES_KEY = 'roles';
+export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
 
 /**
  * JWT 认证守卫
@@ -51,9 +57,25 @@ export class JwtAuthGuard implements CanActivate {
           id: payload.sub || payload.userId || payload.id,
           username: payload.username || payload.name,
           role: payload.role || 'user',
+          roleId: payload.roleId || null,
         };
+
+        // 检查角色权限
+        const requiredRoles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]);
+
+        if (requiredRoles && requiredRoles.length > 0) {
+          const userRole = request.user.role;
+          if (!requiredRoles.includes(userRole) && userRole !== 'admin') {
+            throw new UnauthorizedException('权限不足');
+          }
+        }
+
         return true;
       } catch (err: any) {
+        if (err instanceof UnauthorizedException) throw err;
         throw new UnauthorizedException('登录已过期，请重新登录');
       }
     }

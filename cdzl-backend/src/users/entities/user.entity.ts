@@ -12,12 +12,16 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Role } from '../../roles/entities/role.entity';
 
+/**
+ * @deprecated 使用 Role 实体代替 UserRole 枚举
+ * 保留用于向后兼容，新代码请使用 user.roleRef
+ */
 export enum UserRole {
-  ADMIN = 'admin',           // 管理员 — 全部权限
-  MAINTAINER = 'maintainer', // 维护者 — 指定星辰管理
-  SENIOR = 'senior',          // 高级用户 — 全部星辰访问
-  USER = 'user',              // 普通用户 — 指定星辰读写
-  GUEST = 'guest',            // 访客 — 指定星辰只读
+  ADMIN = 'admin',
+  MAINTAINER = 'maintainer',
+  SENIOR = 'senior',
+  USER = 'user',
+  GUEST = 'guest',
 }
 
 @Entity('users')
@@ -45,15 +49,15 @@ export class User {
   @Column({ type: 'varchar', length: 500, nullable: true })
   avatar: string;
 
-  @ApiProperty({ description: '角色', enum: UserRole })
-  @Column({
-    type: 'varchar',
-    length: 20,
-    default: UserRole.USER,
-  })
-  role: UserRole;
+  /**
+   * 角色名称（冗余字段，用于快速查询）
+   * 实际权限从 roleRef.permissions 获取
+   */
+  @ApiProperty({ description: '角色名称' })
+  @Column({ type: 'varchar', length: 50, default: 'user' })
+  role: string;
 
-  @ApiProperty({ description: '关联角色 ID (UUID)', required: false })
+  @ApiProperty({ description: '关联角色 ID (UUID)' })
   @Column({ type: 'uuid', nullable: true })
   roleId: string;
 
