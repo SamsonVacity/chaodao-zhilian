@@ -301,6 +301,7 @@ const formRules: FormRules = {
 
 // 格式化额度
 const formatQuota = (quota: number) => {
+  if (quota == null || isNaN(quota)) return '0'
   if (quota >= 1000000) {
     return (quota / 1000000).toFixed(1) + 'M'
   } else if (quota >= 1000) {
