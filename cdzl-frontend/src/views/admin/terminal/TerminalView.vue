@@ -4,7 +4,31 @@
   右侧：终端标签页区域 + 分屏 + SFTP
 -->
 <template>
-  <div class="terminal-view">
+  <div class="terminal-view" @keydown="handleGlobalKeydown">
+    <!-- 搜索栏 -->
+    <div v-if="showSearch" class="tv-search-bar">
+      <el-input
+        ref="searchInputRef"
+        v-model="searchQuery"
+        size="small"
+        placeholder="搜索终端内容..."
+        @keyup.enter="searchNext"
+        @keyup.escape="closeSearch"
+        clearable
+      >
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+        <template #append>
+          <el-button @click="searchPrevious" :icon="ArrowUp" />
+          <el-button @click="searchNext" :icon="ArrowDown" />
+        </template>
+      </el-input>
+      <el-button size="small" text @click="closeSearch">
+        <el-icon><Close /></el-icon>
+      </el-button>
+    </div>
+
     <!-- 页面标题栏 -->
     <div class="tv-header">
       <div class="tv-header-left">
@@ -42,9 +66,12 @@
             :key="tab.id"
             class="tv-tab"
             :class="{ active: tab.id === activeTabId }"
-            @click="activeTabId = tab.id"
+            @click="switchTab(tab.id)"
+            @mousedown.middle.prevent="closeTab(tab.id)"
+            role="tab"
+            :aria-selected="tab.id === activeTabId"
           >
-            <span class="tv-tab-dot" :class="tab.status" />
+            <span class="tv-tab-dot" :class="tab.status" :title="statusText(tab.status)" />
             <span class="tv-tab-name">{{ tab.name }}</span>
             <el-icon class="tv-tab-close" @click.stop="closeTab(tab.id)"><Close /></el-icon>
           </div>
@@ -56,14 +83,19 @@
         <!-- 工具栏：分屏 + SFTP -->
         <div class="tv-toolbar" v-if="activeTab">
           <div class="tv-toolbar-left">
-            <el-tooltip content="横向分屏">
+            <el-tooltip content="横向分屏 (Ctrl+Shift+H)">
               <el-button size="small" circle @click="splitHorizontal">
                 <el-icon><Rank /></el-icon>
               </el-button>
             </el-tooltip>
-            <el-tooltip content="纵向分屏">
+            <el-tooltip content="纵向分屏 (Ctrl+Shift+V)">
               <el-button size="small" circle @click="splitVertical">
                 <el-icon><Grid /></el-icon>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="搜索 (Ctrl+F)">
+              <el-button size="small" circle @click="openSearch">
+                <el-icon><Search /></el-icon>
               </el-button>
             </el-tooltip>
           </div>
@@ -98,6 +130,7 @@
                 <TerminalTab
                   :tab="pane.tab"
                   :active="pane.id === activePaneId"
+                  ref="terminalTabRefs"
                 />
                 <!-- 分屏关闭按钮 -->
                 <el-icon
@@ -131,6 +164,7 @@
             <el-icon :size="64" color="rgba(255,255,255,0.15)"><Monitor /></el-icon>
             <p class="tv-empty-text">从左侧选择主机开始连接</p>
             <p class="tv-empty-hint">或点击「新建主机」添加服务器</p>
+            <p class="tv-empty-hint">快捷键: Ctrl+T 新建 · Ctrl+W 关闭 · Ctrl+Tab 切换</p>
           </div>
         </div>
 
@@ -138,11 +172,17 @@
         <div class="tv-status" v-if="activeTab">
           <span class="tv-status-item">
             <span class="tv-status-dot" :class="activeTab.status" />
+            {{ statusText(activeTab.status) }}
+          </span>
+          <span class="tv-status-item">
             {{ activeTab.hostname }}:{{ activeTab.port }}
           </span>
           <span class="tv-status-item">{{ activeTab.username }}@{{ activeTab.name }}</span>
           <span class="tv-status-item" v-if="activeTabPanes.length > 1">
             分屏: {{ activeTabPanes.length }}
+          </span>
+          <span class="tv-status-item tv-status-hint">
+            Ctrl+F 搜索 · Ctrl+Tab 切换
           </span>
         </div>
       </div>
@@ -159,9 +199,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue'
 import { useRoute } from 'vue-router'
-import { Monitor, Plus, Close, Rank, Grid, Folder } from '@element-plus/icons-vue'
+import { Monitor, Plus, Close, Rank, Grid, Folder, Search, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import VaultSidebar from './VaultSidebar.vue'
 import TerminalTab from './TerminalTab.vue'
@@ -201,6 +241,10 @@ const activePaneId = ref('')
 const showHostDialog = ref(false)
 const editingHost = ref<SshHost | null>(null)
 const showSftp = ref(false)
+const showSearch = ref(false)
+const searchQuery = ref('')
+const searchInputRef = ref()
+const terminalTabRefs = ref<any[]>([])
 
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value))
 
@@ -222,13 +266,19 @@ const getPaneStyle = (idx: number) => {
   return { height: `${pct}%`, width: '100%' }
 }
 
+const statusText = (status: Tab['status']) => {
+  const map = { connecting: '连接中', connected: '已连接', disconnected: '已断开', error: '连接错误' }
+  return map[status] || status
+}
+
+// ========== Error Handling ==========
 const fetchHosts = async () => {
   hostsLoading.value = true
   try {
     const res = await getHosts()
     hosts.value = res.data
-  } catch {
-    // silently fail
+  } catch (e: any) {
+    ElMessage.error(`获取主机列表失败: ${e.message || '未知错误'}`)
   } finally {
     hostsLoading.value = false
   }
@@ -238,12 +288,16 @@ const fetchKeys = async () => {
   try {
     const res = await getKeys()
     sshKeys.value = res.data
-  } catch { /* ignore */ }
+  } catch (e: any) {
+    ElMessage.warning(`获取密钥列表失败: ${e.message || '未知错误'}`)
+  }
 }
 
+// ========== Tab Management ==========
 const createTabFromHost = (host: SshHost): Tab => {
+  const now = Date.now()
   const tab: Tab = {
-    id: `tab-${Date.now()}`,
+    id: `tab-${now}-${Math.random().toString(36).slice(2, 6)}`,
     name: host.name,
     hostname: host.hostname,
     port: host.port,
@@ -253,20 +307,13 @@ const createTabFromHost = (host: SshHost): Tab => {
     panes: [],
     splitDirection: 'horizontal',
   }
-  const paneId = `pane-${Date.now()}`
+  const paneId = `pane-${now}-${Math.random().toString(36).slice(2, 6)}`
   tab.panes = [{ id: paneId, tab, size: 1 }]
   return tab
 }
 
 const connectHost = (host: SshHost) => {
-  const existing = tabs.value.find(t => t.hostId === host.id)
-  if (existing) {
-    activeTabId.value = existing.id
-    activeHostId.value = host.id
-    activePaneId.value = existing.panes[0]?.id || ''
-    return
-  }
-
+  // Allow multiple tabs for the same host
   const tab = createTabFromHost(host)
   tabs.value.push(tab)
   activeTabId.value = tab.id
@@ -274,9 +321,33 @@ const connectHost = (host: SshHost) => {
   activePaneId.value = tab.panes[0].id
 }
 
-const closeTab = (tabId: string) => {
+const switchTab = (tabId: string) => {
+  activeTabId.value = tabId
+  const tab = tabs.value.find(t => t.id === tabId)
+  if (tab) {
+    activeHostId.value = tab.hostId
+    activePaneId.value = tab.panes[0]?.id || ''
+  }
+}
+
+const closeTab = async (tabId: string) => {
+  const tab = tabs.value.find(t => t.id === tabId)
+  if (!tab) return
+
+  // Confirm if connected
+  if (tab.status === 'connected') {
+    try {
+      await ElMessageBox.confirm(
+        `主机「${tab.name}」的 SSH 连接仍在活动，确定关闭吗？`,
+        '关闭终端',
+        { type: 'warning', confirmButtonText: '关闭', cancelButtonText: '取消' }
+      )
+    } catch {
+      return // cancelled
+    }
+  }
+
   const idx = tabs.value.findIndex(t => t.id === tabId)
-  if (idx === -1) return
   tabs.value.splice(idx, 1)
   if (activeTabId.value === tabId) {
     activeTabId.value = tabs.value.length > 0
@@ -295,7 +366,8 @@ const splitHorizontal = () => {
     activeTab.value.panes.forEach(p => p.size = 1)
     return
   }
-  const newPaneId = `pane-${Date.now()}`
+  const now = Date.now()
+  const newPaneId = `pane-${now}-${Math.random().toString(36).slice(2, 6)}`
   activeTab.value.panes.push({
     id: newPaneId,
     tab: activeTab.value,
@@ -312,7 +384,8 @@ const splitVertical = () => {
     activeTab.value.panes.forEach(p => p.size = 1)
     return
   }
-  const newPaneId = `pane-${Date.now()}`
+  const now = Date.now()
+  const newPaneId = `pane-${now}-${Math.random().toString(36).slice(2, 6)}`
   activeTab.value.panes.push({
     id: newPaneId,
     tab: activeTab.value,
@@ -331,7 +404,89 @@ const closePane = (paneId: string) => {
   }
 }
 
-// Drag resize for split panes
+// ========== Search ==========
+const openSearch = () => {
+  showSearch.value = true
+  nextTick(() => searchInputRef.value?.focus())
+}
+
+const closeSearch = () => {
+  showSearch.value = false
+  searchQuery.value = ''
+}
+
+const searchNext = () => {
+  if (!searchQuery.value) return
+  terminalTabRefs.value?.forEach((ref: any) => {
+    ref?.findNext?.()
+  })
+}
+
+const searchPrevious = () => {
+  if (!searchQuery.value) return
+  terminalTabRefs.value?.forEach((ref: any) => {
+    ref?.findPrevious?.()
+  })
+}
+
+// ========== Keyboard Shortcuts ==========
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  // Ctrl+F: Search
+  if (e.ctrlKey && e.key === 'f') {
+    e.preventDefault()
+    openSearch()
+    return
+  }
+
+  // Ctrl+T: New host dialog
+  if (e.ctrlKey && e.key === 't') {
+    e.preventDefault()
+    showHostDialog.value = true
+    return
+  }
+
+  // Ctrl+W: Close current tab
+  if (e.ctrlKey && e.key === 'w') {
+    e.preventDefault()
+    if (activeTabId.value) closeTab(activeTabId.value)
+    return
+  }
+
+  // Ctrl+Tab: Next tab
+  if (e.ctrlKey && e.key === 'Tab') {
+    e.preventDefault()
+    if (tabs.value.length > 1) {
+      const idx = tabs.value.findIndex(t => t.id === activeTabId.value)
+      const next = e.shiftKey
+        ? (idx - 1 + tabs.value.length) % tabs.value.length
+        : (idx + 1) % tabs.value.length
+      switchTab(tabs.value[next].id)
+    }
+    return
+  }
+
+  // Ctrl+Shift+H: Split horizontal
+  if (e.ctrlKey && e.shiftKey && e.key === 'H') {
+    e.preventDefault()
+    splitHorizontal()
+    return
+  }
+
+  // Ctrl+Shift+V: Split vertical
+  if (e.ctrlKey && e.shiftKey && e.key === 'V') {
+    e.preventDefault()
+    splitVertical()
+    return
+  }
+
+  // Escape: Close search
+  if (e.key === 'Escape' && showSearch.value) {
+    closeSearch()
+    return
+  }
+}
+
+// ========== Drag Resize ==========
 let dragStartX = 0
 let dragStartY = 0
 let dragPaneIdx = -1
@@ -400,6 +555,7 @@ const stopSftpDrag = () => {
   document.removeEventListener('mouseup', stopSftpDrag)
 }
 
+// ========== Host Management ==========
 const editHost = (host: SshHost) => {
   editingHost.value = host
   showHostDialog.value = true
@@ -417,7 +573,11 @@ const handleDeleteHost = async (host: SshHost) => {
     fetchHosts()
     const relatedTabs = tabs.value.filter(t => t.hostId === host.id)
     relatedTabs.forEach(t => closeTab(t.id))
-  } catch { /* cancelled */ }
+  } catch (e: any) {
+    if (e !== 'cancel' && e?.message) {
+      ElMessage.error(`删除失败: ${e.message}`)
+    }
+  }
 }
 
 const onHostSaved = () => {
@@ -431,7 +591,6 @@ const updateTabStatus = (tabId: string, status: Tab['status']) => {
   if (tab) tab.status = status
 }
 
-import { provide } from 'vue'
 provide('updateTabStatus', updateTabStatus)
 
 onMounted(() => {
@@ -446,19 +605,16 @@ onMounted(() => {
       if (found) {
         connectHost(found)
       } else if (hosts.value.length > 0) {
-        // 主机列表已加载但未找到匹配，尝试 ID
         const byId = hosts.value.find(h => h.id === queryHost)
         if (byId) connectHost(byId)
       }
     }
-    // 等待主机列表加载
     const unwatch = watch(hosts, () => {
       if (hosts.value.length > 0) {
         checkHosts()
         unwatch()
       }
     }, { immediate: true })
-    // 超时兜底
     setTimeout(() => { unwatch() }, 10000)
   }
 })
@@ -471,6 +627,21 @@ onMounted(() => {
   height: calc(100vh - 56px - 48px);
   margin: -24px;
   background: rgba(10, 10, 26, 0.4);
+}
+
+// Search bar
+.tv-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+
+  .el-input {
+    max-width: 360px;
+  }
 }
 
 .tv-header {
@@ -522,7 +693,8 @@ onMounted(() => {
   overflow-x: auto;
   flex-shrink: 0;
 
-  &::-webkit-scrollbar { height: 0; }
+  &::-webkit-scrollbar { height: 3px; }
+  &::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
 }
 
 .tv-tab {
@@ -549,8 +721,8 @@ onMounted(() => {
   }
 
   .tv-tab-dot {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     flex-shrink: 0;
 
@@ -755,13 +927,18 @@ onMounted(() => {
     gap: 6px;
   }
 
+  .tv-status-hint {
+    margin-left: auto;
+    opacity: 0.5;
+  }
+
   .tv-status-dot {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
 
     &.connected { background: #34D399; }
-    &.connecting { background: #FBBF24; }
+    &.connecting { background: #FBBF24; animation: pulse 1s infinite; }
     &.disconnected { background: #64748B; }
     &.error { background: #F87171; }
   }
@@ -778,11 +955,17 @@ onMounted(() => {
     height: calc(100vh - 56px - 44px);
   }
 
-  .tv-status { display: none; }
-  .tv-toolbar { display: none; }
+  .tv-toolbar {
+    padding: 2px 8px;
+    .tv-toolbar-left { display: none; }
+  }
 
   .tv-sftp-area {
     display: none;
+  }
+
+  .tv-status {
+    .tv-status-hint { display: none; }
   }
 }
 </style>

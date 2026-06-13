@@ -11,21 +11,72 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
+import jwt
 import paramiko
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.config import JWT_SECRET, JWT_ALGORITHM
 from app.ssh_db import (
     create_host, get_host, list_hosts, update_host, delete_host,
     create_key, get_key, list_keys, delete_key,
     create_session, end_session,
     log_audit, list_audit_logs,
+    add_known_host, get_known_host,
 )
 
 logger = logging.getLogger("ssh")
 
 router = APIRouter()
+
+
+# ========== JWT 验证 ==========
+
+def _verify_token(token: str) -> dict | None:
+    """验证 JWT token，返回 payload 或 None"""
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return None
+
+
+# ========== SSH 主机密钥验证策略 ==========
+
+class ManagedHostKeyPolicy(paramiko.MissingHostKeyPolicy):
+    """
+    自定义主机密钥验证策略：
+    1. 已知主机：校验密钥是否匹配
+    2. 未知主机：自动接受并记录到数据库
+    """
+    def __init__(self):
+        pass
+
+    def missing_host_key(self, client, hostname, port, key):
+        key_type = key.get_name()
+        key_data = key.get_base64()
+        fingerprint = key.get_fingerprint().hex()
+
+        known_hosts = get_known_host(hostname, port)
+
+        if not known_hosts:
+            # 未知主机，自动接受并记录
+            add_known_host(hostname, port, key_type, key_data, fingerprint)
+            logger.info(f"New host accepted: {hostname}:{port} ({key_type} {fingerprint})")
+            return
+
+        # 已知主机，验证密钥是否匹配
+        known_fingerprints = {h["fingerprint"] for h in known_hosts}
+        if fingerprint in known_fingerprints:
+            # 密钥匹配，更新最后见时间
+            add_known_host(hostname, port, key_type, key_data, fingerprint)
+            return
+
+        # 密钥不匹配，可能被篡改
+        raise paramiko.SSHException(
+            f"Host key verification failed for {hostname}:{port}. "
+            f"Expected one of: {known_fingerprints}, got: {fingerprint}"
+        )
 
 
 # ========== Pydantic Models ==========
@@ -104,7 +155,7 @@ async def api_test_host(host_id: str):
         raise HTTPException(status_code=404, detail="Host not found")
     try:
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(ManagedHostKeyPolicy())
         kwargs = {
             "hostname": host["hostname"],
             "port": host["port"],
@@ -170,6 +221,26 @@ async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519
     return {"data": key_data}
 
 
+# ========== Known Hosts API ==========
+
+@router.get("/api/known-hosts")
+async def api_list_known_hosts(hostname: Optional[str] = Query(None)):
+    """获取已知主机列表"""
+    from app.ssh_db import list_known_hosts
+    hosts = list_known_hosts(hostname=hostname)
+    return {"data": hosts, "total": len(hosts)}
+
+
+@router.delete("/api/known-hosts/{hostname}")
+async def api_delete_known_host(hostname: str, port: int = Query(22)):
+    """删除已知主机"""
+    from app.ssh_db import remove_known_host
+    ok = remove_known_host(hostname, port)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Known host not found")
+    return {"message": "deleted"}
+
+
 # ========== SFTP Helper ==========
 
 @router.get("/api/audit-logs")
@@ -208,7 +279,7 @@ def _get_sftp_client(host_id: str):
         raise HTTPException(status_code=400, detail="No authentication method configured")
 
     client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.set_missing_host_key_policy(ManagedHostKeyPolicy())
     client.connect(**connect_kwargs)
     sftp = client.open_sftp()
     return client, sftp
@@ -436,7 +507,7 @@ async def sftp_mkdir(host_id: str, body: SftpMkdir):
 # ========== WebSocket SSH Proxy ==========
 
 @router.websocket("/ws/ssh")
-async def ws_ssh(websocket: WebSocket, hostId: str = Query(...)):
+async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Query(...)):
     """
     WebSocket SSH 代理
     客户端 → WS → 服务端 → SSH → 目标服务器
@@ -444,6 +515,14 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...)):
       客户端发送: {"type": "input", "data": "..."} 或 {"type": "resize", "cols": N, "rows": N}
       服务端发送: {"type": "output", "data": "..."} 或 {"type": "error", "message": "..."} 或 {"type": "connected"}
     """
+    # JWT 验证
+    payload = _verify_token(token)
+    if not payload:
+        await websocket.accept()
+        await websocket.send_json({"type": "error", "message": "Invalid or expired token"})
+        await websocket.close()
+        return
+
     await websocket.accept()
 
     host = get_host(hostId)
@@ -487,7 +566,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...)):
             connect_kwargs["password"] = host["password"]
 
         ssh_client = paramiko.SSHClient()
-        ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh_client.set_missing_host_key_policy(ManagedHostKeyPolicy())
 
         # Run paramiko connect in thread to avoid blocking event loop
         loop = asyncio.get_event_loop()

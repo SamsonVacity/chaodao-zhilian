@@ -164,6 +164,25 @@ export class TerminalService {
     const host = await this.findHostById(id);
     if (!host) throw new NotFoundException('主机不存在');
 
+    const fs = require('fs');
+    const path = require('path');
+    const KNOWN_HOSTS_FILE = process.env.KNOWN_HOSTS_FILE || '/data/ssh_known_hosts.json';
+
+    const loadKnownHosts = () => {
+      try {
+        if (fs.existsSync(KNOWN_HOSTS_FILE)) {
+          return JSON.parse(fs.readFileSync(KNOWN_HOSTS_FILE, 'utf-8'));
+        }
+      } catch {}
+      return [];
+    };
+
+    const saveKnownHosts = (hosts: any[]) => {
+      const dir = path.dirname(KNOWN_HOSTS_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(KNOWN_HOSTS_FILE, JSON.stringify(hosts, null, 2));
+    };
+
     return new Promise((resolve) => {
       const ssh = new (require('ssh2').Client)();
       const timeout = setTimeout(() => {
@@ -187,6 +206,22 @@ export class TerminalService {
         port: host.port,
         username: host.username,
         readyTimeout: 10000,
+        hostVerifier: (key: any) => {
+          const fingerprint = key.getFingerprint('hex');
+          const hosts = loadKnownHosts();
+          const existing = hosts.find((h: any) => h.hostname === host.hostname && h.port === host.port);
+          if (!existing) {
+            hosts.push({ hostname: host.hostname, port: host.port, keyType: key.type, fingerprint, firstSeen: new Date().toISOString(), lastSeen: new Date().toISOString() });
+            saveKnownHosts(hosts);
+            return true;
+          }
+          if (existing.fingerprint === fingerprint) {
+            existing.lastSeen = new Date().toISOString();
+            saveKnownHosts(hosts);
+            return true;
+          }
+          return false;
+        },
       };
 
       if (host.authType === 'key' && host.keyId) {

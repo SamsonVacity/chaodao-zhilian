@@ -35,6 +35,16 @@
         <span class="vs-filter-count">{{ favoriteCount }}</span>
       </div>
       <div
+        v-for="group in groups"
+        :key="group"
+        class="vs-filter-chip"
+        :class="{ active: activeFilter === group }"
+        @click="activeFilter = group"
+      >
+        {{ group }}
+        <span class="vs-filter-count">{{ groupCounts[group] }}</span>
+      </div>
+      <div
         class="vs-filter-chip refresh-chip"
         @click="refreshStatus"
         v-loading="statusLoading"
@@ -112,6 +122,9 @@
         <el-icon :size="36" color="rgba(255,255,255,0.15)"><Monitor /></el-icon>
         <p v-if="searchText">无匹配主机</p>
         <p v-else>暂无主机</p>
+        <el-button v-if="!searchText" size="small" type="primary" text @click="$emit('refresh')">
+          刷新列表
+        </el-button>
       </div>
     </div>
   </div>
@@ -137,22 +150,41 @@ const emit = defineEmits<{
 }>()
 
 const searchText = ref('')
-const activeFilter = ref<'all' | 'favorites'>('all')
+const activeFilter = ref('all')
 const statusLoading = ref(false)
 const hostStatus = ref<Record<string, { cpu: number; memory: number; disk: number; online: boolean }>>({})
 
 const favoriteCount = computed(() => props.hosts.filter(h => h.is_favorite).length)
 
+const groups = computed(() => {
+  const g = new Set(props.hosts.map(h => h.group_name).filter(Boolean))
+  return Array.from(g).sort()
+})
+
+const groupCounts = computed(() => {
+  const counts: Record<string, number> = {}
+  for (const h of props.hosts) {
+    if (h.group_name) {
+      counts[h.group_name] = (counts[h.group_name] || 0) + 1
+    }
+  }
+  return counts
+})
+
 const filteredHosts = computed(() => {
   let list = props.hosts
   if (activeFilter.value === 'favorites') {
     list = list.filter(h => h.is_favorite)
+  } else if (activeFilter.value !== 'all') {
+    list = list.filter(h => h.group_name === activeFilter.value)
   }
   if (searchText.value) {
     const q = searchText.value.toLowerCase()
     list = list.filter(h =>
       h.name.toLowerCase().includes(q) ||
-      h.hostname.toLowerCase().includes(q)
+      h.hostname.toLowerCase().includes(q) ||
+      h.username.toLowerCase().includes(q) ||
+      h.group_name?.toLowerCase().includes(q)
     )
   }
   return list
@@ -212,8 +244,8 @@ const refreshStatus = async () => {
         }
       }
     }
-  } catch {
-    // ignore
+  } catch (e: any) {
+    console.warn('Failed to refresh server status:', e?.message)
   } finally {
     statusLoading.value = false
   }

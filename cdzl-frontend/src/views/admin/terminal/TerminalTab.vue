@@ -8,7 +8,17 @@
     class="terminal-tab"
     :class="{ active }"
     :style="{ display: active ? 'block' : 'none' }"
-  />
+  >
+    <div v-if="showReconnect" class="reconnect-overlay">
+      <div class="reconnect-content">
+        <el-icon :size="32" color="#E2A03F"><WarningFilled /></el-icon>
+        <p>{{ reconnectMessage }}</p>
+        <el-button type="primary" @click="manualReconnect" :loading="reconnecting">
+          重新连接
+        </el-button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -16,8 +26,10 @@ import { ref, watch, onMounted, onUnmounted, inject } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
+import { SearchAddon } from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
 import { buildSshWsUrl } from '@/api/terminal'
+import { WarningFilled } from '@element-plus/icons-vue'
 
 interface Tab {
   id: string
@@ -36,11 +48,21 @@ const props = defineProps<{
 
 const containerRef = ref<HTMLDivElement>()
 const updateTabStatus = inject<(tabId: string, status: Tab['status']) => void>('updateTabStatus')
+const showReconnect = ref(false)
+const reconnectMessage = ref('')
+const reconnecting = ref(false)
 
 let terminal: Terminal | null = null
 let fitAddon: FitAddon | null = null
+let searchAddon: SearchAddon | null = null
 let ws: WebSocket | null = null
 let resizeObserver: ResizeObserver | null = null
+let reconnectAttempts = 0
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let manualClose = false
+
+const MAX_RECONNECT_ATTEMPTS = 5
+const BASE_RECONNECT_DELAY = 1000
 
 const THEME = {
   background: '#0A0A1A',
@@ -83,6 +105,9 @@ function initTerminal() {
 
   fitAddon = new FitAddon()
   terminal.loadAddon(fitAddon)
+
+  searchAddon = new SearchAddon()
+  terminal.loadAddon(searchAddon)
 
   // Try WebGL for performance, fallback to canvas
   try {
@@ -127,12 +152,16 @@ function initTerminal() {
 function connectWs() {
   if (!terminal) return
 
+  showReconnect.value = false
+  manualClose = false
+
   const wsUrl = buildSshWsUrl(props.tab.hostId)
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
+    reconnectAttempts = 0
+    reconnecting.value = false
     updateTabStatus?.(props.tab.id, 'connecting')
-    // 通知后端发起 SSH 连接
     ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
   }
 
@@ -144,7 +173,6 @@ function connectWs() {
       } else if (msg.type === 'connected') {
         updateTabStatus?.(props.tab.id, 'connected')
         terminal?.focus()
-        // Send initial resize
         if (terminal) {
           ws?.send(JSON.stringify({
             type: 'resize',
@@ -158,12 +186,14 @@ function connectWs() {
       } else if (msg.type === 'disconnected') {
         updateTabStatus?.(props.tab.id, 'disconnected')
         terminal?.write('\r\n\x1b[33m连接已断开\x1b[0m\r\n')
+        if (!manualClose) scheduleReconnect()
       }
     } catch { /* ignore parse errors */ }
   }
 
   ws.onclose = () => {
     updateTabStatus?.(props.tab.id, 'disconnected')
+    if (!manualClose) scheduleReconnect()
   }
 
   ws.onerror = () => {
@@ -172,7 +202,40 @@ function connectWs() {
   }
 }
 
+function scheduleReconnect() {
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    reconnectMessage.value = '连接已断开，自动重连失败'
+    showReconnect.value = true
+    return
+  }
+
+  reconnectAttempts++
+  const delay = BASE_RECONNECT_DELAY * Math.pow(2, reconnectAttempts - 1)
+  reconnectMessage.value = `连接断开，${Math.ceil(delay / 1000)}秒后重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})...`
+  showReconnect.value = true
+
+  if (reconnectTimer) clearTimeout(reconnectTimer)
+  reconnectTimer = setTimeout(() => {
+    reconnecting.value = true
+    terminal?.write('\r\n\x1b[36m正在重连...\x1b[0m\r\n')
+    connectWs()
+  }, delay)
+}
+
+function manualReconnect() {
+  if (reconnectTimer) clearTimeout(reconnectTimer)
+  reconnectAttempts = 0
+  reconnecting.value = true
+  terminal?.write('\r\n\x1b[36m正在重连...\x1b[0m\r\n')
+  connectWs()
+}
+
 function cleanup() {
+  manualClose = true
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -186,7 +249,18 @@ function cleanup() {
     terminal = null
   }
   fitAddon = null
+  searchAddon = null
 }
+
+function findNext() {
+  searchAddon?.findNext?.('')
+}
+
+function findPrevious() {
+  searchAddon?.findPrevious?.('')
+}
+
+defineExpose({ findNext, findPrevious })
 
 // Reconnect when tab becomes active
 watch(() => props.active, (isActive) => {
@@ -223,6 +297,26 @@ onUnmounted(() => {
     &::-webkit-scrollbar-thumb {
       background: rgba(255, 255, 255, 0.1);
       border-radius: 3px;
+    }
+  }
+}
+
+.reconnect-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 26, 0.85);
+  z-index: 10;
+
+  .reconnect-content {
+    text-align: center;
+    color: #E2E8F0;
+
+    p {
+      margin: 12px 0 16px;
+      font-size: 14px;
     }
   }
 }

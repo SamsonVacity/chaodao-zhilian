@@ -2,9 +2,35 @@
 cdzl-metrics 配置
 """
 import os
+import base64
+from cryptography.fernet import Fernet
 
 # 服务端口
 PORT = int(os.getenv("METRICS_PORT", "9100"))
+
+
+def _load_or_create_key(env_var: str, key_file: str) -> str:
+    """从环境变量或文件加载密钥，不存在则自动生成"""
+    key = os.getenv(env_var)
+    if key:
+        return key
+    if os.path.exists(key_file):
+        with open(key_file, "r") as f:
+            return f.read().strip()
+    # 自动生成 32 字节密钥并保存
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+    os.makedirs(os.path.dirname(key_file) or ".", exist_ok=True)
+    with open(key_file, "w") as f:
+        f.write(key)
+    return key
+
+
+# 密码加密密钥（Fernet 要求 32 字节 URL-safe base64）
+ENCRYPTION_KEY = _load_or_create_key("ENCRYPTION_KEY", "/data/.encryption_key")
+
+# JWT 验证密钥（与 cdzl-backend 共享）
+JWT_SECRET = os.getenv("JWT_SECRET", "REDACTED")
+JWT_ALGORITHM = "HS256"
 
 # 采集间隔（秒）
 COLLECT_INTERVAL = int(os.getenv("COLLECT_INTERVAL", "5"))

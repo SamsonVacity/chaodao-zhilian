@@ -9,7 +9,27 @@ import json
 import logging
 from datetime import datetime
 
+from cryptography.fernet import Fernet
+from app.config import ENCRYPTION_KEY
+
 logger = logging.getLogger("ssh_db")
+
+_fernet = Fernet(ENCRYPTION_KEY.encode() if isinstance(ENCRYPTION_KEY, str) else ENCRYPTION_KEY)
+
+
+def _encrypt(plain: str) -> str:
+    """加密字符串"""
+    return _fernet.encrypt(plain.encode()).decode()
+
+
+def _decrypt(cipher: str) -> str:
+    """解密字符串"""
+    return _fernet.decrypt(cipher.encode()).decode()
+
+
+def _is_encrypted(value: str) -> bool:
+    """判断字符串是否已加密（Fernet token 以 gAAAAA 开头）"""
+    return isinstance(value, str) and value.startswith("gAAAAA")
 
 SSH_DB_PATH = os.getenv("SSH_DB_PATH", "/data/ssh-terminal.db")
 
@@ -77,6 +97,18 @@ def _init_tables(conn):
             detail TEXT,
             created_at TEXT DEFAULT (datetime('now'))
         );
+
+        CREATE TABLE IF NOT EXISTS ssh_known_hosts (
+            id TEXT PRIMARY KEY,
+            hostname TEXT NOT NULL,
+            port INTEGER DEFAULT 22,
+            key_type TEXT NOT NULL,
+            key_data TEXT NOT NULL,
+            fingerprint TEXT,
+            first_seen TEXT DEFAULT (datetime('now')),
+            last_seen TEXT DEFAULT (datetime('now')),
+            UNIQUE(hostname, port, key_data)
+        );
     """)
     conn.commit()
 
@@ -87,6 +119,9 @@ def create_host(data: dict) -> dict:
     conn = _get_conn()
     host_id = str(uuid.uuid4())
     now = datetime.utcnow().isoformat()
+    password = data.get("password")
+    if password and not _is_encrypted(password):
+        password = _encrypt(password)
     conn.execute(
         """INSERT INTO ssh_hosts (id, name, hostname, port, username, group_name, tags,
            is_favorite, key_id, auth_type, password, created_by, created_at, updated_at)
@@ -96,7 +131,7 @@ def create_host(data: dict) -> dict:
             data["username"], data.get("group_name", "default"),
             json.dumps(data.get("tags", [])), 1 if data.get("is_favorite") else 0,
             data.get("key_id"), data.get("auth_type", "password"),
-            data.get("password"), data.get("created_by"), now, now,
+            password, data.get("created_by"), now, now,
         ),
     )
     conn.commit()
@@ -139,6 +174,11 @@ def update_host(host_id: str, data: dict) -> dict | None:
                 values.append(json.dumps(data[key]))
             elif key == "is_favorite":
                 values.append(1 if data[key] else 0)
+            elif key == "password":
+                val = data[key]
+                if val and not _is_encrypted(val):
+                    val = _encrypt(val)
+                values.append(val)
             else:
                 values.append(data[key])
     if not fields:
@@ -164,13 +204,16 @@ def create_key(data: dict) -> dict:
     conn = _get_conn()
     key_id = str(uuid.uuid4())
     now = datetime.utcnow().isoformat()
+    private_key = data.get("private_key_encrypted")
+    if private_key and not _is_encrypted(private_key):
+        private_key = _encrypt(private_key)
     conn.execute(
         """INSERT INTO ssh_keys (id, name, type, public_key, private_key_encrypted,
            fingerprint, created_by, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             key_id, data["name"], data["type"], data["public_key"],
-            data.get("private_key_encrypted"), data.get("fingerprint"),
+            private_key, data.get("fingerprint"),
             data.get("created_by"), now,
         ),
     )
@@ -235,6 +278,9 @@ def _row_to_dict(row) -> dict:
             d["tags"] = []
     if "is_favorite" in d:
         d["is_favorite"] = bool(d["is_favorite"])
+    # 解密密码（不返回给外部调用者）
+    if "password" in d and d["password"] and _is_encrypted(d["password"]):
+        d["password"] = _decrypt(d["password"])
     return d
 
 
@@ -264,3 +310,60 @@ def list_audit_logs(host_id: str | None = None, limit: int = 100) -> list:
             (limit,),
         ).fetchall()
     return [_row_to_dict(r) for r in rows]
+
+
+# ========== Known Hosts ==========
+
+def add_known_host(hostname: str, port: int, key_type: str, key_data: str, fingerprint: str) -> dict:
+    """添加或更新已知主机密钥"""
+    conn = _get_conn()
+    now = datetime.utcnow().isoformat()
+    conn.execute(
+        """INSERT INTO ssh_known_hosts (id, hostname, port, key_type, key_data, fingerprint, first_seen, last_seen)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(hostname, port, key_data) DO UPDATE SET last_seen = ?""",
+        (str(uuid.uuid4()), hostname, port, key_type, key_data, fingerprint, now, now, now),
+    )
+    conn.commit()
+
+
+def get_known_host(hostname: str, port: int) -> list:
+    """获取指定主机的所有已知密钥"""
+    conn = _get_conn()
+    rows = conn.execute(
+        "SELECT * FROM ssh_known_hosts WHERE hostname = ? AND port = ?",
+        (hostname, port),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def remove_known_host(hostname: str, port: int, key_data: str | None = None) -> bool:
+    """删除已知主机密钥"""
+    conn = _get_conn()
+    if key_data:
+        cursor = conn.execute(
+            "DELETE FROM ssh_known_hosts WHERE hostname = ? AND port = ? AND key_data = ?",
+            (hostname, port, key_data),
+        )
+    else:
+        cursor = conn.execute(
+            "DELETE FROM ssh_known_hosts WHERE hostname = ? AND port = ?",
+            (hostname, port),
+        )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def list_known_hosts(hostname: str | None = None) -> list:
+    """获取已知主机列表"""
+    conn = _get_conn()
+    if hostname:
+        rows = conn.execute(
+            "SELECT * FROM ssh_known_hosts WHERE hostname = ? ORDER BY last_seen DESC",
+            (hostname,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM ssh_known_hosts ORDER BY last_seen DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
