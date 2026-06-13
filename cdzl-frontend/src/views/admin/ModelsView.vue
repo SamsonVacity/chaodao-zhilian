@@ -1,6 +1,7 @@
 <!--
   AI 模型管理
   包含：数据看板、渠道管理、令牌管理、模型列表、使用日志、绘图日志、任务日志
+  使用懒加载优化首屏性能
 -->
 <template>
   <div class="models-page">
@@ -74,21 +75,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, defineAsyncComponent } from 'vue'
 import { Monitor } from '@element-plus/icons-vue'
 
-// 子页面组件
-import DashboardView from './models/DashboardView.vue'
-import ChannelsView from './models/ChannelsView.vue'
-import TokensView from './models/TokensView.vue'
-import ModelsListView from './models/ModelsListView.vue'
-import UsageLogsView from './models/UsageLogsView.vue'
-import DrawLogsView from './models/DrawLogsView.vue'
-import TaskLogsView from './models/TaskLogsView.vue'
-import QuotaView from './models/QuotaView.vue'
-import CouponsView from './models/CouponsView.vue'
-import InvitesView from './models/InvitesView.vue'
-import ApiDocsView from './models/ApiDocsView.vue'
+// 懒加载子页面组件（按需加载，减少首屏体积）
+const DashboardView = defineAsyncComponent(() => import('./models/DashboardView.vue'))
+const ChannelsView = defineAsyncComponent(() => import('./models/ChannelsView.vue'))
+const TokensView = defineAsyncComponent(() => import('./models/TokensView.vue'))
+const ModelsListView = defineAsyncComponent(() => import('./models/ModelsListView.vue'))
+const UsageLogsView = defineAsyncComponent(() => import('./models/UsageLogsView.vue'))
+const DrawLogsView = defineAsyncComponent(() => import('./models/DrawLogsView.vue'))
+const TaskLogsView = defineAsyncComponent(() => import('./models/TaskLogsView.vue'))
+const QuotaView = defineAsyncComponent(() => import('./models/QuotaView.vue'))
+const CouponsView = defineAsyncComponent(() => import('./models/CouponsView.vue'))
+const InvitesView = defineAsyncComponent(() => import('./models/InvitesView.vue'))
+const ApiDocsView = defineAsyncComponent(() => import('./models/ApiDocsView.vue'))
 
 const activeTab = ref('dashboard')
 </script>
