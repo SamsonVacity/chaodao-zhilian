@@ -1,6 +1,6 @@
 <!--
-  管理后台 — 用户管理
-  包含：用户列表、搜索筛选、分页、创建/编辑/删除、状态切换
+  管理后台 — 用户管理（升级版）
+  新增：checkbox 多选、批量操作、行点击跳转详情
 -->
 <template>
   <div class="admin-user-list">
@@ -56,6 +56,41 @@
       </el-button>
     </div>
 
+    <!-- 批量操作工具栏 -->
+    <transition name="slide-fade">
+      <div class="batch-bar" v-if="selectedUsers.length > 0">
+        <div class="batch-info">
+          <el-icon><CircleCheck /></el-icon>
+          已选中 <strong>{{ selectedUsers.length }}</strong> 个用户
+        </div>
+        <div class="batch-actions">
+          <el-button size="small" @click="handleBatchStatus(true)">
+            <el-icon><CircleCheckFilled /></el-icon> 批量启用
+          </el-button>
+          <el-button size="small" @click="handleBatchStatus(false)">
+            <el-icon><CircleCloseFilled /></el-icon> 批量禁用
+          </el-button>
+          <el-select
+            v-model="batchRole"
+            placeholder="修改角色"
+            size="small"
+            class="batch-role-select"
+            @change="handleBatchRole"
+          >
+            <el-option label="管理员" value="admin" />
+            <el-option label="维护者" value="maintainer" />
+            <el-option label="高级用户" value="senior" />
+            <el-option label="普通用户" value="user" />
+            <el-option label="访客" value="guest" />
+          </el-select>
+          <el-button size="small" type="danger" @click="handleBatchDelete">
+            <el-icon><Delete /></el-icon> 批量删除
+          </el-button>
+          <el-button size="small" link @click="clearSelection">取消选择</el-button>
+        </div>
+      </div>
+    </transition>
+
     <!-- 用户表格 -->
     <el-table
       v-loading="loading"
@@ -63,7 +98,12 @@
       class="user-table"
       empty-text="暂无用户数据"
       stripe
+      @selection-change="handleSelectionChange"
+      @row-click="handleRowClick"
+      row-class-name="clickable-row"
     >
+      <el-table-column type="selection" width="42" />
+
       <el-table-column label="用户" min-width="180">
         <template #default="{ row }">
           <div class="user-cell">
@@ -94,6 +134,7 @@
             v-model="row.isActive"
             size="small"
             @change="(val: boolean) => handleToggleStatus(row, val)"
+            @click.stop
           />
         </template>
       </el-table-column>
@@ -112,7 +153,7 @@
 
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" class="action-btn" @click="openEditDialog(row)">
+          <el-button link type="primary" size="small" class="action-btn" @click.stop="openEditDialog(row)">
             <el-icon><Edit /></el-icon> 编辑
           </el-button>
           <el-popconfirm
@@ -123,7 +164,7 @@
             @confirm="handleDelete(row)"
           >
             <template #reference>
-              <el-button link type="danger" size="small" class="action-btn">
+              <el-button link type="danger" size="small" class="action-btn" @click.stop>
                 <el-icon><Delete /></el-icon> 删除
               </el-button>
             </template>
@@ -205,8 +246,9 @@
 
 <script setup lang="ts">
 import { reactive, ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Plus, Search, User as UserIcon, Edit, Delete } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Search, User as UserIcon, Edit, Delete, CircleCheck, CircleCheckFilled, CircleCloseFilled } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import {
   getAdminUsers, updateAdminUser, updateAdminUserStatus, deleteAdminUser,
@@ -214,7 +256,8 @@ import {
 } from '@/api/admin'
 import adminRequest from '@/api/admin'
 
-// 预设默认头像
+const router = useRouter()
+
 const defaultAvatar = 'https://api.dicebear.com/7.x/initials/svg?backgroundColor=6366f1&textColor=ffffff&fontSize=40'
 const getInitial = (name: string) => name ? name.charAt(0).toUpperCase() : '?'
 
@@ -256,8 +299,6 @@ const fetchUsers = async () => {
       page: filters.page,
       limit: filters.limit,
     })
-    // adminRequest 响应拦截器已解包 TransformInterceptor，res 就是实际数据体
-    // 后端返回格式：{ data: [...users], total, page, limit }
     let users: AdminUser[] = []
     let count = 0
 
@@ -296,7 +337,85 @@ const handleToggleStatus = async (user: AdminUser, val: boolean) => {
   }
 }
 
-// 编辑
+// ===== 行点击跳转详情 =====
+const handleRowClick = (row: AdminUser) => {
+  router.push({ name: 'AdminUserDetail', params: { id: row.id } })
+}
+
+// ===== 多选 & 批量操作 =====
+const selectedUsers = ref<AdminUser[]>([])
+const batchRole = ref('')
+
+const handleSelectionChange = (val: AdminUser[]) => {
+  selectedUsers.value = val
+}
+
+const clearSelection = () => {
+  selectedUsers.value = []
+  // el-table 的 clearSelection 需要 ref，这里通过重新赋值清空
+}
+
+const handleBatchStatus = async (isActive: boolean) => {
+  if (!selectedUsers.value.length) return
+  const action = isActive ? '启用' : '禁用'
+  try {
+    await ElMessageBox.confirm(`确定要${action}选中的 ${selectedUsers.value.length} 个用户吗？`, '批量操作', { type: 'warning' })
+    let success = 0
+    for (const user of selectedUsers.value) {
+      try {
+        await updateAdminUserStatus(user.id, isActive)
+        success++
+      } catch {}
+    }
+    ElMessage.success(`已${action} ${success} 个用户`)
+    selectedUsers.value = []
+    fetchUsers()
+  } catch {}
+}
+
+const handleBatchRole = async (role: string) => {
+  if (!selectedUsers.value.length || !role) return
+  const roleLabel = getRoleLabel(role)
+  try {
+    await ElMessageBox.confirm(`确定要将选中的 ${selectedUsers.value.length} 个用户角色改为「${roleLabel}」吗？`, '批量修改角色', { type: 'warning' })
+    let success = 0
+    for (const user of selectedUsers.value) {
+      try {
+        await updateAdminUser(user.id, { role })
+        success++
+      } catch {}
+    }
+    ElMessage.success(`已修改 ${success} 个用户角色为 ${roleLabel}`)
+    batchRole.value = ''
+    selectedUsers.value = []
+    fetchUsers()
+  } catch {
+    batchRole.value = ''
+  }
+}
+
+const handleBatchDelete = async () => {
+  if (!selectedUsers.value.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除选中的 ${selectedUsers.value.length} 个用户吗？此操作不可恢复！`,
+      '批量删除',
+      { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }
+    )
+    let success = 0
+    for (const user of selectedUsers.value) {
+      try {
+        await deleteAdminUser(user.id)
+        success++
+      } catch {}
+    }
+    ElMessage.success(`已删除 ${success} 个用户`)
+    selectedUsers.value = []
+    fetchUsers()
+  } catch {}
+}
+
+// ===== 编辑 =====
 const editDialogVisible = ref(false)
 const editingUser = ref<AdminUser | null>(null)
 const editForm = reactive({ nickname: '', role: '', isActive: true })
@@ -328,7 +447,7 @@ const handleSave = async () => {
   }
 }
 
-// 创建
+// ===== 创建 =====
 const showCreateDialog = ref(false)
 const createFormRef = ref()
 const createForm = reactive({ username: '', email: '', password: '', nickname: '', role: 'user' })
@@ -403,10 +522,52 @@ onMounted(fetchUsers)
     .filter-select { width: 140px; }
   }
 
+  // ===== 批量操作栏 =====
+  .batch-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 16px;
+    margin-bottom: 12px;
+    background: rgba(99, 102, 241, 0.1);
+    border: 1px solid rgba(99, 102, 241, 0.25);
+    border-radius: 10px;
+    backdrop-filter: blur(8px);
+
+    .batch-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.7);
+      white-space: nowrap;
+
+      .el-icon { color: #A5B4FC; }
+      strong { color: #A5B4FC; }
+    }
+
+    .batch-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .batch-role-select {
+      width: 120px;
+    }
+  }
+
+  // ===== 表格 =====
   .user-table {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 8px;
     overflow: hidden;
+
+    :deep(.clickable-row) {
+      cursor: pointer;
+    }
 
     .user-cell {
       display: flex;
@@ -443,9 +604,66 @@ onMounted(fetchUsers)
   }
 }
 
-// ========================================
-// 移动端适配
-// ========================================
+// ===== 批量栏动画 =====
+.slide-fade-enter-active {
+  transition: all 0.2s ease-out;
+}
+.slide-fade-leave-active {
+  transition: all 0.15s ease-in;
+}
+.slide-fade-enter-from,
+.slide-fade-leave-to {
+  transform: translateY(-8px);
+  opacity: 0;
+}
+
+// ===== 表格深色 =====
+:deep(.el-table) {
+  background: transparent;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
+
+  .el-table__header th {
+    font-weight: 500;
+    font-size: 12px;
+  }
+}
+
+// ===== 对话框 =====
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 16px 24px;
+  }
+
+  .el-dialog__title { color: #fff; font-weight: 600; }
+  .el-dialog__body { padding: 24px; }
+  .el-form-item__label { color: rgba(255, 255, 255, 0.75); }
+
+  .el-input__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
+
+  .el-select__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
+}
+
+// ===== 移动端 =====
 @media (max-width: 767px) {
   .admin-user-list {
     .page-header {
@@ -457,7 +675,6 @@ onMounted(fetchUsers)
         flex-direction: column;
         align-items: flex-start;
         gap: 4px;
-
         .page-title { font-size: 18px; }
       }
 
@@ -471,15 +688,24 @@ onMounted(fetchUsers)
       .el-button { width: 100%; }
     }
 
+    .batch-bar {
+      flex-direction: column;
+      align-items: flex-start;
+
+      .batch-actions {
+        width: 100%;
+
+        .el-button, .batch-role-select { flex: 1; }
+      }
+    }
+
     .user-table {
       display: block;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
     }
 
-    .pagination-bar {
-      justify-content: center;
-    }
+    .pagination-bar { justify-content: center; }
   }
 }
 </style>

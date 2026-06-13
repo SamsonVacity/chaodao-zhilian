@@ -77,6 +77,7 @@ const routes: RouteRecordRaw[] = [
       { path: '', redirect: '/admin/dashboard' },
       { path: 'dashboard', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboard.vue') },
       { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
+      { path: 'users/:id', name: 'AdminUserDetail', component: () => import('@/views/admin/AdminUserDetail.vue') },
       { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
       { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
       { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') },
