@@ -20,7 +20,7 @@ import { HealthModule } from './health/health.module';
 import { PrometheusModule } from './metrics/prometheus.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { CryptoService } from './common/crypto.service';
-import { LogsBufferService } from './logs/logs-buffer.service';
+
 import { Channel } from './channels/channel.entity';
 import { Token } from './tokens/token.entity';
 import { Model } from './models/model.entity';
@@ -82,7 +82,7 @@ import { Webhook } from './webhooks/webhook.entity';
     PrometheusModule,
     WebhooksModule,
   ],
-  providers: [CryptoService, LogsBufferService],
-  exports: [CryptoService, LogsBufferService],
+  providers: [CryptoService],
+  exports: [CryptoService],
 })
 export class AppModule {}
