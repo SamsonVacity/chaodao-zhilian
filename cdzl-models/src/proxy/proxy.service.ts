@@ -83,7 +83,7 @@ export class ProxyService {
     const body = req.body as ProxyRequest;
 
     if (!body.model) {
-      throw new BadRequestException('model is required');
+      throw new BadRequestException('请指定模型名称');
     }
 
     const isStream = body.stream === true;
@@ -169,7 +169,7 @@ export class ProxyService {
     const latency = Date.now() - startTime;
     await this.recordLog(token, originalModel, type, null, latency, false, lastError?.message);
     throw new ServiceUnavailableException(
-      `All channels failed for model: ${originalModel}. Last error: ${lastError?.message}`,
+      `模型 ${originalModel} 服务暂时不可用，请稍后重试`,
     );
   }
 
@@ -186,7 +186,7 @@ export class ProxyService {
 
     const channel = await this.abilitiesService.getRandomSatisfiedChannel(group, model);
     if (!channel) {
-      throw new ServiceUnavailableException(`No available channel for audio model: ${model}`);
+      throw new ServiceUnavailableException(`音频模型 ${model} 暂无可用渠道`);
     }
 
     const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
@@ -264,7 +264,7 @@ export class ProxyService {
       }
     } catch (error: any) {
       this.logger.error(`Audio proxy failed: ${error.message}`);
-      throw new ServiceUnavailableException(`Audio proxy failed: ${error.message}`);
+      throw new ServiceUnavailableException(`音频服务暂时不可用，请稍后重试`);
     }
   }
 

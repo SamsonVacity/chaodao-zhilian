@@ -43,7 +43,21 @@ request.interceptors.response.use(
     return response.data
   },
   (error: AxiosError<{ message?: string }>) => {
-    const message = error.response?.data?.message || error.message || '请求失败'
+    const rawMessage = error.response?.data?.message || error.message || '请求失败'
+
+    // 用户友好错误消息映射
+    const friendlyMessages: Record<string, string> = {
+      'Network Error': '网络连接失败，请检查网络',
+      'timeout': '请求超时，请稍后重试',
+      'Request failed with status code 401': '登录已过期，请重新登录',
+      'Request failed with status code 403': '没有权限执行此操作',
+      'Request failed with status code 404': '请求的资源不存在',
+      'Request failed with status code 500': '服务器内部错误，请稍后重试',
+      'Request failed with status code 502': '服务暂时不可用，请稍后重试',
+      'Request failed with status code 503': '服务维护中，请稍后重试',
+    }
+
+    const message = friendlyMessages[rawMessage] || rawMessage
 
     // 401 未授权 → 清除登录态并跳转登录页
     if (error.response?.status === 401) {

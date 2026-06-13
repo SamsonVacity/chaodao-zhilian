@@ -24,12 +24,12 @@ export class TokenAuthMiddleware implements NestMiddleware {
   async use(req: Request, _res: Response, next: NextFunction) {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException('缺少有效的授权头，请在请求头中添加 Authorization: Bearer <token>');
     }
 
     const key = authHeader.slice(7).trim();
     if (!key) {
-      throw new UnauthorizedException('Empty bearer token');
+      throw new UnauthorizedException('授权令牌为空');
     }
 
     // 判断是 JWT 还是 API Key
@@ -38,13 +38,13 @@ export class TokenAuthMiddleware implements NestMiddleware {
     if (isJwt) {
       // ──── JWT 鉴权 ────
       if (!this.jwtSecret) {
-        throw new UnauthorizedException('JWT_SECRET not configured');
+        throw new UnauthorizedException('服务配置错误，请联系管理员');
       }
       let payload: any;
       try {
         payload = jwt.verify(key, this.jwtSecret);
       } catch (err: any) {
-        throw new UnauthorizedException(`Invalid JWT: ${err.message}`);
+        throw new UnauthorizedException('登录已过期，请重新登录');
       }
       const userId = payload.sub || payload.userId || payload.id;
       const role = payload.role || 'user';
@@ -61,18 +61,18 @@ export class TokenAuthMiddleware implements NestMiddleware {
     // ──── API Key 鉴权（原有逻辑）────
     const token = await this.tokenRepo.findOne({ where: { key } });
     if (!token) {
-      throw new UnauthorizedException('Invalid API key');
+      throw new UnauthorizedException('无效的 API 密钥');
     }
 
     // 状态检查
     if (token.status === TokenStatus.DISABLED) {
-      throw new UnauthorizedException('API key is disabled');
+      throw new UnauthorizedException('API 密钥已禁用，请联系管理员');
     }
     if (token.status === TokenStatus.EXPIRED) {
-      throw new UnauthorizedException('API key has expired');
+      throw new UnauthorizedException('API 密钥已过期，请重新创建');
     }
     if (token.status === TokenStatus.EXHAUSTED) {
-      throw new UnauthorizedException('API key quota exhausted');
+      throw new UnauthorizedException('API 密钥配额已用尽，请充值或联系管理员');
     }
 
     // 过期时间检查
@@ -80,22 +80,22 @@ export class TokenAuthMiddleware implements NestMiddleware {
       // 自动标记过期
       token.status = TokenStatus.EXPIRED;
       await this.tokenRepo.save(token);
-      throw new UnauthorizedException('API key has expired');
+      throw new UnauthorizedException('API 密钥已过期，请重新创建');
     }
 
     // 额度检查
     if (!token.unlimitedQuota && token.remainQuota <= 0) {
       token.status = TokenStatus.EXHAUSTED;
       await this.tokenRepo.save(token);
-      throw new UnauthorizedException('API key quota exhausted');
+      throw new UnauthorizedException('API 密钥配额已用尽，请充值或联系管理员');
     }
     // 每日配额检查
     if (token.dailyQuota > 0 && token.dailyUsed >= token.dailyQuota) {
-      throw new UnauthorizedException('API key daily quota exhausted');
+      throw new UnauthorizedException('API 密钥今日配额已用尽，明天再来');
     }
     // 每月配额检查
     if (token.monthlyQuota > 0 && token.monthlyUsed >= token.monthlyQuota) {
-      throw new UnauthorizedException('API key monthly quota exhausted');
+      throw new UnauthorizedException('API 密钥本月配额已用尽，下月再来');
     }
 
     // IP 白名单检查
@@ -103,7 +103,7 @@ export class TokenAuthMiddleware implements NestMiddleware {
       const clientIp = req.ip || req.socket.remoteAddress || '';
       const allowed = this.checkSubnet(clientIp, token.subnet);
       if (!allowed) {
-        throw new UnauthorizedException('IP not in whitelist');
+        throw new UnauthorizedException('当前 IP 不在白名单中，请联系管理员添加');
       }
     }
 
