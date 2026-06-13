@@ -1,12 +1,28 @@
 import { Controller, Get, Post, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { CouponsService } from './coupons.service';
+import { Coupon, CouponStatus } from './coupon.entity';
 import { CreateCouponDto, BatchCreateCouponDto, RedeemCouponDto } from './dto/coupon.dto';
 
 @ApiTags('优惠券管理')
 @Controller('api/v1/models/coupons')
 export class CouponsController {
-  constructor(private readonly couponsService: CouponsService) {}
+  constructor(
+    private readonly couponsService: CouponsService,
+    @InjectRepository(Coupon) private readonly couponRepo: Repository<Coupon>,
+  ) {}
+
+  @Get('stats')
+  @ApiOperation({ summary: '优惠券统计' })
+  async getStats() {
+    const total = await this.couponRepo.count();
+    const unused = await this.couponRepo.count({ where: { status: CouponStatus.ACTIVE } });
+    const used = await this.couponRepo.count({ where: { status: CouponStatus.USED } });
+    const expired = await this.couponRepo.count({ where: { status: CouponStatus.EXPIRED } });
+    return { total, unused, used, expired };
+  }
 
   @Get()
   @ApiOperation({ summary: '优惠券列表' })
