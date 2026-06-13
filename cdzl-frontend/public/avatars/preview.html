@@ -1,71 +1,143 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<title>超导智联 - 默认动画头像预览</title>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #0a0a1a; color: #e2e8f0; font-family: 'SF Pro', -apple-system, sans-serif; padding: 40px; }
-  h1 { text-align: center; font-size: 24px; margin-bottom: 8px; color: #818cf8; }
-  .subtitle { text-align: center; font-size: 14px; color: #64748b; margin-bottom: 40px; }
-  .grid { display: flex; justify-content: center; gap: 32px; flex-wrap: wrap; max-width: 800px; margin: 0 auto; }
-  .card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; text-align: center; width: 140px; }
-  .card img { width: 64px; height: 64px; margin-bottom: 12px; }
-  .card .name { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
-  .card .role { font-size: 12px; color: #64748b; }
-  .card .color-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: middle; }
-  .section-title { text-align: center; font-size: 18px; margin: 40px 0 20px; color: #94a3b8; }
-  .size-demo { display: flex; justify-content: center; align-items: center; gap: 24px; margin: 20px auto; }
-  .size-demo .item { text-align: center; }
-  .size-demo .item img { display: block; margin: 0 auto 8px; }
-  .size-demo .item span { font-size: 12px; color: #64748b; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>角色图标预览</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0a0a1a;
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 20px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 300;
+      letter-spacing: 4px;
+      margin-bottom: 8px;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      font-size: 14px;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 48px;
+      letter-spacing: 2px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 32px;
+      max-width: 800px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 16px;
+      transition: all 0.3s ease;
+    }
+    .card:hover {
+      background: rgba(255,255,255,0.06);
+      border-color: rgba(99,102,241,0.3);
+      transform: translateY(-4px);
+    }
+    .avatar {
+      width: 80px;
+      height: 80px;
+      margin-bottom: 16px;
+    }
+    .role-name {
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(255,255,255,0.8);
+      margin-bottom: 4px;
+    }
+    .role-desc {
+      font-size: 11px;
+      color: rgba(255,255,255,0.4);
+    }
+    .sizes {
+      margin-top: 48px;
+      display: flex;
+      gap: 24px;
+      align-items: flex-end;
+    }
+    .size-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .size-label {
+      font-size: 10px;
+      color: rgba(255,255,255,0.3);
+    }
+  </style>
 </head>
 <body>
-  <h1>超导智联 · 默认动画头像</h1>
-  <p class="subtitle">SVG 动画 · 呼吸脉动 · 角色区分</p>
+  <h1>ROLE ICONS</h1>
+  <p class="subtitle">科技简约风格 · 超导智联</p>
   
   <div class="grid">
     <div class="card">
-      <img src="/avatars/avatar-admin.svg" alt="admin">
-      <div class="name"><span class="color-dot" style="background:#6366f1"></span>管理员</div>
-      <div class="role">Admin · 盾牌+齿轮</div>
+      <img src="avatar-admin.svg" class="avatar" alt="Admin">
+      <span class="role-name">管理员</span>
+      <span class="role-desc">ADMIN</span>
     </div>
     <div class="card">
-      <img src="/avatars/avatar-user.svg" alt="user">
-      <div class="name"><span class="color-dot" style="background:#14b8a6"></span>普通用户</div>
-      <div class="role">User · 人形轮廓</div>
+      <img src="avatar-editor.svg" class="avatar" alt="Editor">
+      <span class="role-name">编辑者</span>
+      <span class="role-desc">EDITOR</span>
     </div>
     <div class="card">
-      <img src="/avatars/avatar-editor.svg" alt="editor">
-      <div class="name"><span class="color-dot" style="background:#f59e0b"></span>编辑</div>
-      <div class="role">Editor · 笔尖+星光</div>
+      <img src="avatar-user.svg" class="avatar" alt="User">
+      <span class="role-name">普通用户</span>
+      <span class="role-desc">USER</span>
     </div>
     <div class="card">
-      <img src="/avatars/avatar-guest.svg" alt="guest">
-      <div class="name"><span class="color-dot" style="background:#64748b"></span>访客</div>
-      <div class="role">Guest · 隐匿面具</div>
+      <img src="avatar-guest.svg" class="avatar" alt="Guest">
+      <span class="role-name">访客</span>
+      <span class="role-desc">GUEST</span>
     </div>
     <div class="card">
-      <img src="/avatars/avatar-vip.svg" alt="vip">
-      <div class="name"><span class="color-dot" style="background:#fbbf24"></span>VIP</div>
-      <div class="role">VIP · 皇冠+光环</div>
+      <img src="avatar-vip.svg" class="avatar" alt="VIP">
+      <span class="role-name">VIP</span>
+      <span class="role-desc">VIP</span>
     </div>
   </div>
 
-  <div class="section-title">尺寸规格</div>
-  <div class="size-demo">
-    <div class="item">
-      <img src="/avatars/avatar-admin.svg" style="width:40px;height:40px" alt="40px">
-      <span>40×40</span>
+  <div class="sizes">
+    <div class="size-item">
+      <img src="avatar-admin.svg" style="width:24px;height:24px">
+      <span class="size-label">24px</span>
     </div>
-    <div class="item">
-      <img src="/avatars/avatar-admin.svg" style="width:64px;height:64px" alt="64px">
-      <span>64×64</span>
+    <div class="size-item">
+      <img src="avatar-admin.svg" style="width:32px;height:32px">
+      <span class="size-label">32px</span>
     </div>
-    <div class="item">
-      <img src="/avatars/avatar-admin.svg" style="width:96px;height:96px" alt="96px">
-      <span>96×96</span>
+    <div class="size-item">
+      <img src="avatar-admin.svg" style="width:48px;height:48px">
+      <span class="size-label">48px</span>
+    </div>
+    <div class="size-item">
+      <img src="avatar-admin.svg" style="width:64px;height:64px">
+      <span class="size-label">64px</span>
+    </div>
+    <div class="size-item">
+      <img src="avatar-admin.svg" style="width:96px;height:96px">
+      <span class="size-label">96px</span>
     </div>
   </div>
 </body>

@@ -1,24 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <defs>
-    <linearGradient id="user-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#14b8a6"/>
-      <stop offset="100%" stop-color="#2dd4bf"/>
-    </linearGradient>
-    <filter id="user-glow">
-      <feGaussianBlur stdDeviation="1.5" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-  </defs>
-  <!-- Breathing pulse -->
-  <circle cx="32" cy="32" r="28" fill="url(#user-grad)" opacity="0.15">
-    <animate attributeName="r" values="28;30;28" dur="3.2s" repeatCount="indefinite"/>
-    <animate attributeName="opacity" values="0.15;0.25;0.15" dur="3.2s" repeatCount="indefinite"/>
-  </circle>
-  <!-- Main circle -->
-  <circle cx="32" cy="32" r="24" fill="url(#user-grad)" filter="url(#user-glow)"/>
-  <!-- Head -->
-  <circle cx="32" cy="26" r="7" fill="none" stroke="white" stroke-width="2"/>
-  <!-- Body -->
-  <path d="M20 44 C20 36 25 32 32 32 C39 32 44 36 44 44" 
-        fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  <!-- 背景圆 - 青色深色 -->
+  <circle cx="32" cy="32" r="28" fill="#042f2e" opacity="0.6"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#14b8a6" stroke-width="1.5" opacity="0.4"/>
+  <!-- 头部 - 八边形 -->
+  <polygon points="32,18 36,20 38,24 38,28 36,32 32,34 28,32 26,28 26,24 28,20" 
+           fill="none" stroke="#2dd4bf" stroke-width="1.5" opacity="0.9"/>
+  <!-- 身体 - 梯形 -->
+  <path d="M22 46 L28 36 L36 36 L42 46" fill="none" stroke="#14b8a6" stroke-width="1.5" stroke-linecap="round" opacity="0.8"/>
+  <!-- 连接点 -->
+  <circle cx="32" cy="26" r="2" fill="#2dd4bf" opacity="0.8"/>
+  <!-- 肩部装饰 -->
+  <circle cx="22" cy="46" r="1.5" fill="#14b8a6" opacity="0.5"/>
+  <circle cx="42" cy="46" r="1.5" fill="#14b8a6" opacity="0.5"/>
+  <line x1="22" y1="46" x2="28" y2="36" stroke="#14b8a6" stroke-width="0.6" opacity="0.3"/>
+  <line x1="42" y1="46" x2="36" y2="36" stroke="#14b8a6" stroke-width="0.6" opacity="0.3"/>
 </svg>
