@@ -1,6 +1,6 @@
 {
   "name": "cdzl-models",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "超导智联 AI 模型聚合管理服务",
   "private": true,
   "license": "MIT",
@@ -16,6 +16,8 @@
     "@nestjs/config": "^4.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/platform-socket.io": "^11.0.0",
+    "@nestjs/websockets": "^11.0.0",
     "@nestjs/schedule": "^6.1.3",
     "@nestjs/swagger": "^11.0.0",
     "@nestjs/typeorm": "^11.0.0",
@@ -26,6 +28,7 @@
     "pg": "^8.13.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.1",
+    "socket.io": "^4.8.0",
     "typeorm": "^0.3.20",
     "jsonwebtoken": "^9.0.2",
     "uuid": "^11.0.0"

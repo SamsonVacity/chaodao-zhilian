@@ -16,6 +16,11 @@ import { CouponsModule } from './coupons/coupons.module';
 import { InvitesModule } from './invites/invites.module';
 import { AdminModule } from './admin/admin.module';
 import { CacheModule } from './cache/cache.module';
+import { HealthModule } from './health/health.module';
+import { PrometheusModule } from './metrics/prometheus.module';
+import { WebhooksModule } from './webhooks/webhooks.module';
+import { CryptoService } from './common/crypto.service';
+import { LogsBufferService } from './logs/logs-buffer.service';
 import { Channel } from './channels/channel.entity';
 import { Token } from './tokens/token.entity';
 import { Model } from './models/model.entity';
@@ -24,6 +29,7 @@ import { Ability } from './abilities/ability.entity';
 import { Rate } from './rates/rate.entity';
 import { Coupon } from './coupons/coupon.entity';
 import { Invite } from './invites/invite.entity';
+import { Webhook } from './webhooks/webhook.entity';
 
 @Module({
   imports: [
@@ -34,7 +40,6 @@ import { Invite } from './invites/invite.entity';
       useFactory: (config: ConfigService): TypeOrmModuleOptions => {
         const dbType = config.get<string>('DB_TYPE', 'sqlite');
 
-        // PostgreSQL 模式（生产环境推荐）
         if (dbType === 'postgres') {
           return {
             type: 'postgres',
@@ -43,17 +48,16 @@ import { Invite } from './invites/invite.entity';
             username: config.get<string>('DB_USERNAME', 'superlink'),
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'cdzl_models'),
-            entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite],
+            entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite, Webhook],
             synchronize: true,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           };
         }
 
-        // SQLite 模式（本地开发/轻量部署）
         return {
           type: 'better-sqlite3',
           database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
-          entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite],
+          entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite, Webhook],
           synchronize: true,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
         };
@@ -74,6 +78,11 @@ import { Invite } from './invites/invite.entity';
     InvitesModule,
     AdminModule,
     CacheModule,
+    HealthModule,
+    PrometheusModule,
+    WebhooksModule,
   ],
+  providers: [CryptoService, LogsBufferService],
+  exports: [CryptoService, LogsBufferService],
 })
 export class AppModule {}

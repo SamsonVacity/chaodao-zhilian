@@ -7,6 +7,7 @@ import { Log } from '../logs/log.entity';
 import { Rate } from '../rates/rate.entity';
 import { Coupon } from '../coupons/coupon.entity';
 import { Invite } from '../invites/invite.entity';
+import { Webhook } from '../webhooks/webhook.entity';
 
 @Injectable()
 export class AdminService {
@@ -19,6 +20,7 @@ export class AdminService {
     @InjectRepository(Rate) private readonly rateRepo: Repository<Rate>,
     @InjectRepository(Coupon) private readonly couponRepo: Repository<Coupon>,
     @InjectRepository(Invite) private readonly inviteRepo: Repository<Invite>,
+    @InjectRepository(Webhook) private readonly webhookRepo: Repository<Webhook>,
   ) {}
 
   /** 系统统计概览 */
@@ -32,6 +34,8 @@ export class AdminService {
       todayLogs,
       totalCoupons,
       totalInvites,
+      totalWebhooks,
+      activeWebhooks,
     ] = await Promise.all([
       this.channelRepo.count(),
       this.channelRepo.count({ where: { status: 1 } }),
@@ -41,6 +45,8 @@ export class AdminService {
       this.getLogCountToday(),
       this.couponRepo.count(),
       this.inviteRepo.count(),
+      this.webhookRepo.count(),
+      this.webhookRepo.count({ where: { enabled: true } }),
     ]);
 
     // 今日请求统计
@@ -60,6 +66,7 @@ export class AdminService {
       models: totalModels,
       coupons: totalCoupons,
       invites: totalInvites,
+      webhooks: { total: totalWebhooks, active: activeWebhooks },
       today: {
         requests: parseInt(todayStats?.totalRequests) || 0,
         success: parseInt(todayStats?.successRequests) || 0,

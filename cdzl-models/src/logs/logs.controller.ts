@@ -1,11 +1,28 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, Post } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { LogsService, LogQuery } from './logs.service';
+import { LogsBufferService } from './logs-buffer.service';
 
 @ApiTags('日志管理')
 @Controller('api/v1/models/logs')
 export class LogsController {
-  constructor(private readonly logsService: LogsService) {}
+  constructor(
+    private readonly logsService: LogsService,
+    private readonly logsBufferService: LogsBufferService,
+  ) {}
+
+  @Get('buffer/stats')
+  @ApiOperation({ summary: '日志缓冲区状态' })
+  getBufferStats() {
+    return { bufferSize: this.logsBufferService.getBufferSize() };
+  }
+
+  @Post('buffer/flush')
+  @ApiOperation({ summary: '手动刷新日志缓冲区' })
+  async flushBuffer() {
+    await this.logsBufferService.flush();
+    return { success: true, message: '缓冲区已刷新' };
+  }
 
   @Get('usage')
   @ApiOperation({ summary: '使用日志' })
