@@ -43,25 +43,9 @@
         class="admin-sidebar"
         router
       >
-        <el-menu-item index="/admin/dashboard">
+        <el-menu-item index="/admin/center">
           <el-icon><Odometer /></el-icon>
-          <span>仪表盘</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/users">
-          <el-icon><User /></el-icon>
-          <span>用户管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/roles">
-          <el-icon><UserFilled /></el-icon>
-          <span>角色管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/services">
-          <el-icon><Monitor /></el-icon>
-          <span>服务管理</span>
-        </el-menu-item>
-        <el-menu-item index="/admin/audit">
-          <el-icon><Document /></el-icon>
-          <span>操作审计</span>
+          <span>管理中心</span>
         </el-menu-item>
         <el-menu-item index="/admin/models">
           <el-icon><Monitor /></el-icon>
@@ -87,7 +71,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import {
-  ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
+  ArrowLeft, ArrowDown, Setting, Monitor,
   Odometer, SwitchButton, Connection
 } from '@element-plus/icons-vue'
 

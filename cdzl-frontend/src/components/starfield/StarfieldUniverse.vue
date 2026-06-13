@@ -1213,29 +1213,13 @@ onUnmounted(() => {
     opacity: 0.8;
   }
 
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(105deg,
-        transparent 30%,
-        rgba(96, 165, 250, 0.06) 45%,
-        rgba(167, 139, 250, 0.04) 50%,
-        transparent 65%
-      );
-    animation: lightSweep 15s ease-in-out infinite;
-  }
 }
 
 @keyframes nebulaRotate {
   to { transform: rotate(360deg); }
 }
 
-@keyframes lightSweep {
-  0%, 100% { transform: translateX(-120%); }
-  50% { transform: translateX(120%); }
-}
+
 
 .stars-canvas {
   position: absolute;
