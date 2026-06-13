@@ -1,9 +1,20 @@
 <!--
   SFTP 文件管理面板
-  支持浏览、上传、下载、删除、重命名
+  支持浏览、上传、下载、删除、重命名、拖拽上传
 -->
 <template>
-  <div class="sftp-panel">
+  <div
+    class="sftp-panel"
+    @dragover.prevent="onDragOver"
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
+  >
+    <!-- 拖拽上传覆盖层 -->
+    <div v-if="isDragging" class="sftp-drop-overlay">
+      <el-icon :size="48" color="#A5B4FC"><Upload /></el-icon>
+      <p>拖拽文件到此处上传</p>
+    </div>
+
     <!-- 顶部工具栏 -->
     <div class="sftp-toolbar">
       <div class="sftp-breadcrumb">
@@ -69,7 +80,7 @@
         class="sftp-row"
         :class="{ selected: selectedFile === item.name }"
         @click="selectedFile = item.name"
-        @dblclick="item.is_dir ? navigateTo(joinPath(currentPath, item.name)) : downloadFile(item)"
+        @dblclick="item.is_dir ? navigateTo(joinPath(currentPath, item.name)) : null"
       >
         <div class="sftp-cell-name">
           <el-icon
@@ -109,10 +120,16 @@
       </div>
 
       <!-- 空目录 -->
-      <div v-if="!loading && files.length === 0 && currentPath === '/'" class="sftp-empty">
+      <div v-if="!loading && files.length === 0" class="sftp-empty">
         <el-icon :size="40" color="rgba(255,255,255,0.15)"><Folder /></el-icon>
         <p>空目录</p>
       </div>
+    </div>
+
+    <!-- 上传进度 -->
+    <div v-if="uploading" class="sftp-upload-progress">
+      <el-progress :percentage="uploadProgress" :stroke-width="4" />
+      <span>上传中...</span>
     </div>
 
     <!-- 底部状态 -->
@@ -132,7 +149,13 @@
 
     <!-- 修改权限弹窗 -->
     <el-dialog v-model="showChmodDialog" title="修改权限" width="400px" class="sftp-dialog">
-      <el-input v-model="chmodValue" placeholder="八进制权限，如 755" />
+      <el-input
+        v-model="chmodValue"
+        placeholder="八进制权限，如 755"
+        maxlength="3"
+        @keyup.enter="doChmod"
+      />
+      <div class="chmod-hint">常用: 755 (rwxr-xr-x) · 644 (rw-r--r--) · 700 (rwx------)</div>
       <template #footer>
         <el-button @click="showChmodDialog = false">取消</el-button>
         <el-button type="primary" @click="doChmod" :loading="operating">确定</el-button>
@@ -157,10 +180,12 @@ import {
   Edit, Delete, Lock, FolderAdd
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import axios from 'axios'
 import {
-  sftpList, sftpUpload, sftpDownloadUrl, sftpDelete, sftpRename, sftpChmod, sftpMkdir,
+  sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir,
   type SftpEntry
 } from '@/api/terminal'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   hostId: string
@@ -171,6 +196,9 @@ const operating = ref(false)
 const files = ref<SftpEntry[]>([])
 const currentPath = ref('/')
 const selectedFile = ref('')
+const isDragging = ref(false)
+const uploading = ref(false)
+const uploadProgress = ref(0)
 
 const fileInputRef = ref<HTMLInputElement>()
 const showRenameDialog = ref(false)
@@ -227,6 +255,7 @@ const goUp = () => {
   navigateTo('/' + parts.join('/'))
 }
 
+// ========== Upload ==========
 const triggerUpload = () => {
   fileInputRef.value?.click()
 }
@@ -235,38 +264,104 @@ const handleFileUpload = async (e: Event) => {
   const input = e.target as HTMLInputElement
   const fileList = input.files
   if (!fileList || fileList.length === 0) return
+  await uploadFiles(Array.from(fileList))
+  input.value = ''
+}
 
-  for (const file of Array.from(fileList)) {
+const uploadFiles = async (fileList: File[]) => {
+  uploading.value = true
+  uploadProgress.value = 0
+  const total = fileList.length
+  let completed = 0
+
+  for (const file of fileList) {
     try {
       await sftpUpload(props.hostId, currentPath.value, file)
+      completed++
+      uploadProgress.value = Math.round((completed / total) * 100)
       ElMessage.success(`已上传 ${file.name}`)
     } catch {
       ElMessage.error(`上传 ${file.name} 失败`)
     }
   }
-  input.value = ''
+
+  uploading.value = false
+  uploadProgress.value = 0
   fetchList()
 }
 
-const downloadFile = (item: SftpEntry) => {
-  const url = sftpDownloadUrl(props.hostId, joinPath(currentPath.value, item.name))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = item.name
-  a.click()
+// ========== Drag & Drop ==========
+let dragCounter = 0
+
+const onDragOver = (e: DragEvent) => {
+  e.dataTransfer!.dropEffect = 'copy'
 }
 
+const onDragEnter = () => {
+  dragCounter++
+  isDragging.value = true
+}
+
+const onDragLeave = () => {
+  dragCounter--
+  if (dragCounter <= 0) {
+    isDragging.value = false
+    dragCounter = 0
+  }
+}
+
+const onDrop = async (e: DragEvent) => {
+  isDragging.value = false
+  dragCounter = 0
+
+  const droppedFiles = e.dataTransfer?.files
+  if (!droppedFiles || droppedFiles.length === 0) return
+
+  await uploadFiles(Array.from(droppedFiles))
+}
+
+// ========== Download with Auth ==========
+const downloadFile = async (item: SftpEntry) => {
+  const fullPath = joinPath(currentPath.value, item.name)
+  const metricsBase = import.meta.env.VITE_METRICS_API_URL || '/metrics-api'
+  const url = `${metricsBase}/api/sftp/${props.hostId}/download?path=${encodeURIComponent(fullPath)}`
+
+  try {
+    const authStore = useAuthStore()
+    const response = await axios.get(url, {
+      responseType: 'blob',
+      headers: { Authorization: `Bearer ${authStore.token}` },
+    })
+
+    const blobUrl = window.URL.createObjectURL(response.data)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = item.name
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    window.URL.revokeObjectURL(blobUrl)
+  } catch (err: any) {
+    ElMessage.error(`下载失败: ${err.message || '未知错误'}`)
+  }
+}
+
+// ========== File Commands ==========
 const handleFileCommand = async (cmd: string, item: SftpEntry) => {
   const fullPath = joinPath(currentPath.value, item.name)
   if (cmd === 'download') {
-    downloadFile(item)
+    await downloadFile(item)
   } else if (cmd === 'delete') {
     try {
       await ElMessageBox.confirm(`确定删除「${item.name}」吗？`, '删除文件', { type: 'warning' })
       await sftpDelete(props.hostId, fullPath)
       ElMessage.success('已删除')
       fetchList()
-    } catch { /* cancelled */ }
+    } catch (e: any) {
+      if (e !== 'cancel' && e?.message) {
+        ElMessage.error(`删除失败: ${e.message}`)
+      }
+    }
   } else if (cmd === 'rename') {
     renameTarget.value = fullPath
     renameValue.value = item.name
@@ -288,27 +383,27 @@ const doRename = async () => {
     ElMessage.success('已重命名')
     showRenameDialog.value = false
     fetchList()
-  } catch {
-    ElMessage.error('重命名失败')
+  } catch (e: any) {
+    ElMessage.error(`重命名失败: ${e?.message || '未知错误'}`)
   } finally {
     operating.value = false
   }
 }
 
 const doChmod = async () => {
-  const mode = parseInt(chmodValue.value, 8)
-  if (isNaN(mode)) {
-    ElMessage.error('请输入有效的八进制权限')
+  if (!/^[0-7]{3}$/.test(chmodValue.value)) {
+    ElMessage.error('请输入有效的三位八进制权限 (如 755)')
     return
   }
+  const mode = parseInt(chmodValue.value, 8)
   operating.value = true
   try {
     await sftpChmod(props.hostId, chmodTarget.value, mode)
     ElMessage.success('权限已修改')
     showChmodDialog.value = false
     fetchList()
-  } catch {
-    ElMessage.error('修改权限失败')
+  } catch (e: any) {
+    ElMessage.error(`修改权限失败: ${e?.message || '未知错误'}`)
   } finally {
     operating.value = false
   }
@@ -322,9 +417,10 @@ const doNewFolder = async () => {
     await sftpMkdir(props.hostId, dirPath)
     ElMessage.success('文件夹已创建')
     showNewFolderDialog.value = false
+    newFolderName.value = ''
     fetchList()
-  } catch {
-    ElMessage.error('创建失败')
+  } catch (e: any) {
+    ElMessage.error(`创建失败: ${e?.message || '未知错误'}`)
   } finally {
     operating.value = false
   }
@@ -346,6 +442,27 @@ onMounted(() => {
   flex-direction: column;
   height: 100%;
   background: #0A0A1A;
+  position: relative;
+}
+
+.sftp-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(10, 10, 26, 0.9);
+  border: 2px dashed rgba(99, 102, 241, 0.5);
+  border-radius: 8px;
+
+  p {
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 14px;
+    margin: 0;
+  }
 }
 
 .sftp-toolbar {
@@ -494,6 +611,18 @@ onMounted(() => {
   p { color: rgba(255, 255, 255, 0.3); font-size: 13px; margin: 0; }
 }
 
+.sftp-upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+
+  .el-progress { flex: 1; }
+  span { font-size: 12px; color: rgba(255, 255, 255, 0.5); white-space: nowrap; }
+}
+
 .sftp-status {
   display: flex;
   align-items: center;
@@ -506,6 +635,12 @@ onMounted(() => {
 }
 
 .danger-item { color: #F87171 !important; }
+
+.chmod-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.35);
+}
 
 .sftp-dialog {
   :deep(.el-dialog) {

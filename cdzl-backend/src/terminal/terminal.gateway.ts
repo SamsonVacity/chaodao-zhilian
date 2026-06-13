@@ -8,8 +8,71 @@ import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as http from 'http';
 import * as ssh2 from 'ssh2';
+import * as fs from 'fs';
+import * as path from 'path';
 import { TerminalService } from './terminal.service';
 import { WebSocket, WebSocketServer } from 'ws';
+
+const KNOWN_HOSTS_FILE = process.env.KNOWN_HOSTS_FILE || '/data/ssh_known_hosts.json';
+
+interface KnownHost {
+  hostname: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+  firstSeen: string;
+  lastSeen: string;
+}
+
+function loadKnownHosts(): KnownHost[] {
+  try {
+    if (fs.existsSync(KNOWN_HOSTS_FILE)) {
+      return JSON.parse(fs.readFileSync(KNOWN_HOSTS_FILE, 'utf-8'));
+    }
+  } catch (e) {
+    // ignore
+  }
+  return [];
+}
+
+function saveKnownHosts(hosts: KnownHost[]) {
+  const dir = path.dirname(KNOWN_HOSTS_FILE);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(KNOWN_HOSTS_FILE, JSON.stringify(hosts, null, 2));
+}
+
+function verifyHostKey(hostname: string, port: number, key: ssh2.ParsedKey): boolean {
+  const fingerprint = key.getFingerprint('hex');
+  const keyType = key.type;
+  const hosts = loadKnownHosts();
+
+  const existing = hosts.find(h => h.hostname === hostname && h.port === port);
+  if (!existing) {
+    // New host, accept and record
+    hosts.push({
+      hostname,
+      port,
+      keyType,
+      fingerprint,
+      firstSeen: new Date().toISOString(),
+      lastSeen: new Date().toISOString(),
+    });
+    saveKnownHosts(hosts);
+    return true;
+  }
+
+  if (existing.fingerprint === fingerprint) {
+    // Key matches, update last seen
+    existing.lastSeen = new Date().toISOString();
+    saveKnownHosts(hosts);
+    return true;
+  }
+
+  // Key mismatch - potential MITM attack
+  return false;
+}
 
 interface TerminalSession {
   sshClient: ssh2.Client;
@@ -183,6 +246,16 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       username: host.username,
       readyTimeout: 10000,
       keepaliveInterval: 10000,
+      hostVerifier: (key: ssh2.ParsedKey) => {
+        const accepted = verifyHostKey(host.hostname, host.port, key);
+        if (!accepted) {
+          this.logger.error(
+            `Host key verification failed for ${host.hostname}:${host.port}. ` +
+            `Expected fingerprint differs from stored key. Possible MITM attack.`
+          );
+        }
+        return accepted;
+      },
     };
 
     if (host.authType === 'key' && host.keyId) {

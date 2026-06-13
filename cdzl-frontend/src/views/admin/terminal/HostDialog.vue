@@ -103,8 +103,31 @@ const form = reactive({
 
 const rules: FormRules = {
   name: [{ required: true, message: '请输入主机名称', trigger: 'blur' }],
-  hostname: [{ required: true, message: '请输入主机地址', trigger: 'blur' }],
+  hostname: [
+    { required: true, message: '请输入主机地址', trigger: 'blur' },
+    { pattern: /^[a-zA-Z0-9.\-:]+$/, message: '请输入有效的 IP 或域名', trigger: 'blur' },
+  ],
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+  password: [{
+    validator: (_rule: any, value: string, callback: any) => {
+      if (form.auth_type === 'password' && !value && !props.host) {
+        callback(new Error('请输入密码'))
+      } else {
+        callback()
+      }
+    },
+    trigger: 'blur',
+  }],
+  key_id: [{
+    validator: (_rule: any, value: string, callback: any) => {
+      if (form.auth_type === 'key' && !value && !props.host) {
+        callback(new Error('请选择密钥'))
+      } else {
+        callback()
+      }
+    },
+    trigger: 'change',
+  }],
 }
 
 const initForm = () => {
