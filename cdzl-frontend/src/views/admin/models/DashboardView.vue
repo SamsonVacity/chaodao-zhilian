@@ -94,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { DataLine, Coin, User, Connection } from '@element-plus/icons-vue'
 import request from '@/api/request'
 
@@ -264,6 +264,8 @@ watch(trendPeriod, () => {
   fetchTrend()
 })
 
+let resizeHandler: (() => void) | null = null
+
 // 初始化
 onMounted(async () => {
   fetchStats()
@@ -281,9 +283,16 @@ onMounted(async () => {
     fetchTrend()
 
     // 响应式
-    window.addEventListener('resize', () => {
-      trendChart?.resize()
-    })
+    resizeHandler = () => trendChart?.resize()
+    window.addEventListener('resize', resizeHandler)
+  }
+})
+
+onUnmounted(() => {
+  if (resizeHandler) window.removeEventListener('resize', resizeHandler)
+  if (trendChart) {
+    trendChart.dispose()
+    trendChart = null
   }
 })
 </script>

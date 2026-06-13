@@ -171,23 +171,45 @@ const refreshStatus = async () => {
       } catch { return null }
     }
 
+    // 获取本地服务器状态
     const localData = await fetchServerStatus('/v1/local')
     if (localData?.cpu) {
-      hostStatus.value['192.168.31.168'] = {
-        cpu: localData.cpu.percent || 0,
-        memory: localData.memory?.percent || 0,
-        disk: localData.disk?.percent || 0,
-        online: true,
+      // 查找本地主机（hostname 包含 localhost 或 127.0.0.1 或内网 IP）
+      const localHost = props.hosts.find(h => 
+        h.hostname === 'localhost' || 
+        h.hostname === '127.0.0.1' ||
+        h.hostname.startsWith('192.168.') ||
+        h.hostname.startsWith('10.') ||
+        h.hostname.startsWith('172.')
+      )
+      if (localHost) {
+        hostStatus.value[localHost.hostname] = {
+          cpu: localData.cpu.percent || 0,
+          memory: localData.memory?.percent || 0,
+          disk: localData.disk?.percent || 0,
+          online: true,
+        }
       }
     }
 
+    // 获取云服务器状态
     const cloudData = await fetchServerStatus('/v1/cloud')
     if (cloudData?.cpu) {
-      hostStatus.value['YOUR_DEPLOY_HOST'] = {
-        cpu: cloudData.cpu.percent || 0,
-        memory: cloudData.memory?.percent || 0,
-        disk: cloudData.disk?.percent || 0,
-        online: true,
+      // 查找云服务器（公网 IP）
+      const cloudHost = props.hosts.find(h => 
+        !h.hostname.startsWith('192.168.') &&
+        !h.hostname.startsWith('10.') &&
+        !h.hostname.startsWith('172.') &&
+        h.hostname !== 'localhost' &&
+        h.hostname !== '127.0.0.1'
+      )
+      if (cloudHost) {
+        hostStatus.value[cloudHost.hostname] = {
+          cpu: cloudData.cpu.percent || 0,
+          memory: cloudData.memory?.percent || 0,
+          disk: cloudData.disk?.percent || 0,
+          online: true,
+        }
       }
     }
   } catch {

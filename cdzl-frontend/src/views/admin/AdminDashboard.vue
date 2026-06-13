@@ -93,6 +93,7 @@ import adminRequest from '@/api/admin'
 const loading = ref(false)
 const lastUpdated = ref<Date | null>(null)
 let refreshTimer: ReturnType<typeof setInterval> | null = null
+let textUpdateTimer: ReturnType<typeof setInterval> | null = null
 
 const lastUpdatedText = ref('')
 
@@ -273,12 +274,13 @@ onMounted(async () => {
     fetchData()
     updateLastUpdatedText()
   }, 60000)
-  // 更新时间文本
-  setInterval(updateLastUpdatedText, 10000)
+  // 更新时间文本（每10秒）
+  textUpdateTimer = setInterval(updateLastUpdatedText, 10000)
 })
 
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
+  if (textUpdateTimer) clearInterval(textUpdateTimer)
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
   if (chartInstance) chartInstance.dispose()
 })
