@@ -1,10 +1,13 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { RatesService } from './rates.service';
 import { CreateRateDto, UpdateRateDto } from './dto/rate.dto';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('费率管理')
 @Controller('api/v1/models/rates')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
 export class RatesController {
   constructor(private readonly ratesService: RatesService) {}
 

@@ -1,0 +1,74 @@
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import * as jwt from 'jsonwebtoken';
+
+/**
+ * JWT 认证守卫
+ *
+ * 支持两种鉴权方式：
+ * - Bearer sk-xxx  → API Key 鉴权（通过 TokenAuthMiddleware）
+ * - Bearer eyJhbG… → JWT 鉴权
+ *
+ * 用于管理 API 的认证保护
+ */
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  private readonly jwtSecret = process.env.JWT_SECRET || '';
+
+  constructor(private reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    // 检查是否有 @Public() 装饰器
+    const isPublic = this.reflector.getAllAndOverride<boolean>('isPublic', [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    const request = context.switchToHttp().getRequest();
+    const authHeader = request.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('缺少有效的授权头');
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      throw new UnauthorizedException('授权令牌为空');
+    }
+
+    // 判断是 JWT 还是 API Key
+    const isJwt = token.startsWith('eyJ');
+
+    if (isJwt) {
+      // JWT 鉴权
+      if (!this.jwtSecret) {
+        throw new UnauthorizedException('服务配置错误，请联系管理员');
+      }
+      try {
+        const payload = jwt.verify(token, this.jwtSecret) as any;
+        request.user = {
+          id: payload.sub || payload.userId || payload.id,
+          username: payload.username || payload.name,
+          role: payload.role || 'user',
+        };
+        return true;
+      } catch (err: any) {
+        throw new UnauthorizedException('登录已过期，请重新登录');
+      }
+    }
+
+    // API Key 鉴权 — 挂载到 request，由 TokenAuthMiddleware 处理
+    // 如果走到这里说明 TokenAuthMiddleware 已经验证过了
+    if (request.token) {
+      request.user = {
+        id: request.token.linkedUserId || request.token.id,
+        username: request.token.name,
+        role: 'admin', // API Key 默认管理员权限
+      };
+      return true;
+    }
+
+    throw new UnauthorizedException('无效的授权令牌');
+  }
+}
