@@ -275,19 +275,8 @@ const filters = reactive({
   limit: 20,
 })
 
-const roleLabels: Record<string, string> = {
-  admin: '管理员', maintainer: '维护者', senior: '高级用户', user: '普通用户', guest: '访客',
-}
-const getRoleLabel = (role: string) => roleLabels[role] || role
-const getRoleColor = (role: string) => {
-  const map: Record<string, string> = { admin: '#f56c6c', maintainer: '#e6a23c', senior: '#409eff', user: '#67c23a', guest: '#909399' }
-  return map[role] || '#909399'
-}
-
-const formatTime = (dateStr: string) => {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-}
+import { getRoleLabel, getRoleColor } from '@/utils/role'
+import { formatTime } from '@/utils/format'
 
 const fetchUsers = async () => {
   loading.value = true
