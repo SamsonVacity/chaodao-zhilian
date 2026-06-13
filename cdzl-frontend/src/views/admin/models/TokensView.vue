@@ -37,12 +37,15 @@
         <el-table-column prop="name" label="令牌名称" min-width="150" />
         <el-table-column label="关联用户" width="150">
           <template #default="{ row }">
-            <div v-if="row.userId" class="user-cell">
-              <el-tag size="small" type="primary">
+            <div v-if="row.userId" class="user-cell clickable" @click.stop="goToUser(row.userId)">
+              <el-tag size="small" type="primary" class="user-link-tag">
+                <el-icon style="margin-right:2px;"><User /></el-icon>
                 {{ getUserName(row.userId) }}
               </el-tag>
             </div>
-            <span v-else class="no-user">未关联</span>
+            <span v-else class="no-user">
+              <el-tag size="small" type="info" effect="plain">未关联</el-tag>
+            </span>
           </template>
         </el-table-column>
         <el-table-column prop="key" label="令牌 Key" min-width="200">
@@ -213,10 +216,13 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Plus, Search, Edit, Delete, CopyDocument } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { Plus, Search, Edit, Delete, CopyDocument, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+
+const router = useRouter()
 
 // 用户列表
 const usersList = ref<any[]>([])
@@ -238,7 +244,12 @@ const fetchUsers = async () => {
 // 用户名映射
 const getUserName = (userId: number) => {
   const user = usersList.value.find((u: any) => u.id === userId)
-  return user ? user.username : `用户 #${userId}`
+  return user ? (user.nickname || user.username) : `用户 #${userId}`
+}
+
+// 跳转用户详情
+const goToUser = (userId: number) => {
+  router.push({ name: 'AdminUserDetail', params: { id: userId } })
 }
 
 // 可用模型（从 API 动态获取）
@@ -498,6 +509,19 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
+
+  &.clickable {
+    cursor: pointer;
+
+    .user-link-tag {
+      transition: all 0.15s;
+    }
+
+    &:hover .user-link-tag {
+      background: rgba(99, 102, 241, 0.25);
+      border-color: rgba(99, 102, 241, 0.5);
+    }
+  }
 }
 
 .no-user {

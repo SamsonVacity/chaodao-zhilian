@@ -1,27 +1,57 @@
 <!--
-  模型列表
-  展示 2600+ 模型
+  模型列表 - UI/UX 升级版
+  支持卡片/表格双视图、侧边分类面板、增强搜索
 -->
 <template>
   <div class="models-list-view">
-    <!-- 操作栏 -->
-    <div class="action-bar">
-      <div class="filter-group">
-        <el-select v-model="filterType" placeholder="全部" clearable class="dark-select" style="width: 140px;">
-          <el-option label="全部" value="" />
-          <el-option label="对话" value="chat" />
-          <el-option label="图像" value="image" />
-          <el-option label="音频" value="audio" />
-          <el-option label="视频" value="video" />
-          <el-option label="嵌入" value="embedding" />
-          <el-option label="多模态" value="multimodal" />
-        </el-select>
+    <!-- 统计卡片 -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(99, 102, 241, 0.15);">
+          <el-icon :size="22" color="#6366F1"><Box /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ formatNumber(total) }}</div>
+          <div class="stat-label">模型总数</div>
+        </div>
       </div>
-      <div class="search-box">
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(16, 185, 129, 0.15);">
+          <el-icon :size="22" color="#10B981"><CircleCheckFilled /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ formatNumber(enabledCount) }}</div>
+          <div class="stat-label">已启用</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15);">
+          <el-icon :size="22" color="#F59E0B"><CircleCloseFilled /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ formatNumber(disabledCount) }}</div>
+          <div class="stat-label">已禁用</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(168, 85, 247, 0.15);">
+          <el-icon :size="22" color="#A855F7"><Grid /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ providerCount }}</div>
+          <div class="stat-label">提供商</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 搜索 & 视图切换 -->
+    <div class="toolbar">
+      <div class="search-area">
         <el-input
           v-model="searchQuery"
-          placeholder="搜索模型名称..."
+          placeholder="搜索模型名称、提供商..."
           clearable
+          class="search-input"
           @clear="handleSearch"
           @keyup.enter="handleSearch"
           @input="handleSearchDebounced"
@@ -30,122 +60,252 @@
             <el-icon><Search /></el-icon>
           </template>
         </el-input>
+        <span v-if="searchQuery && !loading" class="search-count">
+          {{ total }} 个结果
+        </span>
+      </div>
+      <div class="toolbar-right">
+        <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select type-filter">
+          <el-option label="全部类型" value="" />
+          <el-option label="对话" value="chat" />
+          <el-option label="图像" value="image" />
+          <el-option label="音频" value="audio" />
+          <el-option label="视频" value="video" />
+          <el-option label="嵌入" value="embedding" />
+          <el-option label="多模态" value="multimodal" />
+        </el-select>
+        <div class="view-toggle">
+          <el-tooltip content="卡片视图" placement="top">
+            <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
+              <el-icon><Grid /></el-icon>
+            </button>
+          </el-tooltip>
+          <el-tooltip content="表格视图" placement="top">
+            <button :class="{ active: viewMode === 'table' }" @click="viewMode = 'table'">
+              <el-icon><List /></el-icon>
+            </button>
+          </el-tooltip>
+        </div>
       </div>
     </div>
 
-    <!-- 模型统计 -->
-    <div class="stats-bar">
-      <el-tag type="info">共 {{ total }} 个模型</el-tag>
-      <el-tag type="success">{{ enabledCount }} 个启用</el-tag>
-      <el-tag type="warning">{{ disabledCount }} 个禁用</el-tag>
-    </div>
+    <!-- 主内容区：侧边栏 + 内容 -->
+    <div class="main-content">
+      <!-- 侧边分类面板 -->
+      <aside class="provider-sidebar" :class="{ collapsed: sidebarCollapsed }">
+        <div class="sidebar-header">
+          <span v-if="!sidebarCollapsed">提供商</span>
+          <el-tooltip :content="sidebarCollapsed ? '展开' : '收起'" placement="right">
+            <button class="collapse-btn" @click="sidebarCollapsed = !sidebarCollapsed">
+              <el-icon><DArrowLeft v-if="!sidebarCollapsed" /><DArrowRight v-else /></el-icon>
+            </button>
+          </el-tooltip>
+        </div>
+        <div class="sidebar-list" v-if="!sidebarCollapsed">
+          <div
+            class="sidebar-item"
+            :class="{ active: !filterProvider }"
+            @click="filterProvider = ''"
+          >
+            <span class="provider-dot" style="background: #6366F1;"></span>
+            <span class="provider-name">全部</span>
+            <span class="provider-count">{{ total }}</span>
+          </div>
+          <div
+            v-for="p in providerList"
+            :key="p.name"
+            class="sidebar-item"
+            :class="{ active: filterProvider === p.name }"
+            @click="filterProvider = p.name"
+          >
+            <span class="provider-dot" :style="{ background: getProviderColor(p.name) }"></span>
+            <span class="provider-name">{{ p.name }}</span>
+            <span class="provider-count">{{ p.count }}</span>
+          </div>
+        </div>
+      </aside>
 
-    <!-- 模型列表 -->
-    <el-card class="table-card" shadow="hover">
-      <el-table
-        :data="models"
-        stripe
-        border
-        v-loading="loading"
-        empty-text="暂无模型数据"
-      >
-        <el-table-column prop="name" label="模型名称" min-width="180" />
-        <el-table-column prop="provider" label="提供商" width="120">
-          <template #default="{ row }">
-            <el-tag>{{ row.provider }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="type" label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getTypeTag(row.type)">{{ getTypeName(row.type) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="inputPrice" label="输入价格" width="120">
-          <template #default="{ row }">
-            ${{ row.inputPrice }}/1M tokens
-          </template>
-        </el-table-column>
-        <el-table-column prop="outputPrice" label="输出价格" width="120">
-          <template #default="{ row }">
-            ${{ row.outputPrice }}/1M tokens
-          </template>
-        </el-table-column>
-        <el-table-column prop="contextWindow" label="上下文窗口" width="120">
-          <template #default="{ row }">
-            {{ formatNumber(row.contextWindow) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '启用' : '禁用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
-          <template #default="{ row }">
-            <el-button type="primary" link size="small" @click="handleDetail(row)">
-              <el-icon><View /></el-icon>
-              详情
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <!-- 内容区 -->
+      <div class="content-area">
+        <!-- 卡片视图 -->
+        <div v-if="viewMode === 'card'" class="card-grid" v-loading="loading">
+          <div
+            v-for="model in models"
+            :key="model.id || model.name"
+            class="model-card"
+            @click="handleDetail(model)"
+          >
+            <div class="card-top">
+              <div class="card-provider">
+                <span class="provider-dot-sm" :style="{ background: getProviderColor(model.provider) }"></span>
+                {{ model.provider }}
+              </div>
+              <el-tag
+                :type="model.status === 1 ? 'success' : 'info'"
+                size="small"
+                effect="dark"
+                class="status-badge"
+              >
+                {{ model.status === 1 ? '启用' : '禁用' }}
+              </el-tag>
+            </div>
+            <div class="card-name" :title="model.name">{{ model.name }}</div>
+            <div class="card-meta">
+              <span class="meta-item">
+                <el-icon><Monitor /></el-icon>
+                {{ getTypeName(model.type) }}
+              </span>
+              <span class="meta-item">
+                <el-icon><Coin /></el-icon>
+                ${{ model.inputPrice }} / ${{ model.outputPrice }}
+              </span>
+            </div>
+            <div class="card-bottom">
+              <span class="context-tag">
+                <el-icon><Document /></el-icon>
+                {{ formatNumber(model.contextWindow) }}
+              </span>
+              <div class="card-badges">
+                <el-tag v-if="model.supportFunction" size="small" type="warning" effect="plain">Fn</el-tag>
+                <el-tag v-if="model.supportStream" size="small" type="primary" effect="plain">Stream</el-tag>
+              </div>
+            </div>
+          </div>
+          <el-empty v-if="!loading && models.length === 0" description="暂无模型数据" />
+        </div>
 
-      <!-- 分页 -->
-      <div class="pagination-box">
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @size-change="handleSizeChange"
-          @current-change="handleCurrentChange"
-        />
+        <!-- 表格视图 -->
+        <el-card v-else class="table-card" shadow="never">
+          <el-table
+            :data="models"
+            stripe
+            v-loading="loading"
+            empty-text="暂无模型数据"
+          >
+            <el-table-column prop="name" label="模型名称" min-width="180" />
+            <el-table-column prop="provider" label="提供商" width="120">
+              <template #default="{ row }">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="provider-dot-sm" :style="{ background: getProviderColor(row.provider) }"></span>
+                  {{ row.provider }}
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="type" label="类型" width="100">
+              <template #default="{ row }">
+                <el-tag :type="getTypeTag(row.type)" size="small">{{ getTypeName(row.type) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="价格 (输入/输出)" width="160">
+              <template #default="{ row }">
+                <span class="price-text">${{ row.inputPrice }} / ${{ row.outputPrice }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="contextWindow" label="上下文" width="100">
+              <template #default="{ row }">
+                {{ formatNumber(row.contextWindow) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="status" label="状态" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small" effect="dark">
+                  {{ row.status === 1 ? '启用' : '禁用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="80" fixed="right">
+              <template #default="{ row }">
+                <el-button type="primary" link size="small" @click="handleDetail(row)">
+                  <el-icon><View /></el-icon>
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+
+        <!-- 分页 -->
+        <div class="pagination-box">
+          <el-pagination
+            v-model:current-page="currentPage"
+            v-model:page-size="pageSize"
+            :page-sizes="[20, 50, 100, 200]"
+            :total="total"
+            layout="total, sizes, prev, pager, next, jumper"
+            @size-change="handleSizeChange"
+            @current-change="handleCurrentChange"
+          />
+        </div>
       </div>
-    </el-card>
+    </div>
 
     <!-- 模型详情对话框 -->
     <el-dialog
       v-model="detailVisible"
-      title="模型详情"
-      width="700px"
+      :title="currentModel?.name || '模型详情'"
+      width="720px"
+      class="detail-dialog"
     >
-      <el-descriptions :column="2" border v-if="currentModel">
-        <el-descriptions-item label="模型名称">{{ currentModel.name }}</el-descriptions-item>
-        <el-descriptions-item label="提供商">{{ currentModel.provider }}</el-descriptions-item>
-        <el-descriptions-item label="类型">{{ getTypeName(currentModel.type) }}</el-descriptions-item>
-        <el-descriptions-item label="状态">
-          <el-tag :type="currentModel.status === 1 ? 'success' : 'danger'">
-            {{ currentModel.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="输入价格">${{ currentModel.inputPrice }}/1M tokens</el-descriptions-item>
-        <el-descriptions-item label="输出价格">${{ currentModel.outputPrice }}/1M tokens</el-descriptions-item>
-        <el-descriptions-item label="上下文窗口">{{ formatNumber(currentModel.contextWindow) }} tokens</el-descriptions-item>
-        <el-descriptions-item label="最大输出">{{ formatNumber(currentModel.maxOutput) }} tokens</el-descriptions-item>
-        <el-descriptions-item label="支持函数调用">
-          <el-tag :type="currentModel.supportFunction ? 'success' : 'info'">
-            {{ currentModel.supportFunction ? '支持' : '不支持' }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="支持流式输出">
-          <el-tag :type="currentModel.supportStream ? 'success' : 'info'">
-            {{ currentModel.supportStream ? '支持' : '不支持' }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="描述" :span="2">
-          {{ currentModel.description || '暂无描述' }}
-        </el-descriptions-item>
-      </el-descriptions>
+      <div class="detail-body" v-if="currentModel">
+        <!-- 头部信息 -->
+        <div class="detail-header">
+          <div class="detail-title-row">
+            <span class="detail-provider-dot" :style="{ background: getProviderColor(currentModel.provider) }"></span>
+            <span class="detail-provider">{{ currentModel.provider }}</span>
+            <el-tag :type="getTypeTag(currentModel.type)" size="small">{{ getTypeName(currentModel.type) }}</el-tag>
+            <el-tag :type="currentModel.status === 1 ? 'success' : 'danger'" size="small" effect="dark">
+              {{ currentModel.status === 1 ? '启用' : '禁用' }}
+            </el-tag>
+          </div>
+        </div>
+
+        <!-- 数据网格 -->
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="detail-item-label">输入价格</div>
+            <div class="detail-item-value price">${{ currentModel.inputPrice }}<span class="unit">/1M tokens</span></div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-item-label">输出价格</div>
+            <div class="detail-item-value price">${{ currentModel.outputPrice }}<span class="unit">/1M tokens</span></div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-item-label">上下文窗口</div>
+            <div class="detail-item-value">{{ formatNumber(currentModel.contextWindow) }} tokens</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-item-label">最大输出</div>
+            <div class="detail-item-value">{{ formatNumber(currentModel.maxOutput) }} tokens</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-item-label">函数调用</div>
+            <div class="detail-item-value">
+              <el-tag :type="currentModel.supportFunction ? 'success' : 'info'" size="small" effect="dark">
+                {{ currentModel.supportFunction ? '✓ 支持' : '✗ 不支持' }}
+              </el-tag>
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-item-label">流式输出</div>
+            <div class="detail-item-value">
+              <el-tag :type="currentModel.supportStream ? 'success' : 'info'" size="small" effect="dark">
+                {{ currentModel.supportStream ? '✓ 支持' : '✗ 不支持' }}
+              </el-tag>
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-desc" v-if="currentModel.description">
+          <div class="detail-desc-label">描述</div>
+          <div class="detail-desc-text">{{ currentModel.description }}</div>
+        </div>
+      </div>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { Search, View } from '@element-plus/icons-vue'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
@@ -154,26 +314,68 @@ const models = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const filterType = ref('')
+const filterProvider = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 const currentPage = ref(1)
-const pageSize = ref(10)
+const pageSize = ref(20)
 const total = ref(0)
 
-// 统计（从 API 获取全局数据）
+// 统计
 const enabledCount = ref(0)
 const disabledCount = ref(0)
+
+// 视图模式
+const viewMode = ref<'card' | 'table'>('card')
+
+// 侧边栏
+const sidebarCollapsed = ref(false)
 
 // 详情对话框
 const detailVisible = ref(false)
 const currentModel = ref<any>(null)
 
+// 提供商列表（从当前数据提取）
+const providerList = ref<{ name: string; count: number }[]>([])
+const providerCount = computed(() => providerList.value.length)
+
+// 提供商颜色映射
+const providerColorMap: Record<string, string> = {
+  openai: '#10B981',
+  anthropic: '#D97706',
+  google: '#4285F4',
+  deepseek: '#6366F1',
+  meta: '#3B82F6',
+  mistral: '#F59E0B',
+  microsoft: '#00A4EF',
+  alibaba: '#FF6A00',
+  baidu: '#2932E1',
+  zhipu: '#7C3AED',
+  moonshot: '#8B5CF6',
+  minimax: '#EC4899',
+  baichuan: '#14B8A6',
+  yi: '#F97316',
+  xai: '#EF4444',
+  cohere: '#06B6D4',
+  stability: '#A855F7',
+  amazon: '#FF9900',
+}
+
+const getProviderColor = (name: string) => {
+  if (!name) return '#6366F1'
+  const key = name.toLowerCase()
+  return providerColorMap[key] || '#6366F1'
+}
+
 // 获取类型标签
 const getTypeTag = (type: string) => {
   const map: Record<string, string> = {
-    text: '',
+    chat: '',
     image: 'success',
     audio: 'warning',
-    multimodal: 'danger'
+    video: 'danger',
+    embedding: 'info',
+    multimodal: 'danger',
+    text: '',
   }
   return map[type] || 'info'
 }
@@ -181,10 +383,13 @@ const getTypeTag = (type: string) => {
 // 获取类型名称
 const getTypeName = (type: string) => {
   const map: Record<string, string> = {
-    text: '文本生成',
-    image: '图像生成',
-    audio: '音频处理',
-    multimodal: '多模态'
+    chat: '对话',
+    image: '图像',
+    audio: '音频',
+    video: '视频',
+    embedding: '嵌入',
+    multimodal: '多模态',
+    text: '文本',
   }
   return map[type] || type
 }
@@ -208,10 +413,10 @@ const fetchModels = async () => {
         page: currentPage.value,
         pageSize: pageSize.value,
         query: searchQuery.value || undefined,
-        type: filterType.value || undefined
+        type: filterType.value || undefined,
+        provider: filterProvider.value || undefined,
       }
     })
-    // cdzl-models 返回 { data: [...], total, enabledCount, disabledCount }
     if (res && typeof res === 'object' && 'data' in res) {
       models.value = Array.isArray(res.data) ? res.data : []
       total.value = res.total ?? models.value.length
@@ -221,10 +426,39 @@ const fetchModels = async () => {
       models.value = Array.isArray(res) ? res : []
       total.value = models.value.length
     }
+    // 提取提供商列表
+    buildProviderList()
   } catch (error) {
     console.error('获取模型列表失败:', error)
   } finally {
     loading.value = false
+  }
+}
+
+// 构建提供商分类列表
+const buildProviderList = async () => {
+  try {
+    const res: any = await request.get('/models/models/providers')
+    const providers = Array.isArray(res) ? res : (res?.data || [])
+    // 为每个 provider 获取数量
+    const counts: { name: string; count: number }[] = []
+    for (const p of providers.slice(0, 30)) {
+      try {
+        const r: any = await request.get('/models/models', { params: { provider: p, pageSize: 1 } })
+        const t = r?.total ?? (Array.isArray(r?.data) ? r.data.length : 0)
+        counts.push({ name: p, count: t })
+      } catch {
+        counts.push({ name: p, count: 0 })
+      }
+    }
+    providerList.value = counts.sort((a, b) => b.count - a.count)
+  } catch {
+    // 如果 providers 接口不可用，从当前列表提取
+    const map = new Map<string, number>()
+    models.value.forEach(m => {
+      if (m.provider) map.set(m.provider, (map.get(m.provider) || 0) + 1)
+    })
+    providerList.value = Array.from(map.entries()).map(([name, count]) => ({ name, count }))
   }
 }
 
@@ -243,14 +477,6 @@ const handleSearch = () => {
   fetchModels()
 }
 
-// 重置筛选
-const resetFilters = () => {
-  searchQuery.value = ''
-  filterType.value = ''
-  currentPage.value = 1
-  fetchModels()
-}
-
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
@@ -262,9 +488,6 @@ const handleCurrentChange = (val: number) => {
   fetchModels()
 }
 
-// 状态变更（后端暂无 PUT 接口，已改为只读 Tag 展示）
-// const handleStatusChange = async (row: any) => { ... }
-
 // 查看详情
 const handleDetail = (row: any) => {
   currentModel.value = row
@@ -272,7 +495,7 @@ const handleDetail = (row: any) => {
 }
 
 // 监听筛选条件变化
-watch([filterType], () => {
+watch([filterType, filterProvider], () => {
   currentPage.value = 1
   fetchModels()
 })
@@ -287,29 +510,383 @@ onMounted(() => {
 .models-list-view {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
-// 操作栏
-.action-bar {
+// ===== 统计卡片 =====
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(99, 102, 241, 0.3);
+    transform: translateY(-1px);
+  }
+
+  .stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .stat-info {
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.45);
+      margin-top: 2px;
+    }
+  }
+}
+
+// ===== 工具栏 =====
+.toolbar {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 
-  .filter-group {
+  .search-area {
     display: flex;
-    gap: 8px;
     align-items: center;
-    flex-wrap: wrap;
+    gap: 10px;
+    flex: 1;
+    min-width: 240px;
+
+    .search-input {
+      max-width: 380px;
+    }
+
+    .search-count {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.45);
+      white-space: nowrap;
+    }
   }
 
-  .search-box {
-    margin-left: auto;
-    width: 300px;
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .type-filter {
+    width: 130px;
   }
 }
 
-// 修复深色主题下 el-select / el-input placeholder 颜色
+.view-toggle {
+  display: flex;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  overflow: hidden;
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.45);
+    cursor: pointer;
+    transition: all 0.15s;
+
+    &:hover {
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    &.active {
+      background: rgba(99, 102, 241, 0.3);
+      color: #A5B4FC;
+    }
+  }
+}
+
+// ===== 主内容布局 =====
+.main-content {
+  display: flex;
+  gap: 16px;
+  min-height: 400px;
+}
+
+// ===== 侧边栏 =====
+.provider-sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  transition: width 0.25s ease;
+
+  &.collapsed {
+    width: 48px;
+  }
+
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.7);
+
+    .collapse-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.4);
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.15s;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.7);
+      }
+    }
+  }
+
+  .sidebar-list {
+    padding: 8px;
+    overflow-y: auto;
+    max-height: calc(100vh - 360px);
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-size: 13px;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.1);
+    }
+
+    &.active {
+      background: rgba(99, 102, 241, 0.2);
+
+      .provider-name {
+        color: #A5B4FC;
+        font-weight: 500;
+      }
+    }
+
+    .provider-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .provider-name {
+      flex: 1;
+      color: rgba(255, 255, 255, 0.7);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .provider-count {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.35);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.provider-dot-sm {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+// ===== 内容区 =====
+.content-area {
+  flex: 1;
+  min-width: 0;
+}
+
+// ===== 卡片网格 =====
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  min-height: 200px;
+}
+
+.model-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(99, 102, 241, 0.4);
+    box-shadow: 0 0 20px rgba(99, 102, 241, 0.15);
+    transform: translateY(-2px);
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .card-provider {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    .status-badge {
+      font-size: 11px;
+    }
+  }
+
+  .card-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.45);
+
+      .el-icon {
+        font-size: 13px;
+      }
+    }
+  }
+
+  .card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+
+    .context-tag {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    .card-badges {
+      display: flex;
+      gap: 4px;
+    }
+  }
+}
+
+// ===== 表格卡片 =====
+.table-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.price-text {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+// ===== 表格深色主题 =====
+:deep(.el-table) {
+  background: transparent;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
+  --el-table-border-color: rgba(255, 255, 255, 0.06);
+  --el-table-text-color: rgba(255, 255, 255, 0.75);
+  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
+
+  .el-table__header th {
+    font-weight: 500;
+    font-size: 12px;
+    padding: 8px 0;
+  }
+
+  .el-table__body td {
+    padding: 6px 0;
+  }
+}
+
+// ===== 分页 =====
+.pagination-box {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+// ===== 深色选择器 =====
 :deep(.el-select),
 :deep(.el-input) {
   --el-text-color-placeholder: rgba(255, 255, 255, 0.45);
@@ -318,19 +895,18 @@ onMounted(() => {
 }
 
 .dark-select {
-  :deep(.el-select__placeholder),
-  :deep(.el-select__selected-item span) {
-    color: rgba(255, 255, 255, 0.85) !important;
-  }
-  :deep(.el-input__wrapper) {
+  :deep(.el-select__wrapper) {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: none;
   }
+  :deep(.el-select__placeholder),
+  :deep(.el-select__selected-item span) {
+    color: rgba(255, 255, 255, 0.85) !important;
+  }
   :deep(.el-select__caret) {
     color: rgba(255, 255, 255, 0.55);
   }
-  // 修复下拉菜单白色背景
   :deep(.el-select-dropdown) {
     background: #1E1B4B;
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -347,94 +923,193 @@ onMounted(() => {
   }
 }
 
-// 统计栏
-.stats-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-// 表格卡片
-.table-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(12px);
-}
-
-// 表格样式
-:deep(.el-table) {
-  background: transparent;
-  --el-table-bg-color: transparent;
-  --el-table-tr-bg-color: transparent;
-  --el-table-header-bg-color: rgba(255, 255, 255, 0.04);
-  --el-table-row-hover-bg-color: rgba(99, 102, 241, 0.08);
-  --el-table-border-color: rgba(255, 255, 255, 0.06);
-  --el-table-text-color: rgba(255, 255, 255, 0.75);
-  --el-table-header-text-color: rgba(255, 255, 255, 0.65);
-  font-size: 13px;
-
-  .el-table__header th {
-    font-weight: 500;
-    font-size: 12px;
-    padding: 6px 0;
-  }
-
-  .el-table__body td {
-    padding: 4px 0;
-  }
-}
-
-// 分页
-.pagination-box {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-
-// 对话框样式
+// ===== 详情弹窗 =====
 :deep(.el-dialog) {
   background: #1E1B4B;
   border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
 
   .el-dialog__header {
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 16px 24px;
   }
 
   .el-dialog__title {
     color: #fff;
+    font-size: 16px;
+    font-weight: 600;
   }
 
   .el-dialog__body {
-    padding: 20px;
-  }
-
-  .el-descriptions__label {
-    color: rgba(255, 255, 255, 0.65);
-  }
-
-  .el-descriptions__content {
-    color: rgba(255, 255, 255, 0.85);
+    padding: 24px;
   }
 }
 
-// 移动端适配
+.detail-header {
+  margin-bottom: 20px;
+
+  .detail-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .detail-provider-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  .detail-provider {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.7);
+    font-weight: 500;
+  }
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+
+  .detail-item {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 14px;
+
+    .detail-item-label {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.4);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .detail-item-value {
+      font-size: 15px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.9);
+
+      &.price {
+        color: #10B981;
+      }
+
+      .unit {
+        font-size: 11px;
+        font-weight: 400;
+        color: rgba(255, 255, 255, 0.35);
+        margin-left: 2px;
+      }
+    }
+  }
+}
+
+.detail-desc {
+  .detail-desc-label {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .detail-desc-text {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.65);
+    line-height: 1.6;
+  }
+}
+
+// ===== 搜索框深色 =====
+:deep(.el-input__wrapper) {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+
+  &:hover, &.is-focus {
+    border-color: rgba(99, 102, 241, 0.4);
+  }
+}
+
+:deep(.el-input__inner) {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+// ===== 移动端适配 =====
 @media (max-width: 767px) {
-  .action-bar {
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .toolbar {
     flex-direction: column;
     align-items: stretch;
 
-    .filter-group {
-      width: 100%;
+    .search-area {
+      .search-input {
+        max-width: none;
+      }
     }
 
-    .search-box {
-      width: 100%;
-      margin-left: 0;
+    .toolbar-right {
+      justify-content: space-between;
     }
   }
 
-  .pagination-box {
-    justify-content: center;
+  .main-content {
+    flex-direction: column;
+  }
+
+  .provider-sidebar {
+    width: 100% !important;
+
+    .sidebar-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: none;
+    }
+
+    .sidebar-item {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .collapse-btn {
+      display: none;
+    }
+  }
+
+  .card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .stats-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stat-card {
+    padding: 12px;
+    gap: 10px;
+
+    .stat-icon {
+      width: 40px;
+      height: 40px;
+    }
+
+    .stat-info .stat-value {
+      font-size: 18px;
+    }
   }
 }
 </style>
