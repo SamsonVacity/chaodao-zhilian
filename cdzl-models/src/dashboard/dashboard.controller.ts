@@ -1,7 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('数据看板')
 @Controller('api/v1/models/dashboard')
@@ -11,12 +11,14 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('stats')
+  @Roles('admin', 'maintainer')
   @ApiOperation({ summary: '统计数据' })
   getStats() {
     return this.dashboardService.getStats();
   }
 
   @Get('ranking')
+  @Roles('admin', 'maintainer')
   @ApiOperation({ summary: '模型调用排行' })
   @ApiQuery({ name: 'limit', required: false, description: '返回数量 (默认 10)' })
   getModelRanking(@Query('limit') limit?: number) {
@@ -24,6 +26,7 @@ export class DashboardController {
   }
 
   @Get('trend')
+  @Roles('admin', 'maintainer')
   @ApiOperation({ summary: '趋势数据' })
   @ApiQuery({ name: 'period', required: false, description: '周期（如 7d, 30d）' })
   @ApiQuery({ name: 'days', required: false, description: '天数 (默认 7)' })

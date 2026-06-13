@@ -4,7 +4,7 @@
  * 接口列表（需要 JWT 认证）：
  *   GET /admin/audit — 操作日志列表（分页）
  */
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { AuditService } from './audit.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -21,5 +21,15 @@ export class AuditController {
   @Get()
   @ApiOperation({ summary: '操作日志列表（分页）' })
   @ApiResponse({ status: 200, description: '返回操作日志列表及分页信息' })
-  findAll(@Query() query: QueryAuditDto) { return this.svc.findAll(query); }
+  async findAll(@Req() req: any, @Query() query: QueryAuditDto) {
+    const user = req.user;
+    const is_admin = user?.role === 'admin' || user?.role === 'maintainer';
+    
+    // 普通用户只能看自己的日志
+    if (!is_admin) {
+      query.userId = user?.id;
+    }
+    
+    return this.svc.findAll(query);
+  }
 }

@@ -2,12 +2,13 @@ import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query, UseGu
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { ChannelsService } from './channels.service';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('渠道管理')
 @Controller('api/v1/models/channels')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
+@Roles('admin', 'maintainer')
 export class ChannelsController {
   constructor(private readonly channelsService: ChannelsService) {}
 
