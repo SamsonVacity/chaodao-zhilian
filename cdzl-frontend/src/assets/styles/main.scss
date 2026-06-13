@@ -6,6 +6,36 @@
 @import 'variables';
 @import 'components';
 
+/* ========================================
+ * 浏览器兼容性兜底
+ * ======================================== */
+
+/* Safari 兼容 */
+.glass-card, .glass-panel, .modal-bg, [class*="glass"] {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* 不支持 backdrop-filter 的浏览器降级 */
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-bg: rgba(15, 15, 35, 0.95);
+  }
+  .glass-card, .glass-panel, .modal-bg, [class*="glass"] {
+    backdrop-filter: none !important;
+    background: var(--glass-bg) !important;
+  }
+}
+
+/* 低端设备降级：禁用毛玻璃 + 动画/过渡 */
+.low-perf * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 /* 全局 CSS 变量 - 深空主题 */
 :root {
   --primary-color: #7C3AED;

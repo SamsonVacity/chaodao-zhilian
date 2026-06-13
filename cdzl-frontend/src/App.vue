@@ -17,12 +17,14 @@ import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
 import MobileTabBar from './components/MobileTabBar.vue'
+import { applyPerformanceDowngrade } from './utils/performance'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
 onMounted(() => {
+  applyPerformanceDowngrade()
   themeStore.init()
   appStore.init()
   authStore.init()
