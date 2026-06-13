@@ -228,7 +228,7 @@ const handleRedeem = async () => {
     fetchBalance()
     fetchUsage()
   } catch (error) {
-    console.error('兑换失败:', error)
+    ElMessage.error('兑换失败，请检查优惠券码')
   } finally {
     redeeming.value = false
   }

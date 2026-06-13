@@ -5,7 +5,7 @@
 <template>
   <div class="dashboard-view">
     <!-- 统计卡片 -->
-    <div class="stats-grid">
+    <div class="stats-grid" v-loading="statsLoading" element-loading-background="transparent">
       <el-card class="stats-card" shadow="hover">
         <div class="stats-icon" style="background: rgba(99, 102, 241, 0.15);">
           <el-icon :size="24" color="#6366F1"><DataLine /></el-icon>
@@ -52,11 +52,16 @@
       <template #header>
         <div class="card-header">
           <span>调用趋势</span>
-          <el-radio-group v-model="trendPeriod" size="small">
-            <el-radio-button value="7d">近7天</el-radio-button>
-            <el-radio-button value="30d">近30天</el-radio-button>
-            <el-radio-button value="90d">近90天</el-radio-button>
-          </el-radio-group>
+          <div class="header-actions">
+            <el-radio-group v-model="trendPeriod" size="small">
+              <el-radio-button value="7d">近7天</el-radio-button>
+              <el-radio-button value="30d">近30天</el-radio-button>
+              <el-radio-button value="90d">近90天</el-radio-button>
+            </el-radio-group>
+            <el-button size="small" circle @click="refreshAll" :loading="statsLoading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
         </div>
       </template>
       <div class="chart-container" ref="trendChartRef"></div>
@@ -69,7 +74,7 @@
           <span>模型调用排行</span>
         </div>
       </template>
-      <el-table :data="modelRanking" stripe border>
+      <el-table :data="modelRanking" stripe border v-loading="rankingLoading" empty-text="暂无调用数据">
         <el-table-column type="index" label="排名" width="80" />
         <el-table-column prop="model" label="模型名称" min-width="150" />
         <el-table-column prop="calls" label="调用次数" width="120">
@@ -95,7 +100,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { DataLine, Coin, User, Connection } from '@element-plus/icons-vue'
+import { DataLine, Coin, User, Connection, Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
 // 统计数据
@@ -111,15 +117,20 @@ const trendPeriod = ref('7d')
 
 // 模型排行（从后端获取）
 const modelRanking = ref<any[]>([])
+const statsLoading = ref(false)
+const rankingLoading = ref(false)
 
 // 获取模型排行
 const fetchRanking = async () => {
+  rankingLoading.value = true
   try {
     const res = await request.get('/models/dashboard/ranking', { params: { limit: 10 } })
     const data = res?.data ?? res
     modelRanking.value = Array.isArray(data) ? data : []
   } catch (error) {
-    console.error('获取模型排行失败:', error)
+    ElMessage.error('获取模型排行失败')
+  } finally {
+    rankingLoading.value = false
   }
 }
 
@@ -139,6 +150,7 @@ const formatNumber = (num: number, decimals = 0) => {
 
 // 获取统计数据
 const fetchStats = async () => {
+  statsLoading.value = true
   try {
     const res = await request.get('/models/dashboard/stats')
     const data = res?.data ?? res  // cdzl-models 无 wrapper，直接返回原始数据
@@ -149,7 +161,9 @@ const fetchStats = async () => {
       activeChannels: data.activeChannels ?? 0,
     }
   } catch (error) {
-    console.error('获取统计数据失败:', error)
+    ElMessage.error('获取统计数据失败')
+  } finally {
+    statsLoading.value = false
   }
 }
 
@@ -171,7 +185,7 @@ const fetchTrend = async () => {
       updateTrendChart(data)
     }
   } catch (error) {
-    console.error('获取趋势数据失败:', error)
+    ElMessage.error('获取趋势数据失败')
   }
 }
 
@@ -263,6 +277,13 @@ const updateTrendChart = (data: any) => {
 watch(trendPeriod, () => {
   fetchTrend()
 })
+
+// 刷新全部数据
+const refreshAll = () => {
+  fetchStats()
+  fetchRanking()
+  fetchTrend()
+}
 
 let resizeHandler: (() => void) | null = null
 
@@ -358,6 +379,12 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     justify-content: space-between;
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
   }
 
   .chart-container {

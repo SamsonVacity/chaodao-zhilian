@@ -429,7 +429,7 @@ const fetchModels = async () => {
     // 提取提供商列表
     buildProviderList()
   } catch (error) {
-    console.error('获取模型列表失败:', error)
+    ElMessage.error('获取模型列表失败')
   } finally {
     loading.value = false
   }
@@ -480,6 +480,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchModels()
 }
 

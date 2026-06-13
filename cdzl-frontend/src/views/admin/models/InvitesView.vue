@@ -23,6 +23,9 @@
           </template>
         </el-input>
       </div>
+      <el-button circle @click="fetchInvites" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+      </el-button>
     </div>
 
     <!-- 统计卡片 -->
@@ -189,7 +192,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Promotion, Search, CopyDocument, Delete, Key, UserFilled, Present } from '@element-plus/icons-vue'
+import { Promotion, Search, CopyDocument, Delete, Key, UserFilled, Present, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -267,7 +270,7 @@ const fetchInvites = async () => {
     invites.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? invites.value.length
   } catch (error) {
-    console.error('获取邀请码列表失败:', error)
+    ElMessage.error('获取邀请码列表失败')
   } finally {
     loading.value = false
   }
@@ -295,6 +298,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchInvites()
 }
 
@@ -325,7 +329,7 @@ const handleGenerateSubmit = async () => {
       fetchInvites()
       fetchStats()
     } catch (error) {
-      console.error('生成失败:', error)
+      ElMessage.error('生成失败，请重试')
     } finally {
       generating.value = false
     }
@@ -342,7 +346,7 @@ const handleDelete = async (row: any) => {
     fetchStats()
   } catch (error) {
     if (error !== 'cancel') {
-      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请重试')
     }
   }
 }

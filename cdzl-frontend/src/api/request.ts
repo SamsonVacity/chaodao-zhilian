@@ -52,19 +52,26 @@ request.interceptors.response.use(
       'Request failed with status code 401': '登录已过期，请重新登录',
       'Request failed with status code 403': '没有权限执行此操作',
       'Request failed with status code 404': '请求的资源不存在',
+      'Request failed with status code 409': '数据冲突，请刷新后重试',
+      'Request failed with status code 422': '请求参数有误，请检查输入',
+      'Request failed with status code 429': '请求过于频繁，请稍后重试',
       'Request failed with status code 500': '服务器内部错误，请稍后重试',
       'Request failed with status code 502': '服务暂时不可用，请稍后重试',
       'Request failed with status code 503': '服务维护中，请稍后重试',
+      'Request failed with status code 504': '服务响应超时，请稍后重试',
     }
 
-    const message = friendlyMessages[rawMessage] || rawMessage
+    // 优先使用后端返回的中文错误消息
+    const backendMessage = error.response?.data?.message
+    const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
 
     // 401 未授权 → 清除登录态并跳转登录页
     if (error.response?.status === 401) {
       const authStore = useAuthStore()
       authStore.logout()
       router.push('/login')
-      ElMessage.error('登录已过期，请重新登录')
+      // 使用后端返回的具体原因，如 "API 密钥已过期"、"配额已用尽" 等
+      ElMessage.error(backendMessage || '登录已过期，请重新登录')
     } else {
       ElMessage.error(message)
     }
