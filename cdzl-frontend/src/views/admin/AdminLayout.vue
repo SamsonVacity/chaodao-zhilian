@@ -90,11 +90,9 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import request from '@/api/request'
 import {
   ArrowLeft, ArrowDown, Setting, User, UserFilled, Monitor, Document,
-  Odometer,
-  MagicStick, SwitchButton, Connection, Key
+  Odometer, SwitchButton, Connection, Key
 } from '@element-plus/icons-vue'
 
 const route = useRoute()

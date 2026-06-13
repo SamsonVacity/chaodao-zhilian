@@ -344,18 +344,43 @@ const clearSelection = () => {
   // el-table 的 clearSelection 需要 ref，这里通过重新赋值清空
 }
 
+/** 并发控制：限制同时执行的请求数 */
+const runWithConcurrency = async <T>(
+  items: T[],
+  fn: (item: T) => Promise<any>,
+  concurrency = 5
+): Promise<{ success: number; failed: number }> => {
+  let success = 0
+  let failed = 0
+  const queue = [...items]
+  
+  const worker = async () => {
+    while (queue.length > 0) {
+      const item = queue.shift()!
+      try {
+        await fn(item)
+        success++
+      } catch {
+        failed++
+      }
+    }
+  }
+  
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
+  await Promise.all(workers)
+  
+  return { success, failed }
+}
+
 const handleBatchStatus = async (isActive: boolean) => {
   if (!selectedUsers.value.length) return
   const action = isActive ? '启用' : '禁用'
   try {
     await ElMessageBox.confirm(`确定要${action}选中的 ${selectedUsers.value.length} 个用户吗？`, '批量操作', { type: 'warning' })
-    let success = 0
-    for (const user of selectedUsers.value) {
-      try {
-        await updateAdminUserStatus(user.id, isActive)
-        success++
-      } catch {}
-    }
+    const { success } = await runWithConcurrency(
+      selectedUsers.value,
+      (user) => updateAdminUserStatus(user.id, isActive)
+    )
     ElMessage.success(`已${action} ${success} 个用户`)
     selectedUsers.value = []
     fetchUsers()
@@ -367,13 +392,10 @@ const handleBatchRole = async (role: string) => {
   const roleLabel = getRoleLabel(role)
   try {
     await ElMessageBox.confirm(`确定要将选中的 ${selectedUsers.value.length} 个用户角色改为「${roleLabel}」吗？`, '批量修改角色', { type: 'warning' })
-    let success = 0
-    for (const user of selectedUsers.value) {
-      try {
-        await updateAdminUser(user.id, { role })
-        success++
-      } catch {}
-    }
+    const { success } = await runWithConcurrency(
+      selectedUsers.value,
+      (user) => updateAdminUser(user.id, { role })
+    )
     ElMessage.success(`已修改 ${success} 个用户角色为 ${roleLabel}`)
     batchRole.value = ''
     selectedUsers.value = []
@@ -391,13 +413,10 @@ const handleBatchDelete = async () => {
       '批量删除',
       { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }
     )
-    let success = 0
-    for (const user of selectedUsers.value) {
-      try {
-        await deleteAdminUser(user.id)
-        success++
-      } catch {}
-    }
+    const { success } = await runWithConcurrency(
+      selectedUsers.value,
+      (user) => deleteAdminUser(user.id)
+    )
     ElMessage.success(`已删除 ${success} 个用户`)
     selectedUsers.value = []
     fetchUsers()
