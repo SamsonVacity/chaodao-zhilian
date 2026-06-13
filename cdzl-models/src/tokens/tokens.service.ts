@@ -54,7 +54,7 @@ export class TokensService {
       status: TokenStatus.ENABLED,
     } as Token);
     const saved = await this.tokenRepo.save(token as Token);
-    this.logger.log(`创建令牌: ${saved.name} (ID: ${saved.id}, key: ${key})`);
+    this.logger.log(`创建令牌: ${saved.name} (ID: ${saved.id}, key: ${key.substring(0, 10)}...)`);
     return saved as Token;
   }
 

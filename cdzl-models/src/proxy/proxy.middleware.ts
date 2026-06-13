@@ -118,11 +118,42 @@ export class TokenAuthMiddleware implements NestMiddleware {
     next();
   }
 
-  /** 简易 IP 白名单检查 */
+  /** IP 白名单检查（支持 CIDR 和精确匹配） */
   private checkSubnet(clientIp: string, subnet: string): boolean {
     const allowed = subnet.split(',').map((s) => s.trim());
-    // 简易实现：精确匹配或前缀匹配
     const cleanIp = clientIp.replace(/^::ffff:/, '');
-    return allowed.some((a) => cleanIp.startsWith(a) || cleanIp === a);
+    
+    return allowed.some((a) => {
+      // 精确匹配
+      if (cleanIp === a) return true;
+      
+      // CIDR 匹配
+      if (a.includes('/')) {
+        try {
+          const [subnetIp, prefixLen] = a.split('/');
+          const prefix = parseInt(prefixLen, 10);
+          const clientParts = cleanIp.split('.').map(Number);
+          const subnetParts = subnetIp.split('.').map(Number);
+          
+          if (clientParts.length !== 4 || subnetParts.length !== 4 || isNaN(prefix)) return false;
+          
+          const mask = ~(0xFFFFFFFF << (32 - prefix));
+          const clientNum = ((clientParts[0] << 24) | (clientParts[1] << 16) | (clientParts[2] << 8) | clientParts[3]) >>> 0;
+          const subnetNum = ((subnetParts[0] << 24) | (subnetParts[1] << 16) | (subnetParts[2] << 8) | subnetParts[3]) >>> 0;
+          
+          return (clientNum & mask) === (subnetNum & mask);
+        } catch {
+          return false;
+        }
+      }
+      
+      // 前缀匹配（保留兼容性，但限制最小前缀长度）
+      const prefixLen = a.split('.').length * 8 - (a.split('.').pop()?.length || 0) * 8 / 3;
+      if (prefixLen >= 16) {
+        return cleanIp.startsWith(a);
+      }
+      
+      return false;
+    });
   }
 }

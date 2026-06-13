@@ -173,7 +173,7 @@ export class ProxyService {
     );
   }
 
-  /** 音频代理（multipart/form-data） */
+  /** 音频代理（支持 JSON 和 multipart/form-data） */
   private async handleAudioProxy(
     req: Request,
     res: Response,
@@ -195,28 +195,73 @@ export class ProxyService {
       : `/v1/audio/${audioType}`;
 
     try {
-      // 转发 JSON 格式请求（OpenAI 兼容），支持 base64 音频数据
-      const proxyBody = { ...body };
-      delete proxyBody.stream;
+      const contentType = req.headers['content-type'] || '';
+      
+      if (contentType.includes('multipart/form-data')) {
+        // multipart/form-data 格式（文件上传）
+        const formData = new FormData();
+        
+        // 复制所有字段
+        for (const [key, value] of Object.entries(body)) {
+          if (key === 'file' && value instanceof Buffer) {
+            // 处理文件字段
+            const filename = (req as any).file?.originalname || 'audio.wav';
+            const mimeType = (req as any).file?.mimetype || 'audio/wav';
+            const blob = new Blob([value], { type: mimeType });
+            formData.append('file', blob, filename);
+          } else if (key !== 'file') {
+            formData.append(key, String(value));
+          }
+        }
 
-      const resp = await fetch(`${baseUrl}${endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${channel.key}`,
-        },
-        body: JSON.stringify(proxyBody),
-        signal: AbortSignal.timeout(300000),
-      });
+        // 如果有 multer 解析的文件
+        if ((req as any).file) {
+          const file = (req as any).file;
+          const blob = new Blob([file.buffer], { type: file.mimetype });
+          formData.append('file', blob, file.originalname);
+        }
 
-      if (!resp.ok) {
-        const errText = await resp.text();
-        throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
+        const resp = await fetch(`${baseUrl}${endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${channel.key}`,
+          },
+          body: formData,
+          signal: AbortSignal.timeout(300000),
+        });
+
+        if (!resp.ok) {
+          const errText = await resp.text();
+          throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
+        }
+
+        const buffer = await resp.arrayBuffer();
+        res.setHeader('Content-Type', resp.headers.get('content-type') || 'application/octet-stream');
+        res.send(Buffer.from(buffer));
+      } else {
+        // JSON 格式（OpenAI 兼容）
+        const proxyBody = { ...body };
+        delete proxyBody.stream;
+
+        const resp = await fetch(`${baseUrl}${endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${channel.key}`,
+          },
+          body: JSON.stringify(proxyBody),
+          signal: AbortSignal.timeout(300000),
+        });
+
+        if (!resp.ok) {
+          const errText = await resp.text();
+          throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
+        }
+
+        const buffer = await resp.arrayBuffer();
+        res.setHeader('Content-Type', resp.headers.get('content-type') || 'application/octet-stream');
+        res.send(Buffer.from(buffer));
       }
-
-      const buffer = await resp.arrayBuffer();
-      res.setHeader('Content-Type', resp.headers.get('content-type') || 'application/octet-stream');
-      res.send(Buffer.from(buffer));
     } catch (error: any) {
       this.logger.error(`Audio proxy failed: ${error.message}`);
       throw new ServiceUnavailableException(`Audio proxy failed: ${error.message}`);
@@ -282,6 +327,13 @@ export class ProxyService {
     const decoder = new TextDecoder();
     let totalTokens = 0;
 
+    // Keepalive 心跳：每 15 秒发送一个注释行，防止连接超时
+    const keepaliveInterval = setInterval(() => {
+      if (!res.destroyed) {
+        res.write(': keepalive\n\n');
+      }
+    }, 15000);
+
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -303,6 +355,7 @@ export class ProxyService {
         }
       }
     } finally {
+      clearInterval(keepaliveInterval);
       res.end();
     }
 

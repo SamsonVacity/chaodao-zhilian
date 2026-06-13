@@ -20,7 +20,11 @@ async function bootstrap() {
   );
 
   // CORS
-  app.enableCors();
+  const corsOrigins = process.env.CORS_ORIGINS?.split(',').map(s => s.trim()) || true;
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+  });
 
   // Swagger 文档
   const config = new DocumentBuilder()

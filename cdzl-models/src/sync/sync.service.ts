@@ -47,10 +47,20 @@ export class SyncService implements OnModuleInit {
   private readonly logger = new Logger(SyncService.name);
   private portkeyReport: SyncReport | null = null;
   private litellmReport: SyncReport | null = null;
-  private syncing = false;
   private openrouterReport: SyncReport | null = null;
+  private syncLocks = new Map<string, boolean>();
 
   constructor(private readonly modelsService: ModelsService) {}
+
+  private async acquireLock(name: string): Promise<boolean> {
+    if (this.syncLocks.get(name)) return false;
+    this.syncLocks.set(name, true);
+    return true;
+  }
+
+  private releaseLock(name: string): void {
+    this.syncLocks.delete(name);
+  }
 
   async onModuleInit() {
     this.logger.log('首次启动，执行模型数据同步...');
@@ -78,7 +88,7 @@ export class SyncService implements OnModuleInit {
 
   getStatus() {
     return {
-      syncing: this.syncing,
+      syncing: Array.from(this.syncLocks.values()).some(v => v),
       portkeyLastSync: this.portkeyReport,
       litellmLastSync: this.litellmReport,
       openrouterLastSync: this.openrouterReport,
@@ -86,44 +96,46 @@ export class SyncService implements OnModuleInit {
   }
 
   async syncPortkey(): Promise<SyncReport> {
-    if (this.syncing) {
-      this.logger.warn('同步正在进行中，跳过 Portkey');
+    if (!await this.acquireLock('portkey')) {
+      this.logger.warn('Portkey 同步正在进行中，跳过');
       return this.portkeyReport!;
     }
 
-    this.syncing = true;
-    const startedAt = new Date();
-    const results: SyncResult[] = [];
+    try {
+      const startedAt = new Date();
+      const results: SyncResult[] = [];
 
-    for (const provider of PORTKEY_PROVIDERS) {
-      try {
-        const result = await this.syncPortkeyProvider(provider);
-        results.push(result);
-        this.logger.log(`  ✓ ${provider}: ${result.total} (${result.created} new, ${result.updated} updated)`);
-      } catch (err: any) {
-        results.push({ source: provider, total: 0, created: 0, updated: 0, skipped: 0, errors: [err.message] });
-        this.logger.error(`  ✗ ${provider}: ${err.message}`);
+      for (const provider of PORTKEY_PROVIDERS) {
+        try {
+          const result = await this.syncPortkeyProvider(provider);
+          results.push(result);
+          this.logger.log(`  ✓ ${provider}: ${result.total} (${result.created} new, ${result.updated} updated)`);
+        } catch (err: any) {
+          results.push({ source: provider, total: 0, created: 0, updated: 0, skipped: 0, errors: [err.message] });
+          this.logger.error(`  ✗ ${provider}: ${err.message}`);
+        }
       }
+
+      const finishedAt = new Date();
+      this.portkeyReport = {
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        duration: finishedAt.getTime() - startedAt.getTime(),
+        results,
+        totalModels: results.reduce((s, r) => s + r.total, 0),
+        totalCreated: results.reduce((s, r) => s + r.created, 0),
+        totalUpdated: results.reduce((s, r) => s + r.updated, 0),
+        totalSkipped: 0,
+        totalErrors: results.reduce((s, r) => s + r.errors.length, 0),
+      };
+
+      this.logger.log(
+        `Portkey 同步完成: ${this.portkeyReport.totalModels} models, ${this.portkeyReport.totalCreated} new, ${this.portkeyReport.totalErrors} errors, ${this.portkeyReport.duration}ms`,
+      );
+      return this.portkeyReport;
+    } finally {
+      this.releaseLock('portkey');
     }
-
-    const finishedAt = new Date();
-    this.portkeyReport = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: finishedAt.toISOString(),
-      duration: finishedAt.getTime() - startedAt.getTime(),
-      results,
-      totalModels: results.reduce((s, r) => s + r.total, 0),
-      totalCreated: results.reduce((s, r) => s + r.created, 0),
-      totalUpdated: results.reduce((s, r) => s + r.updated, 0),
-      totalSkipped: 0,
-      totalErrors: results.reduce((s, r) => s + r.errors.length, 0),
-    };
-
-    this.syncing = false;
-    this.logger.log(
-      `Portkey 同步完成: ${this.portkeyReport.totalModels} models, ${this.portkeyReport.totalCreated} new, ${this.portkeyReport.totalErrors} errors, ${this.portkeyReport.duration}ms`,
-    );
-    return this.portkeyReport;
   }
 
   private async syncPortkeyProvider(provider: string): Promise<SyncResult> {
@@ -163,16 +175,15 @@ export class SyncService implements OnModuleInit {
   }
 
   async syncFromLiteLLM(): Promise<SyncReport> {
-    if (this.syncing) {
-      this.logger.warn('同步正在进行中，跳过 LiteLLM');
+    if (!await this.acquireLock('litellm')) {
+      this.logger.warn('LiteLLM 同步正在进行中，跳过');
       return this.litellmReport!;
     }
 
-    this.syncing = true;
-    const startedAt = new Date();
-    const result: SyncResult = { source: 'litellm', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
-
     try {
+      const startedAt = new Date();
+      const result: SyncResult = { source: 'litellm', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
+
       let page = 1;
       let hasMore = true;
       const PAGE_SIZE = 500;
@@ -223,28 +234,27 @@ export class SyncService implements OnModuleInit {
 
         if (hasMore) await new Promise(r => setTimeout(r, 500));
       }
-    } catch (err: any) {
-      result.errors.push(`fetch: ${err.message}`);
+
+      const finishedAt = new Date();
+      this.litellmReport = {
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        duration: finishedAt.getTime() - startedAt.getTime(),
+        results: [result],
+        totalModels: result.total,
+        totalCreated: result.created,
+        totalUpdated: 0,
+        totalSkipped: result.skipped,
+        totalErrors: result.errors.length,
+      };
+
+      this.logger.log(
+        `LiteLLM 同步完成: ${result.total} models, ${result.created} new, ${result.skipped} skipped, ${result.errors.length} errors, ${this.litellmReport.duration}ms`,
+      );
+      return this.litellmReport;
+    } finally {
+      this.releaseLock('litellm');
     }
-
-    const finishedAt = new Date();
-    this.litellmReport = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: finishedAt.toISOString(),
-      duration: finishedAt.getTime() - startedAt.getTime(),
-      results: [result],
-      totalModels: result.total,
-      totalCreated: result.created,
-      totalUpdated: 0,
-      totalSkipped: result.skipped,
-      totalErrors: result.errors.length,
-    };
-
-    this.syncing = false;
-    this.logger.log(
-      `LiteLLM 同步完成: ${result.total} models, ${result.created} new, ${result.skipped} skipped, ${result.errors.length} errors, ${this.litellmReport.duration}ms`,
-    );
-    return this.litellmReport;
   }
 
   /**
@@ -253,16 +263,15 @@ export class SyncService implements OnModuleInit {
    * 包含丰富的模型信息：描述、上下文长度、价格、能力标签
    */
   async syncFromOpenRouter(): Promise<SyncReport> {
-    if (this.syncing) {
-      this.logger.warn('同步正在进行中，跳过 OpenRouter');
+    if (!await this.acquireLock('openrouter')) {
+      this.logger.warn('OpenRouter 同步正在进行中，跳过');
       return this.openrouterReport!;
     }
 
-    this.syncing = true;
-    const startedAt = new Date();
-    const result: SyncResult = { source: 'openrouter', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
-
     try {
+      const startedAt = new Date();
+      const result: SyncResult = { source: 'openrouter', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
+
       const resp = await fetch(OPENROUTER_API, {
         headers: { 'HTTP-Referer': 'https://cdzl.dev' },
         signal: AbortSignal.timeout(30000),
@@ -328,28 +337,27 @@ export class SyncService implements OnModuleInit {
           result.errors.push(`${m.id || 'unknown'}: ${err.message}`);
         }
       }
-    } catch (err: any) {
-      result.errors.push(`fetch: ${err.message}`);
+
+      const finishedAt = new Date();
+      this.openrouterReport = {
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        duration: finishedAt.getTime() - startedAt.getTime(),
+        results: [result],
+        totalModels: result.total,
+        totalCreated: result.created,
+        totalUpdated: result.updated,
+        totalSkipped: result.skipped,
+        totalErrors: result.errors.length,
+      };
+
+      this.logger.log(
+        `OpenRouter 同步完成: ${result.total} models, ${result.created} new, ${result.updated} updated, ${result.errors.length} errors, ${this.openrouterReport.duration}ms`,
+      );
+      return this.openrouterReport;
+    } finally {
+      this.releaseLock('openrouter');
     }
-
-    const finishedAt = new Date();
-    this.openrouterReport = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: finishedAt.toISOString(),
-      duration: finishedAt.getTime() - startedAt.getTime(),
-      results: [result],
-      totalModels: result.total,
-      totalCreated: result.created,
-      totalUpdated: result.updated,
-      totalSkipped: result.skipped,
-      totalErrors: result.errors.length,
-    };
-
-    this.syncing = false;
-    this.logger.log(
-      `OpenRouter 同步完成: ${result.total} models, ${result.created} new, ${result.updated} updated, ${result.errors.length} errors, ${this.openrouterReport.duration}ms`,
-    );
-    return this.openrouterReport;
   }
 
   /**

@@ -7,6 +7,12 @@ import { AdminService } from './admin.service';
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
+  @Get('health')
+  @ApiOperation({ summary: '健康检查' })
+  health() {
+    return { status: 'ok', timestamp: new Date().toISOString() };
+  }
+
   @Get('stats')
   @ApiOperation({ summary: '系统统计概览' })
   getStats() {

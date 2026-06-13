@@ -43,8 +43,19 @@ services:
       - "18003:3001"
     environment:
       - PORT=3001
+      - DB_TYPE=${MODELS_DB_TYPE:-sqlite}
+      - DB_HOST=${DB_HOST:-192.168.31.168}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${MODELS_DB_DATABASE:-cdzl_models}
       - DB_PATH=/data/cdzl-models.db
-      - LOG_LEVEL=debug
+      - LOG_LEVEL=info
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - JWT_SECRET=${JWT_SECRET}
+      - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
     volumes:
       - /home/samson/cdzl-models-data:/data
   metrics:

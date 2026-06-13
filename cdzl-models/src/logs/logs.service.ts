@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
+import { Cron } from '@nestjs/schedule';
 import { Log } from './log.entity';
 
 export interface CreateLogDto {
@@ -204,5 +205,26 @@ export class LogsService {
       processingTasks,
       successRate: successResult?.total > 0 ? Math.round((parseInt(successResult.success) / parseInt(successResult.total)) * 100) : 0,
     };
+  }
+
+  /**
+   * 自动清理旧日志（保留天数可通过 LOG_RETENTION_DAYS 配置，默认 90 天）
+   * 每天凌晨 3:00 执行
+   */
+  @Cron('0 3 * * *')
+  async cleanupOldLogs() {
+    const retentionDays = parseInt(process.env.LOG_RETENTION_DAYS || '90', 10);
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
+
+    const result = await this.logRepo
+      .createQueryBuilder()
+      .delete()
+      .where('createdAt < :cutoff', { cutoff: cutoffDate })
+      .execute();
+
+    if (result.affected && result.affected > 0) {
+      this.logger.log(`日志清理完成: 删除 ${result.affected} 条 ${retentionDays} 天前的日志`);
+    }
   }
 }

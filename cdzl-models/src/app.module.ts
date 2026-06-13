@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ChannelsModule } from './channels/channels.module';
 import { TokensModule } from './tokens/tokens.module';
@@ -31,13 +31,33 @@ import { Invite } from './invites/invite.entity';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'better-sqlite3',
-        database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
-        entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite],
-        synchronize: true,
-        logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
-      }),
+      useFactory: (config: ConfigService): TypeOrmModuleOptions => {
+        const dbType = config.get<string>('DB_TYPE', 'sqlite');
+
+        // PostgreSQL 模式（生产环境推荐）
+        if (dbType === 'postgres') {
+          return {
+            type: 'postgres',
+            host: config.get<string>('DB_HOST', '127.0.0.1'),
+            port: config.get<number>('DB_PORT', 5432),
+            username: config.get<string>('DB_USERNAME', 'superlink'),
+            password: config.get<string>('DB_PASSWORD', ''),
+            database: config.get<string>('DB_DATABASE', 'cdzl_models'),
+            entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite],
+            synchronize: true,
+            logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
+          };
+        }
+
+        // SQLite 模式（本地开发/轻量部署）
+        return {
+          type: 'better-sqlite3',
+          database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
+          entities: [Channel, Token, Model, Log, Ability, Rate, Coupon, Invite],
+          synchronize: true,
+          logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
+        };
+      },
     }),
     ScheduleModule.forRoot(),
     ChannelsModule,

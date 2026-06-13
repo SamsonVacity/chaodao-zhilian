@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
 import { AbilitiesService } from '../abilities/abilities.service';
+import { getDefaultBaseUrl } from '../common/providers';
 
 /**
  * 渠道自动监控服务
@@ -83,7 +84,7 @@ export class MonitorService {
     for (const channel of disabled) {
       try {
         const baseUrl =
-          channel.baseUrl || this.getDefaultBaseUrl(channel.type);
+          channel.baseUrl || getDefaultBaseUrl(channel.type);
         const models = (channel.models || '')
           .split(',')
           .map((m) => m.trim())
@@ -148,22 +149,5 @@ export class MonitorService {
     }
   }
 
-  private getDefaultBaseUrl(type: string): string {
-    const urls: Record<string, string> = {
-      openai: 'https://api.openai.com',
-      anthropic: 'https://api.anthropic.com',
-      deepseek: 'https://api.deepseek.com',
-      google: 'https://generativelanguage.googleapis.com',
-      baidu: 'https://aip.baidubce.com',
-      zhipu: 'https://open.bigmodel.cn/api/paas/v4',
-      qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      minimax: 'https://api.minimax.chat',
-      moonshot: 'https://api.moonshot.cn',
-      groq: 'https://api.groq.com/openai/v1',
-      mistral: 'https://api.mistral.ai',
-      cohere: 'https://api.cohere.ai',
-      ollama: 'http://localhost:11434',
-    };
-    return urls[type] || '';
-  }
+
 }
