@@ -13,15 +13,18 @@ export class TokensController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'pageSize', required: false })
   @ApiQuery({ name: 'query', required: false, description: '搜索关键词' })
+  @ApiQuery({ name: 'linkedUserId', required: false, description: '关联用户 UUID' })
   findAll(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('query') query?: string,
+    @Query('linkedUserId') linkedUserId?: string,
   ) {
     return this.tokensService.findAll({
       page: page ? parseInt(page) : 1,
       pageSize: pageSize ? parseInt(pageSize) : 20,
       query,
+      linkedUserId,
     });
   }
 

@@ -6,7 +6,7 @@
  * QueryUsersDto  — 查询用户参数
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsEmail, IsOptional, IsEnum, IsBoolean, MinLength } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsEnum, IsBoolean, MinLength, IsUUID } from 'class-validator';
 import { UserRole } from '../entities/user.entity';
 
 /** 创建用户 DTO */
@@ -38,6 +38,11 @@ export class CreateUserDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @ApiPropertyOptional({ description: '关联角色 ID (UUID)' })
+  @IsOptional()
+  @IsUUID()
+  roleId?: string;
 
   @ApiPropertyOptional({ description: '是否启用', default: true })
   @IsOptional()
@@ -73,6 +78,11 @@ export class UpdateUserDto {
   @IsEnum(UserRole)
   role?: UserRole;
 
+  @ApiPropertyOptional({ description: '关联角色 ID (UUID)' })
+  @IsOptional()
+  @IsUUID()
+  roleId?: string;
+
   @ApiPropertyOptional({ description: '是否启用' })
   @IsOptional()
   @IsBoolean()
@@ -93,6 +103,11 @@ export class QueryUsersDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @ApiPropertyOptional({ description: '按角色 ID 筛选 (UUID)' })
+  @IsOptional()
+  @IsUUID()
+  roleId?: string;
 
   @ApiPropertyOptional({ description: '按启用状态筛选' })
   @IsOptional()

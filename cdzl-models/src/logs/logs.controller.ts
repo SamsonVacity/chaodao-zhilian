@@ -26,6 +26,14 @@ export class LogsController {
     return this.logsService.getUsageStats();
   }
 
+  @Get('usage/stats-by-tokens')
+  @ApiOperation({ summary: '按 tokenId 列表聚合用量统计' })
+  @ApiQuery({ name: 'tokenIds', required: true, description: '逗号分隔的 tokenId 列表' })
+  getUsageStatsByTokens(@Query('tokenIds') tokenIdsStr: string) {
+    const tokenIds = tokenIdsStr.split(',').map((s) => parseInt(s.trim())).filter((n) => !isNaN(n));
+    return this.logsService.getUsageStatsByTokenIds(tokenIds);
+  }
+
   @Get('draw')
   @ApiOperation({ summary: '绘图日志' })
   @ApiQuery({ name: 'page', required: false })

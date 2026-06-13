@@ -3,26 +3,34 @@
  *
  * 功能：用户 CRUD、分页查询、密码加密、统计、软删除
  */
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { User, UserRole } from './entities/user.entity';
 import { hashPassword } from '../auth/password-utils';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class UsersService {
-  constructor(@InjectRepository(User) private repo: Repository<User>) {}
+  private readonly logger = new Logger(UsersService.name);
+
+  constructor(
+    @InjectRepository(User) private repo: Repository<User>,
+    private audit: AuditService,
+  ) {}
 
   /**
    * 分页查询用户（管理后台）
    * 支持按角色、启用状态筛选，关键词搜索（用户名/邮箱/昵称）
    */
-  async findAll(query: { page?: number; limit?: number; role?: string; isActive?: boolean; search?: string }) {
-    const { page = 1, limit = 20, role, isActive, search } = query;
+  async findAll(query: { page?: number; limit?: number; role?: string; roleId?: string; isActive?: boolean; search?: string }) {
+    const { page = 1, limit = 20, role, roleId, isActive, search } = query;
     const qb = this.repo.createQueryBuilder('user');
+    qb.leftJoinAndSelect('user.roleRef', 'roleRef');
     qb.where('user.deletedAt IS NULL');
 
-    if (role) qb.andWhere('user.role = :role', { role });
+    if (roleId) qb.andWhere('user.roleId = :roleId', { roleId });
+    else if (role) qb.andWhere('user.role = :role', { role });
     if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive });
     if (search) qb.andWhere('(user.username ILIKE :s OR user.email ILIKE :s OR user.nickname ILIKE :s)', { s: `%${search}%` });
 
@@ -109,6 +117,13 @@ export class UsersService {
     return this.repo.save(user);
   }
 
+  /** 修改用户角色 (by roleId) */
+  async updateRoleByRoleId(id: string, roleId: string) {
+    const user = await this.findOne(id);
+    user.roleId = roleId;
+    return this.repo.save(user);
+  }
+
   /** 启用/禁用用户 */
   async updateStatus(id: string, isActive: boolean) {
     const user = await this.findOne(id);
@@ -126,6 +141,51 @@ export class UsersService {
     const user = await this.findOne(id);
     await this.repo.softRemove(user);
     return { deleted: true };
+  }
+
+  /** 批量操作 */
+  async batchAction(ids: string[], action: string, value?: string) {
+    const results: { id: string; success: boolean; message?: string }[] = [];
+
+    for (const id of ids) {
+      try {
+        switch (action) {
+          case 'enable':
+            await this.updateStatus(id, true);
+            results.push({ id, success: true });
+            break;
+          case 'disable':
+            await this.updateStatus(id, false);
+            results.push({ id, success: true });
+            break;
+          case 'delete':
+            await this.remove(id);
+            results.push({ id, success: true });
+            break;
+          case 'changeRole':
+            if (!value) {
+              results.push({ id, success: false, message: 'changeRole 需要 value 参数' });
+            } else {
+              // 支持 roleId (UUID) 或旧 role 字符串
+              if (value.includes('-')) {
+                await this.updateRoleByRoleId(id, value);
+              } else {
+                await this.updateRole(id, value as UserRole);
+              }
+              results.push({ id, success: true });
+            }
+            break;
+          default:
+            results.push({ id, success: false, message: `未知操作: ${action}` });
+        }
+      } catch (error: any) {
+        results.push({ id, success: false, message: error.message });
+      }
+    }
+
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = results.filter((r) => !r.success).length;
+    return { total: ids.length, succeeded, failed, results };
   }
 
   /** 用户统计：返回总数、近7天活跃数、按角色分组 */

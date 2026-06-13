@@ -6,8 +6,11 @@ import {
   UpdateDateColumn,
   DeleteDateColumn,
   Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
+import { Role } from '../../roles/entities/role.entity';
 
 export enum UserRole {
   ADMIN = 'admin',           // 管理员 — 全部权限
@@ -49,6 +52,14 @@ export class User {
     default: UserRole.USER,
   })
   role: UserRole;
+
+  @ApiProperty({ description: '关联角色 ID (UUID)', required: false })
+  @Column({ type: 'uuid', nullable: true })
+  roleId: string;
+
+  @ManyToOne(() => Role, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'roleId' })
+  roleRef: Role;
 
   @ApiProperty({ description: '是否激活' })
   @Column({ type: 'boolean', default: true })
