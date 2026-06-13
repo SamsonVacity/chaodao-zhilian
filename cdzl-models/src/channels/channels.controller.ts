@@ -21,6 +21,12 @@ export class ChannelsController {
     return this.channelsService.findAll({ page, pageSize, query });
   }
 
+  @Get(':id')
+  @ApiOperation({ summary: '获取渠道详情' })
+  findOne(@Param('id') id: number) {
+    return this.channelsService.findOne(id);
+  }
+
   @Post()
   @ApiOperation({ summary: '创建渠道' })
   create(@Body() dto: CreateChannelDto) {

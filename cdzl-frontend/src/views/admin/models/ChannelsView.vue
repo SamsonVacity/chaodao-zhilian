@@ -69,6 +69,9 @@
           </template>
         </el-input>
       </div>
+      <el-button circle @click="fetchChannels" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+      </el-button>
     </div>
 
     <!-- 负载均衡策略 -->
@@ -322,7 +325,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -354,7 +357,7 @@ const fetchProviders = async () => {
         channelTypes.value.push({ value: p, label: p })
       }
     }
-  } catch (e) { console.error('获取 provider 列表失败:', e) }
+  } catch (e) { /* provider 列表可选，静默处理 */ }
 }
 
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
@@ -386,7 +389,7 @@ const fetchModelsByProvider = async (provider: string) => {
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     availableModels.value = [...defaultCompatModels, ...list.map((m: any) => m.name)]
   } catch (error) {
-    console.error('获取模型列表失败:', error)
+    ElMessage.error('获取模型列表失败')
     availableModels.value = [...defaultCompatModels]
   }
 }
@@ -433,7 +436,7 @@ const handleStrategyChange = async (val: string) => {
     await request.put('/models/settings', { balanceStrategy: val })
     ElMessage.success('负载均衡策略更新成功')
   } catch {
-    console.warn('策略保存失败，后端可能暂未实现此接口')
+    // 策略保存静默处理，后端可能暂未实现
   }
 }
 
@@ -545,7 +548,7 @@ const fetchChannels = async () => {
     }))
     total.value = data?.total ?? channels.value.length
   } catch (error) {
-    console.error('获取渠道列表失败:', error)
+    ElMessage.error('获取渠道列表失败')
   } finally {
     loading.value = false
   }
@@ -560,6 +563,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchChannels()
 }
 
@@ -629,7 +633,7 @@ const handleSubmit = async () => {
       dialogVisible.value = false
       fetchChannels()
     } catch (error) {
-      console.error('提交失败:', error)
+      ElMessage.error('提交失败，请重试')
     } finally {
       submitting.value = false
     }
@@ -645,7 +649,7 @@ const handleDelete = async (row: any) => {
     fetchChannels()
   } catch (error) {
     if (error !== 'cancel') {
-      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请重试')
     }
   }
 }
@@ -656,7 +660,7 @@ const handleStatusChange = async (row: any) => {
     await request.put(`/models/channels/${row.id}`, { status: row.status })
     ElMessage.success('状态更新成功')
   } catch (error) {
-    console.error('状态更新失败:', error)
+    ElMessage.error('状态更新失败')
     row.status = row.status === 1 ? 0 : 1
   }
 }
@@ -667,7 +671,7 @@ const handlePriorityChange = async (row: any) => {
     await request.put(`/models/channels/${row.id}`, { priority: row.priority })
     ElMessage.success('优先级更新成功')
   } catch (error) {
-    console.error('优先级更新失败:', error)
+    ElMessage.error('优先级更新失败')
   }
 }
 
@@ -712,7 +716,6 @@ const handleTestAll = async () => {
     ElMessage.success(data?.message || '批量测试完成')
     fetchChannels()
   } catch (error) {
-    console.error('批量测试失败:', error)
     ElMessage.error('批量测试请求失败')
   } finally {
     testingAll.value = false

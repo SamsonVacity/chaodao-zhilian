@@ -19,6 +19,10 @@ export class Rate {
   @Column({ type: 'real', default: 0 })
   outputRate: number;
 
+  @ApiProperty({ description: '阶梯定价规则 (JSON, 如 [{"threshold":1000000,"inputRate":2.0,"outputRate":8.0}])', required: false })
+  @Column({ type: 'text', nullable: true })
+  tieredPricing: string;
+
   @ApiProperty({ description: '渠道 ID (null=全局默认)', required: false })
   @Column({ type: 'int', nullable: true })
   channelId: number;

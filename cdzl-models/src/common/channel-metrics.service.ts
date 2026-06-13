@@ -1,35 +1,86 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { CacheService } from '../cache/cache.service';
 
 /**
- * 渠道运行时指标追踪（纯内存，无持久化）
+ * 渠道运行时指标追踪
  *
  * - 并发请求数（least-busy 策略用）
  * - RPM（每分钟请求数）
  * - TPM（每分钟 token 数）
+ *
+ * 持久化：每 60 秒将指标写入 Redis，重启后恢复
  */
 @Injectable()
-export class ChannelMetricsService {
-  /** channelId → 当前并发请求数 */
+export class ChannelMetricsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ChannelMetricsService.name);
+  private readonly PERSIST_KEY = 'cdzl:metrics:channels';
+  private readonly WINDOW_MS = 60_000;
+  private persistTimer: ReturnType<typeof setInterval> | null = null;
+
   private concurrency = new Map<number, number>();
-
-  /** channelId → { count: 最近1分钟请求数, windowStart: 窗口开始时间戳 } */
   private rpmWindows = new Map<number, { count: number; windowStart: number }>();
-
-  /** channelId → { tokens: 最近1分钟token数, windowStart: 窗口开始时间戳 } */
   private tpmWindows = new Map<number, { tokens: number; windowStart: number }>();
 
-  private readonly WINDOW_MS = 60_000; // 1分钟窗口
+  constructor(
+    private readonly cacheService: CacheService,
+  ) {}
 
-  // ═══════════════════════════════════════════════════════════════
-  //  并发追踪
-  // ═══════════════════════════════════════════════════════════════
+  async onModuleInit() {
+    await this.restoreFromCache();
+    this.persistTimer = setInterval(() => this.persistToCache(), 60_000);
+  }
 
-  /** 请求开始，并发 +1 */
+  onModuleDestroy() {
+    if (this.persistTimer) clearInterval(this.persistTimer);
+    this.persistToCache();
+  }
+
+  private async persistToCache(): Promise<void> {
+    try {
+      const data = {
+        concurrency: Object.fromEntries(this.concurrency),
+        rpm: Object.fromEntries(this.rpmWindows),
+        tpm: Object.fromEntries(this.tpmWindows),
+        updatedAt: Date.now(),
+      };
+      await this.cacheService.set(this.PERSIST_KEY, data, 300);
+    } catch { /* ignore */ }
+  }
+
+  private async restoreFromCache(): Promise<void> {
+    try {
+      const data = await this.cacheService.get<any>(this.PERSIST_KEY);
+      if (!data) return;
+
+      const age = Date.now() - (data.updatedAt || 0);
+      if (age > this.WINDOW_MS * 2) {
+        this.logger.debug('缓存指标已过期，跳过恢复');
+        return;
+      }
+
+      if (data.concurrency) {
+        for (const [k, v] of Object.entries(data.concurrency)) {
+          this.concurrency.set(Number(k), Number(v));
+        }
+      }
+      if (data.rpm) {
+        for (const [k, v] of Object.entries(data.rpm)) {
+          this.rpmWindows.set(Number(k), v as any);
+        }
+      }
+      if (data.tpm) {
+        for (const [k, v] of Object.entries(data.tpm)) {
+          this.tpmWindows.set(Number(k), v as any);
+        }
+      }
+      this.logger.log('已从缓存恢复渠道指标');
+    } catch { /* ignore */ }
+  }
+
   incrementConcurrency(channelId: number): void {
     this.concurrency.set(channelId, (this.concurrency.get(channelId) || 0) + 1);
   }
 
-  /** 请求结束，并发 -1 */
   decrementConcurrency(channelId: number): void {
     const cur = this.concurrency.get(channelId) || 0;
     if (cur <= 1) {
@@ -39,87 +90,79 @@ export class ChannelMetricsService {
     }
   }
 
-  /** 获取当前并发数 */
   getConcurrency(channelId: number): number {
     return this.concurrency.get(channelId) || 0;
   }
 
-  // ═══════════════════════════════════════════════════════════════
-  //  RPM 追踪（滑动窗口计数器）
-  // ═══════════════════════════════════════════════════════════════
-
-  /** 记录一次请求 */
   recordRequest(channelId: number): void {
     const now = Date.now();
     const window = this.rpmWindows.get(channelId);
-    
+
     if (!window || now - window.windowStart >= this.WINDOW_MS) {
-      // 窗口过期或不存在，重置
       this.rpmWindows.set(channelId, { count: 1, windowStart: now });
     } else {
-      // 窗口内，累加计数
       window.count++;
     }
   }
 
-  /** 获取当前 RPM（最近 60 秒请求数） */
   getRpm(channelId: number): number {
     const window = this.rpmWindows.get(channelId);
     if (!window) return 0;
-    
     const now = Date.now();
     if (now - window.windowStart >= this.WINDOW_MS) {
-      // 窗口已过期
       this.rpmWindows.delete(channelId);
       return 0;
     }
-    
     return window.count;
   }
 
-  /** 检查是否超过 RPM 限制（limit <= 0 表示不限） */
   isRpmExceeded(channelId: number, limit: number): boolean {
     if (limit <= 0) return false;
     return this.getRpm(channelId) >= limit;
   }
 
-  // ═══════════════════════════════════════════════════════════════
-  //  TPM 追踪（滑动窗口计数器）
-  // ═══════════════════════════════════════════════════════════════
-
-  /** 记录 token 使用量 */
   recordTokens(channelId: number, tokens: number): void {
     if (tokens <= 0) return;
     const now = Date.now();
     const window = this.tpmWindows.get(channelId);
-    
+
     if (!window || now - window.windowStart >= this.WINDOW_MS) {
-      // 窗口过期或不存在，重置
       this.tpmWindows.set(channelId, { tokens, windowStart: now });
     } else {
-      // 窗口内，累加
       window.tokens += tokens;
     }
   }
 
-  /** 获取当前 TPM（最近 60 秒 token 数） */
   getTpm(channelId: number): number {
     const window = this.tpmWindows.get(channelId);
     if (!window) return 0;
-    
     const now = Date.now();
     if (now - window.windowStart >= this.WINDOW_MS) {
-      // 窗口已过期
       this.tpmWindows.delete(channelId);
       return 0;
     }
-    
     return window.tokens;
   }
 
-  /** 检查是否超过 TPM 限制（limit <= 0 表示不限） */
   isTpmExceeded(channelId: number, limit: number): boolean {
     if (limit <= 0) return false;
     return this.getTpm(channelId) >= limit;
+  }
+
+  getAllMetrics(): Record<number, { concurrency: number; rpm: number; tpm: number }> {
+    const result: Record<number, { concurrency: number; rpm: number; tpm: number }> = {};
+    const allIds = new Set([
+      ...this.concurrency.keys(),
+      ...this.rpmWindows.keys(),
+      ...this.tpmWindows.keys(),
+    ]);
+    for (const id of allIds) {
+      result[id] = {
+        concurrency: this.getConcurrency(id),
+        rpm: this.getRpm(id),
+        tpm: this.getTpm(id),
+      };
+    }
+    return result;
   }
 }

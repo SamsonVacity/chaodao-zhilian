@@ -14,6 +14,10 @@ export class CreateRateDto {
   @IsNumber() @Min(0) @IsOptional()
   outputRate?: number;
 
+  @ApiProperty({ description: '阶梯定价规则 (JSON)', required: false })
+  @IsString() @IsOptional()
+  tieredPricing?: string;
+
   @ApiProperty({ description: '渠道 ID (null=全局)', required: false })
   @IsOptional()
   channelId?: number;
@@ -35,6 +39,10 @@ export class UpdateRateDto {
   @ApiProperty({ description: '输出费率', required: false })
   @IsNumber() @Min(0) @IsOptional()
   outputRate?: number;
+
+  @ApiProperty({ description: '阶梯定价规则 (JSON)', required: false })
+  @IsString() @IsOptional()
+  tieredPricing?: string;
 
   @ApiProperty({ description: '渠道 ID', required: false })
   @IsOptional()

@@ -37,6 +37,9 @@
           </template>
         </el-input>
       </div>
+      <el-button circle @click="handleSearch" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+      </el-button>
     </div>
 
     <!-- 统计卡片 -->
@@ -164,7 +167,8 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Search, View, Picture } from '@element-plus/icons-vue'
+import { Search, View, Picture, Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
 // 图像模型（从 API 动态获取）
@@ -177,7 +181,7 @@ const fetchImageModels = async () => {
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     imageModels.value = list.map((m: any) => m.name)
   } catch (error) {
-    console.error('获取图像模型列表失败:', error)
+    ElMessage.error('获取图像模型列表失败')
   }
 }
 
@@ -245,7 +249,7 @@ const fetchLogs = async () => {
     logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
-    console.error('获取日志失败:', error)
+    ElMessage.error('获取日志失败')
   } finally {
     loading.value = false
   }
@@ -263,7 +267,7 @@ const fetchStats = async () => {
     const data = res?.data ?? res
     Object.assign(stats, data)
   } catch (error) {
-    console.error('获取统计失败:', error)
+    ElMessage.error('获取统计失败')
   }
 }
 
@@ -277,6 +281,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchLogs()
 }
 

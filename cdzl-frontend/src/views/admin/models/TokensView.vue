@@ -23,6 +23,9 @@
           </template>
         </el-input>
       </div>
+      <el-button circle @click="fetchTokens" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+      </el-button>
     </div>
 
     <!-- 令牌列表 -->
@@ -217,7 +220,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Search, Edit, Delete, CopyDocument, User } from '@element-plus/icons-vue'
+import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -267,7 +270,7 @@ const fetchUsers = async () => {
     const data = res?.data ?? res
     usersList.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
   } catch (error) {
-    console.error('获取用户列表失败:', error)
+    ElMessage.error('获取用户列表失败')
   } finally {
     usersLoading.value = false
   }
@@ -294,7 +297,7 @@ const fetchAvailableModels = async () => {
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     availableModels.value = list.map((m: any) => m.name)
   } catch (error) {
-    console.error('获取模型列表失败:', error)
+    ElMessage.error('获取模型列表失败')
   }
 }
 
@@ -337,7 +340,7 @@ const handleCopy = async (text: string) => {
     await navigator.clipboard.writeText(text)
     ElMessage.success('已复制到剪贴板')
   } catch (error) {
-    console.error('复制失败:', error)
+    ElMessage.error('复制失败')
   }
 }
 
@@ -357,7 +360,7 @@ const fetchTokens = async () => {
     tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
   } catch (error) {
-    console.error('获取令牌列表失败:', error)
+    ElMessage.error('获取令牌列表失败')
   } finally {
     loading.value = false
   }
@@ -372,6 +375,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchTokens()
 }
 
@@ -426,7 +430,7 @@ const handleSubmit = async () => {
       dialogVisible.value = false
       fetchTokens()
     } catch (error) {
-      console.error('提交失败:', error)
+      ElMessage.error('提交失败，请重试')
     } finally {
       submitting.value = false
     }
@@ -444,7 +448,7 @@ const handleDelete = async (row: any) => {
     fetchTokens()
   } catch (error) {
     if (error !== 'cancel') {
-      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请重试')
     }
   }
 }

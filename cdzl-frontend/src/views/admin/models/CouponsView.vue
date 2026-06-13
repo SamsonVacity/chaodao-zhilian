@@ -29,6 +29,9 @@
         <el-option label="已使用" value="used" />
         <el-option label="已过期" value="expired" />
       </el-select>
+      <el-button circle @click="fetchCoupons" :loading="loading">
+        <el-icon><Refresh /></el-icon>
+      </el-button>
     </div>
 
     <!-- 统计卡片 -->
@@ -212,7 +215,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Tickets, Search, CopyDocument, Delete } from '@element-plus/icons-vue'
+import { Tickets, Search, CopyDocument, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -303,7 +306,7 @@ const fetchCoupons = async () => {
     coupons.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? coupons.value.length
   } catch (error) {
-    console.error('获取优惠券列表失败:', error)
+    ElMessage.error('获取优惠券列表失败')
   } finally {
     loading.value = false
   }
@@ -332,6 +335,7 @@ const handleSearch = () => {
 // 分页
 const handleSizeChange = (val: number) => {
   pageSize.value = val
+  currentPage.value = 1
   fetchCoupons()
 }
 
@@ -365,7 +369,7 @@ const handleGenerateSubmit = async () => {
       fetchCoupons()
       fetchStats()
     } catch (error) {
-      console.error('生成失败:', error)
+      ElMessage.error('生成失败，请重试')
     } finally {
       generating.value = false
     }
@@ -382,7 +386,7 @@ const handleDelete = async (row: any) => {
     fetchStats()
   } catch (error) {
     if (error !== 'cancel') {
-      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请重试')
     }
   }
 }
