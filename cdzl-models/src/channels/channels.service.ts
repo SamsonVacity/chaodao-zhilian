@@ -4,8 +4,21 @@ import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
-import { CryptoService } from '../common/crypto.service';
 import { getDefaultBaseUrl } from '../common/providers';
+
+/** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
+function maskKey(key: string | null): string {
+  if (!key) return '';
+  if (key.length <= 8) return '****';
+  return key.slice(0, 4) + '****' + key.slice(-4);
+}
+
+/** 深拷贝渠道并掩码 key 字段 */
+function maskChannelKey(channel: Channel): any {
+  const copy = { ...channel };
+  copy.key = maskKey(copy.key);
+  return copy;
+}
 
 @Injectable()
 export class ChannelsService {
@@ -15,10 +28,9 @@ export class ChannelsService {
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
     private readonly abilitiesService: AbilitiesService,
-    private readonly cryptoService: CryptoService,
   ) {}
 
-  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: Channel[]; total: number }> {
+  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
     const page = params?.page || 1;
     const pageSize = Math.min(params?.pageSize || 20, 100);
     const qb = this.channelRepo.createQueryBuilder('ch');
@@ -28,63 +40,42 @@ export class ChannelsService {
     qb.orderBy('ch.priority', 'DESC').addOrderBy('ch.id', 'DESC');
     qb.skip((page - 1) * pageSize).take(pageSize);
     const [data, total] = await qb.getManyAndCount();
-
-    for (const channel of data) {
-      this.maskChannelKey(channel);
-    }
-
-    return { data, total };
+    return { data: data.map(maskChannelKey), total };
   }
 
-  async findOne(id: number, decryptKey = false): Promise<Channel> {
-    const channel = await this.channelRepo.findOne({ where: { id } });
-    if (!channel) throw new NotFoundException(`渠道 #${id} 不存在`);
-
-    if (!decryptKey) {
-      this.maskChannelKey(channel);
-    }
-
-    return channel;
-  }
-
-  async findOneWithDecryptedKey(id: number): Promise<Channel> {
+  async findOne(id: number): Promise<Channel> {
     const channel = await this.channelRepo.findOne({ where: { id } });
     if (!channel) throw new NotFoundException(`渠道 #${id} 不存在`);
     return channel;
   }
 
-  async create(dto: CreateChannelDto): Promise<Channel> {
-    const data = { ...dto } as any;
-    if (data.key && this.cryptoService.isEnabled()) {
-      data.key = this.cryptoService.encrypt(data.key);
-    }
+  /** 返回给前端的渠道详情（掩码 key） */
+  async findOneMasked(id: number): Promise<any> {
+    const channel = await this.findOne(id);
+    return maskChannelKey(channel);
+  }
 
-    const channel = this.channelRepo.create(data);
-    const saved = (await this.channelRepo.save(channel)) as unknown as Channel;
+  async create(dto: CreateChannelDto): Promise<any> {
+    const channel = this.channelRepo.create(dto);
+    const saved = await this.channelRepo.save(channel);
     this.logger.log(`创建渠道: ${saved.name} (ID: ${saved.id})`);
 
+    // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    this.maskChannelKey(saved);
-    return saved;
+    return maskChannelKey(saved);
   }
 
-  async update(id: number, dto: UpdateChannelDto): Promise<Channel> {
-    const channel = await this.findOneWithDecryptedKey(id);
-
-    const data = { ...dto } as any;
-    if (data.key && this.cryptoService.isEnabled()) {
-      data.key = this.cryptoService.encrypt(data.key);
-    }
-
-    Object.assign(channel, data);
+  async update(id: number, dto: UpdateChannelDto): Promise<any> {
+    const channel = await this.findOne(id);
+    Object.assign(channel, dto);
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`更新渠道: ${saved.name} (ID: ${saved.id})`);
 
+    // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    this.maskChannelKey(saved);
-    return saved;
+    return maskChannelKey(saved);
   }
 
   async remove(id: number): Promise<void> {
@@ -92,11 +83,12 @@ export class ChannelsService {
     await this.channelRepo.remove(channel);
     this.logger.log(`删除渠道: ${channel.name} (ID: ${id})`);
 
+    // 清理 Ability
     await this.abilitiesService.removeAbilities(id);
   }
 
   async testConnection(id: number): Promise<{ success: boolean; message: string; latency?: number }> {
-    const channel = await this.findOneWithDecryptedKey(id);
+    const channel = await this.findOne(id);
     const startTime = Date.now();
 
     try {
@@ -107,11 +99,10 @@ export class ChannelsService {
       try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
       const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
 
-      const apiKey = this.cryptoService.decrypt(channel.key);
       const response = await fetch(testUrl, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${channel.key}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -132,16 +123,44 @@ export class ChannelsService {
         return { success: true, message: `连接成功 (${latency}ms)`, latency };
       } else {
         const errorText = await response.text();
-        channel.testResult = JSON.stringify({ success: false, error: errorText, testedAt: new Date().toISOString() });
+        let errorMessage = `HTTP ${response.status}`;
+        
+        try {
+          const errorJson = JSON.parse(errorText);
+          if (errorJson.error?.message) {
+            errorMessage = errorJson.error.message;
+          } else if (errorJson.message) {
+            errorMessage = errorJson.message;
+          } else if (errorJson.error) {
+            errorMessage = typeof errorJson.error === 'string' ? errorJson.error : JSON.stringify(errorJson.error);
+          }
+        } catch {
+          // 不是 JSON，直接使用原始文本
+          errorMessage = errorText.substring(0, 200);
+        }
+        
+        channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
         await this.channelRepo.save(channel);
-        return { success: false, message: `HTTP ${response.status}: ${errorText}` };
+        return { success: false, message: errorMessage };
       }
     } catch (error) {
       const latency = Date.now() - startTime;
-      const errMsg = error instanceof Error ? error.message : '未知错误';
+      let errMsg = error instanceof Error ? error.message : '未知错误';
+      
+      // 优化常见错误信息
+      if (errMsg.includes('ECONNREFUSED')) {
+        errMsg = '连接被拒绝，请检查地址是否正确';
+      } else if (errMsg.includes('ETIMEDOUT')) {
+        errMsg = '连接超时，请检查网络或地址';
+      } else if (errMsg.includes('ENOTFOUND')) {
+        errMsg = '域名无法解析，请检查地址';
+      } else if (errMsg.includes('fetch failed')) {
+        errMsg = '请求失败，请检查地址和网络';
+      }
+      
       channel.testResult = JSON.stringify({ success: false, error: errMsg, testedAt: new Date().toISOString() });
       await this.channelRepo.save(channel);
-      return { success: false, message: `连接失败: ${errMsg} (${latency}ms)` };
+      return { success: false, message: errMsg };
     }
   }
 
@@ -157,11 +176,5 @@ export class ChannelsService {
       }
     }
     return results;
-  }
-
-  private maskChannelKey(channel: Channel): void {
-    if (channel.key && channel.key.length > 8) {
-      channel.key = channel.key.substring(0, 4) + '****' + channel.key.substring(channel.key.length - 4);
-    }
   }
 }

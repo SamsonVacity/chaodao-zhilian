@@ -1,9 +1,13 @@
-import { Controller, Get, Post, Delete, Param, Body, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Post, Delete, Param, Body, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { InvitesService } from './invites.service';
+import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('邀请管理')
 @Controller('api/v1/models/invites')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
+@Roles('admin', 'maintainer')
 export class InvitesController {
   constructor(private readonly invitesService: InvitesService) {}
 
@@ -25,13 +29,33 @@ export class InvitesController {
   }
 
   @Post()
-  @ApiOperation({ summary: '生成邀请码' })
+  @ApiOperation({ summary: '生成邀请码（单个）' })
   generate(
-    @Body('creatorId') creatorId: number,
+    @Req() req: any,
+    @Body('creatorId') creatorId?: number,
     @Body('reward') reward?: number,
     @Body('newUserReward') newUserReward?: number,
   ) {
-    return this.invitesService.generate(creatorId, reward, newUserReward);
+    const uid = creatorId || req.user?.id || 0;
+    return this.invitesService.generate(uid, reward, newUserReward);
+  }
+
+  @Post('generate')
+  @ApiOperation({ summary: '批量生成邀请码' })
+  async batchGenerate(
+    @Req() req: any,
+    @Body('count') count: number,
+    @Body('reward') reward?: number,
+    @Body('remark') _remark?: string,
+  ) {
+    const creatorId = req.user?.id || 0;
+    const results: any[] = [];
+    const loopCount = Math.min(Math.max(count || 1, 1), 100);
+    for (let i = 0; i < loopCount; i++) {
+      const invite = await this.invitesService.generate(creatorId, reward);
+      results.push(invite);
+    }
+    return { data: results, count: results.length };
   }
 
   @Post('redeem')
@@ -42,14 +66,27 @@ export class InvitesController {
 
   @Get('stats')
   @ApiOperation({ summary: '邀请统计' })
-  getStatsAll() {
-    return this.invitesService.getStats(0);
+  async getStatsAll(@Req() req: any) {
+    const userId = req.user?.id || 0;
+    const isAdmin = req.user?.role === 'admin' || req.user?.role === 'maintainer';
+    const creatorId = isAdmin ? 0 : userId;
+    const base = await this.invitesService.getStats(creatorId);
+    return {
+      totalCodes: base.total,
+      totalInvited: base.used,
+      totalReward: 0,
+    };
   }
 
   @Get('stats/:creatorId')
   @ApiOperation({ summary: '邀请统计（按创建者）' })
-  getStatsByCreator(@Param('creatorId') creatorId: number) {
-    return this.invitesService.getStats(creatorId);
+  async getStatsByCreator(@Param('creatorId') creatorId: number) {
+    const base = await this.invitesService.getStats(creatorId);
+    return {
+      totalCodes: base.total,
+      totalInvited: base.used,
+      totalReward: 0,
+    };
   }
 
   @Delete(':id')
