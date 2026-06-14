@@ -238,7 +238,7 @@ const fetchList = async () => {
     files.value = res.data
     currentPath.value = res.path
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.detail || '加载失败')
+    ElMessage.error(parseApiError(err) || '加载失败')
     files.value = []
   } finally {
     loading.value = false
