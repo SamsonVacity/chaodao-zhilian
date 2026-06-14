@@ -80,7 +80,7 @@ request.interceptors.response.use(
         const authStore = useAuthStore()
         authStore.logout()
         router.push('/login')
-        ElMessage.error(message || '认证失败，请检查登录状态')
+        ElMessage.error('登录已过期，请重新登录')
         // 3 秒后重置，允许后续错误再次提示（防止登录后仍被屏蔽）
         if (authErrorTimer) clearTimeout(authErrorTimer)
         authErrorTimer = setTimeout(() => { authErrorShown = false }, 3000)
