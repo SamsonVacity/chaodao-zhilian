@@ -181,9 +181,9 @@ const fetchBalance = async () => {
   try {
     const res = await request.get('/models/tokens/balance')
     const data = res?.data ?? res
-    currentBalance.value = data?.balance || 0
-    maxQuota.value = data?.maxQuota || 0
-    unlimitedQuota.value = data?.unlimitedQuota || false
+    currentBalance.value = data?.totalRemain || 0
+    maxQuota.value = 0
+    unlimitedQuota.value = false
   } catch {
     // 静默处理
   }
@@ -194,8 +194,8 @@ const fetchUsage = async () => {
   try {
     const res = await request.get('/models/tokens/usage')
     const data = res?.data ?? res
-    todayUsage.value = data?.today || 0
-    monthUsage.value = data?.month || 0
+    todayUsage.value = data?.totalUsed || 0
+    monthUsage.value = data?.totalUsed || 0
   } catch {
     // 静默处理
   }
