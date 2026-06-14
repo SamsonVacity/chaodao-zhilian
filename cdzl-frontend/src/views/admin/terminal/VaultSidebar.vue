@@ -200,10 +200,8 @@ const refreshStatus = async () => {
       const status = statusData[host.id]
       if (status) {
         hostStatus.value[host.hostname] = {
-          cpu: 0,
-          memory: 0,
-          disk: 0,
           online: status.online,
+          hostname: host.hostname,
         }
       }
     }
