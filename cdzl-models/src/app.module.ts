@@ -38,7 +38,7 @@ import { Webhook } from './webhooks/webhook.entity';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService): TypeOrmModuleOptions => {
-        const dbType = config.get<string>('DB_TYPE', 'sqlite');
+        const dbType = config.get<string>('DB_TYPE', 'postgres');
 
         if (dbType === 'postgres') {
           return {
