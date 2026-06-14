@@ -24,13 +24,6 @@ export class SyncController {
     return this.syncService.syncFromLiteLLM();
   }
 
-  @Post('openrouter')
-  @Roles('admin', 'maintainer')
-  @ApiOperation({ summary: '手动触发 OpenRouter 同步' })
-  async triggerOpenRouterSync() {
-    return this.syncService.syncFromOpenRouter();
-  }
-
   @Post('import')
   @Roles('admin', 'maintainer')
   @ApiOperation({ summary: '手动导入模型（CSV 或 JSON）' })

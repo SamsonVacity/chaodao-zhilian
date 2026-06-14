@@ -14,7 +14,6 @@ import { Model } from '../models/model.entity';
 
 const PORTKEY_BASE = 'https://configs.portkey.ai/pricing';
 const LITELLM_API = 'https://api.litellm.ai/model_catalog';
-const OPENROUTER_API = 'https://openrouter.ai/api/v1/models';
 
 const PORTKEY_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek', 'qwen',
@@ -47,7 +46,6 @@ export class SyncService implements OnModuleInit {
   private readonly logger = new Logger(SyncService.name);
   private portkeyReport: SyncReport | null = null;
   private litellmReport: SyncReport | null = null;
-  private openrouterReport: SyncReport | null = null;
   private syncLocks = new Map<string, boolean>();
 
   constructor(private readonly modelsService: ModelsService) {}
@@ -80,18 +78,11 @@ export class SyncService implements OnModuleInit {
     await this.syncFromLiteLLM();
   }
 
-  @Cron('0 4 * * *')
-  async handleOpenRouterCron() {
-    this.logger.log('定时任务 [4:00] OpenRouter 同步...');
-    await this.syncFromOpenRouter();
-  }
-
   getStatus() {
     return {
       syncing: Array.from(this.syncLocks.values()).some(v => v),
       portkeyLastSync: this.portkeyReport,
       litellmLastSync: this.litellmReport,
-      openrouterLastSync: this.openrouterReport,
     };
   }
 
@@ -254,109 +245,6 @@ export class SyncService implements OnModuleInit {
       return this.litellmReport;
     } finally {
       this.releaseLock('litellm');
-    }
-  }
-
-  /**
-   * OpenRouter 模型同步
-   * API: https://openrouter.ai/api/v1/models
-   * 包含丰富的模型信息：描述、上下文长度、价格、能力标签
-   */
-  async syncFromOpenRouter(): Promise<SyncReport> {
-    if (!await this.acquireLock('openrouter')) {
-      this.logger.warn('OpenRouter 同步正在进行中，跳过');
-      return this.openrouterReport!;
-    }
-
-    try {
-      const startedAt = new Date();
-      const result: SyncResult = { source: 'openrouter', total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
-
-      const resp = await fetch(OPENROUTER_API, {
-        headers: { 'HTTP-Referer': 'https://cdzl.dev' },
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-      const body = await resp.json() as any;
-      const models = body.data || [];
-
-      for (const m of models) {
-        result.total++;
-        try {
-          const name = m.id;
-          if (!name) continue;
-
-          const existing = await this.modelsService.findByName(name);
-
-          // 解析价格（OpenRouter 用字符串，单位 USD/token）
-          const priceInput = m.pricing?.prompt ? parseFloat(m.pricing.prompt) * 1_000_000 : undefined;
-          const priceOutput = m.pricing?.completion ? parseFloat(m.pricing.completion) * 1_000_000 : undefined;
-
-          // 解析能力标签
-          const features: string[] = [];
-          if (m.supported_parameters?.includes('tools') || m.supported_parameters?.includes('functions')) features.push('function_calling');
-          if (m.architecture?.modality?.includes('image')) features.push('vision');
-          if (m.context_length >= 128000) features.push('long_context');
-
-          // 模型描述
-          const description = m.description || undefined;
-
-          // 上下文长度
-          const maxContext = m.context_length || undefined;
-
-          if (existing) {
-            // 更新：只更新空字段，不覆盖已有数据
-            let changed = false;
-            if (!existing.description && description) { existing.description = description; changed = true; }
-            if (!existing.maxContext && maxContext) { existing.maxContext = maxContext; changed = true; }
-            if (!existing.priceInput && priceInput) { existing.priceInput = priceInput; changed = true; }
-            if (!existing.priceOutput && priceOutput) { existing.priceOutput = priceOutput; changed = true; }
-            if (features.length > 0 && !existing.features) { existing.features = JSON.stringify(features); changed = true; }
-            if (changed) {
-              await this.modelsService.upsertModels([existing]);
-              result.updated++;
-            } else {
-              result.skipped++;
-            }
-          } else {
-            await this.modelsService.upsertModels([{
-              name,
-              type: this.classifyType(name),
-              provider: this.extractProvider(name),
-              priceInput,
-              priceOutput,
-              maxContext,
-              description,
-              features: features.length > 0 ? JSON.stringify(features) : undefined,
-              status: 1,
-            }]);
-            result.created++;
-          }
-        } catch (err: any) {
-          result.errors.push(`${m.id || 'unknown'}: ${err.message}`);
-        }
-      }
-
-      const finishedAt = new Date();
-      this.openrouterReport = {
-        startedAt: startedAt.toISOString(),
-        finishedAt: finishedAt.toISOString(),
-        duration: finishedAt.getTime() - startedAt.getTime(),
-        results: [result],
-        totalModels: result.total,
-        totalCreated: result.created,
-        totalUpdated: result.updated,
-        totalSkipped: result.skipped,
-        totalErrors: result.errors.length,
-      };
-
-      this.logger.log(
-        `OpenRouter 同步完成: ${result.total} models, ${result.created} new, ${result.updated} updated, ${result.errors.length} errors, ${this.openrouterReport.duration}ms`,
-      );
-      return this.openrouterReport;
-    } finally {
-      this.releaseLock('openrouter');
     }
   }
 
