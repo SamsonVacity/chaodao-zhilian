@@ -29,6 +29,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { SearchAddon } from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
 import { buildSshWsUrl, getAuthToken } from '@/api/terminal'
+import { translateBackendMessage } from '@/utils/api-error'
 import { WarningFilled } from '@element-plus/icons-vue'
 
 interface Tab {
@@ -191,7 +192,7 @@ function connectWs() {
       } else if (msg.type === 'auth_error') {
         connecting = false
         updateTabStatus?.(props.tab.id, 'error')
-        terminal?.write(`\r\n\x1b[31m${msg.message || '认证失败'}\x1b[0m\r\n`)
+        terminal?.write(`\r\n\x1b[31m${translateBackendMessage(msg.message) || '认证失败'}\x1b[0m\r\n`)
       } else if (msg.type === 'output') {
         terminal?.write(msg.data)
         lastActivity = Date.now()
@@ -207,7 +208,7 @@ function connectWs() {
         }
       } else if (msg.type === 'error') {
         updateTabStatus?.(props.tab.id, 'error')
-        terminal?.write(`\r\n\x1b[31m连接错误: ${msg.message}\x1b[0m\r\n`)
+        terminal?.write(`\r\n\x1b[31m连接错误: ${translateBackendMessage(msg.message)}\x1b[0m\r\n`)
       } else if (msg.type === 'disconnected') {
         updateTabStatus?.(props.tab.id, 'disconnected')
         terminal?.write('\r\n\x1b[33m连接已断开\x1b[0m\r\n')

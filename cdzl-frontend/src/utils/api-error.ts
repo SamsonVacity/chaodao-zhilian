@@ -29,6 +29,44 @@ const friendlyMessages: Record<string, string> = {
   'Request failed with status code 503': '服务维护中，请稍后重试',
 }
 
+/** 后端英文消息 → 中文翻译 */
+const backendTranslations: Record<string, string> = {
+  'Connection successful': '连接测试成功',
+  'Connection failed': '连接失败',
+  'Authentication failed': '认证失败',
+  'Host not found': '主机不存在',
+  'Connection refused': '连接被拒绝',
+  'Connection timed out': '连接超时',
+  'No route to host': '无法到达主机',
+  'Network is unreachable': '网络不可达',
+  'Connection reset by peer': '连接被重置',
+  'Broken pipe': '管道已断开',
+  'No such file or directory': '文件或目录不存在',
+  'Permission denied': '权限不足',
+  'Operation not permitted': '操作不允许',
+  'Key not found': '密钥未找到',
+  'Invalid private key': '私钥无效',
+  'Key authentication failed': '密钥认证失败',
+}
+
+/**
+ * 翻译后端英文消息为中文
+ * @param msg 后端返回的消息
+ * @returns 翻译后的中文消息，若无匹配则原样返回
+ */
+export function translateBackendMessage(msg: string): string {
+  if (!msg) return msg
+  if (backendTranslations[msg]) return backendTranslations[msg]
+  // 模糊匹配：包含关键词
+  for (const [en, zh] of Object.entries(backendTranslations)) {
+    if (msg.includes(en)) return zh
+  }
+  // 已经是中文则不处理
+  if (/[\u4e00-\u9fa5]/.test(msg)) return msg
+  // 纯英文消息且无匹配，包装为中文提示
+  return `操作失败: ${msg}`
+}
+
 /**
  * 解析后端错误信息
  * 兼容 { message }, { error: { message } }, { error: string }, { detail } 等格式
@@ -39,27 +77,27 @@ export function parseApiError(error: any): string {
   const respData = error?.response?.data
   if (respData) {
     // 后端返回 { message: "..." }
-    if (respData.message) return respData.message
+    if (respData.message) return translateBackendMessage(respData.message)
     // 后端返回 { error: { message: "..." } }
-    if (respData.error?.message) return respData.error.message
+    if (respData.error?.message) return translateBackendMessage(respData.error.message)
     // 后端返回 { error: "..." } (字符串)
-    if (typeof respData.error === 'string') return respData.error
+    if (typeof respData.error === 'string') return translateBackendMessage(respData.error)
     // 后端返回 { detail: "..." }
-    if (respData.detail) return respData.detail
+    if (respData.detail) return translateBackendMessage(respData.detail)
     // 尝试 JSON 字符串解析
     if (typeof respData === 'string') {
       try {
         const parsed = JSON.parse(respData)
-        if (parsed?.error?.message) return parsed.error.message
-        if (parsed?.message) return parsed.message
+        if (parsed?.error?.message) return translateBackendMessage(parsed.error.message)
+        if (parsed?.message) return translateBackendMessage(parsed.message)
       } catch {}
-      return respData
+      return translateBackendMessage(respData)
     }
   }
 
   // axios 错误信息
   const axiosMessage = error?.message || '请求失败'
-  return friendlyMessages[axiosMessage] || axiosMessage
+  return friendlyMessages[axiosMessage] || translateBackendMessage(axiosMessage)
 }
 
 /**

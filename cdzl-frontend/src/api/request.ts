@@ -10,6 +10,7 @@ import axios, { type AxiosInstance, type AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
+import { translateBackendMessage } from '@/utils/api-error'
 
 // API 基础地址，可通过环境变量 VITE_API_BASE_URL 覆盖
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
@@ -64,7 +65,7 @@ request.interceptors.response.use(
     // 从响应体中提取后端错误信息，兼容 { message } 和 { error: { message } } 两种格式
     const respData = error.response?.data as any
     const backendMessage = respData?.error?.message || respData?.message
-    const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
+    const message = translateBackendMessage(backendMessage) || friendlyMessages[rawMessage] || rawMessage
 
     // 401 未授权 → 仅主后端的 401 才清除登录态（models 等子服务的 401 只报错）
     if (error.response?.status === 401) {

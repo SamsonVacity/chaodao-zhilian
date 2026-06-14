@@ -132,6 +132,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { Search, Monitor, Star, MoreFilled, Connection, Edit, Promotion, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { translateBackendMessage } from '@/utils/api-error'
 import { testHost, type SshHost } from '@/api/terminal'
 
 const props = defineProps<{
@@ -238,7 +239,7 @@ const handleCommand = async (cmd: string, host: SshHost) => {
       if (res.status === 'ok') {
         ElMessage.success('连接测试成功')
       } else {
-        ElMessage.error(`连接失败: ${res.message}`)
+        ElMessage.error(`连接失败: ${translateBackendMessage(res.message)}`)
       }
     } catch {
       ElMessage.error('测试连接失败')

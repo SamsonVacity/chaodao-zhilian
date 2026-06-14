@@ -329,6 +329,7 @@ import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, Re
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { translateBackendMessage } from '@/utils/api-error'
 
 // 渠道类型 → 默认 Base URL 映射
 const providerBaseUrlMap: Record<string, string> = {
@@ -735,7 +736,7 @@ const handleTest = async (row: any) => {
     const res = await request.post(`/models/channels/${row.id}/test`)
     const data = res?.data ?? res
     if (data?.success) {
-      ElMessage.success(data.message || '连接测试成功')
+      ElMessage.success(translateBackendMessage(data.message) || '连接测试成功')
     } else {
       let errMsg = data?.message || '连接测试失败'
       errMsg = extractErrorMessage(errMsg)
@@ -757,7 +758,7 @@ const handleTestAll = async () => {
   try {
     const res = await request.post('/models/channels/test-all')
     const data = res?.data ?? res
-    ElMessage.success(data?.message || '批量测试完成')
+    ElMessage.success(translateBackendMessage(data?.message) || '批量测试完成')
     fetchChannels()
   } catch (error) {
     ElMessage.error('批量测试请求失败')

@@ -8,6 +8,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { translateBackendMessage } from '@/utils/api-error'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
@@ -116,7 +117,7 @@ adminRequest.interceptors.response.use(
     if (!originalRequest?.silentError) {
       const respData = error.response?.data as any
       const backendMessage = respData?.error?.message || respData?.message
-      const rawMessage = backendMessage || error.message || '请求失败'
+      const rawMessage = translateBackendMessage(backendMessage) || error.message || '请求失败'
       
       // 用户友好错误消息映射
       const friendlyMessages: Record<string, string> = {
