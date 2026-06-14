@@ -66,12 +66,16 @@ request.interceptors.response.use(
     const backendMessage = respData?.error?.message || respData?.message
     const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
 
-    // 401 未授权 → 清除登录态并跳转登录页
+    // 401 未授权 → 仅主后端的 401 才清除登录态（models 等子服务的 401 只报错）
     if (error.response?.status === 401) {
-      const authStore = useAuthStore()
-      authStore.logout()
-      router.push('/login')
-      ElMessage.error(backendMessage || '登录已过期，请重新登录')
+      const url = error.config?.url || ''
+      const isMainBackend = !url.includes('/models/')
+      if (isMainBackend) {
+        const authStore = useAuthStore()
+        authStore.logout()
+        router.push('/login')
+      }
+      ElMessage.error(message || '认证失败，请检查登录状态')
     } else {
       ElMessage.error(message)
     }
