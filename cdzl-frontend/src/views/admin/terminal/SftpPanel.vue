@@ -6,6 +6,7 @@
   <div
     class="sftp-panel"
     @dragover.prevent="onDragOver"
+    @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"
   >
