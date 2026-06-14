@@ -178,6 +178,51 @@ async def api_test_host(host_id: str):
         return {"status": "error", "message": str(e)}
 
 
+@router.get("/api/hosts/status")
+async def api_hosts_status():
+    """批量检查所有主机的在线状态"""
+    hosts = list_hosts()
+    results = {}
+
+    async def check_host(host: dict) -> tuple[str, dict]:
+        host_id = host["id"]
+        hostname = host["hostname"]
+        try:
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(ManagedHostKeyPolicy())
+            kwargs = {
+                "hostname": hostname,
+                "port": host["port"],
+                "username": host["username"],
+                "timeout": 3,
+            }
+            if host.get("auth_type") == "key" and host.get("key_id"):
+                key = get_key(host["key_id"])
+                if key and key.get("private_key_encrypted"):
+                    kwargs["pkey"] = paramiko.RSAKey.from_private_key_file(
+                        key["private_key_encrypted"]
+                    )
+            elif host.get("password"):
+                kwargs["password"] = host["password"]
+
+            client.connect(**kwargs)
+            client.close()
+            return host_id, {"online": True, "hostname": hostname}
+        except Exception:
+            return host_id, {"online": False, "hostname": hostname}
+
+    loop = asyncio.get_event_loop()
+    tasks = [check_host(host) for host in hosts]
+    completed = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for result in completed:
+        if isinstance(result, tuple):
+            host_id, status = result
+            results[host_id] = status
+
+    return {"data": results}
+
+
 # ========== Key API ==========
 
 @router.get("/api/ssh-keys")

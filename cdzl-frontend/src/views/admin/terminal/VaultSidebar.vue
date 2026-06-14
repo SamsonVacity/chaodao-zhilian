@@ -85,9 +85,7 @@
             <el-tooltip placement="right" :show-after="200">
               <template #content>
                 <div class="vs-status-tooltip">
-                  <div>CPU: {{ hostStatus[host.hostname]?.cpu }}%</div>
-                  <div>内存: {{ hostStatus[host.hostname]?.memory }}%</div>
-                  <div>磁盘: {{ hostStatus[host.hostname]?.disk }}%</div>
+                  <div>{{ hostStatus[host.hostname]?.online ? '在线' : '离线' }}</div>
                 </div>
               </template>
               <span class="vs-status-dot" :class="getStatusClass(host.hostname)" />
@@ -152,7 +150,7 @@ const emit = defineEmits<{
 const searchText = ref('')
 const activeFilter = ref('all')
 const statusLoading = ref(false)
-const hostStatus = ref<Record<string, { cpu: number; memory: number; disk: number; online: boolean }>>({})
+const hostStatus = ref<Record<string, { online: boolean; hostname: string }>>({})
 
 const favoriteCount = computed(() => props.hosts.filter(h => h.is_favorite).length)
 
@@ -193,54 +191,19 @@ const filteredHosts = computed(() => {
 const refreshStatus = async () => {
   statusLoading.value = true
   try {
-    const metricsBase = import.meta.env.VITE_METRICS_API_URL || '/metrics-api'
-
-    const fetchServerStatus = async (url: string) => {
-      try {
-        const res = await fetch(`${metricsBase}${url}`)
-        if (!res.ok) return null
-        return await res.json()
-      } catch { return null }
-    }
-
-    // 获取本地服务器状态
-    const localData = await fetchServerStatus('/v1/local')
-    if (localData?.cpu) {
-      // 查找本地主机（hostname 包含 localhost 或 127.0.0.1 或内网 IP）
-      const localHost = props.hosts.find(h => 
-        h.hostname === 'localhost' || 
-        h.hostname === '127.0.0.1' ||
-        h.hostname.startsWith('192.168.') ||
-        h.hostname.startsWith('10.') ||
-        h.hostname.startsWith('172.')
-      )
-      if (localHost) {
-        hostStatus.value[localHost.hostname] = {
-          cpu: localData.cpu.percent || 0,
-          memory: localData.memory?.percent || 0,
-          disk: localData.disk?.percent || 0,
-          online: true,
-        }
-      }
-    }
-
-    // 获取云服务器状态
-    const cloudData = await fetchServerStatus('/v1/cloud')
-    if (cloudData?.cpu) {
-      // 查找云服务器（公网 IP）
-      const cloudHost = props.hosts.find(h => 
-        !h.hostname.startsWith('192.168.') &&
-        !h.hostname.startsWith('10.') &&
-        !h.hostname.startsWith('172.') &&
-        h.hostname !== 'localhost' &&
-        h.hostname !== '127.0.0.1'
-      )
-      if (cloudHost) {
-        hostStatus.value[cloudHost.hostname] = {
-          cpu: cloudData.cpu.percent || 0,
-          memory: cloudData.memory?.percent || 0,
-          disk: cloudData.disk?.percent || 0,
-          online: true,
+    const { getHostsStatus } = await import('@/api/terminal')
+    const res = await getHostsStatus()
+    const statusData = res.data || {}
+    
+    // 更新每台主机的状态
+    for (const host of props.hosts) {
+      const status = statusData[host.id]
+      if (status) {
+        hostStatus.value[host.hostname] = {
+          cpu: 0,
+          memory: 0,
+          disk: 0,
+          online: status.online,
         }
       }
     }
@@ -253,15 +216,14 @@ const refreshStatus = async () => {
 
 const getStatusClass = (hostname: string) => {
   const s = hostStatus.value[hostname]
-  if (!s || !s.online) return 'offline'
-  if (s.cpu > 90 || s.memory > 90) return 'warning'
-  return 'online'
+  if (!s) return 'offline'
+  return s.online ? 'online' : 'offline'
 }
 
 const showStatus = (host: SshHost) => {
   const s = hostStatus.value[host.hostname]
   if (s) {
-    ElMessage.info(`${host.name}: CPU ${s.cpu}% | 内存 ${s.memory}% | 磁盘 ${s.disk}%`)
+    ElMessage.info(`${host.name}: ${s.online ? '在线' : '离线'}`)
   }
 }
 

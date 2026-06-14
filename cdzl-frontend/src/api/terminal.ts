@@ -72,6 +72,9 @@ export const deleteHost = (id: string) =>
 export const testHost = (id: string) =>
   metricsRequest.post<{ status: string; message: string }>(`/api/hosts/${id}/test`).then(r => r.data)
 
+export const getHostsStatus = () =>
+  metricsRequest.get<{ data: Record<string, { online: boolean; hostname: string }> }>('/api/hosts/status').then(r => r.data)
+
 // ========== Key API ==========
 
 export interface SshKey {
