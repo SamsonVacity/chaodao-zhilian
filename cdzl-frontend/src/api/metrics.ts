@@ -3,6 +3,7 @@
  * 与主站 request.ts 完全隔离，互不影响
  */
 import axios, { type AxiosInstance } from 'axios'
+import { useAuthStore } from '@/stores/auth'
 
 const METRICS_BASE = '/metrics-api'
 
@@ -12,6 +13,15 @@ const metricsRequest: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-// 无 token 拦截器，无 401 跳转，完全独立
+// 添加 token 拦截器
+metricsRequest.interceptors.request.use((config) => {
+  try {
+    const authStore = useAuthStore()
+    if (authStore.token) {
+      config.headers.Authorization = `Bearer ${authStore.token}`
+    }
+  } catch { /* ignore */ }
+  return config
+})
 
 export default metricsRequest

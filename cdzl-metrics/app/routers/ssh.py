@@ -13,11 +13,12 @@ from typing import Optional
 
 import jwt
 import paramiko
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException, UploadFile, File, Form, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.config import JWT_SECRET, JWT_ALGORITHM
+from app.auth import get_current_user
 from app.ssh_db import (
     create_host, get_host, list_hosts, update_host, delete_host,
     create_key, get_key, list_keys, delete_key,
@@ -121,19 +122,20 @@ class KeyCreate(BaseModel):
 async def api_list_hosts(
     group: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    user: dict = Depends(get_current_user),
 ):
     hosts = list_hosts(group=group, search=search)
     return {"data": hosts, "total": len(hosts)}
 
 
 @router.post("/api/hosts")
-async def api_create_host(body: HostCreate):
+async def api_create_host(body: HostCreate, user: dict = Depends(get_current_user)):
     host = create_host(body.model_dump(exclude_none=True))
     return {"data": host}
 
 
 @router.put("/api/hosts/{host_id}")
-async def api_update_host(host_id: str, body: HostUpdate):
+async def api_update_host(host_id: str, body: HostUpdate, user: dict = Depends(get_current_user)):
     host = update_host(host_id, body.model_dump(exclude_none=True))
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -141,7 +143,7 @@ async def api_update_host(host_id: str, body: HostUpdate):
 
 
 @router.delete("/api/hosts/{host_id}")
-async def api_delete_host(host_id: str):
+async def api_delete_host(host_id: str, user: dict = Depends(get_current_user)):
     ok = delete_host(host_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -149,7 +151,7 @@ async def api_delete_host(host_id: str):
 
 
 @router.post("/api/hosts/{host_id}/test")
-async def api_test_host(host_id: str):
+async def api_test_host(host_id: str, user: dict = Depends(get_current_user)):
     host = get_host(host_id)
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -179,7 +181,7 @@ async def api_test_host(host_id: str):
 
 
 @router.get("/api/hosts/status")
-async def api_hosts_status():
+async def api_hosts_status(user: dict = Depends(get_current_user)):
     """批量检查所有主机的在线状态"""
     hosts = list_hosts()
     results = {}
@@ -226,19 +228,19 @@ async def api_hosts_status():
 # ========== Key API ==========
 
 @router.get("/api/ssh-keys")
-async def api_list_keys():
+async def api_list_keys(user: dict = Depends(get_current_user)):
     keys = list_keys()
     return {"data": keys, "total": len(keys)}
 
 
 @router.post("/api/ssh-keys")
-async def api_create_key(body: KeyCreate):
+async def api_create_key(body: KeyCreate, user: dict = Depends(get_current_user)):
     key = create_key(body.model_dump(exclude_none=True))
     return {"data": key}
 
 
 @router.delete("/api/ssh-keys/{key_id}")
-async def api_delete_key(key_id: str):
+async def api_delete_key(key_id: str, user: dict = Depends(get_current_user)):
     ok = delete_key(key_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Key not found")
@@ -246,7 +248,7 @@ async def api_delete_key(key_id: str):
 
 
 @router.post("/api/ssh-keys/generate")
-async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519"):
+async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519", user: dict = Depends(get_current_user)):
     """Generate a new key pair"""
     if key_type == "rsa":
         key = paramiko.RSAKey.generate(2048)
@@ -269,7 +271,7 @@ async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519
 # ========== Known Hosts API ==========
 
 @router.get("/api/known-hosts")
-async def api_list_known_hosts(hostname: Optional[str] = Query(None)):
+async def api_list_known_hosts(hostname: Optional[str] = Query(None), user: dict = Depends(get_current_user)):
     """获取已知主机列表"""
     from app.ssh_db import list_known_hosts
     hosts = list_known_hosts(hostname=hostname)
@@ -277,7 +279,7 @@ async def api_list_known_hosts(hostname: Optional[str] = Query(None)):
 
 
 @router.delete("/api/known-hosts/{hostname}")
-async def api_delete_known_host(hostname: str, port: int = Query(22)):
+async def api_delete_known_host(hostname: str, port: int = Query(22), user: dict = Depends(get_current_user)):
     """删除已知主机"""
     from app.ssh_db import remove_known_host
     ok = remove_known_host(hostname, port)
@@ -289,7 +291,7 @@ async def api_delete_known_host(hostname: str, port: int = Query(22)):
 # ========== SFTP Helper ==========
 
 @router.get("/api/audit-logs")
-async def api_list_audit_logs(host_id: Optional[str] = Query(None), limit: int = Query(100)):
+async def api_list_audit_logs(host_id: Optional[str] = Query(None), limit: int = Query(100), user: dict = Depends(get_current_user)):
     """获取审计日志"""
     logs = list_audit_logs(host_id=host_id, limit=limit)
     return {"data": logs, "total": len(logs)}
@@ -347,7 +349,7 @@ def _format_size(size: int) -> str:
 # ========== SFTP API ==========
 
 @router.get("/api/sftp/{host_id}/list")
-async def sftp_list(host_id: str, path: str = "/"):
+async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(get_current_user)):
     """列目录"""
     loop = asyncio.get_event_loop()
     try:
@@ -385,7 +387,7 @@ async def sftp_list(host_id: str, path: str = "/"):
 
 
 @router.post("/api/sftp/{host_id}/upload")
-async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...)):
+async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...), user: dict = Depends(get_current_user)):
     """上传文件"""
     loop = asyncio.get_event_loop()
     try:
@@ -412,7 +414,7 @@ async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = Fi
 
 
 @router.get("/api/sftp/{host_id}/download")
-async def sftp_download(host_id: str, path: str = Query(...)):
+async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
     """下载文件"""
     loop = asyncio.get_event_loop()
     try:
@@ -443,7 +445,7 @@ async def sftp_download(host_id: str, path: str = Query(...)):
 
 
 @router.delete("/api/sftp/{host_id}/delete")
-async def sftp_delete(host_id: str, path: str = Query(...)):
+async def sftp_delete(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
     """删除文件或目录"""
     loop = asyncio.get_event_loop()
     try:
@@ -473,7 +475,7 @@ class SftpRename(BaseModel):
     new_path: str
 
 @router.put("/api/sftp/{host_id}/rename")
-async def sftp_rename(host_id: str, body: SftpRename):
+async def sftp_rename(host_id: str, body: SftpRename, user: dict = Depends(get_current_user)):
     """重命名"""
     loop = asyncio.get_event_loop()
     try:
@@ -500,7 +502,7 @@ class SftpChmod(BaseModel):
     mode: int  # 八进制，如 0o755
 
 @router.put("/api/sftp/{host_id}/chmod")
-async def sftp_chmod(host_id: str, body: SftpChmod):
+async def sftp_chmod(host_id: str, body: SftpChmod, user: dict = Depends(get_current_user)):
     """修改权限"""
     loop = asyncio.get_event_loop()
     try:
@@ -527,7 +529,7 @@ class SftpMkdir(BaseModel):
     mode: int = 0o755
 
 @router.post("/api/sftp/{host_id}/mkdir")
-async def sftp_mkdir(host_id: str, body: SftpMkdir):
+async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(get_current_user)):
     """创建目录"""
     loop = asyncio.get_event_loop()
     try:

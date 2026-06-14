@@ -4,8 +4,9 @@
 """
 import os
 import time
-from fastapi import APIRouter, Body, Header, HTTPException
+from fastapi import APIRouter, Body, Header, HTTPException, Depends
 from typing import Optional
+from app.auth import get_current_user
 from app.storage import store_metrics, get_latest
 
 router = APIRouter()
@@ -91,12 +92,12 @@ def _get_role_status(role: str):
 
 
 @router.get("/cloud-live")
-async def cloud_live_metrics():
+async def cloud_live_metrics(user: dict = Depends(get_current_user)):
     """获取云服务器指标"""
     return _get_role_status("cloud")
 
 
 @router.get("/nas-live")
-async def nas_live_metrics():
+async def nas_live_metrics(user: dict = Depends(get_current_user)):
     """获取 NAS 指标"""
     return _get_role_status("nas")

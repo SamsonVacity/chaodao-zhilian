@@ -2,7 +2,8 @@
  * 认证相关 API
  * 包含登录、注册、Token 刷新、获取用户信息
  */
-import { get, post } from './request'
+import { get } from './request'
+import { post } from './admin'
 
 // === 登录 ===
 export interface LoginParams {
