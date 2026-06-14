@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|frontend|verify]
+# 用法: bash deploy.sh [all|backend|frontend|models|verify]
 
 set -e
 
@@ -56,6 +56,13 @@ deploy_frontend() {
     cd "$PROJECT_DIR"
     echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
     log "frontend 已重启"
+}
+
+deploy_models() {
+    log "构建并重启 models..."
+    cd "$PROJECT_DIR"
+    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker-compose build models && docker-compose up -d models'
+    log "models 已重启"
 }
 
 
@@ -127,6 +134,7 @@ case "$SERVICE" in
     all)
         deploy_backend
         deploy_frontend
+        deploy_models
         verify
         sync_cloud_nginx
         ;;
@@ -136,6 +144,10 @@ case "$SERVICE" in
         ;;
     frontend)
         deploy_frontend
+        verify
+        ;;
+    models)
+        deploy_models
         verify
         ;;
 
@@ -150,7 +162,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|verify|push|cloud]"
         exit 1
         ;;
 esac
