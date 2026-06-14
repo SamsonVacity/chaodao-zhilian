@@ -1,6 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Post, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { LogsService, LogQuery } from './logs.service';
+import { LogsBufferService } from './logs-buffer.service';
 import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('日志管理')
@@ -9,7 +10,23 @@ import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 @ApiBearerAuth()
 @Roles('admin', 'maintainer')
 export class LogsController {
-  constructor(private readonly logsService: LogsService) {}
+  constructor(
+    private readonly logsService: LogsService,
+    private readonly logsBufferService: LogsBufferService,
+  ) {}
+
+  @Get('buffer/stats')
+  @ApiOperation({ summary: '日志缓冲区状态' })
+  getBufferStats() {
+    return { bufferSize: this.logsBufferService.getBufferSize() };
+  }
+
+  @Post('buffer/flush')
+  @ApiOperation({ summary: '手动刷新日志缓冲区' })
+  async flushBuffer() {
+    await this.logsBufferService.flush();
+    return { success: true, message: '缓冲区已刷新' };
+  }
 
   @Get('usage')
   @ApiOperation({ summary: '使用日志' })

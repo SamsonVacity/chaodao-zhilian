@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
+import { CryptoService } from '../common/crypto.service';
 import { getDefaultBaseUrl } from '../common/providers';
 
 /** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
@@ -28,6 +29,7 @@ export class ChannelsService {
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
     private readonly abilitiesService: AbilitiesService,
+    private readonly cryptoService: CryptoService,
   ) {}
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
@@ -43,9 +45,12 @@ export class ChannelsService {
     return { data: data.map(maskChannelKey), total };
   }
 
-  async findOne(id: number): Promise<Channel> {
+  async findOne(id: number, decryptKey = false): Promise<Channel> {
     const channel = await this.channelRepo.findOne({ where: { id } });
     if (!channel) throw new NotFoundException(`渠道 #${id} 不存在`);
+    if (decryptKey && channel.key) {
+      channel.key = this.cryptoService.decrypt(channel.key);
+    }
     return channel;
   }
 
@@ -56,8 +61,12 @@ export class ChannelsService {
   }
 
   async create(dto: CreateChannelDto): Promise<any> {
-    const channel = this.channelRepo.create(dto);
-    const saved = await this.channelRepo.save(channel);
+    const data = { ...dto } as any;
+    if (data.key && this.cryptoService.isEnabled()) {
+      data.key = this.cryptoService.encrypt(data.key);
+    }
+    const channel = this.channelRepo.create(data);
+    const saved = (await this.channelRepo.save(channel)) as unknown as Channel;
     this.logger.log(`创建渠道: ${saved.name} (ID: ${saved.id})`);
 
     // 自动重建 Ability
@@ -67,8 +76,12 @@ export class ChannelsService {
   }
 
   async update(id: number, dto: UpdateChannelDto): Promise<any> {
-    const channel = await this.findOne(id);
-    Object.assign(channel, dto);
+    const channel = await this.findOne(id, true);
+    const data = { ...dto } as any;
+    if (data.key && this.cryptoService.isEnabled()) {
+      data.key = this.cryptoService.encrypt(data.key);
+    }
+    Object.assign(channel, data);
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`更新渠道: ${saved.name} (ID: ${saved.id})`);
 
@@ -102,7 +115,7 @@ export class ChannelsService {
       const response = await fetch(testUrl, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${channel.key}`,
+          Authorization: `Bearer ${this.cryptoService.decrypt(channel.key)}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
