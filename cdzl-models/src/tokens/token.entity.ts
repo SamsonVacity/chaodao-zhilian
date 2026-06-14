@@ -87,7 +87,7 @@ export class Token {
   expiredTime: number;
 
   @ApiProperty({ description: '最后使用时间', required: false })
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ nullable: true })
   lastUsedAt: Date;
 
   @CreateDateColumn()

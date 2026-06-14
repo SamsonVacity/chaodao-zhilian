@@ -36,12 +36,12 @@ const routes: RouteRecordRaw[] = [
     name: 'Login',
     component: () => import('@/views/LoginView.vue')
   },
-  // 注册页
-  {
-    path: '/register',
-    name: 'Register',
-    component: () => import('@/views/RegisterView.vue')
-  },
+  // 注册页（已隐藏，恢复时取消注释即可）
+  // {
+  //   path: '/register',
+  //   name: 'Register',
+  //   component: () => import('@/views/RegisterView.vue')
+  // },
   // 个人中心 — 需要登录
   {
     path: '/profile',

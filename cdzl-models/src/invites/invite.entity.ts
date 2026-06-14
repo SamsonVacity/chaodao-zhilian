@@ -38,7 +38,7 @@ export class Invite {
   status: number;
 
   @ApiProperty({ description: '使用时间', required: false })
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ nullable: true })
   usedAt: Date;
 
   @CreateDateColumn()

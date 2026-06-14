@@ -41,11 +41,11 @@ export class Webhook {
   failureCount: number;
 
   @ApiProperty({ description: '最后触发时间' })
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ nullable: true })
   lastTriggeredAt: Date;
 
   @ApiProperty({ description: '最后成功时间' })
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ nullable: true })
   lastSuccessAt: Date;
 
   @CreateDateColumn()
