@@ -571,11 +571,13 @@ const extractHttpError = (error: any): string => {
 
 // 从业务响应中提取错误信息并脱敏
 const extractErrorMessage = (msg: string): string => {
+  // 如果消息本身是 JSON 字符串，尝试提取
   try {
-    const parsed = JSON.parse(msg)
+    const parsed = typeof msg === 'string' ? JSON.parse(msg) : msg
     if (parsed?.error?.message) msg = parsed.error.message
     else if (parsed?.message) msg = parsed.message
   } catch {}
+  // 移除 key 敏感信息
   return msg.replace(/key[:\s]+\S+/gi, 'key: ****')
 }
 

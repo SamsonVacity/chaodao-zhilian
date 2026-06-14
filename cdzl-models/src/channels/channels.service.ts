@@ -190,4 +190,19 @@ export class ChannelsService {
     }
     return results;
   }
+
+  private mapHttpError(statusCode: number, originalMessage: string): string {
+    const httpErrors: Record<number, string> = {
+      400: '请求参数有误，请检查 API Key 和配置',
+      401: 'API Key 无效或已过期，请检查后重试',
+      403: 'API Key 没有访问权限，请检查权限配置',
+      404: '接口地址不存在，请检查 Base URL',
+      429: '请求过于频繁，请稍后重试',
+      500: '上游服务器内部错误，请稍后重试',
+      502: '上游服务暂时不可用，请稍后重试',
+      503: '上游服务维护中，请稍后重试',
+      504: '上游服务响应超时，请稍后重试',
+    };
+    return httpErrors[statusCode] || `连接失败 (HTTP ${statusCode})`;
+  }
 }
