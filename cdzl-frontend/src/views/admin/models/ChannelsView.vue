@@ -528,6 +528,41 @@ const getChannelType = (type: string) => {
   return found ? found.label : type
 }
 
+// 从错误响应中提取用户友好的错误信息
+const extractHttpError = (error: any): string => {
+  // axios HTTP 错误：error.response.data 可能包含后端返回的错误体
+  const respData = error?.response?.data
+  if (respData) {
+    // 后端返回 { error: { message: "..." } } 格式
+    if (respData?.error?.message) return respData.error.message
+    // 后端返回 { message: "..." } 格式
+    if (respData?.message) return respData.message
+    // 后端返回字符串
+    if (typeof respData === 'string') return respData
+    // 尝试 JSON 解析
+    try {
+      const parsed = typeof respData === 'string' ? JSON.parse(respData) : respData
+      if (parsed?.error?.message) return parsed.error.message
+      if (parsed?.message) return parsed.message
+    } catch {}
+  }
+  // axios 请求配置错误（如网络中断）
+  if (error?.code === 'ECONNABORTED') return '请求超时，请检查网络连接'
+  if (error?.code === 'ERR_NETWORK') return '网络连接失败，请检查网络'
+  if (error?.message) return error.message
+  return '连接测试请求失败'
+}
+
+// 从业务响应中提取错误信息并脱敏
+const extractErrorMessage = (msg: string): string => {
+  try {
+    const parsed = JSON.parse(msg)
+    if (parsed?.error?.message) msg = parsed.error.message
+    else if (parsed?.message) msg = parsed.message
+  } catch {}
+  return msg.replace(/key[:\s]+\S+/gi, 'key: ****')
+}
+
 // 获取渠道列表
 const fetchChannels = async () => {
   loading.value = true
@@ -685,22 +720,13 @@ const handleTest = async (row: any) => {
       ElMessage.success(data.message || '连接测试成功')
     } else {
       let errMsg = data?.message || '连接测试失败'
-      try {
-        const parsed = JSON.parse(errMsg)
-        if (parsed?.error?.message) errMsg = parsed.error.message
-      } catch {}
-      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+      errMsg = extractErrorMessage(errMsg)
       ElMessage.error(errMsg)
     }
     // 刷新列表以更新健康状态
     fetchChannels()
   } catch (error: any) {
-    let errMsg = error?.message || '连接测试请求失败'
-    try {
-      const parsed = JSON.parse(errMsg)
-      if (parsed?.error?.message) errMsg = parsed.error.message
-    } catch {}
-    errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
+    let errMsg = extractHttpError(error)
     ElMessage.error(errMsg)
   } finally {
     row._testing = false

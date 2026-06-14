@@ -39,7 +39,7 @@
         </el-menu-item>
         <el-menu-item index="/admin/models">
           <el-icon><Monitor /></el-icon>
-          <span>AI 模型管理</span>
+          <span>模型管理</span>
         </el-menu-item>
         <el-menu-item index="/admin/terminal">
           <el-icon><Connection /></el-icon>
