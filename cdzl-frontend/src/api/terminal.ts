@@ -109,20 +109,20 @@ export const generateKey = (name?: string, keyType?: string) =>
 
 export function buildSshWsUrl(hostId: string, sessionId?: string): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  // WebSocket goes through metrics service
   const host = window.location.host
-  const token = (() => {
-    try {
-      return useAuthStore().token
-    } catch {
-      return localStorage.getItem('token')
-    }
-  })()
-  let url = `${protocol}//${host}/ws/ssh?hostId=${hostId}&token=${token}`
+  let url = `${protocol}//${host}/ws/ssh?hostId=${hostId}`
   if (sessionId) {
     url += `&sessionId=${sessionId}`
   }
   return url
+}
+
+export function getAuthToken(): string | null {
+  try {
+    return useAuthStore().token
+  } catch {
+    return localStorage.getItem('token')
+  }
 }
 
 // ========== SFTP API ==========

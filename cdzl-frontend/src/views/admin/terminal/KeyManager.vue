@@ -97,7 +97,7 @@
         <el-form-item label="密钥类型">
           <el-radio-group v-model="genForm.type">
             <el-radio value="ed25519">Ed25519</el-radio>
-            <el-radio value="rsa">RSA (2048)</el-radio>
+            <el-radio value="rsa">RSA (4096)</el-radio>
           </el-radio-group>
         </el-form-item>
       </el-form>

@@ -136,45 +136,46 @@
         </div>
 
         <!-- 终端 + SFTP 主内容区 -->
-        <div class="tv-content" v-if="activeTab">
-          <!-- 终端分屏区 -->
-          <div class="tv-terminals-split" :class="{ 'with-sftp': showSftp }">
-            <template v-if="activeTab">
-              <!-- 分屏布局 -->
-              <div
-                v-for="(pane, idx) in activeTabPanes"
-                :key="pane.id"
-                class="tv-pane"
-                :class="{ active: pane.id === activePaneId }"
-                :style="getPaneStyle(idx)"
-                @click="activePaneId = pane.id"
+        <div class="tv-content" v-if="tabs.length > 0">
+          <!-- 所有标签页的终端，仅活动标签可见 -->
+          <div
+            v-for="tab in tabs"
+            :key="tab.id"
+            class="tv-terminals-split"
+            :class="{ 'with-sftp': showSftp && tab.id === activeTabId }"
+            :style="{ display: tab.id === activeTabId ? 'flex' : 'none' }"
+          >
+            <div
+              v-for="(pane, idx) in tab.panes"
+              :key="pane.id"
+              class="tv-pane"
+              :class="{ active: tab.id === activeTabId && pane.id === activePaneId }"
+              :style="getPaneStyleForTab(tab, idx)"
+              @click="onPaneClick(tab, pane)"
+            >
+              <TerminalTab
+                :tab="pane.tab"
+                :active="tab.id === activeTabId && pane.id === activePaneId"
+                ref="terminalTabRefs"
+              />
+              <el-icon
+                v-if="tab.panes.length > 1"
+                class="tv-pane-close"
+                @click.stop="closePaneForTab(tab, pane.id)"
               >
-                <TerminalTab
-                  :tab="pane.tab"
-                  :active="pane.id === activePaneId"
-                  ref="terminalTabRefs"
-                />
-                <!-- 分屏关闭按钮 -->
-                <el-icon
-                  v-if="activeTabPanes.length > 1"
-                  class="tv-pane-close"
-                  @click.stop="closePane(pane.id)"
-                >
-                  <Close />
-                </el-icon>
-                <!-- 拖拽分割线 -->
-                <div
-                  v-if="idx < activeTabPanes.length - 1"
-                  class="tv-pane-divider"
-                  :class="splitDirection === 'horizontal' ? 'divider-h' : 'divider-v'"
-                  @mousedown.stop="startDrag($event, idx)"
-                />
-              </div>
-            </template>
+                <Close />
+              </el-icon>
+              <div
+                v-if="idx < tab.panes.length - 1"
+                class="tv-pane-divider"
+                :class="tab.splitDirection === 'horizontal' ? 'divider-h' : 'divider-v'"
+                @mousedown.stop="startDragForTab($event, tab, idx)"
+              />
+            </div>
           </div>
 
           <!-- SFTP 面板 -->
-          <div v-if="showSftp" class="tv-sftp-area">
+          <div v-if="showSftp && activeTab" class="tv-sftp-area">
             <div class="tv-sftp-divider" @mousedown.stop="startSftpDrag" />
             <SftpPanel :host-id="activeTab.hostId" />
           </div>
@@ -285,15 +286,20 @@ const activeTabPanes = computed(() => {
 
 const splitDirection = computed(() => activeTab.value?.splitDirection || 'horizontal')
 
-const getPaneStyle = (idx: number) => {
-  if (!activeTab.value) return {}
-  const panes = activeTab.value.panes
+const getPaneStyleForTab = (tab: Tab, idx: number) => {
+  const panes = tab.panes
   const total = panes.reduce((s, p) => s + p.size, 0)
   const pct = (panes[idx].size / total) * 100
-  if (activeTab.value.splitDirection === 'horizontal') {
+  if (tab.splitDirection === 'horizontal') {
     return { width: `${pct}%`, height: '100%' }
   }
   return { height: `${pct}%`, width: '100%' }
+}
+
+const onPaneClick = (tab: Tab, pane: TabPane) => {
+  activeTabId.value = tab.id
+  activeHostId.value = tab.hostId
+  activePaneId.value = pane.id
 }
 
 const statusText = (status: Tab['status']) => {
@@ -424,13 +430,12 @@ const splitVertical = () => {
   activePaneId.value = newPaneId
 }
 
-const closePane = (paneId: string) => {
-  if (!activeTab.value) return
-  const idx = activeTab.value.panes.findIndex(p => p.id === paneId)
+const closePaneForTab = (tab: Tab, paneId: string) => {
+  const idx = tab.panes.findIndex(p => p.id === paneId)
   if (idx === -1) return
-  activeTab.value.panes.splice(idx, 1)
+  tab.panes.splice(idx, 1)
   if (activePaneId.value === paneId) {
-    activePaneId.value = activeTab.value.panes[Math.min(idx, activeTab.value.panes.length - 1)]?.id || ''
+    activePaneId.value = tab.panes[Math.min(idx, tab.panes.length - 1)]?.id || ''
   }
 }
 
@@ -448,14 +453,14 @@ const closeSearch = () => {
 const searchNext = () => {
   if (!searchQuery.value) return
   terminalTabRefs.value?.forEach((ref: any) => {
-    ref?.findNext?.()
+    ref?.findNext?.(searchQuery.value)
   })
 }
 
 const searchPrevious = () => {
   if (!searchQuery.value) return
   terminalTabRefs.value?.forEach((ref: any) => {
-    ref?.findPrevious?.()
+    ref?.findPrevious?.(searchQuery.value)
   })
 }
 
@@ -520,18 +525,20 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
 let dragStartX = 0
 let dragStartY = 0
 let dragPaneIdx = -1
+let dragTab: Tab | null = null
 
-const startDrag = (e: MouseEvent, idx: number) => {
+const startDragForTab = (e: MouseEvent, tab: Tab, idx: number) => {
   dragStartX = e.clientX
   dragStartY = e.clientY
   dragPaneIdx = idx
+  dragTab = tab
   document.addEventListener('mousemove', onDrag)
   document.addEventListener('mouseup', stopDrag)
 }
 
 const onDrag = (e: MouseEvent) => {
-  if (dragPaneIdx < 0 || !activeTab.value) return
-  const panes = activeTab.value.panes
+  if (dragPaneIdx < 0 || !dragTab) return
+  const panes = dragTab.panes
   const idx = dragPaneIdx
   if (idx >= panes.length - 1) return
 
@@ -539,7 +546,7 @@ const onDrag = (e: MouseEvent) => {
   if (!container) return
   const rect = container.getBoundingClientRect()
 
-  if (activeTab.value.splitDirection === 'horizontal') {
+  if (dragTab.splitDirection === 'horizontal') {
     const dx = e.clientX - dragStartX
     const totalWidth = rect.width
     const delta = (dx / totalWidth) * (panes.reduce((s, p) => s + p.size, 0))
@@ -558,6 +565,7 @@ const onDrag = (e: MouseEvent) => {
 
 const stopDrag = () => {
   dragPaneIdx = -1
+  dragTab = null
   document.removeEventListener('mousemove', onDrag)
   document.removeEventListener('mouseup', stopDrag)
 }
@@ -601,8 +609,16 @@ const handleDeleteHost = async (host: SshHost) => {
     await deleteHost(host.id)
     ElMessage.success('主机已删除')
     fetchHosts()
-    const relatedTabs = tabs.value.filter(t => t.hostId === host.id)
-    relatedTabs.forEach(t => closeTab(t.id))
+    const relatedTabIds = tabs.value.filter(t => t.hostId === host.id).map(t => t.id)
+    relatedTabIds.forEach(tabId => {
+      const idx = tabs.value.findIndex(t => t.id === tabId)
+      if (idx !== -1) tabs.value.splice(idx, 1)
+    })
+    if (relatedTabIds.includes(activeTabId.value)) {
+      activeTabId.value = tabs.value.length > 0 ? tabs.value[0].id : ''
+      activeHostId.value = activeTab.value?.hostId || ''
+      activePaneId.value = activeTab.value?.panes[0]?.id || ''
+    }
   } catch (e: any) {
     if (e !== 'cancel' && e?.message) {
       ElMessage.error(`删除失败: ${e.message}`)
@@ -647,6 +663,13 @@ onMounted(() => {
     }, { immediate: true })
     setTimeout(() => { unwatch() }, 10000)
   }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
+  document.removeEventListener('mousemove', onSftpDrag)
+  document.removeEventListener('mouseup', stopSftpDrag)
 })
 </script>
 

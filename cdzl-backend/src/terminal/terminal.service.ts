@@ -49,6 +49,11 @@ export class TerminalService {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
+            if (res.statusCode !== 200) {
+              this.logger.error(`findHostById: metrics service returned ${res.statusCode}: ${body.slice(0, 200)}`);
+              reject(new Error(`metrics service returned ${res.statusCode}`));
+              return;
+            }
             try { resolve(JSON.parse(body)); } catch (e) {
               this.logger.error(`findHostById: JSON parse error: ${e}`);
               resolve(null);
@@ -107,6 +112,11 @@ export class TerminalService {
           let body = '';
           res.on('data', (chunk: Buffer) => body += chunk.toString());
           res.on('end', () => {
+            if (res.statusCode !== 200) {
+              this.logger.error(`findKeyById: metrics service returned ${res.statusCode}: ${body.slice(0, 200)}`);
+              reject(new Error(`metrics service returned ${res.statusCode}`));
+              return;
+            }
             try { resolve(JSON.parse(body)); } catch { resolve(null); }
           });
         });
@@ -183,7 +193,7 @@ export class TerminalService {
         username: host.username,
         readyTimeout: 10000,
         hostVerifier: (key: any) => {
-          const fingerprint = key.getFingerprint('hex');
+          const fingerprint = createHash('sha256').update(key).digest('hex');
           const hosts = loadKnownHosts();
           const existing = hosts.find((h: any) => h.hostname === host.hostname && h.port === host.port);
           if (!existing) {

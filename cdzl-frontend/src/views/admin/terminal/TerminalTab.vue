@@ -28,7 +28,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { SearchAddon } from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
-import { buildSshWsUrl } from '@/api/terminal'
+import { buildSshWsUrl, getAuthToken } from '@/api/terminal'
 import { WarningFilled } from '@element-plus/icons-vue'
 
 interface Tab {
@@ -64,6 +64,7 @@ let sessionId = `tab-${props.tab.id}-${Date.now()}`
 let pingInterval: ReturnType<typeof setInterval> | null = null
 let lastActivity = Date.now()
 let visibilityHandler: (() => void) | null = null
+let connecting = false
 
 const MAX_RECONNECT_ATTEMPTS = 10
 const BASE_RECONNECT_DELAY = 1000
@@ -158,7 +159,8 @@ function initTerminal() {
 }
 
 function connectWs() {
-  if (!terminal) return
+  if (!terminal || connecting) return
+  connecting = true
 
   showReconnect.value = false
   manualClose = false
@@ -167,17 +169,30 @@ function connectWs() {
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
-    reconnectAttempts = 0
-    reconnecting.value = false
-    updateTabStatus?.(props.tab.id, 'connecting')
-    ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
-    startPing()
+    const token = getAuthToken()
+    if (!token) {
+      terminal?.write('\r\n\x1b[31m未找到认证令牌\x1b[0m\r\n')
+      connecting = false
+      updateTabStatus?.(props.tab.id, 'error')
+      return
+    }
+    ws?.send(JSON.stringify({ type: 'auth', token }))
   }
 
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data)
-      if (msg.type === 'output') {
+      if (msg.type === 'auth_ok') {
+        reconnectAttempts = 0
+        reconnecting.value = false
+        updateTabStatus?.(props.tab.id, 'connecting')
+        ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
+        startPing()
+      } else if (msg.type === 'auth_error') {
+        connecting = false
+        updateTabStatus?.(props.tab.id, 'error')
+        terminal?.write(`\r\n\x1b[31m${msg.message || '认证失败'}\x1b[0m\r\n`)
+      } else if (msg.type === 'output') {
         terminal?.write(msg.data)
         lastActivity = Date.now()
       } else if (msg.type === 'connected') {
@@ -208,12 +223,14 @@ function connectWs() {
   }
 
   ws.onclose = () => {
+    connecting = false
     stopPing()
     updateTabStatus?.(props.tab.id, 'disconnected')
     if (!manualClose) scheduleReconnect()
   }
 
   ws.onerror = () => {
+    connecting = false
     stopPing()
     updateTabStatus?.(props.tab.id, 'error')
     terminal?.write('\r\n\x1b[31mWebSocket 连接失败\x1b[0m\r\n')
@@ -225,6 +242,7 @@ function startPing() {
   pongReceived = true
   pingInterval = setInterval(() => {
     if (!pongReceived) {
+      if (pongTimer) clearTimeout(pongTimer)
       pongTimer = setTimeout(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.close()
@@ -302,12 +320,12 @@ function cleanup() {
   searchAddon = null
 }
 
-function findNext() {
-  searchAddon?.findNext?.('')
+function findNext(query: string) {
+  searchAddon?.findNext?.(query)
 }
 
-function findPrevious() {
-  searchAddon?.findPrevious?.('')
+function findPrevious(query: string) {
+  searchAddon?.findPrevious?.(query)
 }
 
 defineExpose({ findNext, findPrevious })
@@ -327,7 +345,12 @@ onMounted(() => {
 
   visibilityHandler = () => {
     if (document.visibilityState === 'visible') {
-      if (ws && ws.readyState === WebSocket.CLOSED && !manualClose) {
+      if (ws && ws.readyState === WebSocket.CLOSED && !manualClose && !connecting) {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer)
+          reconnectTimer = null
+        }
+        reconnectAttempts = 0
         terminal?.write('\r\n\x1b[36m页面重新可见，正在重连...\x1b[0m\r\n')
         connectWs()
       } else if (ws && ws.readyState === WebSocket.OPEN) {

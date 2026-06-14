@@ -21,6 +21,7 @@ interface PersistedSession {
   hostId?: string;
   lastActivity: number;
   cleanupTimer?: ReturnType<typeof setTimeout>;
+  authenticated: boolean;
 }
 
 const KNOWN_HOSTS_FILE = process.env.KNOWN_HOSTS_FILE || '/data/ssh_known_hosts.json';
@@ -96,6 +97,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private wss: WebSocketServer;
   private wsToSession = new Map<WebSocket, string>();
   private persistedSessions = new Map<string, PersistedSession>();
+  private staleCleanupInterval: ReturnType<typeof setInterval> | null = null;
   private readonly SESSION_TIMEOUT = 30 * 60 * 1000;
   private readonly PONG_TIMEOUT = 5000;
 
@@ -107,7 +109,17 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   afterInit(server: any) {
     this.wss = new WebSocketServer({ noServer: true });
     this.logger.log('Terminal WebSocket gateway initialized (raw WS)');
-    setInterval(() => this.cleanupStaleSessions(), 60 * 1000);
+    this.staleCleanupInterval = setInterval(() => this.cleanupStaleSessions(), 60 * 1000);
+  }
+
+  beforeDestroy() {
+    if (this.staleCleanupInterval) {
+      clearInterval(this.staleCleanupInterval);
+      this.staleCleanupInterval = null;
+    }
+    for (const [sessionId] of this.persistedSessions) {
+      this.destroySession(sessionId);
+    }
   }
 
   private cleanupStaleSessions() {
@@ -123,17 +135,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   handleConnection(client: WebSocket, req: http.IncomingMessage) {
     try {
       const url = new URL(req.url || '', 'http://localhost');
-      const token = url.searchParams.get('token') || '';
       const sessionId = url.searchParams.get('sessionId') || '';
-
-      if (!token) {
-        this.logger.warn('Terminal WS rejected: no token');
-        client.close(4001, 'No token');
-        return;
-      }
-
-      const payload = this.jwtService.verify(token);
-      const user = { id: payload.sub, username: payload.username, role: payload.role };
 
       if (sessionId && this.persistedSessions.has(sessionId)) {
         const existing = this.persistedSessions.get(sessionId)!;
@@ -145,15 +147,15 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         this.wsToSession.set(client, sessionId);
         this.logger.log(`Terminal WS reconnected to session: ${sessionId}`);
 
-        if (existing.stream) {
+        if (existing.authenticated && existing.stream) {
           client.send(JSON.stringify({ type: 'connected' }));
         }
       } else {
         const newSessionId = sessionId || `sess-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
         this.persistedSessions.set(newSessionId, {
           sshClient: new ssh2.Client(),
-          user,
           lastActivity: Date.now(),
+          authenticated: false,
         });
         this.wsToSession.set(client, newSessionId);
         this.logger.log(`Terminal WS new session: ${newSessionId}`);
@@ -168,7 +170,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       });
     } catch (err: any) {
       this.logger.warn(`Terminal WS rejected: ${err.message}`);
-      client.close(4003, 'Invalid token');
+      client.close(4003, 'Connection error');
     }
   }
 
@@ -212,6 +214,14 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       try { session.sshClient.end(); } catch {}
       if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
       this.persistedSessions.delete(sessionId);
+      for (const [ws, sid] of this.wsToSession) {
+        if (sid === sessionId) {
+          this.wsToSession.delete(ws);
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.close(4010, 'Session destroyed');
+          }
+        }
+      }
     }
   }
 
@@ -240,6 +250,32 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     if (msg.type === 'ping') {
       if (client.readyState === WebSocket.OPEN) {
         client.send(JSON.stringify({ type: 'pong' }));
+      }
+      return;
+    }
+
+    if (!session.authenticated) {
+      if (msg.type === 'auth') {
+        try {
+          const payload = this.jwtService.verify(msg.token);
+          session.user = { id: payload.sub, username: payload.username, role: payload.role };
+          session.authenticated = true;
+          this.logger.log(`Terminal WS session authenticated: ${sessionId}`);
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'auth_ok' }));
+          }
+        } catch (err: any) {
+          this.logger.warn(`Terminal WS auth failed: ${err.message}`);
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'auth_error', message: '认证失败' }));
+            client.close(4001, 'Auth failed');
+          }
+        }
+        return;
+      }
+      this.logger.warn('Terminal WS: message before auth');
+      if (client.readyState === WebSocket.OPEN) {
+        client.close(4002, 'Not authenticated');
       }
       return;
     }
@@ -302,7 +338,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
           if (client.readyState === WebSocket.OPEN) {
             client.send(JSON.stringify({ type: 'error', message: err.message }));
           }
-          this.cleanup(client);
+          this.detachAndScheduleCleanup(client);
           return;
         }
 
@@ -325,7 +361,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
           if (client.readyState === WebSocket.OPEN) {
             client.send(JSON.stringify({ type: 'disconnected' }));
           }
-          this.cleanup(client);
+          this.detachAndScheduleCleanup(client);
         });
       });
     });
@@ -335,7 +371,7 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       if (client.readyState === WebSocket.OPEN) {
         client.send(JSON.stringify({ type: 'error', message: `SSH 连接失败: ${err.message}` }));
       }
-      this.cleanup(client);
+      this.detachAndScheduleCleanup(client);
     });
 
     sshClient.on('close', () => {
@@ -383,11 +419,6 @@ export class TerminalGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
     this.logger.log(`Terminal WS: connecting SSH to ${host.username}@${host.hostname}:${host.port}`);
     sshClient.connect(connectConfig);
-  }
-
-  private cleanup(client: WebSocket) {
-    const sessionId = this.wsToSession.get(client);
-    this.wsToSession.delete(client);
   }
 
   /** Upgrade handler for NestJS HTTP server */
