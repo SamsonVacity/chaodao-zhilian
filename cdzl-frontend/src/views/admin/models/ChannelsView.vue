@@ -184,7 +184,7 @@
               effect="plain"
               class="model-chip"
             >
-              {{ model }}
+              {{ getModelDisplay(model) }}
             </el-tag>
             <el-tag v-if="(ch.models || []).length > 3" size="small" type="info" effect="plain" class="model-chip">
               +{{ ch.models.length - 3 }}
@@ -362,6 +362,22 @@ const fetchProviders = async () => {
 
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
 const availableModels = ref<string[]>([...defaultCompatModels])
+
+// 模型名称映射：用于渠道列表显示友好名称
+const modelNameMap = ref<Record<string, string>>({})
+const fetchAllModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const map: Record<string, string> = {}
+    for (const m of list) {
+      if (m.name) map[m.name] = m.name
+    }
+    modelNameMap.value = map
+  } catch { /* 静默 */ }
+}
+const getModelDisplay = (model: string) => modelNameMap.value[model] || model
 
 const localModels = [
   'llama3.1', 'llama3.2', 'llama3.3',
@@ -766,6 +782,7 @@ onMounted(() => {
   fetchProviders()
   fetchChannels()
   fetchStrategy()
+  fetchAllModels()
 })
 </script>
 
