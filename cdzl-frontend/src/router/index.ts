@@ -12,7 +12,7 @@
  *     /admin/roles     — 角色管理
  *     /admin/services  — 服务管理
  *     /admin/audit     — 操作审计
- *     /admin/models    — AI 模型管理
+ *     /admin/models    — 模型管理
  *   /product/:id       — 产品详情
  *   /star/:starId      — 星辰详情
  *     /star/:starId/        — 星辰概览

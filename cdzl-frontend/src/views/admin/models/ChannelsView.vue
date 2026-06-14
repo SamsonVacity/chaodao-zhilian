@@ -184,7 +184,7 @@
               effect="plain"
               class="model-chip"
             >
-              {{ model }}
+              {{ getModelDisplay(model) }}
             </el-tag>
             <el-tag v-if="(ch.models || []).length > 3" size="small" type="info" effect="plain" class="model-chip">
               +{{ ch.models.length - 3 }}
@@ -363,6 +363,22 @@ const fetchProviders = async () => {
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
 const availableModels = ref<string[]>([...defaultCompatModels])
 
+// 模型名称映射：用于渠道列表显示友好名称
+const modelNameMap = ref<Record<string, string>>({})
+const fetchAllModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const map: Record<string, string> = {}
+    for (const m of list) {
+      if (m.name) map[m.name] = m.name
+    }
+    modelNameMap.value = map
+  } catch { /* 静默 */ }
+}
+const getModelDisplay = (model: string) => modelNameMap.value[model] || model
+
 const localModels = [
   'llama3.1', 'llama3.2', 'llama3.3',
   'qwen2.5', 'qwen2.5-coder',
@@ -528,6 +544,41 @@ const getChannelType = (type: string) => {
   return found ? found.label : type
 }
 
+// 从错误响应中提取用户友好的错误信息
+const extractHttpError = (error: any): string => {
+  // axios HTTP 错误：error.response.data 可能包含后端返回的错误体
+  const respData = error?.response?.data
+  if (respData) {
+    // 后端返回 { error: { message: "..." } } 格式
+    if (respData?.error?.message) return respData.error.message
+    // 后端返回 { message: "..." } 格式
+    if (respData?.message) return respData.message
+    // 后端返回字符串
+    if (typeof respData === 'string') return respData
+    // 尝试 JSON 解析
+    try {
+      const parsed = typeof respData === 'string' ? JSON.parse(respData) : respData
+      if (parsed?.error?.message) return parsed.error.message
+      if (parsed?.message) return parsed.message
+    } catch {}
+  }
+  // axios 请求配置错误（如网络中断）
+  if (error?.code === 'ECONNABORTED') return '请求超时，请检查网络连接'
+  if (error?.code === 'ERR_NETWORK') return '网络连接失败，请检查网络'
+  if (error?.message) return error.message
+  return '连接测试请求失败'
+}
+
+// 从业务响应中提取错误信息并脱敏
+const extractErrorMessage = (msg: string): string => {
+  try {
+    const parsed = JSON.parse(msg)
+    if (parsed?.error?.message) msg = parsed.error.message
+    else if (parsed?.message) msg = parsed.message
+  } catch {}
+  return msg.replace(/key[:\s]+\S+/gi, 'key: ****')
+}
+
 // 获取渠道列表
 const fetchChannels = async () => {
   loading.value = true
@@ -685,54 +736,13 @@ const handleTest = async (row: any) => {
       ElMessage.success(data.message || '连接测试成功')
     } else {
       let errMsg = data?.message || '连接测试失败'
-      
-      // 尝试解析 JSON 错误信息
-      if (errMsg.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(errMsg)
-          if (parsed?.error?.message) {
-            errMsg = parsed.error.message
-          } else if (parsed?.message) {
-            errMsg = parsed.message
-          } else if (parsed?.error) {
-            errMsg = typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error)
-          }
-        } catch {
-          // 解析失败，使用原始消息
-        }
-      }
-      
-      // 隐藏敏感信息
-      errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
-      errMsg = errMsg.replace(/bearer[:\s]+\S+/gi, 'Bearer ****')
-      
+      errMsg = extractErrorMessage(errMsg)
       ElMessage.error(errMsg)
     }
     // 刷新列表以更新健康状态
     fetchChannels()
   } catch (error: any) {
-    let errMsg = error?.message || '连接测试请求失败'
-    
-    // 尝试解析 JSON 错误信息
-    if (errMsg.startsWith('{')) {
-      try {
-        const parsed = JSON.parse(errMsg)
-        if (parsed?.error?.message) {
-          errMsg = parsed.error.message
-        } else if (parsed?.message) {
-          errMsg = parsed.message
-        } else if (parsed?.error) {
-          errMsg = typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error)
-        }
-      } catch {
-        // 解析失败，使用原始消息
-      }
-    }
-    
-    // 隐藏敏感信息
-    errMsg = errMsg.replace(/key[:\s]+\S+/gi, 'key: ****')
-    errMsg = errMsg.replace(/bearer[:\s]+\S+/gi, 'Bearer ****')
-    
+    let errMsg = extractHttpError(error)
     ElMessage.error(errMsg)
   } finally {
     row._testing = false
@@ -772,6 +782,7 @@ onMounted(() => {
   fetchProviders()
   fetchChannels()
   fetchStrategy()
+  fetchAllModels()
 })
 </script>
 

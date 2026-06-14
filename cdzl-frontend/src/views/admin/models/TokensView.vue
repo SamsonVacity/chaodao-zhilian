@@ -69,7 +69,7 @@
               size="small"
               class="model-tag"
             >
-              {{ model }}
+              {{ getModelDisplay(model) }}
             </el-tag>
             <el-tag v-if="row.models?.length > 2" size="small" type="info">
               +{{ row.models.length - 2 }}
@@ -290,16 +290,25 @@ const goToUser = (userId: number) => {
 // 可用模型（从 API 动态获取）
 const availableModels = ref<string[]>([])
 
+// 模型名称映射：用于列表显示友好名称
+const modelNameMap = ref<Record<string, string>>({})
+
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/models', { params: { pageSize: 500 } })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     availableModels.value = list.map((m: any) => m.name)
+    const map: Record<string, string> = {}
+    for (const m of list) {
+      if (m.name) map[m.name] = m.name
+    }
+    modelNameMap.value = map
   } catch (error) {
     ElMessage.error('获取模型列表失败')
   }
 }
+const getModelDisplay = (model: string) => modelNameMap.value[model] || model
 
 // 列表数据
 const tokens = ref<Token[]>([])

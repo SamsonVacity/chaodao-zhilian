@@ -42,7 +42,7 @@ request.interceptors.response.use(
   (response) => {
     return response.data
   },
-  (error: AxiosError<{ message?: string }>) => {
+  (error: AxiosError<{ message?: string; error?: { message?: string } }>) => {
     const rawMessage = error.response?.data?.message || error.message || '请求失败'
 
     // 用户友好错误消息映射
@@ -61,8 +61,9 @@ request.interceptors.response.use(
       'Request failed with status code 504': '服务响应超时，请稍后重试',
     }
 
-    // 优先使用后端返回的中文错误消息
-    const backendMessage = error.response?.data?.message
+    // 从响应体中提取后端错误信息，兼容 { message } 和 { error: { message } } 两种格式
+    const respData = error.response?.data as any
+    const backendMessage = respData?.error?.message || respData?.message
     const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
 
     // 401 未授权 → 清除登录态并跳转登录页
@@ -70,7 +71,6 @@ request.interceptors.response.use(
       const authStore = useAuthStore()
       authStore.logout()
       router.push('/login')
-      // 使用后端返回的具体原因，如 "API 密钥已过期"、"配额已用尽" 等
       ElMessage.error(backendMessage || '登录已过期，请重新登录')
     } else {
       ElMessage.error(message)
