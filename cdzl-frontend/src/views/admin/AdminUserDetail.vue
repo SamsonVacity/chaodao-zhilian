@@ -83,7 +83,7 @@
                     size="small"
                     effect="plain"
                     class="model-chip"
-                  >{{ m }}</el-tag>
+                  >{{ getModelDisplay(m) }}</el-tag>
                   <el-tag v-if="(row.models || []).length > 2" size="small" type="info" effect="plain">
                     +{{ row.models.length - 2 }}
                   </el-tag>
@@ -254,6 +254,22 @@ const maskKey = (key: string) => {
 const user = ref<AdminUser>({} as AdminUser)
 const userLoading = ref(false)
 
+// 模型名称映射
+const modelNameMap = ref<Record<string, string>>({})
+const fetchAllModels = async () => {
+  try {
+    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const map: Record<string, string> = {}
+    for (const m of list) {
+      if (m.name) map[m.name] = m.name
+    }
+    modelNameMap.value = map
+  } catch { /* 静默 */ }
+}
+const getModelDisplay = (model: string) => modelNameMap.value[model] || model
+
 const fetchUser = async () => {
   userLoading.value = true
   try {
@@ -390,6 +406,7 @@ const goBack = () => {
 }
 
 onMounted(() => {
+  fetchAllModels()
   fetchUser().then(() => {
     fetchTokens().then(() => fetchUsage())
   })
