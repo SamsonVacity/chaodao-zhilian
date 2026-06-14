@@ -15,6 +15,10 @@ import { translateBackendMessage } from '@/utils/api-error'
 // API 基础地址，可通过环境变量 VITE_API_BASE_URL 覆盖
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
+// 401 去重：避免 token 过期时多个请求同时弹出错误
+let authErrorShown = false
+let authErrorTimer: ReturnType<typeof setTimeout> | null = null
+
 // 创建 axios 实例
 const request: AxiosInstance = axios.create({
   baseURL: BASE_URL,
@@ -71,12 +75,16 @@ request.interceptors.response.use(
     if (error.response?.status === 401) {
       const url = error.config?.url || ''
       const isMainBackend = !url.includes('/models/')
-      if (isMainBackend) {
+      if (isMainBackend && !authErrorShown) {
+        authErrorShown = true
         const authStore = useAuthStore()
         authStore.logout()
         router.push('/login')
+        ElMessage.error(message || '认证失败，请检查登录状态')
+        // 3 秒后重置，允许后续错误再次提示（防止登录后仍被屏蔽）
+        if (authErrorTimer) clearTimeout(authErrorTimer)
+        authErrorTimer = setTimeout(() => { authErrorShown = false }, 3000)
       }
-      ElMessage.error(message || '认证失败，请检查登录状态')
     } else {
       ElMessage.error(message)
     }

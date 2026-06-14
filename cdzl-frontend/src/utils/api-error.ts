@@ -50,6 +50,9 @@ const backendTranslations: Record<string, string> = {
   'Authentication Fails': '认证失败',
   'is invalid': '无效',
   'Your api key': '您的 API Key',
+  'Missing valid authorization header': '缺少有效的授权头',
+  'No authorization header': '缺少授权头',
+  'invalid authorization header': '授权头格式无效',
 }
 
 /**
