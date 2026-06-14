@@ -47,6 +47,9 @@ const backendTranslations: Record<string, string> = {
   'Key not found': '密钥未找到',
   'Invalid private key': '私钥无效',
   'Key authentication failed': '密钥认证失败',
+  'Authentication Fails': '认证失败',
+  'is invalid': '无效',
+  'Your api key': '您的 API Key',
 }
 
 /**
