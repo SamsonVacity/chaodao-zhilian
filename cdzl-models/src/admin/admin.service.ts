@@ -23,6 +23,10 @@ export class AdminService {
 
   /** 系统统计概览 */
   async getStats() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayStr = today.toISOString().split('T')[0];
+
     const [
       totalChannels,
       activeChannels,
@@ -38,7 +42,7 @@ export class AdminService {
       this.tokenRepo.count(),
       this.tokenRepo.count({ where: { status: 1 } }),
       this.rateRepo.count(),
-      this.getLogCountToday(),
+      this.getLogCountToday(todayStr),
       this.couponRepo.count(),
       this.inviteRepo.count(),
     ]);
@@ -51,7 +55,8 @@ export class AdminService {
       .addSelect('SUM(log.totalTokens)', 'totalTokens')
       .addSelect('SUM(log.cost)', 'totalCost')
       .addSelect('AVG(log.latencyMs)', 'avgLatency')
-      .where("date(log.createdAt) = date('now')")
+      .where('log.createdAt >= :todayStart', { todayStart: todayStr })
+      .andWhere('log.createdAt < :todayEnd', { todayEnd: todayStr + 'T23:59:59.999Z' })
       .getRawOne();
 
     return {
@@ -86,11 +91,12 @@ export class AdminService {
     return { data, total, page, pageSize };
   }
 
-  private async getLogCountToday(): Promise<number> {
+  private async getLogCountToday(todayStr: string): Promise<number> {
     const result = await this.logRepo
       .createQueryBuilder('log')
       .select('COUNT(*)', 'count')
-      .where("date(log.createdAt) = date('now')")
+      .where('log.createdAt >= :todayStart', { todayStart: todayStr })
+      .andWhere('log.createdAt < :todayEnd', { todayEnd: todayStr + 'T23:59:59.999Z' })
       .getRawOne();
     return parseInt(result?.count) || 0;
   }

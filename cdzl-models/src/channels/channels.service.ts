@@ -6,6 +6,20 @@ import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { getDefaultBaseUrl } from '../common/providers';
 
+/** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
+function maskKey(key: string | null): string {
+  if (!key) return '';
+  if (key.length <= 8) return '****';
+  return key.slice(0, 4) + '****' + key.slice(-4);
+}
+
+/** 深拷贝渠道并掩码 key 字段 */
+function maskChannelKey(channel: Channel): any {
+  const copy = { ...channel };
+  copy.key = maskKey(copy.key);
+  return copy;
+}
+
 @Injectable()
 export class ChannelsService {
   private readonly logger = new Logger(ChannelsService.name);
@@ -16,7 +30,7 @@ export class ChannelsService {
     private readonly abilitiesService: AbilitiesService,
   ) {}
 
-  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: Channel[]; total: number }> {
+  async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
     const page = params?.page || 1;
     const pageSize = Math.min(params?.pageSize || 20, 100);
     const qb = this.channelRepo.createQueryBuilder('ch');
@@ -26,7 +40,7 @@ export class ChannelsService {
     qb.orderBy('ch.priority', 'DESC').addOrderBy('ch.id', 'DESC');
     qb.skip((page - 1) * pageSize).take(pageSize);
     const [data, total] = await qb.getManyAndCount();
-    return { data, total };
+    return { data: data.map(maskChannelKey), total };
   }
 
   async findOne(id: number): Promise<Channel> {
@@ -35,7 +49,13 @@ export class ChannelsService {
     return channel;
   }
 
-  async create(dto: CreateChannelDto): Promise<Channel> {
+  /** 返回给前端的渠道详情（掩码 key） */
+  async findOneMasked(id: number): Promise<any> {
+    const channel = await this.findOne(id);
+    return maskChannelKey(channel);
+  }
+
+  async create(dto: CreateChannelDto): Promise<any> {
     const channel = this.channelRepo.create(dto);
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`创建渠道: ${saved.name} (ID: ${saved.id})`);
@@ -43,10 +63,10 @@ export class ChannelsService {
     // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    return saved;
+    return maskChannelKey(saved);
   }
 
-  async update(id: number, dto: UpdateChannelDto): Promise<Channel> {
+  async update(id: number, dto: UpdateChannelDto): Promise<any> {
     const channel = await this.findOne(id);
     Object.assign(channel, dto);
     const saved = await this.channelRepo.save(channel);
@@ -55,7 +75,7 @@ export class ChannelsService {
     // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    return saved;
+    return maskChannelKey(saved);
   }
 
   async remove(id: number): Promise<void> {
@@ -103,16 +123,44 @@ export class ChannelsService {
         return { success: true, message: `连接成功 (${latency}ms)`, latency };
       } else {
         const errorText = await response.text();
-        channel.testResult = JSON.stringify({ success: false, error: errorText, testedAt: new Date().toISOString() });
+        let errorMessage = `HTTP ${response.status}`;
+        
+        try {
+          const errorJson = JSON.parse(errorText);
+          if (errorJson.error?.message) {
+            errorMessage = errorJson.error.message;
+          } else if (errorJson.message) {
+            errorMessage = errorJson.message;
+          } else if (errorJson.error) {
+            errorMessage = typeof errorJson.error === 'string' ? errorJson.error : JSON.stringify(errorJson.error);
+          }
+        } catch {
+          // 不是 JSON，直接使用原始文本
+          errorMessage = errorText.substring(0, 200);
+        }
+        
+        channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
         await this.channelRepo.save(channel);
-        return { success: false, message: `HTTP ${response.status}: ${errorText}` };
+        return { success: false, message: errorMessage };
       }
     } catch (error) {
       const latency = Date.now() - startTime;
-      const errMsg = error instanceof Error ? error.message : '未知错误';
+      let errMsg = error instanceof Error ? error.message : '未知错误';
+      
+      // 优化常见错误信息
+      if (errMsg.includes('ECONNREFUSED')) {
+        errMsg = '连接被拒绝，请检查地址是否正确';
+      } else if (errMsg.includes('ETIMEDOUT')) {
+        errMsg = '连接超时，请检查网络或地址';
+      } else if (errMsg.includes('ENOTFOUND')) {
+        errMsg = '域名无法解析，请检查地址';
+      } else if (errMsg.includes('fetch failed')) {
+        errMsg = '请求失败，请检查地址和网络';
+      }
+      
       channel.testResult = JSON.stringify({ success: false, error: errMsg, testedAt: new Date().toISOString() });
       await this.channelRepo.save(channel);
-      return { success: false, message: `连接失败: ${errMsg} (${latency}ms)` };
+      return { success: false, message: errMsg };
     }
   }
 

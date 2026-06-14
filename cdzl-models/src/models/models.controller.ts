@@ -1,9 +1,12 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { ModelsService } from './models.service';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('模型管理')
 @Controller('api/v1/models/models')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
 export class ModelsController {
   constructor(
     private readonly modelsService: ModelsService,

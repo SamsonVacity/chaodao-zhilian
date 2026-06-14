@@ -359,7 +359,18 @@ const handleGenerateSubmit = async () => {
 
     generating.value = true
     try {
-      await request.post('/models/coupons/generate', generateForm)
+      const expiredTime = generateForm.expireTime
+        ? Math.floor(new Date(generateForm.expireTime).getTime() / 1000)
+        : -1
+      const payload = {
+        count: generateForm.count,
+        type: generateForm.type,
+        value: generateForm.value,
+        maxUse: generateForm.maxUse,
+        expiredTime,
+        remark: generateForm.remark,
+      }
+      await request.post('/models/coupons/batch', payload)
       ElMessage.success(`成功生成 ${generateForm.count} 张优惠券`)
       generateVisible.value = false
       fetchCoupons()

@@ -1,9 +1,13 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { LogsService, LogQuery } from './logs.service';
+import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('日志管理')
 @Controller('api/v1/models/logs')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
+@Roles('admin', 'maintainer')
 export class LogsController {
   constructor(private readonly logsService: LogsService) {}
 
