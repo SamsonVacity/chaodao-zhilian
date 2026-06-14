@@ -10,7 +10,7 @@ interface ApiError {
     status?: number
     data?: {
       message?: string
-      error?: string
+      error?: string | { message?: string }
       detail?: string
     }
   }
@@ -31,21 +31,33 @@ const friendlyMessages: Record<string, string> = {
 
 /**
  * 解析后端错误信息
+ * 兼容 { message }, { error: { message } }, { error: string }, { detail } 等格式
  * @param error 错误对象
  * @returns 用户友好的错误消息
  */
 export function parseApiError(error: any): string {
-  // 优先使用后端返回的错误信息
-  const backendMessage = error?.response?.data?.message 
-    || error?.response?.data?.error 
-    || error?.response?.data?.detail
-
-  if (backendMessage) {
-    // 检查是否有友好映射
-    return friendlyMessages[backendMessage] || backendMessage
+  const respData = error?.response?.data
+  if (respData) {
+    // 后端返回 { message: "..." }
+    if (respData.message) return respData.message
+    // 后端返回 { error: { message: "..." } }
+    if (respData.error?.message) return respData.error.message
+    // 后端返回 { error: "..." } (字符串)
+    if (typeof respData.error === 'string') return respData.error
+    // 后端返回 { detail: "..." }
+    if (respData.detail) return respData.detail
+    // 尝试 JSON 字符串解析
+    if (typeof respData === 'string') {
+      try {
+        const parsed = JSON.parse(respData)
+        if (parsed?.error?.message) return parsed.error.message
+        if (parsed?.message) return parsed.message
+      } catch {}
+      return respData
+    }
   }
 
-  // 使用 axios 错误信息
+  // axios 错误信息
   const axiosMessage = error?.message || '请求失败'
   return friendlyMessages[axiosMessage] || axiosMessage
 }

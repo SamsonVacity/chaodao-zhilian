@@ -102,6 +102,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { parseApiError } from '@/utils/api-error'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 
@@ -155,7 +156,7 @@ const handleSaveProfile = async () => {
       editDialogVisible.value = false
       await authStore.fetchProfile()
     } catch (err: any) {
-      ElMessage.error(err?.response?.data?.message || '更新失败')
+      ElMessage.error(parseApiError(err) || '更新失败')
     } finally {
       editLoading.value = false
     }
@@ -211,7 +212,7 @@ const handleChangePassword = async () => {
       passwordForm.confirmPassword = ''
       passwordFormRef.value?.resetFields()
     } catch (err: any) {
-      ElMessage.error(err?.response?.data?.message || '修改失败')
+      ElMessage.error(parseApiError(err) || '修改失败')
     } finally {
       passwordLoading.value = false
     }

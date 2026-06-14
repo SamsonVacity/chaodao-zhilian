@@ -232,6 +232,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 
 import { useRoute } from 'vue-router'
 import { Monitor, Plus, Close, Rank, Grid, Folder, Search, ArrowUp, ArrowDown, Key } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { parseApiError } from '@/utils/api-error'
 import VaultSidebar from './VaultSidebar.vue'
 import TerminalTab from './TerminalTab.vue'
 import HostDialog from './HostDialog.vue'
@@ -314,7 +315,7 @@ const fetchHosts = async () => {
     const res = await getHosts()
     hosts.value = res.data
   } catch (e: any) {
-    ElMessage.error(`获取主机列表失败: ${e.message || '未知错误'}`)
+    ElMessage.error(`获取主机列表失败: ${parseApiError(e) || '未知错误'}`)
   } finally {
     hostsLoading.value = false
   }
@@ -325,7 +326,7 @@ const fetchKeys = async () => {
     const res = await getKeys()
     sshKeys.value = res.data
   } catch (e: any) {
-    ElMessage.warning(`获取密钥列表失败: ${e.message || '未知错误'}`)
+    ElMessage.warning(`获取密钥列表失败: ${parseApiError(e) || '未知错误'}`)
   }
 }
 
@@ -621,7 +622,7 @@ const handleDeleteHost = async (host: SshHost) => {
     }
   } catch (e: any) {
     if (e !== 'cancel' && e?.message) {
-      ElMessage.error(`删除失败: ${e.message}`)
+      ElMessage.error(`删除失败: ${parseApiError(e)}`)
     }
   }
 }

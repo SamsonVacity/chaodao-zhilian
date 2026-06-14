@@ -73,6 +73,7 @@
 import { ref, reactive, watch } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
+import { parseApiError } from '@/utils/api-error'
 import { createHost, updateHost, type SshHost, type SshKey } from '@/api/terminal'
 
 const props = defineProps<{
@@ -182,7 +183,7 @@ const handleSave = async () => {
     }
     emit('saved')
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || '操作失败')
+    ElMessage.error(parseApiError(err) || '操作失败')
   } finally {
     saving.value = false
   }

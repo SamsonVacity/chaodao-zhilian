@@ -181,6 +181,7 @@ import {
   Edit, Delete, Lock, FolderAdd
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { parseApiError } from '@/utils/api-error'
 import axios from 'axios'
 import {
   sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir,
@@ -343,7 +344,7 @@ const downloadFile = async (item: SftpEntry) => {
     document.body.removeChild(a)
     window.URL.revokeObjectURL(blobUrl)
   } catch (err: any) {
-    ElMessage.error(`下载失败: ${err.message || '未知错误'}`)
+    ElMessage.error(`下载失败: ${parseApiError(err) || '未知错误'}`)
   }
 }
 
@@ -360,7 +361,7 @@ const handleFileCommand = async (cmd: string, item: SftpEntry) => {
       fetchList()
     } catch (e: any) {
       if (e !== 'cancel' && e?.message) {
-        ElMessage.error(`删除失败: ${e.message}`)
+        ElMessage.error(`删除失败: ${parseApiError(e)}`)
       }
     }
   } else if (cmd === 'rename') {
@@ -385,7 +386,7 @@ const doRename = async () => {
     showRenameDialog.value = false
     fetchList()
   } catch (e: any) {
-    ElMessage.error(`重命名失败: ${e?.message || '未知错误'}`)
+    ElMessage.error(`重命名失败: ${parseApiError(e) || '未知错误'}`)
   } finally {
     operating.value = false
   }
@@ -404,7 +405,7 @@ const doChmod = async () => {
     showChmodDialog.value = false
     fetchList()
   } catch (e: any) {
-    ElMessage.error(`修改权限失败: ${e?.message || '未知错误'}`)
+    ElMessage.error(`修改权限失败: ${parseApiError(e) || '未知错误'}`)
   } finally {
     operating.value = false
   }
@@ -421,7 +422,7 @@ const doNewFolder = async () => {
     newFolderName.value = ''
     fetchList()
   } catch (e: any) {
-    ElMessage.error(`创建失败: ${e?.message || '未知错误'}`)
+    ElMessage.error(`创建失败: ${parseApiError(e) || '未知错误'}`)
   } finally {
     operating.value = false
   }

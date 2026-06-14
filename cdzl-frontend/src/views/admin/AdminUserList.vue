@@ -248,6 +248,7 @@
 import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { parseApiError } from '@/utils/api-error'
 import { Plus, Search, User as UserIcon, Edit, Delete, CircleCheck, CircleCheckFilled, CircleCloseFilled } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import {
@@ -304,7 +305,7 @@ const fetchUsers = async () => {
     total.value = count
   } catch (err: any) {
     console.error('[AdminUserList] 获取用户列表失败:', err?.message || err)
-    ElMessage.error(err?.response?.data?.message || '获取用户列表失败')
+    ElMessage.error(parseApiError(err) || '获取用户列表失败')
     userList.value = []
     total.value = 0
   } finally {
