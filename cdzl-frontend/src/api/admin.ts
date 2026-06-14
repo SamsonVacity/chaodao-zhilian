@@ -114,7 +114,9 @@ adminRequest.interceptors.response.use(
     // 非 401 或登录请求的 401
     // silentError 标记的请求不弹 toast（如 fetchProfile 静默降级）
     if (!originalRequest?.silentError) {
-      const rawMessage = error.response?.data?.message || error.message || '请求失败'
+      const respData = error.response?.data as any
+      const backendMessage = respData?.error?.message || respData?.message
+      const rawMessage = backendMessage || error.message || '请求失败'
       
       // 用户友好错误消息映射
       const friendlyMessages: Record<string, string> = {
@@ -128,7 +130,7 @@ adminRequest.interceptors.response.use(
         'Request failed with status code 503': '服务维护中，请稍后重试',
       }
 
-      const message = friendlyMessages[rawMessage] || rawMessage
+      const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
       ElMessage.error(message)
     }
     return Promise.reject(error)
