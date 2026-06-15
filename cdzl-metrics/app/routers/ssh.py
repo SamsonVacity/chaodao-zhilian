@@ -53,7 +53,9 @@ class ManagedHostKeyPolicy(paramiko.MissingHostKeyPolicy):
     def __init__(self):
         pass
 
-    def missing_host_key(self, client, hostname, port, key):
+    def missing_host_key(self, client, hostname, key):
+        # 从 client 连接中获取端口
+        port = client._transport.sock.getpeername()[1] if client._transport else 22
         key_type = key.get_name()
         key_data = key.get_base64()
         fingerprint = key.get_fingerprint().hex()
