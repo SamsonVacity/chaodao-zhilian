@@ -51,8 +51,41 @@
     </div>
     
     <!-- 底部提示 -->
-    <div class="hint">— 点击星辰探索产品 —</div>
+    <div class="hint" v-show="!showListView">— 点击星辰探索产品 —</div>
     
+    <!-- 视图切换按钮 -->
+    <button class="view-toggle" @click="toggleView" :title="showListView ? '星辰视图' : '列表视图'">
+      <span class="toggle-icon" :class="{ rotated: showListView }">{{ showListView ? '✦' : '☰' }}</span>
+    </button>
+
+    <!-- 列表视图 -->
+    <Transition name="list-fade">
+      <div v-if="showListView" class="list-view">
+        <div class="list-grid">
+          <div
+            v-for="product in products"
+            :key="product.id"
+            class="service-card"
+            @click="openProductById(product.id)"
+          >
+            <div class="card-glow" :style="{ background: `linear-gradient(135deg, ${product.color}20, transparent)` }"></div>
+            <div class="card-icon" :style="{ background: `linear-gradient(135deg, ${product.color}, ${product.color2})` }">
+              {{ product.icon }}
+            </div>
+            <div class="card-info">
+              <h3>{{ product.name }}</h3>
+              <div class="card-subtitle">{{ product.subtitle }}</div>
+              <div class="card-desc">{{ product.description }}</div>
+              <div class="card-tags">
+                <span v-for="tag in product.tags" :key="tag" class="card-tag" :style="{ borderColor: product.color + '40' }">{{ tag }}</span>
+              </div>
+            </div>
+            <div class="card-arrow" :style="{ color: product.color }">→</div>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
     <!-- 产品弹窗 -->
     <Transition name="modal">
       <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
@@ -141,9 +174,14 @@ const authStore = useAuthStore()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const showModal = ref(false)
+const showListView = ref(false)
 const currentProduct = ref<Product | null>(null)
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const isCanvasReady = ref(false)
+
+const toggleView = () => {
+  showListView.value = !showListView.value
+}
 
 let ctx: CanvasRenderingContext2D | null = null
 let bgOffscreen: HTMLCanvasElement | null = null
@@ -1598,5 +1636,211 @@ onUnmounted(() => {
 .modal-leave-from {
   opacity: 1;
   .modal { transform: scale(1) translateY(0); }
+}
+
+/* ===== 视图切换按钮 ===== */
+.view-toggle {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 50;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 12, 29, 0.7);
+  backdrop-filter: blur(16px);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+
+  &:hover {
+    background: rgba(124, 58, 237, 0.2);
+    border-color: rgba(124, 58, 237, 0.4);
+    box-shadow: 0 4px 30px rgba(124, 58, 237, 0.3);
+    transform: scale(1.05);
+  }
+
+  .toggle-icon {
+    display: inline-block;
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    &.rotated { transform: rotate(90deg); }
+  }
+}
+
+/* ===== 列表视图 ===== */
+.list-view {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 24px 24px;
+  overflow-y: auto;
+}
+
+.list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 20px;
+  max-width: 1100px;
+  width: 100%;
+}
+
+.service-card {
+  position: relative;
+  background: rgba(12, 12, 29, 0.75);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  padding: 28px;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  cursor: pointer;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.12);
+    transform: translateY(-4px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+
+    .card-glow { opacity: 1; }
+    .card-arrow { opacity: 1; transform: translateX(0); }
+  }
+
+  .card-glow {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+
+  .card-icon {
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  .card-info {
+    flex: 1;
+    min-width: 0;
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      margin: 0 0 4px;
+      letter-spacing: 1px;
+    }
+
+    .card-subtitle {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.35);
+      margin-bottom: 10px;
+      letter-spacing: 0.5px;
+    }
+
+    .card-desc {
+      font-size: 13px;
+      line-height: 1.7;
+      color: rgba(255, 255, 255, 0.55);
+      margin-bottom: 12px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .card-tag {
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid;
+      color: rgba(255, 255, 255, 0.5);
+    }
+  }
+
+  .card-arrow {
+    flex-shrink: 0;
+    font-size: 20px;
+    opacity: 0;
+    transform: translateX(-8px);
+    transition: all 0.3s ease;
+    margin-top: 4px;
+  }
+}
+
+/* ===== 列表视图过渡动画 ===== */
+.list-fade-enter-active {
+  transition: opacity 0.4s ease;
+  .list-grid { transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+}
+.list-fade-leave-active {
+  transition: opacity 0.3s ease;
+  .list-grid { transition: transform 0.3s ease; }
+}
+.list-fade-enter-from {
+  opacity: 0;
+  .list-grid { transform: translateY(20px); }
+}
+.list-fade-leave-to {
+  opacity: 0;
+  .list-grid { transform: translateY(-10px); }
+}
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 767px) {
+  .view-toggle {
+    top: 16px;
+    right: 16px;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    font-size: 18px;
+  }
+
+  .list-view {
+    padding: 70px 16px 16px;
+  }
+
+  .list-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .service-card {
+    padding: 20px;
+    gap: 16px;
+
+    .card-icon {
+      width: 48px;
+      height: 48px;
+      font-size: 22px;
+    }
+
+    .card-info h3 { font-size: 16px; }
+  }
 }
 </style>
