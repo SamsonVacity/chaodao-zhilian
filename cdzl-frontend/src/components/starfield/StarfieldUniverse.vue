@@ -1215,24 +1215,10 @@ onUnmounted(() => {
     radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.06) 0%, transparent 35%),
     linear-gradient(180deg, #050510 0%, #080818 40%, #0a0a24 70%, #060612 100%);
 
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -50%;
-    background:
-      conic-gradient(from 0deg at 50% 50%,
-        rgba(99, 102, 241, 0.08) 0deg,
-        rgba(167, 139, 250, 0.06) 60deg,
-        rgba(244, 114, 182, 0.04) 120deg,
-        rgba(96, 165, 250, 0.06) 180deg,
-        rgba(129, 140, 248, 0.08) 240deg,
-        rgba(99, 102, 241, 0.06) 300deg,
-        rgba(167, 139, 250, 0.08) 360deg
-      );
-    animation: nebulaRotate 300s linear infinite;
-    opacity: 0.8;
-  }
+}
 
+@keyframes nebulaRotate {
+  to { transform: rotate(360deg); }
 }
 
 @keyframes nebulaRotate {
