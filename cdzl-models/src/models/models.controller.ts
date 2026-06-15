@@ -41,6 +41,12 @@ export class ModelsController {
     return this.modelsService.getProviders();
   }
 
+  @Get('provider-stats')
+  @ApiOperation({ summary: '获取提供商统计（含数量）' })
+  getProviderStats() {
+    return this.modelsService.getProviderStats();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '获取模型详情' })
   findOne(@Param('id') id: number) {
