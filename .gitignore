@@ -34,3 +34,6 @@ __pycache__/
 
 # Agent 代理配置 (敏感)
 .agent/
+
+# 本地文档
+ docs/
