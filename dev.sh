@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 本地开发模式（热重载）
-# 用法: bash dev.sh [all|frontend|backend|admin|cloudweave|status|stop]
+# 用法: bash dev.sh [all|frontend|backend|models|status|stop]
 #
 # 与 deploy.sh 的区别：
 # - deploy.sh = Docker 构建部署（生产/测试用）
@@ -140,7 +140,7 @@ show_status() {
 
     # 显示端口监听
     echo -e "  ${CYAN}端口监听:${NC}"
-    for port in 8080 9000 3100 3200; do
+    for port in 18000 18002 18003; do
         local proc=$(lsof -i :"$port" -t -sTCP:LISTEN 2>/dev/null | head -1)
         if [ -n "$proc" ]; then
             local cmd=$(ps -p "$proc" -o comm= 2>/dev/null || echo "?")
@@ -162,16 +162,14 @@ case "$SERVICE" in
         echo "=============================="
         echo ""
         start_frontend
-        start_backend "backend" 9000 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
-        start_backend "admin-backend" 3100 "cdzl-admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
-        start_backend "cloudweave-backend" 3200 "cdzl-cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
+        start_backend "backend" 18002 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
+        start_backend "models" 18003 "cdzl-models" "$PROJECT_DIR/cdzl-models/.env"
         echo ""
         log "全部启动完成 ✅"
         echo ""
-        echo -e "  前端:       http://localhost:8080"
-        echo -e "  Backend:    http://localhost:9000"
-        echo -e "  Admin:      http://localhost:3100"
-        echo -e "  CloudWeave: http://localhost:3200"
+        echo -e "  前端:    http://localhost:18000"
+        echo -e "  后端:    http://localhost:18002"
+        echo -e "  AI网关:  http://localhost:18003"
         echo ""
         echo -e "  日志目录:   $LOG_DIR/"
         echo -e "  停止服务:   bash dev.sh stop"
@@ -184,15 +182,11 @@ case "$SERVICE" in
         ;;
     backend)
         kill_if_running "backend"
-        start_backend "backend" 9000 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
+        start_backend "backend" 18002 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
         ;;
-    admin)
-        kill_if_running "admin-backend"
-        start_backend "admin-backend" 3100 "cdzl-admin-backend" "$PROJECT_DIR/cdzl-admin-backend/.env"
-        ;;
-    cloudweave)
-        kill_if_running "cloudweave-backend"
-        start_backend "cloudweave-backend" 3200 "cdzl-cloudweave-backend" "$PROJECT_DIR/cdzl-cloudweave-backend/.env"
+    models)
+        kill_if_running "models"
+        start_backend "models" 18003 "cdzl-models" "$PROJECT_DIR/cdzl-models/.env"
         ;;
     stop)
         stop_all
@@ -207,19 +201,17 @@ case "$SERVICE" in
         echo "查看实时日志:"
         echo "  tail -f $LOG_DIR/frontend.log"
         echo "  tail -f $LOG_DIR/backend.log"
-        echo "  tail -f $LOG_DIR/admin-backend.log"
-        echo "  tail -f $LOG_DIR/cloudweave-backend.log"
+        echo "  tail -f $LOG_DIR/models.log"
         ;;
     *)
         err "未知服务: $SERVICE"
         echo ""
-        echo "用法: bash dev.sh [all|frontend|backend|admin|cloudweave|stop|status|logs]"
+        echo "用法: bash dev.sh [all|frontend|backend|models|stop|status|logs]"
         echo ""
         echo "  all         启动所有服务（默认）"
         echo "  frontend    仅启动前端（Vite 热重载）"
         echo "  backend     仅启动主后端（NestJS watch）"
-        echo "  admin       仅启动管理后端（NestJS watch）"
-        echo "  cloudweave  仅启动云织梦后端（NestJS watch）"
+        echo "  models      仅启动 AI 网关（NestJS watch）"
         echo "  stop        停止所有开发服务"
         echo "  status      查看服务状态"
         echo "  logs        查看日志路径"

@@ -1,3 +1,7 @@
+/**
+ * @deprecated 此 SSH 网关已迁移至 cdzl-metrics（Python/FastAPI）。
+ * 保留仅供参考，新功能请在 cdzl-metrics 中开发。
+ */
 import {
   WebSocketGateway,
   OnGatewayInit,

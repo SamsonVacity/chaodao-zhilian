@@ -215,7 +215,7 @@ async def api_hosts_status(user: dict = Depends(get_current_user)):
         except Exception:
             return host_id, {"online": False, "hostname": hostname}
 
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     tasks = [check_host(host) for host in hosts]
     completed = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -348,12 +348,28 @@ def _format_size(size: int) -> str:
     return f"{size:.1f} PB"
 
 
+def _sanitize_path(file_path: str) -> str:
+    """
+    清理 SFTP 路径，防止目录遍历攻击
+    - 移除 .. 遍历
+    - 规范化路径
+    - 确保是绝对路径
+    """
+    import posixpath
+    # 移除任何 .. 遍历
+    parts = [p for p in file_path.split('/') if p and p != '..']
+    # 规范化路径
+    normalized = posixpath.normpath('/' + '/'.join(parts))
+    return normalized
+
+
 # ========== SFTP API ==========
 
 @router.get("/api/sftp/{host_id}/list")
 async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(get_current_user)):
     """列目录"""
-    loop = asyncio.get_event_loop()
+    path = _sanitize_path(path)
+    loop = asyncio.get_running_loop()
     try:
         def _list():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -391,7 +407,8 @@ async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(get_curr
 @router.post("/api/sftp/{host_id}/upload")
 async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...), user: dict = Depends(get_current_user)):
     """上传文件"""
-    loop = asyncio.get_event_loop()
+    path = _sanitize_path(path)
+    loop = asyncio.get_running_loop()
     try:
         content = await file.read()
 
@@ -418,7 +435,8 @@ async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = Fi
 @router.get("/api/sftp/{host_id}/download")
 async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
     """下载文件"""
-    loop = asyncio.get_event_loop()
+    path = _sanitize_path(path)
+    loop = asyncio.get_running_loop()
     try:
         def _download():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -449,7 +467,8 @@ async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depen
 @router.delete("/api/sftp/{host_id}/delete")
 async def sftp_delete(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
     """删除文件或目录"""
-    loop = asyncio.get_event_loop()
+    path = _sanitize_path(path)
+    loop = asyncio.get_running_loop()
     try:
         def _delete():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -479,7 +498,9 @@ class SftpRename(BaseModel):
 @router.put("/api/sftp/{host_id}/rename")
 async def sftp_rename(host_id: str, body: SftpRename, user: dict = Depends(get_current_user)):
     """重命名"""
-    loop = asyncio.get_event_loop()
+    body.old_path = _sanitize_path(body.old_path)
+    body.new_path = _sanitize_path(body.new_path)
+    loop = asyncio.get_running_loop()
     try:
         def _rename():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -506,7 +527,8 @@ class SftpChmod(BaseModel):
 @router.put("/api/sftp/{host_id}/chmod")
 async def sftp_chmod(host_id: str, body: SftpChmod, user: dict = Depends(get_current_user)):
     """修改权限"""
-    loop = asyncio.get_event_loop()
+    body.path = _sanitize_path(body.path)
+    loop = asyncio.get_running_loop()
     try:
         def _chmod():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -533,7 +555,8 @@ class SftpMkdir(BaseModel):
 @router.post("/api/sftp/{host_id}/mkdir")
 async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(get_current_user)):
     """创建目录"""
-    loop = asyncio.get_event_loop()
+    body.path = _sanitize_path(body.path)
+    loop = asyncio.get_running_loop()
     try:
         def _mkdir():
             ssh_client, sftp = _get_sftp_client(host_id)
@@ -618,7 +641,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Qu
         ssh_client.set_missing_host_key_policy(ManagedHostKeyPolicy())
 
         # Run paramiko connect in thread to avoid blocking event loop
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, lambda: ssh_client.connect(**connect_kwargs))
 
         transport = ssh_client.get_transport()

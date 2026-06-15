@@ -2,6 +2,7 @@
 cdzl-metrics — 超导智联服务器指标采集服务
 独立运行，不影响主后端
 """
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
@@ -10,9 +11,17 @@ from app.config import PORT
 
 app = FastAPI(title="cdzl-metrics", version="1.0.0", docs_url="/docs")
 
+# CORS 配置：从环境变量读取允许的来源
+_cors_origins_str = os.environ.get("CORS_ORIGINS", "")
+cors_origins = [o.strip() for o in _cors_origins_str.split(",") if o.strip()] or [
+    "https://cdzl.cloud",
+    "http://YOUR_HOST_IP:18000",
+    "http://localhost:18000",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

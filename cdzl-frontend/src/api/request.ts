@@ -10,7 +10,7 @@ import axios, { type AxiosInstance, type AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
-import { translateBackendMessage } from '@/utils/api-error'
+import { getFriendlyMessage } from './error-messages'
 
 // API 基础地址，可通过环境变量 VITE_API_BASE_URL 覆盖
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
@@ -48,28 +48,7 @@ request.interceptors.response.use(
     return response.data
   },
   (error: AxiosError<{ message?: string; error?: { message?: string } }>) => {
-    const rawMessage = error.response?.data?.message || error.message || '请求失败'
-
-    // 用户友好错误消息映射
-    const friendlyMessages: Record<string, string> = {
-      'Network Error': '网络连接失败，请检查网络',
-      'timeout': '请求超时，请稍后重试',
-      'Request failed with status code 401': '登录已过期，请重新登录',
-      'Request failed with status code 403': '没有权限执行此操作',
-      'Request failed with status code 404': '请求的资源不存在',
-      'Request failed with status code 409': '数据冲突，请刷新后重试',
-      'Request failed with status code 422': '请求参数有误，请检查输入',
-      'Request failed with status code 429': '请求过于频繁，请稍后重试',
-      'Request failed with status code 500': '服务器内部错误，请稍后重试',
-      'Request failed with status code 502': '服务暂时不可用，请稍后重试',
-      'Request failed with status code 503': '服务维护中，请稍后重试',
-      'Request failed with status code 504': '服务响应超时，请稍后重试',
-    }
-
-    // 从响应体中提取后端错误信息，兼容 { message } 和 { error: { message } } 两种格式
-    const respData = error.response?.data as any
-    const backendMessage = respData?.error?.message || respData?.message
-    const message = translateBackendMessage(backendMessage) || friendlyMessages[rawMessage] || rawMessage
+    const message = getFriendlyMessage(error)
 
     // 401 未授权 → 仅主后端的 401 才清除登录态（models 等子服务的 401 只报错）
     if (error.response?.status === 401) {
