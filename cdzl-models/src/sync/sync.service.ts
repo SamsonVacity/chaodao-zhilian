@@ -142,13 +142,13 @@ export class SyncService implements OnModuleInit {
       result.total++;
       try {
         const pricing = (modelData as any)?.pricing_config?.pay_as_you_go;
-        const inputPrice = pricing?.request_token?.price;
-        const outputPrice = pricing?.response_token?.price;
-        const priceInput = inputPrice != null ? inputPrice * 10_000 : undefined;
-        const priceOutput = outputPrice != null ? outputPrice * 10_000 : undefined;
+        const inputPriceRaw = pricing?.request_token?.price;
+        const outputPriceRaw = pricing?.response_token?.price;
+        const inputPrice = inputPriceRaw != null ? inputPriceRaw * 10_000 : undefined;
+        const outputPrice = outputPriceRaw != null ? outputPriceRaw * 10_000 : undefined;
 
         const existing = await this.modelsService.findByName(modelName);
-        const parsed = { name: modelName, type: this.classifyType(modelName), provider, priceInput, priceOutput, status: 1 };
+        const parsed = { name: modelName, type: this.classifyType(modelName), provider, inputPrice, outputPrice, status: 1 };
 
         if (existing) {
           Object.assign(existing, parsed);
@@ -199,22 +199,21 @@ export class SyncService implements OnModuleInit {
             if (existing) { result.skipped++; continue; }
 
             const provider = modelData.provider || this.extractProvider(originalName);
-            const priceInput = modelData.input_cost_per_token != null ? modelData.input_cost_per_token * 1_000_000 : undefined;
-            const priceOutput = modelData.output_cost_per_token != null ? modelData.output_cost_per_token * 1_000_000 : undefined;
-            const features: string[] = [];
-            if (modelData.supports_function_calling) features.push('function_calling');
-            if (modelData.supports_vision) features.push('vision');
-            if (modelData.supports_prompt_caching) features.push('prompt_caching');
-            if (modelData.supports_reasoning) features.push('reasoning');
+            const inputPrice = modelData.input_cost_per_token != null ? modelData.input_cost_per_token * 1_000_000 : undefined;
+            const outputPrice = modelData.output_cost_per_token != null ? modelData.output_cost_per_token * 1_000_000 : undefined;
+            const supportFunction = !!(modelData.supports_function_calling);
+            const supportStream = modelData.supports_streaming !== false;
 
             await this.modelsService.upsertModels([{
               name: originalName,
               type: this.classifyType(originalName, modelData.mode),
               provider,
-              priceInput,
-              priceOutput,
-              maxContext: modelData.max_input_tokens,
-              features: features.length > 0 ? JSON.stringify(features) : undefined,
+              inputPrice,
+              outputPrice,
+              contextWindow: modelData.max_input_tokens,
+              maxOutput: modelData.max_output_tokens,
+              supportFunction,
+              supportStream,
               status: 1,
             }]);
             result.created++;
@@ -250,7 +249,7 @@ export class SyncService implements OnModuleInit {
 
   /**
    * 手动导入模型（CSV 或 JSON）
-   * CSV 格式: name,type,provider,priceInput,priceOutput,maxContext,description,features
+   * CSV 格式: name,type,provider,inputPrice,outputPrice,contextWindow,maxOutput,description,supportFunction,supportStream
    * JSON 格式: [{ name, type, provider, ... }]
    */
   async importModels(data: string, format: 'csv' | 'json'): Promise<SyncResult> {
@@ -263,7 +262,6 @@ export class SyncService implements OnModuleInit {
         models = JSON.parse(data);
         if (!Array.isArray(models)) models = [models];
       } else {
-        // CSV 解析
         const lines = data.trim().split('\n');
         if (lines.length < 2) throw new Error('CSV 至少需要表头 + 1 行数据');
 
@@ -282,11 +280,13 @@ export class SyncService implements OnModuleInit {
             name: row.name,
             type: row.type || this.classifyType(row.name),
             provider: row.provider || this.extractProvider(row.name),
-            priceInput: row.priceinput ? parseFloat(row.priceinput) : undefined,
-            priceOutput: row.priceoutput ? parseFloat(row.priceoutput) : undefined,
-            maxContext: row.maxcontext ? parseInt(row.maxcontext) : undefined,
+            inputPrice: row.inputprice ? parseFloat(row.inputprice) : undefined,
+            outputPrice: row.outputprice ? parseFloat(row.outputprice) : undefined,
+            contextWindow: row.contextwindow ? parseInt(row.contextwindow) : undefined,
+            maxOutput: row.maxoutput ? parseInt(row.maxoutput) : undefined,
             description: row.description || undefined,
-            features: row.features || undefined,
+            supportFunction: row.supportfunction === 'true' || row.supportfunction === '1',
+            supportStream: row.supportstream !== 'false' && row.supportstream !== '0',
             status: 1,
           });
         }

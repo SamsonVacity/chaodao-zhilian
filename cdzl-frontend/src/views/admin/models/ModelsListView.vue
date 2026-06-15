@@ -465,25 +465,16 @@ const fetchModels = async () => {
   }
 }
 
-// 构建提供商分类列表
+// 构建提供商分类列表（使用批量统计接口，避免N+1查询）
 const buildProviderList = async () => {
   try {
-    const res: any = await request.get('/models/models/providers')
-    const providers = Array.isArray(res) ? res : (res?.data || [])
-    // 为每个 provider 获取数量
-    const counts: { name: string; count: number }[] = []
-    for (const p of providers.slice(0, 30)) {
-      try {
-        const r: any = await request.get('/models/models', { params: { provider: p, pageSize: 1 } })
-        const t = r?.total ?? (Array.isArray(r?.data) ? r.data.length : 0)
-        counts.push({ name: p, count: t })
-      } catch {
-        counts.push({ name: p, count: 0 })
-      }
-    }
-    providerList.value = counts.sort((a, b) => b.count - a.count)
+    const res: any = await request.get('/models/models/provider-stats')
+    const stats = Array.isArray(res) ? res : (res?.data || [])
+    providerList.value = stats.slice(0, 30).map((s: any) => ({
+      name: s.name,
+      count: s.count ?? 0,
+    }))
   } catch {
-    // 如果 providers 接口不可用，从当前列表提取
     const map = new Map<string, number>()
     models.value.forEach(m => {
       if (m.provider) map.set(m.provider, (map.get(m.provider) || 0) + 1)

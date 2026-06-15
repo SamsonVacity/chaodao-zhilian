@@ -26,7 +26,6 @@ export class ModelsService {
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    // 全局统计（不受筛选条件影响）
     const enabledCount = await this.modelRepo.count({ where: { status: 1 } });
     const disabledCount = await this.modelRepo.count({ where: { status: 0 } });
     return { data, total, enabledCount, disabledCount };
@@ -66,5 +65,17 @@ export class ModelsService {
       .where('model.provider IS NOT NULL')
       .getRawMany();
     return result.map((r: any) => r.provider).filter(Boolean);
+  }
+
+  async getProviderStats(): Promise<{ name: string; count: number }[]> {
+    const result = await this.modelRepo
+      .createQueryBuilder('model')
+      .select('model.provider', 'name')
+      .addSelect('COUNT(*)', 'count')
+      .where('model.provider IS NOT NULL')
+      .groupBy('model.provider')
+      .orderBy('COUNT(*)', 'DESC')
+      .getRawMany();
+    return result.map((r: any) => ({ name: r.name, count: parseInt(r.count, 10) }));
   }
 }
