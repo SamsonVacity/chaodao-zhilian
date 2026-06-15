@@ -210,6 +210,32 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 生成的优惠券码对话框 -->
+    <el-dialog
+      v-model="showGeneratedCodes"
+      title="优惠券生成成功"
+      width="500px"
+    >
+      <div class="generated-codes-content">
+        <p class="success-text">成功生成 {{ generatedCodes.length }} 张优惠券</p>
+        <div class="codes-list">
+          <div v-for="(code, index) in generatedCodes" :key="index" class="code-item">
+            <code>{{ code }}</code>
+            <el-button type="primary" link size="small" @click="handleCopyCode(code)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
+        </div>
+        <el-button type="primary" @click="handleCopyAllCodes" class="copy-all-btn">
+          <el-icon><CopyDocument /></el-icon>
+          复制全部
+        </el-button>
+      </div>
+      <template #footer>
+        <el-button @click="showGeneratedCodes = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -249,6 +275,30 @@ const generateForm = reactive({
   expireTime: '',
   remark: ''
 })
+
+// 生成的优惠券码
+const showGeneratedCodes = ref(false)
+const generatedCodes = ref<string[]>([])
+
+// 复制优惠券码
+const handleCopyCode = async (code: string) => {
+  try {
+    await navigator.clipboard.writeText(code)
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
+// 复制所有优惠券码
+const handleCopyAllCodes = async () => {
+  try {
+    await navigator.clipboard.writeText(generatedCodes.value.join('\n'))
+    ElMessage.success('已复制全部优惠券码')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
 
 const generateRules: FormRules = {
   count: [{ required: true, message: '请输入数量', trigger: 'blur' }],
@@ -374,8 +424,18 @@ const handleGenerateSubmit = async () => {
         expiredTime,
         remark: generateForm.remark,
       }
-      await request.post('/models/coupons/batch', payload)
-      ElMessage.success(`成功生成 ${generateForm.count} 张优惠券`)
+      const res = await request.post('/models/coupons/batch', payload)
+      const data = res?.data ?? res
+      const codes = data?.codes || []
+      
+      if (codes.length > 0) {
+        // 显示生成的优惠券码
+        generatedCodes.value = codes
+        showGeneratedCodes.value = true
+      } else {
+        ElMessage.success(`成功生成 ${generateForm.count} 张优惠券`)
+      }
+      
       generateVisible.value = false
       fetchCoupons()
       fetchStats()
@@ -540,6 +600,59 @@ onMounted(() => {
       width: 100%;
       max-width: none;
     }
+  }
+}
+
+// 生成的优惠券码样式
+.generated-codes-content {
+  .success-text {
+    color: #10B981;
+    font-weight: 500;
+    margin-bottom: 16px;
+  }
+
+  .codes-list {
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 8px;
+    margin-bottom: 16px;
+  }
+
+  .code-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    code {
+      font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+      font-size: 14px;
+      color: #A5B4FC;
+      background: rgba(99, 102, 241, 0.1);
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+  }
+
+  .copy-all-btn {
+    width: 100%;
+  }
+}
+
+// 对话框样式
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  .el-dialog__title {
+    color: #fff;
   }
 }
 </style>

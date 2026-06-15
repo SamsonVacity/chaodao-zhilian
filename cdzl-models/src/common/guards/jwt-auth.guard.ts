@@ -86,17 +86,8 @@ export class JwtAuthGuard implements CanActivate {
       }
     }
 
-    // API Key 鉴权 — 挂载到 request，由 TokenAuthMiddleware 处理
-    // 如果走到这里说明 TokenAuthMiddleware 已经验证过了
-    if (request.token) {
-      request.user = {
-        id: request.token.linkedUserId || request.token.id,
-        username: request.token.name,
-        role: 'admin', // API Key 默认管理员权限
-      };
-      return true;
-    }
-
-    throw new UnauthorizedException('无效的授权令牌');
+    // API Key 不允许访问管理端点 — 管理端点仅支持 JWT 鉴权
+    // API Key 应通过 TokenAuthMiddleware 访问代理端点
+    throw new UnauthorizedException('管理端点不支持 API Key 认证，请使用 JWT 登录');
   }
 }

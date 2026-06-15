@@ -763,7 +763,14 @@ const handleTestAll = async () => {
     if (!data || (Array.isArray(data) && data.length === 0)) {
       ElMessage.warning('没有渠道可测试，请先添加渠道')
     } else {
-      ElMessage.success(translateBackendMessage(data?.message) || '批量测试完成')
+      const results = Array.isArray(data) ? data : []
+      const successCount = results.filter((r: any) => r.success).length
+      const failCount = results.filter((r: any) => !r.success).length
+      if (failCount === 0) {
+        ElMessage.success(`批量测试完成：${successCount} 个渠道全部正常`)
+      } else {
+        ElMessage.warning(`批量测试完成：${successCount} 个正常，${failCount} 个异常`)
+      }
       fetchChannels()
     }
   } catch (error) {

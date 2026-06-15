@@ -58,6 +58,11 @@
               <el-radio-button value="30d">近30天</el-radio-button>
               <el-radio-button value="90d">近90天</el-radio-button>
             </el-radio-group>
+            <el-tooltip :content="autoRefresh ? '关闭自动刷新' : '开启自动刷新'" placement="top">
+              <el-button size="small" circle @click="toggleAutoRefresh" :type="autoRefresh ? 'primary' : 'default'">
+                <el-icon><Timer /></el-icon>
+              </el-button>
+            </el-tooltip>
             <el-button size="small" circle @click="refreshAll" :loading="statsLoading">
               <el-icon><Refresh /></el-icon>
             </el-button>
@@ -100,7 +105,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { DataLine, Coin, User, Connection, Refresh } from '@element-plus/icons-vue'
+import { DataLine, Coin, User, Connection, Refresh, Timer } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
@@ -119,6 +124,27 @@ const trendPeriod = ref('7d')
 const modelRanking = ref<any[]>([])
 const statsLoading = ref(false)
 const rankingLoading = ref(false)
+
+// 自动刷新
+const autoRefresh = ref(false)
+let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+const AUTO_REFRESH_INTERVAL = 30000 // 30秒
+
+const toggleAutoRefresh = () => {
+  autoRefresh.value = !autoRefresh.value
+  if (autoRefresh.value) {
+    autoRefreshTimer = setInterval(() => {
+      refreshAll()
+    }, AUTO_REFRESH_INTERVAL)
+    ElMessage.success('已开启自动刷新（每30秒）')
+  } else {
+    if (autoRefreshTimer) {
+      clearInterval(autoRefreshTimer)
+      autoRefreshTimer = null
+    }
+    ElMessage.info('已关闭自动刷新')
+  }
+}
 
 // 获取模型排行
 const fetchRanking = async () => {
@@ -310,6 +336,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
   if (trendChart) {
     trendChart.dispose()

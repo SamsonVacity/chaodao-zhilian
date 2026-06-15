@@ -139,7 +139,7 @@ const apiGroups = ref<ApiGroup[]>([
     apis: [
       {
         method: 'GET',
-        path: '/api/tokens',
+        path: '/api/v1/models/tokens',
         summary: '获取令牌列表',
         params: [
           { name: 'page', type: 'number', required: false, desc: '页码，默认 1' },
@@ -147,13 +147,15 @@ const apiGroups = ref<ApiGroup[]>([
           { name: 'query', type: 'string', required: false, desc: '搜索关键词' }
         ],
         response: `{
-  "list": [{ "id": 1, "name": "我的令牌", "key": "sk-xxx...", "status": 1 }],
-  "total": 10
+  "data": [{ "id": 1, "name": "我的令牌", "key": "sk-xxx...", "status": 1 }],
+  "total": 10,
+  "page": 1,
+  "pageSize": 20
 }`
       },
       {
         method: 'POST',
-        path: '/api/tokens',
+        path: '/api/v1/models/tokens',
         summary: '创建令牌',
         body: `{
   "name": "新令牌",
@@ -167,7 +169,7 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'PUT',
-        path: '/api/tokens/:id',
+        path: '/api/v1/models/tokens/:id',
         summary: '更新令牌',
         params: [
           { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
@@ -175,7 +177,7 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'DELETE',
-        path: '/api/tokens/:id',
+        path: '/api/v1/models/tokens/:id',
         summary: '删除令牌',
         params: [
           { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
@@ -183,15 +185,48 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'GET',
-        path: '/api/tokens/:id/balance',
-        summary: '查询令牌余额',
-        response: `{ "balance": 50000, "maxQuota": 100000, "unlimitedQuota": false }`
+        path: '/api/v1/models/tokens/balance',
+        summary: '查询总余额概览',
+        response: `{ "totalRemain": 50000, "totalUsed": 100000, "totalDailyUsed": 5000, "totalMonthlyUsed": 30000 }`
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/tokens/usage',
+        summary: '查询令牌使用量',
+        response: `{ "todayUsage": 5000, "monthUsage": 30000 }`
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/tokens/usage-history',
+        summary: '查询使用历史',
+        params: [
+          { name: 'range', type: 'string', required: false, desc: '时间范围: 7d/30d/90d，默认 7d' }
+        ],
+        response: `{
+  "data": [
+    { "date": "2026-06-15", "inputTokens": 10000, "outputTokens": 5000, "totalTokens": 15000, "cost": 0.15, "requests": 50 }
+  ],
+  "range": "7d"
+}`
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/tokens/:id/balance',
+        summary: '查询单个令牌余额',
+        params: [
+          { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
+        ],
+        response: `{ "id": 1, "name": "我的令牌", "unlimitedQuota": false, "remainQuota": 50000, "usedQuota": 100000 }`
       },
       {
         method: 'POST',
-        path: '/api/tokens/:id/recharge',
+        path: '/api/v1/models/tokens/:id/recharge',
         summary: '充值令牌额度',
-        body: `{ "amount": 10000 }`
+        params: [
+          { name: 'id', type: 'number', required: true, desc: '令牌 ID' }
+        ],
+        body: `{ "amount": 10000 }`,
+        response: `{ "id": 1, "name": "我的令牌", "remainQuota": 60000, "message": "充值 10000 成功" }`
       }
     ]
   },
@@ -201,7 +236,7 @@ const apiGroups = ref<ApiGroup[]>([
     apis: [
       {
         method: 'GET',
-        path: '/api/coupons',
+        path: '/api/v1/models/coupons',
         summary: '获取优惠券列表',
         params: [
           { name: 'page', type: 'number', required: false, desc: '页码' },
@@ -211,7 +246,7 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'POST',
-        path: '/api/coupons/generate',
+        path: '/api/v1/models/coupons/batch',
         summary: '批量生成优惠券',
         body: `{
   "count": 10,
@@ -225,20 +260,20 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'POST',
-        path: '/api/coupons/redeem',
+        path: '/api/v1/models/coupons/redeem',
         summary: '兑换优惠券',
         body: `{ "code": "COUP-ABC123" }`,
         response: `{ "success": true, "value": 1000 }`
       },
       {
         method: 'GET',
-        path: '/api/coupons/stats',
+        path: '/api/v1/models/coupons/stats',
         summary: '优惠券统计',
         response: `{ "total": 100, "unused": 80, "used": 15, "expired": 5 }`
       },
       {
         method: 'DELETE',
-        path: '/api/coupons/:id',
+        path: '/api/v1/models/coupons/:id',
         summary: '删除优惠券'
       }
     ]
@@ -249,25 +284,25 @@ const apiGroups = ref<ApiGroup[]>([
     apis: [
       {
         method: 'GET',
-        path: '/api/invites',
+        path: '/api/v1/models/invites',
         summary: '获取邀请码列表'
       },
       {
         method: 'POST',
-        path: '/api/invites/generate',
+        path: '/api/v1/models/invites/generate',
         summary: '生成邀请码',
         body: `{ "count": 10, "reward": 1000 }`,
         response: `{ "generated": 10, "codes": ["INV-XYZ789", "..."] }`
       },
       {
         method: 'GET',
-        path: '/api/invites/stats',
+        path: '/api/v1/models/invites/stats',
         summary: '邀请统计',
         response: `{ "totalCodes": 50, "totalInvited": 30, "totalReward": 30000 }`
       },
       {
         method: 'DELETE',
-        path: '/api/invites/:id',
+        path: '/api/v1/models/invites/:id',
         summary: '删除邀请码'
       }
     ]
@@ -278,12 +313,12 @@ const apiGroups = ref<ApiGroup[]>([
     apis: [
       {
         method: 'GET',
-        path: '/api/channels',
+        path: '/api/v1/models/channels',
         summary: '获取渠道列表'
       },
       {
         method: 'POST',
-        path: '/api/channels',
+        path: '/api/v1/models/channels',
         summary: '添加渠道',
         body: `{
   "name": "OpenAI",
@@ -297,64 +332,128 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'PUT',
-        path: '/api/channels/:id',
+        path: '/api/v1/models/channels/:id',
         summary: '更新渠道'
       },
       {
         method: 'DELETE',
-        path: '/api/channels/:id',
+        path: '/api/v1/models/channels/:id',
         summary: '删除渠道'
       },
       {
         method: 'POST',
-        path: '/api/channels/:id/test',
+        path: '/api/v1/models/channels/:id/test',
         summary: '测试渠道连接',
         response: `{ "success": true, "message": "连接测试成功", "latency": 230 }`
       },
       {
         method: 'POST',
-        path: '/api/channels/test-all',
+        path: '/api/v1/models/channels/test-all',
         summary: '批量测试所有渠道'
       },
       {
         method: 'PUT',
-        path: '/api/settings',
+        path: '/api/v1/models/settings',
         summary: '更新系统设置（含负载均衡策略）',
         body: `{ "balanceStrategy": "weight" }`
       }
     ]
   },
   {
-    name: '系统管理',
+    name: '模型管理',
+    icon: DataLine,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/v1/models/models',
+        summary: '获取模型列表',
+        params: [
+          { name: 'page', type: 'number', required: false, desc: '页码' },
+          { name: 'pageSize', type: 'number', required: false, desc: '每页数量' },
+          { name: 'query', type: 'string', required: false, desc: '搜索关键词' },
+          { name: 'type', type: 'string', required: false, desc: '模型类型: chat/image/audio/video/embedding' },
+          { name: 'provider', type: 'string', required: false, desc: '提供商: openai/anthropic/google 等' }
+        ]
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/models/providers',
+        summary: '获取提供商列表'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/models/provider-stats',
+        summary: '获取提供商统计'
+      }
+    ]
+  },
+  {
+    name: '使用日志',
+    icon: DataLine,
+    apis: [
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/usage',
+        summary: '获取使用日志',
+        params: [
+          { name: 'page', type: 'number', required: false, desc: '页码' },
+          { name: 'pageSize', type: 'number', required: false, desc: '每页数量' },
+          { name: 'startDate', type: 'string', required: false, desc: '开始日期 YYYY-MM-DD' },
+          { name: 'endDate', type: 'string', required: false, desc: '结束日期 YYYY-MM-DD' },
+          { name: 'model', type: 'string', required: false, desc: '模型名称' },
+          { name: 'status', type: 'string', required: false, desc: '状态: success/error' }
+        ]
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/usage/stats',
+        summary: '获取使用统计'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/draw',
+        summary: '获取绘图日志'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/draw/stats',
+        summary: '获取绘图统计'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/task',
+        summary: '获取任务日志'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/task/stats',
+        summary: '获取任务统计'
+      }
+    ]
+  },
+  {
+    name: '数据看板',
     icon: Setting,
     apis: [
       {
         method: 'GET',
-        path: '/api/admin/stats',
-        summary: '系统统计数据'
+        path: '/api/v1/models/dashboard/stats',
+        summary: '获取看板统计数据'
       },
       {
         method: 'GET',
-        path: '/api/admin/channels',
-        summary: '管理渠道列表'
-      },
-      {
-        method: 'GET',
-        path: '/api/admin/tokens',
-        summary: '管理令牌列表'
-      },
-      {
-        method: 'POST',
-        path: '/api/admin/sync',
-        summary: '触发模型同步'
-      },
-      {
-        method: 'GET',
-        path: '/api/admin/logs',
-        summary: '操作日志',
+        path: '/api/v1/models/dashboard/ranking',
+        summary: '获取模型使用排行',
         params: [
-          { name: 'page', type: 'number', required: false, desc: '页码' },
-          { name: 'pageSize', type: 'number', required: false, desc: '每页数量' }
+          { name: 'limit', type: 'number', required: false, desc: '返回数量，默认 10' }
+        ]
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/dashboard/trend',
+        summary: '获取调用趋势',
+        params: [
+          { name: 'period', type: 'string', required: false, desc: '时间范围: 7d/30d/90d' }
         ]
       }
     ]

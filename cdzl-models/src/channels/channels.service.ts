@@ -179,15 +179,31 @@ export class ChannelsService {
 
   async testAll(): Promise<any> {
     const { data: channels } = await this.findAll();
+    const CONCURRENCY = 5; // 并发数
+    
     const results: any[] = [];
-    for (const ch of channels) {
-      try {
-        const result = await this.testConnection(ch.id);
-        results.push({ id: ch.id, name: ch.name, ...result });
-      } catch (e: any) {
-        results.push({ id: ch.id, name: ch.name, success: false, message: e.message });
-      }
+    const chunks: any[][] = [];
+    
+    // 分组
+    for (let i = 0; i < channels.length; i += CONCURRENCY) {
+      chunks.push(channels.slice(i, i + CONCURRENCY));
     }
+    
+    // 分批并行执行
+    for (const chunk of chunks) {
+      const chunkResults = await Promise.all(
+        chunk.map(async (ch) => {
+          try {
+            const result = await this.testConnection(ch.id);
+            return { id: ch.id, name: ch.name, ...result };
+          } catch (e: any) {
+            return { id: ch.id, name: ch.name, success: false, message: e.message };
+          }
+        })
+      );
+      results.push(...chunkResults);
+    }
+    
     return results;
   }
 

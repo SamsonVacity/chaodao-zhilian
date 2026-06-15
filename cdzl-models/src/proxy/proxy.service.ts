@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
@@ -76,6 +76,14 @@ export class ProxyService {
 
     if (!body.model) {
       throw new BadRequestException('请指定模型名称');
+    }
+
+    // 检查令牌模型限制
+    if (token.models) {
+      const allowedModels = token.models.split(',').map(m => m.trim()).filter(Boolean);
+      if (allowedModels.length > 0 && !allowedModels.includes(body.model)) {
+        throw new ForbiddenException(`此令牌无权访问模型 ${body.model}，允许的模型: ${allowedModels.join(', ')}`);
+      }
     }
 
     const isStream = body.stream === true;

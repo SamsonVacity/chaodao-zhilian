@@ -44,6 +44,10 @@
       <el-button circle @click="handleSearch" :loading="loading">
         <el-icon><Refresh /></el-icon>
       </el-button>
+      <el-button @click="handleExport" :loading="exporting">
+        <el-icon><Download /></el-icon>
+        导出
+      </el-button>
     </div>
 
     <!-- 统计卡片 -->
@@ -167,7 +171,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Search, View, Refresh } from '@element-plus/icons-vue'
+import { Search, View, Refresh, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
@@ -203,6 +207,9 @@ const stats = reactive({
   totalCost: 0,
   avgLatency: 0
 })
+
+// 导出状态
+const exporting = ref(false)
 
 // 详情对话框
 const detailVisible = ref(false)
@@ -276,6 +283,63 @@ const fetchStats = async () => {
     })
   } catch (error) {
     ElMessage.error('获取统计失败')
+  }
+}
+
+// 导出 CSV
+const handleExport = async () => {
+  exporting.value = true
+  try {
+    // 获取所有数据（不分页）
+    const res = await request.get('/models/logs/usage', {
+      params: {
+        page: 1,
+        pageSize: 10000, // 最大导出量
+        query: searchQuery.value,
+        startDate: dateRange.value?.[0],
+        endDate: dateRange.value?.[1],
+        model: filterModel.value,
+        status: filterStatus.value
+      }
+    })
+    const data = res?.data ?? res
+    const logsData = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    
+    if (!logsData.length) {
+      ElMessage.warning('没有可导出的数据')
+      return
+    }
+    
+    // 生成 CSV
+    const headers = ['时间', '用户', '模型', '输入Token', '输出Token', '成本', '延迟(ms)', '状态']
+    const rows = logsData.map((row: any) => [
+      formatTime(row.timestamp),
+      row.user || '',
+      row.model || '',
+      row.inputTokens || 0,
+      row.outputTokens || 0,
+      row.cost?.toFixed(4) || '0',
+      row.latency || 0,
+      row.status === 'success' ? '成功' : '失败'
+    ])
+    
+    const csvContent = [headers, ...rows]
+      .map(row => row.map((cell: string | number) => `"${cell}"`).join(','))
+      .join('\n')
+    
+    // 下载文件
+    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = `使用日志_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(link.href)
+    
+    ElMessage.success(`导出成功，共 ${logsData.length} 条记录`)
+  } catch (error) {
+    ElMessage.error('导出失败')
+  } finally {
+    exporting.value = false
   }
 }
 

@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query, NotFoundException, UseGuards, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { TokensService } from './tokens.service';
+import { LogsService } from '../logs/logs.service';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
@@ -9,7 +10,10 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class TokensController {
-  constructor(private readonly tokensService: TokensService) {}
+  constructor(
+    private readonly tokensService: TokensService,
+    private readonly logsService: LogsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: '令牌列表' })
@@ -96,18 +100,8 @@ export class TokensController {
     const is_admin = user?.role === 'admin' || user?.role === 'maintainer';
     const filterUserId = is_admin ? undefined : user?.id;
     
-    const tokens = await this.tokensService.findAll({ page: 1, pageSize: 1000, linkedUserId: filterUserId });
-    let totalRemain = 0;
-    let totalUsed = 0;
-    let totalDailyUsed = 0;
-    let totalMonthlyUsed = 0;
-    for (const t of tokens.data) {
-      totalRemain += t.remainQuota || 0;
-      totalUsed += t.usedQuota || 0;
-      totalDailyUsed += t.dailyUsed || 0;
-      totalMonthlyUsed += t.monthlyUsed || 0;
-    }
-    return { totalRemain, totalUsed, totalDailyUsed, totalMonthlyUsed };
+    // 使用 SQL 聚合代替全量加载
+    return this.tokensService.getQuotaSummary(filterUserId);
   }
 
   @Get('usage')
@@ -118,18 +112,31 @@ export class TokensController {
     const is_admin = user?.role === 'admin' || user?.role === 'maintainer';
     const filterUserId = is_admin ? undefined : user?.id;
     
-    const tokens = await this.tokensService.findAll({ page: 1, pageSize: 1000, linkedUserId: filterUserId });
-    let totalUsed = 0;
-    for (const t of tokens.data) {
-      totalUsed += t.usedQuota || 0;
-    }
-    return { totalUsed };
+    const summary = await this.tokensService.getQuotaSummary(filterUserId);
+    return {
+      todayUsage: summary.totalDailyUsed,
+      monthUsage: summary.totalMonthlyUsed,
+    };
   }
 
   @Get('usage-history')
   @ApiOperation({ summary: '使用历史' })
-  async getUsageHistory(@Query('range') range?: string) {
-    return { data: [], range: range || '7d' };
+  async getUsageHistory(@Req() req: any, @Query('range') range?: string) {
+    // 用户隔离：普通用户只看自己的使用历史
+    const user = req.user;
+    const is_admin = user?.role === 'admin' || user?.role === 'maintainer';
+    
+    // 如果不是管理员，需要找到用户关联的令牌
+    let tokenId: number | undefined;
+    if (!is_admin && user?.id) {
+      const tokens = await this.tokensService.findAll({ page: 1, pageSize: 1, linkedUserId: String(user.id) });
+      if (tokens.data.length > 0) {
+        tokenId = tokens.data[0].id;
+      }
+    }
+    
+    const data = await this.logsService.getUsageHistory(range || '7d', tokenId);
+    return { data, range: range || '7d' };
   }
 
   @Get(':id/balance')
@@ -164,8 +171,8 @@ export class TokensController {
     @Param('id') id: number,
     @Body('amount') amount: number,
   ) {
-    if (!amount || amount <= 0) {
-      throw new NotFoundException('充值金额必须大于 0');
+    if (!amount || amount <= 0 || !Number.isFinite(amount)) {
+      throw new NotFoundException('充值金额必须是大于 0 的有效数字');
     }
     
     // 用户隔离：检查令牌归属
@@ -177,14 +184,8 @@ export class TokensController {
       throw new NotFoundException('令牌不存在');
     }
     
-    token.remainQuota += amount;
-    token.unlimitedQuota = false;
-    if (token.status === 4) token.status = 1;
-    await this.tokensService.update(id, {
-      remainQuota: token.remainQuota,
-      unlimitedQuota: false,
-      status: token.status,
-    });
-    return { id: token.id, name: token.name, remainQuota: token.remainQuota, message: `充值 ${amount} 成功` };
+    // 使用原子操作避免竞态条件
+    const updated = await this.tokensService.recharge(id, amount);
+    return { id: updated.id, name: updated.name, remainQuota: updated.remainQuota, message: `充值 ${amount} 成功` };
   }
 }

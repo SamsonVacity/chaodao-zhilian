@@ -95,14 +95,63 @@ export class TokensService {
       .createQueryBuilder()
       .update(Token)
       .set({
-        usedQuota: () => `usedQuota + ${quota}`,
-        remainQuota: () => `remainQuota - ${quota}`,
-        dailyUsed: () => `dailyUsed + ${quota}`,
-        monthlyUsed: () => `monthlyUsed + ${quota}`,
-        lastUsedAt: new Date(),
+        usedQuota: () => 'usedQuota + :quota',
+        remainQuota: () => 'remainQuota - :quota',
+        dailyUsed: () => 'dailyUsed + :quota',
+        monthlyUsed: () => 'monthlyUsed + :quota',
+        lastUsedAt: () => 'NOW()',
       })
+      .setParameter('quota', quota)
       .where('id = :id', { id })
       .execute();
+  }
+
+  /** 获取配额汇总 - 使用 SQL 聚合避免全量加载 */
+  async getQuotaSummary(linkedUserId?: string): Promise<{
+    totalRemain: number;
+    totalUsed: number;
+    totalDailyUsed: number;
+    totalMonthlyUsed: number;
+    maxQuota: number;
+    unlimitedQuota: boolean;
+  }> {
+    const qb = this.tokenRepo.createQueryBuilder('token');
+    if (linkedUserId) {
+      qb.where('token.linkedUserId = :linkedUserId', { linkedUserId });
+    }
+    const result = await qb
+      .select([
+        'COALESCE(SUM(token.remainQuota), 0) as "totalRemain"',
+        'COALESCE(SUM(token.usedQuota), 0) as "totalUsed"',
+        'COALESCE(SUM(token.dailyUsed), 0) as "totalDailyUsed"',
+        'COALESCE(SUM(token.monthlyUsed), 0) as "totalMonthlyUsed"',
+        'BOOL_OR(token.unlimitedQuota) as "unlimitedQuota"',
+      ])
+      .getRawOne();
+    return {
+      totalRemain: Number(result?.totalRemain) || 0,
+      totalUsed: Number(result?.totalUsed) || 0,
+      totalDailyUsed: Number(result?.totalDailyUsed) || 0,
+      totalMonthlyUsed: Number(result?.totalMonthlyUsed) || 0,
+      unlimitedQuota: result?.unlimitedQuota || false,
+      maxQuota: 0, // 无限额度时为 0
+    };
+  }
+
+  /** 原子充值 - 避免竞态条件 */
+  async recharge(id: number, amount: number): Promise<Token> {
+    await this.tokenRepo
+      .createQueryBuilder()
+      .update(Token)
+      .set({
+        remainQuota: () => 'remainQuota + :amount',
+        unlimitedQuota: () => 'FALSE',
+        status: () => 'CASE WHEN status = 4 THEN 1 ELSE status END',
+      })
+      .setParameter('amount', amount)
+      .where('id = :id', { id })
+      .execute();
+    return this.findOne(id);
   }
 
   /** 检查令牌配额是否充足 */

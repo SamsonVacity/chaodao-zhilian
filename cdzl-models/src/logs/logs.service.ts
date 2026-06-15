@@ -207,6 +207,40 @@ export class LogsService {
     };
   }
 
+  /** 获取按日期聚合的用量历史 */
+  async getUsageHistory(range: string = '7d', tokenId?: number) {
+    const days = range === '90d' ? 90 : range === '30d' ? 30 : 7;
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    startDate.setHours(0, 0, 0, 0);
+
+    const qb = this.logRepo.createQueryBuilder('log')
+      .select("TO_CHAR(log.createdAt, 'YYYY-MM-DD')", 'date')
+      .addSelect('SUM(log.promptTokens)', 'inputTokens')
+      .addSelect('SUM(log.completionTokens)', 'outputTokens')
+      .addSelect('SUM(log.totalTokens)', 'totalTokens')
+      .addSelect('SUM(log.cost)', 'cost')
+      .addSelect('COUNT(1)', 'requests')
+      .where('log.createdAt >= :startDate', { startDate })
+      .andWhere('log.type = :type', { type: 'chat' })
+      .groupBy("TO_CHAR(log.createdAt, 'YYYY-MM-DD')")
+      .orderBy('date', 'ASC');
+
+    if (tokenId) {
+      qb.andWhere('log.tokenId = :tokenId', { tokenId });
+    }
+
+    const result = await qb.getRawMany();
+    return result.map(row => ({
+      date: row.date,
+      inputTokens: parseInt(row.inputTokens) || 0,
+      outputTokens: parseInt(row.outputTokens) || 0,
+      totalTokens: parseInt(row.totalTokens) || 0,
+      cost: parseFloat(row.cost) || 0,
+      requests: parseInt(row.requests) || 0,
+    }));
+  }
+
   /**
    * 自动清理旧日志（保留天数可通过 LOG_RETENTION_DAYS 配置，默认 90 天）
    * 每天凌晨 3:00 执行
