@@ -189,6 +189,33 @@
           />
           <span class="quota-hint">-1 表示无限额度</span>
         </el-form-item>
+        <el-form-item label="速率限制">
+          <div class="rate-limit-row">
+            <div class="rate-limit-item">
+              <span class="rate-label">RPM</span>
+              <el-input-number
+                v-model="formData.rpmLimit"
+                :min="0"
+                :max="10000"
+                :step="100"
+                size="small"
+              />
+              <span class="rate-hint">次/分钟</span>
+            </div>
+            <div class="rate-limit-item">
+              <span class="rate-label">TPM</span>
+              <el-input-number
+                v-model="formData.tpmLimit"
+                :min="0"
+                :max="10000000"
+                :step="10000"
+                size="small"
+              />
+              <span class="rate-hint">Token/分钟</span>
+            </div>
+          </div>
+          <div class="form-hint">0 表示不限制</div>
+        </el-form-item>
         <el-form-item label="过期时间">
           <el-date-picker
             v-model="formData.expiresAt"
@@ -333,6 +360,8 @@ interface Token {
   dailyUsed: number
   monthlyQuota: number
   monthlyUsed: number
+  rpmLimit: number
+  tpmLimit: number
   expiredTime: number
   lastUsedAt?: string | Date
   models?: string
@@ -422,6 +451,8 @@ const formData = reactive({
   userId: null as number | null,
   models: [] as string[],
   quota: -1,
+  rpmLimit: 0,
+  tpmLimit: 0,
   expiresAt: '',
   status: 1,
   remark: ''
@@ -501,6 +532,8 @@ const handleAdd = () => {
   formData.userId = null
   formData.models = []
   formData.quota = -1
+  formData.rpmLimit = 0
+  formData.tpmLimit = 0
   formData.expiresAt = ''
   formData.status = 1
   formData.remark = ''
@@ -515,6 +548,8 @@ const handleEdit = (row: any) => {
   formData.userId = row.userId || null
   formData.models = row.models || []
   formData.quota = row.quota
+  formData.rpmLimit = row.rpmLimit || 0
+  formData.tpmLimit = row.tpmLimit || 0
   formData.expiresAt = row.expiresAt
   formData.status = row.status
   formData.remark = row.remark
@@ -587,6 +622,37 @@ onMounted(() => {
     margin-left: auto;
     width: 300px;
   }
+}
+
+// 速率限制表单
+.rate-limit-row {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.rate-limit-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .rate-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.7);
+    min-width: 32px;
+  }
+
+  .rate-hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.form-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  margin-top: 4px;
 }
 
 // 表格卡片

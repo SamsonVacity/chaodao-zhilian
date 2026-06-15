@@ -88,6 +88,10 @@
           <el-option label="嵌入" value="embedding" />
           <el-option label="多模态" value="multimodal" />
         </el-select>
+        <el-button type="primary" @click="handleAddModel">
+          <el-icon><Plus /></el-icon>
+          添加模型
+        </el-button>
         <div class="view-toggle">
           <el-tooltip content="卡片视图" placement="top">
             <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
@@ -170,14 +174,19 @@
                 <span class="provider-dot-sm" :style="{ background: getProviderColor(model.provider) }"></span>
                 {{ model.provider }}
               </div>
-              <el-tag
-                :type="model.status === 1 ? 'success' : 'info'"
-                size="small"
-                effect="dark"
-                class="status-badge"
-              >
-                {{ model.status === 1 ? '启用' : '禁用' }}
-              </el-tag>
+              <div class="card-actions">
+                <el-button type="primary" link size="small" @click.stop="handleEditModel(model)">
+                  <el-icon><Edit /></el-icon>
+                </el-button>
+                <el-tag
+                  :type="model.status === 1 ? 'success' : 'info'"
+                  size="small"
+                  effect="dark"
+                  class="status-badge"
+                >
+                  {{ model.status === 1 ? '启用' : '禁用' }}
+                </el-tag>
+              </div>
             </div>
             <div class="card-name" :title="model.name">{{ model.name }}</div>
             <div class="card-meta">
@@ -243,10 +252,13 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="80" fixed="right">
+            <el-table-column label="操作" width="100" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click="handleDetail(row)">
                   <el-icon><View /></el-icon>
+                </el-button>
+                <el-button type="primary" link size="small" @click="handleEditModel(row)">
+                  <el-icon><Edit /></el-icon>
                 </el-button>
               </template>
             </el-table-column>
@@ -330,12 +342,101 @@
         </div>
       </div>
     </el-dialog>
+
+    <!-- 模型编辑对话框 -->
+    <el-dialog
+      v-model="editDialogVisible"
+      :title="editForm.id ? '编辑模型' : '添加模型'"
+      width="600px"
+      class="edit-dialog"
+    >
+      <el-form :model="editForm" label-width="100px">
+        <el-form-item label="模型名称" required>
+          <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
+        </el-form-item>
+        <el-form-item label="提供商" required>
+          <el-select v-model="editForm.provider" filterable allow-create placeholder="选择或输入提供商">
+            <el-option label="OpenAI" value="openai" />
+            <el-option label="Anthropic" value="anthropic" />
+            <el-option label="Google" value="google" />
+            <el-option label="DeepSeek" value="deepseek" />
+            <el-option label="Meta" value="meta" />
+            <el-option label="Mistral" value="mistral" />
+            <el-option label="阿里云" value="alibaba" />
+            <el-option label="百度" value="baidu" />
+            <el-option label="智谱" value="zhipu" />
+            <el-option label="月之暗面" value="moonshot" />
+            <el-option label="其他" value="other" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="类型" required>
+          <el-select v-model="editForm.type">
+            <el-option label="对话" value="chat" />
+            <el-option label="图像" value="image" />
+            <el-option label="音频" value="audio" />
+            <el-option label="视频" value="video" />
+            <el-option label="嵌入" value="embedding" />
+            <el-option label="多模态" value="multimodal" />
+          </el-select>
+        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="输入价格">
+              <el-input-number v-model="editForm.inputPrice" :min="0" :precision="4" style="width: 100%" />
+              <div class="form-hint">$/1M tokens</div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="输出价格">
+              <el-input-number v-model="editForm.outputPrice" :min="0" :precision="4" style="width: 100%" />
+              <div class="form-hint">$/1M tokens</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="上下文窗口">
+              <el-input-number v-model="editForm.contextWindow" :min="0" :step="1000" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="最大输出">
+              <el-input-number v-model="editForm.maxOutput" :min="0" :step="1000" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="函数调用">
+              <el-switch v-model="editForm.supportFunction" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="流式输出">
+              <el-switch v-model="editForm.supportStream" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="描述">
+          <el-input v-model="editForm.description" type="textarea" :rows="3" placeholder="模型描述（可选）" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSaveModel" :loading="saving">
+          {{ editForm.id ? '保存' : '创建' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
@@ -363,6 +464,24 @@ const sidebarCollapsed = ref(false)
 // 详情对话框
 const detailVisible = ref(false)
 const currentModel = ref<any>(null)
+
+// 编辑对话框
+const editDialogVisible = ref(false)
+const saving = ref(false)
+const editForm = reactive({
+  id: null as number | null,
+  name: '',
+  provider: '',
+  type: 'chat',
+  inputPrice: 0,
+  outputPrice: 0,
+  contextWindow: 0,
+  maxOutput: 0,
+  supportFunction: false,
+  supportStream: true,
+  description: '',
+  status: 1,
+})
 
 // 提供商列表（从当前数据提取）
 const providerList = ref<{ name: string; count: number }[]>([])
@@ -514,6 +633,65 @@ const handleCurrentChange = (val: number) => {
 const handleDetail = (row: any) => {
   currentModel.value = row
   detailVisible.value = true
+}
+
+// 添加模型
+const handleAddModel = () => {
+  editForm.id = null
+  editForm.name = ''
+  editForm.provider = ''
+  editForm.type = 'chat'
+  editForm.inputPrice = 0
+  editForm.outputPrice = 0
+  editForm.contextWindow = 0
+  editForm.maxOutput = 0
+  editForm.supportFunction = false
+  editForm.supportStream = true
+  editForm.description = ''
+  editForm.status = 1
+  editDialogVisible.value = true
+}
+
+// 编辑模型
+const handleEditModel = (row: any) => {
+  editForm.id = row.id
+  editForm.name = row.name
+  editForm.provider = row.provider
+  editForm.type = row.type
+  editForm.inputPrice = row.inputPrice || 0
+  editForm.outputPrice = row.outputPrice || 0
+  editForm.contextWindow = row.contextWindow || 0
+  editForm.maxOutput = row.maxOutput || 0
+  editForm.supportFunction = row.supportFunction || false
+  editForm.supportStream = row.supportStream !== false
+  editForm.description = row.description || ''
+  editForm.status = row.status
+  editDialogVisible.value = true
+}
+
+// 保存模型
+const handleSaveModel = async () => {
+  if (!editForm.name || !editForm.provider) {
+    ElMessage.warning('请填写模型名称和提供商')
+    return
+  }
+
+  saving.value = true
+  try {
+    if (editForm.id) {
+      await request.put(`/models/custom/${editForm.id}`, editForm)
+      ElMessage.success('模型更新成功')
+    } else {
+      await request.post('/models/custom', editForm)
+      ElMessage.success('模型创建成功')
+    }
+    editDialogVisible.value = false
+    fetchModels()
+  } catch (error: any) {
+    ElMessage.error(error.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
 }
 
 // 清除所有筛选
@@ -845,6 +1023,12 @@ onMounted(() => {
       gap: 6px;
       font-size: 12px;
       color: rgba(255, 255, 255, 0.5);
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
     }
 
     .status-badge {

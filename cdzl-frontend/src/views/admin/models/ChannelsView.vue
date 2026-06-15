@@ -211,6 +211,9 @@
             >
               <el-icon><Connection /></el-icon> 测试
             </el-button>
+            <el-button type="info" link size="small" @click="showHealthHistory(ch)">
+              <el-icon><TrendCharts /></el-icon> 健康
+            </el-button>
             <el-button type="danger" link size="small" @click="handleDelete(ch)">
               <el-icon><Delete /></el-icon> 删除
             </el-button>
@@ -320,12 +323,92 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 健康历史对话框 -->
+    <el-dialog
+      v-model="healthDialogVisible"
+      :title="healthChannel?.name ? `${healthChannel.name} - 健康历史` : '健康历史'"
+      width="800px"
+      class="health-dialog"
+    >
+      <div v-if="healthChannel" class="health-content">
+        <!-- 健康统计 -->
+        <div class="health-stats">
+          <el-row :gutter="16">
+            <el-col :span="6">
+              <div class="stat-card good">
+                <div class="stat-value">{{ healthStats.goodCount }}</div>
+                <div class="stat-label">正常</div>
+              </div>
+            </el-col>
+            <el-col :span="6">
+              <div class="stat-card warning">
+                <div class="stat-value">{{ healthStats.warningCount }}</div>
+                <div class="stat-label">较慢</div>
+              </div>
+            </el-col>
+            <el-col :span="6">
+              <div class="stat-card bad">
+                <div class="stat-value">{{ healthStats.badCount }}</div>
+                <div class="stat-label">异常</div>
+              </div>
+            </el-col>
+            <el-col :span="6">
+              <div class="stat-card">
+                <div class="stat-value">{{ healthStats.availability }}%</div>
+                <div class="stat-label">可用率</div>
+              </div>
+            </el-col>
+          </el-row>
+        </div>
+
+        <!-- 历史记录表格 -->
+        <el-table :data="healthRecords" stripe border v-loading="healthLoading" empty-text="暂无健康记录" max-height="400">
+          <el-table-column prop="checkedAt" label="检查时间" width="180">
+            <template #default="{ row }">
+              {{ formatTime(row.checkedAt) }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'good' ? 'success' : row.status === 'warning' ? 'warning' : 'danger'" size="small">
+                {{ row.status === 'good' ? '正常' : row.status === 'warning' ? '较慢' : '异常' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="responseTime" label="响应时间" width="120">
+            <template #default="{ row }">
+              {{ row.responseTime ? row.responseTime + 'ms' : '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="success" label="结果" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.success ? 'success' : 'danger'" size="small" effect="plain">
+                {{ row.success ? '成功' : '失败' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="errorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
+        </el-table>
+
+        <!-- 分页 -->
+        <div class="health-pagination">
+          <el-pagination
+            v-model:current-page="healthPage"
+            :page-size="20"
+            :total="healthTotal"
+            layout="total, prev, pager, next"
+            @current-change="fetchHealthHistory"
+          />
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -509,6 +592,21 @@ const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const testingAll = ref(false)
+
+// 健康历史对话框
+const healthDialogVisible = ref(false)
+const healthChannel = ref<any>(null)
+const healthRecords = ref<any[]>([])
+const healthLoading = ref(false)
+const healthPage = ref(1)
+const healthTotal = ref(0)
+const healthStats = reactive({
+  goodCount: 0,
+  warningCount: 0,
+  badCount: 0,
+  availability: 100,
+  avgResponseTime: 0,
+})
 
 // 对话框
 const dialogVisible = ref(false)
@@ -777,6 +875,66 @@ const handleTestAll = async () => {
     ElMessage.error('批量测试请求失败')
   } finally {
     testingAll.value = false
+  }
+}
+
+// 格式化时间
+const formatTime = (dateStr: string) => {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  })
+}
+
+// 显示健康历史
+const showHealthHistory = async (channel: any) => {
+  healthChannel.value = channel
+  healthPage.value = 1
+  healthDialogVisible.value = true
+  await fetchHealthHistory()
+  await fetchHealthStats()
+}
+
+// 获取健康历史
+const fetchHealthHistory = async () => {
+  if (!healthChannel.value) return
+  healthLoading.value = true
+  try {
+    const res = await request.get(`/models/channels/${healthChannel.value.id}/health`, {
+      params: { page: healthPage.value, pageSize: 20 }
+    })
+    const data = res?.data ?? res
+    healthRecords.value = data?.data || []
+    healthTotal.value = data?.total || 0
+  } catch (error) {
+    healthRecords.value = []
+  } finally {
+    healthLoading.value = false
+  }
+}
+
+// 获取健康统计
+const fetchHealthStats = async () => {
+  if (!healthChannel.value) return
+  try {
+    const res = await request.get(`/models/channels/${healthChannel.value.id}/health/stats`, {
+      params: { range: '7d' }
+    })
+    const data = res?.data ?? res
+    Object.assign(healthStats, {
+      goodCount: data?.goodCount || 0,
+      warningCount: data?.warningCount || 0,
+      badCount: data?.badCount || 0,
+      availability: data?.availability || 100,
+      avgResponseTime: data?.avgResponseTime || 0,
+    })
+  } catch (error) {
+    // 静默处理
   }
 }
 
@@ -1286,6 +1444,74 @@ onMounted(() => {
     .stat-info .stat-value {
       font-size: 18px;
     }
+  }
+}
+
+// 健康历史对话框样式
+.health-dialog {
+  .health-content {
+    .health-stats {
+      margin-bottom: 20px;
+
+      .stat-card {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 8px;
+        padding: 16px;
+        text-align: center;
+
+        &.good {
+          border-color: rgba(34, 197, 94, 0.3);
+          .stat-value { color: #22c55e; }
+        }
+
+        &.warning {
+          border-color: rgba(245, 158, 11, 0.3);
+          .stat-value { color: #f59e0b; }
+        }
+
+        &.bad {
+          border-color: rgba(239, 68, 68, 0.3);
+          .stat-value { color: #ef4444; }
+        }
+
+        .stat-value {
+          font-size: 28px;
+          font-weight: 700;
+          color: #fff;
+        }
+
+        .stat-label {
+          font-size: 12px;
+          color: rgba(255, 255, 255, 0.5);
+          margin-top: 4px;
+        }
+      }
+    }
+
+    .health-pagination {
+      margin-top: 16px;
+      display: flex;
+      justify-content: flex-end;
+    }
+  }
+}
+
+// 对话框样式
+:deep(.el-dialog) {
+  background: #1E1B4B;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  .el-dialog__title {
+    color: #fff;
+  }
+
+  .el-descriptions__label {
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .el-descriptions__content {
+    color: rgba(255, 255, 255, 0.9);
   }
 }
 </style>
