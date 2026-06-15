@@ -43,12 +43,12 @@ services:
       - "18003:3001"
     environment:
       - PORT=3001
-      - DB_TYPE=${MODELS_DB_TYPE:-sqlite}
+      - DB_TYPE=postgres
       - DB_HOST=${DB_HOST:-192.168.31.168}
       - DB_PORT=${DB_PORT:-5433}
       - DB_USERNAME=${DB_USERNAME:-superlink}
       - DB_PASSWORD=${DB_PASSWORD}
-      - DB_DATABASE=${MODELS_DB_DATABASE:-cdzl_models}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
       - DB_PATH=/data/cdzl-models.db
       - LOG_LEVEL=info
       - CORS_ORIGINS=${CORS_ORIGINS:-}
@@ -81,6 +81,12 @@ services:
       - NAS_REDIS_PORT=${NAS_REDIS_PORT:-6379}
       - NAS_REDIS_PASSWORD=${NAS_REDIS_PASSWORD:-}
       - JWT_SECRET=${JWT_SECRET}
+      - DB_TYPE=postgres
+      - DB_HOST=${DB_HOST:-192.168.31.168}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 

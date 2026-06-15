@@ -38,7 +38,7 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
-    const existingUser = await this.usersService.findByUsername(dto.username);
+    const existingUser = await this.usersService.findByUsernameWithPassword(dto.username);
     if (existingUser) throw new ConflictException('用户名已存在');
 
     const existingEmail = await this.usersService.findByEmail(dto.email);

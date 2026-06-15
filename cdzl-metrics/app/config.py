@@ -32,6 +32,15 @@ ENCRYPTION_KEY = _load_or_create_key("ENCRYPTION_KEY", "/data/.encryption_key")
 JWT_SECRET = os.getenv("JWT_SECRET", "REDACTED")
 JWT_ALGORITHM = "HS256"
 
+# PostgreSQL 数据库配置（与 cdzl-backend 共享同一个 superlink 数据库）
+DB_CONFIG = {
+    "host": os.getenv("DB_HOST", "192.168.31.168"),
+    "port": int(os.getenv("DB_PORT", "5433")),
+    "user": os.getenv("DB_USERNAME", "superlink"),
+    "password": os.getenv("DB_PASSWORD", ""),
+    "database": os.getenv("DB_DATABASE", "superlink"),
+}
+
 # 采集间隔（秒）
 COLLECT_INTERVAL = int(os.getenv("COLLECT_INTERVAL", "5"))
 

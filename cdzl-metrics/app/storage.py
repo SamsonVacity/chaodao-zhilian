@@ -1,48 +1,63 @@
 """
-SQLite 持久化存储 — 保存 cloud/nas 指标历史
+PostgreSQL 持久化存储 — 保存 cloud/nas 指标历史
 """
-import os
-import time
-import sqlite3
 import json
 import logging
 
-logger = logging.getLogger("storage")
+import psycopg2
+import psycopg2.extras
+from app.config import DB_CONFIG
 
-DB_PATH = os.getenv("METRICS_DB_PATH", "/data/cdzl-metrics.db")
+logger = logging.getLogger("storage")
 
 _conn = None
 
 
 def _get_conn():
     global _conn
-    if _conn is None:
-        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.execute("""
-            CREATE TABLE IF NOT EXISTS metrics_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                role TEXT NOT NULL,
-                data TEXT NOT NULL,
-                timestamp REAL NOT NULL,
-                created_at REAL DEFAULT (strftime('%s','now'))
+    if _conn is None or _conn.closed:
+        try:
+            _conn = psycopg2.connect(
+                host=DB_CONFIG["host"],
+                port=DB_CONFIG["port"],
+                user=DB_CONFIG["user"],
+                password=DB_CONFIG["password"],
+                database=DB_CONFIG["database"],
             )
-        """)
-        _conn.execute("CREATE INDEX IF NOT EXISTS idx_metrics_role_ts ON metrics_history(role, timestamp DESC)")
-        _conn.commit()
+            _conn.autocommit = True
+            _init_tables(_conn)
+        except Exception as e:
+            logger.error(f"PostgreSQL connection failed: {e}")
+            raise
     return _conn
+
+
+def _init_tables(conn):
+    """初始化指标历史表"""
+    with conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS metrics_history (
+                id SERIAL PRIMARY KEY,
+                role VARCHAR(100) NOT NULL,
+                data JSONB NOT NULL,
+                timestamp DOUBLE PRECISION NOT NULL,
+                created_at TIMESTAMP DEFAULT NOW()
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_metrics_role_ts 
+            ON metrics_history(role, timestamp DESC);
+        """)
 
 
 def store_metrics(role: str, data: dict, timestamp: float):
     """存储一次指标数据"""
     try:
         conn = _get_conn()
-        conn.execute(
-            "INSERT INTO metrics_history (role, data, timestamp) VALUES (?, ?, ?)",
-            (role, json.dumps(data), timestamp)
-        )
-        conn.commit()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO metrics_history (role, data, timestamp) VALUES (%s, %s, %s)",
+                (role, json.dumps(data), timestamp)
+            )
     except Exception as e:
         logger.error(f"Failed to store metrics for {role}: {e}")
 
@@ -51,12 +66,14 @@ def get_latest(role: str) -> dict | None:
     """获取指定角色的最新一条数据"""
     try:
         conn = _get_conn()
-        row = conn.execute(
-            "SELECT data, timestamp FROM metrics_history WHERE role = ? ORDER BY timestamp DESC LIMIT 1",
-            (role,)
-        ).fetchone()
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                "SELECT data, timestamp FROM metrics_history WHERE role = %s ORDER BY timestamp DESC LIMIT 1",
+                (role,)
+            )
+            row = cur.fetchone()
         if row:
-            return {"data": json.loads(row[0]), "timestamp": row[1]}
+            return {"data": row["data"], "timestamp": row["timestamp"]}
     except Exception as e:
         logger.error(f"Failed to get latest metrics for {role}: {e}")
     return None
@@ -66,11 +83,13 @@ def get_history(role: str, limit: int = 60) -> list:
     """获取指定角色的历史数据（最近 N 条）"""
     try:
         conn = _get_conn()
-        rows = conn.execute(
-            "SELECT data, timestamp FROM metrics_history WHERE role = ? ORDER BY timestamp DESC LIMIT ?",
-            (role, limit)
-        ).fetchall()
-        return [{"data": json.loads(r[0]), "timestamp": r[1]} for r in rows]
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                "SELECT data, timestamp FROM metrics_history WHERE role = %s ORDER BY timestamp DESC LIMIT %s",
+                (role, limit)
+            )
+            rows = cur.fetchall()
+        return [{"data": r["data"], "timestamp": r["timestamp"]} for r in rows]
     except Exception as e:
         logger.error(f"Failed to get history for {role}: {e}")
     return []
@@ -80,7 +99,7 @@ def cleanup(before_ts: float):
     """清理过期数据"""
     try:
         conn = _get_conn()
-        conn.execute("DELETE FROM metrics_history WHERE timestamp < ?", (before_ts,))
-        conn.commit()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM metrics_history WHERE timestamp < %s", (before_ts,))
     except Exception as e:
         logger.error(f"Failed to cleanup: {e}")
