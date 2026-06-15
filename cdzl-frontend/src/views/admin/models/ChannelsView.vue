@@ -760,8 +760,12 @@ const handleTestAll = async () => {
   try {
     const res = await request.post('/models/channels/test-all')
     const data = res?.data ?? res
-    ElMessage.success(translateBackendMessage(data?.message) || '批量测试完成')
-    fetchChannels()
+    if (!data || (Array.isArray(data) && data.length === 0)) {
+      ElMessage.warning('没有渠道可测试，请先添加渠道')
+    } else {
+      ElMessage.success(translateBackendMessage(data?.message) || '批量测试完成')
+      fetchChannels()
+    }
   } catch (error) {
     ElMessage.error('批量测试请求失败')
   } finally {
