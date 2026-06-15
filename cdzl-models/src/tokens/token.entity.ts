@@ -86,6 +86,14 @@ export class Token {
   @Column({ type: 'bigint', default: -1 })
   expiredTime: number;
 
+  @ApiProperty({ description: '每分钟请求限制 (0=不限制)', required: false })
+  @Column({ type: 'int', default: 0 })
+  rpmLimit: number;
+
+  @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', required: false })
+  @Column({ type: 'int', default: 0 })
+  tpmLimit: number;
+
   @ApiProperty({ description: '最后使用时间', required: false })
   @Column({ nullable: true })
   lastUsedAt: Date;

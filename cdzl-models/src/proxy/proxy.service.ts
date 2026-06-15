@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ServiceUnavailableException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
@@ -12,6 +12,7 @@ import { ChannelMetricsService } from '../common/channel-metrics.service';
 import { LogsBufferService } from '../logs/logs-buffer.service';
 import { WebhooksService, WebhookEvent } from '../webhooks/webhooks.service';
 import { CryptoService } from '../common/crypto.service';
+import { RateLimiterService } from '../tokens/rate-limiter.service';
 import { getDefaultBaseUrl } from '../common/providers';
 import { Request, Response } from 'express';
 
@@ -41,6 +42,7 @@ export class ProxyService {
     private readonly logsBufferService: LogsBufferService,
     private readonly webhooksService: WebhooksService,
     private readonly cryptoService: CryptoService,
+    private readonly rateLimiterService: RateLimiterService,
   ) {}
 
   async chatCompletions(req: Request, res: Response) {
@@ -86,6 +88,18 @@ export class ProxyService {
       }
     }
 
+    // 检查令牌速率限制 (RPM/TPM)
+    const estimatedTokens = Math.ceil((JSON.stringify(body.messages || []).length) / 4); // 粗略估算
+    const rateCheck = this.rateLimiterService.checkRateLimit(
+      token.id,
+      token.rpmLimit || 0,
+      token.tpmLimit || 0,
+      estimatedTokens,
+    );
+    if (!rateCheck.allowed) {
+      throw new HttpException(rateCheck.reason || '请求过于频繁，请稍后重试', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     const isStream = body.stream === true;
     const group = (req as any).group || 'default';
     const originalModel = body.model;
@@ -120,6 +134,8 @@ export class ProxyService {
         const proxyBody = { ...body, model: resolvedModel };
 
         if (isStream) {
+          // 记录速率限制（流式响应）
+          this.rateLimiterService.recordRequest(token.id, estimatedTokens);
           await this.streamProxy(channel, url, headers, proxyBody, res, token, originalModel);
         } else {
           const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
@@ -133,6 +149,8 @@ export class ProxyService {
           if (totalTokens > 0) {
             this.metricsService.recordTokens(channel.id, totalTokens);
           }
+          // 记录速率限制
+          this.rateLimiterService.recordRequest(token.id, totalTokens || estimatedTokens);
           await this.recordLog(token, originalModel, type, result, latency, true);
           this.webhooksService.trigger(WebhookEvent.REQUEST_SUCCESS, {
             model: originalModel, channel: channel.name, latency, tokens: totalTokens,

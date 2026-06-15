@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { CustomModel } from './custom-model.entity';
+import { CustomModelService } from './custom-model.service';
+import { CustomModelController } from './custom-model.controller';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([CustomModel])],
+  controllers: [CustomModelController],
+  providers: [CustomModelService],
+  exports: [CustomModelService],
+})
+export class CustomModelModule {}

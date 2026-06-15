@@ -51,6 +51,8 @@ export class TokensService {
       expiredTime: dto.expiredTime ?? -1,
       models: dto.models || null,
       subnet: dto.subnet || null,
+      rpmLimit: dto.rpmLimit ?? 0,
+      tpmLimit: dto.tpmLimit ?? 0,
       status: TokenStatus.ENABLED,
     } as Token);
     const saved = await this.tokenRepo.save(token as Token);
@@ -69,6 +71,8 @@ export class TokensService {
     if (dto.subnet !== undefined) token.subnet = dto.subnet;
     if (dto.dailyQuota !== undefined) token.dailyQuota = dto.dailyQuota;
     if (dto.monthlyQuota !== undefined) token.monthlyQuota = dto.monthlyQuota;
+    if (dto.rpmLimit !== undefined) token.rpmLimit = dto.rpmLimit;
+    if (dto.tpmLimit !== undefined) token.tpmLimit = dto.tpmLimit;
     if (dto.linkedUserId !== undefined) token.linkedUserId = dto.linkedUserId;
     if (dto.linkedUserRole !== undefined) token.linkedUserRole = dto.linkedUserRole;
     const saved = await this.tokenRepo.save(token);

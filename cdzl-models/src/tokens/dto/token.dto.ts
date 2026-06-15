@@ -38,6 +38,14 @@ export class CreateTokenDto {
   @IsInt() @Min(0) @IsOptional()
   monthlyQuota?: number;
 
+  @ApiProperty({ description: '每分钟请求限制 (0=不限制)', default: 0, required: false })
+  @IsInt() @Min(0) @IsOptional()
+  rpmLimit?: number;
+
+  @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', default: 0, required: false })
+  @IsInt() @Min(0) @IsOptional()
+  tpmLimit?: number;
+
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()
   linkedUserId?: string;
@@ -83,6 +91,14 @@ export class UpdateTokenDto {
   @ApiProperty({ description: '每月配额', required: false })
   @IsInt() @Min(0) @IsOptional()
   monthlyQuota?: number;
+
+  @ApiProperty({ description: '每分钟请求限制 (0=不限制)', required: false })
+  @IsInt() @Min(0) @IsOptional()
+  rpmLimit?: number;
+
+  @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', required: false })
+  @IsInt() @Min(0) @IsOptional()
+  tpmLimit?: number;
 
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()

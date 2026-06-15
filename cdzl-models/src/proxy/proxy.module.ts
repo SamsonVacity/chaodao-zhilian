@@ -13,6 +13,7 @@ import { RatesModule } from '../rates/rates.module';
 import { LogsBufferService } from '../logs/logs-buffer.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { CryptoService } from '../common/crypto.service';
+import { RateLimiterService } from '../tokens/rate-limiter.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Channel, Token, Log, Webhook]), TokensModule, RatesModule],
@@ -24,6 +25,7 @@ import { CryptoService } from '../common/crypto.service';
     LogsBufferService,
     WebhooksService,
     CryptoService,
+    RateLimiterService,
   ],
 })
 export class ProxyModule implements NestModule {
