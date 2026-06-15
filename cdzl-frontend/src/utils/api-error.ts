@@ -126,7 +126,7 @@ export function handleApiError(
   // 401 自动跳转登录
   if (error?.response?.status === 401) {
     setTimeout(() => {
-      window.location.href = '/login'
+      import('@/router').then(({ default: router }) => router.push('/login'))
     }, 500)
   }
   

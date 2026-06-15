@@ -6,6 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypt
  *
  * 环境变量：
  * - ENCRYPTION_KEY: 加密主密钥（至少 32 字符）
+ * - ENCRYPTION_SALT: scrypt 派生盐值（可选，默认 'cdzl-models-salt'）
  *
  * 加密格式: base64(iv + authTag + ciphertext)
  */
@@ -22,7 +23,8 @@ export class CryptoService {
       this.key = Buffer.alloc(32);
       this.enabled = false;
     } else {
-      this.key = scryptSync(secret, 'cdzl-models-salt', 32);
+      const salt = process.env.ENCRYPTION_SALT || 'cdzl-models-salt';
+      this.key = scryptSync(secret, salt, 32);
       this.enabled = true;
       this.logger.log('AES-256-GCM 加密已启用');
     }

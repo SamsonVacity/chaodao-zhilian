@@ -57,7 +57,7 @@ adminRequest.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config
-    const isLoginRequest = originalRequest?.url?.includes('/admin/auth/login')
+    const isLoginRequest = originalRequest?.url?.includes('/auth/login')
 
     // 401 且非登录请求 → 尝试刷新 token
     if (error.response?.status === 401 && !isLoginRequest && !originalRequest?._retry) {
@@ -104,7 +104,7 @@ adminRequest.interceptors.response.use(
         }
         ElMessage.error('登录已过期，请重新登录')
         setTimeout(() => {
-          window.location.href = '/login'
+          import('@/router').then(({ default: router }) => router.push('/login'))
         }, 500)
         return Promise.reject(refreshError)
       } finally {
