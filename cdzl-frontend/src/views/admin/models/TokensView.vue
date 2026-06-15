@@ -312,6 +312,25 @@
           </el-row>
         </div>
 
+        <!-- 速率限制 -->
+        <div class="detail-section">
+          <h4>速率限制</h4>
+          <el-row :gutter="16">
+            <el-col :span="12">
+              <div class="quota-card">
+                <div class="quota-label">RPM (请求/分钟)</div>
+                <div class="quota-value">{{ currentToken.rpmLimit > 0 ? currentToken.rpmLimit : '不限制' }}</div>
+              </div>
+            </el-col>
+            <el-col :span="12">
+              <div class="quota-card">
+                <div class="quota-label">TPM (Token/分钟)</div>
+                <div class="quota-value">{{ currentToken.tpmLimit > 0 ? formatQuota(currentToken.tpmLimit) : '不限制' }}</div>
+              </div>
+            </el-col>
+          </el-row>
+        </div>
+
         <!-- 限制信息 -->
         <div class="detail-section">
           <h4>限制配置</h4>

@@ -5,6 +5,7 @@ import { Channel } from './channel.entity';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { CryptoService } from '../common/crypto.service';
+import { ChannelHealthService } from './channel-health.service';
 import { getDefaultBaseUrl } from '../common/providers';
 
 /** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
@@ -30,6 +31,7 @@ export class ChannelsService {
     private readonly channelRepo: Repository<Channel>,
     private readonly abilitiesService: AbilitiesService,
     private readonly cryptoService: CryptoService,
+    private readonly channelHealthService: ChannelHealthService,
   ) {}
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
@@ -133,6 +135,18 @@ export class ChannelsService {
         channel.testTime = Math.floor(Date.now() / 1000);
         channel.responseTime = latency;
         await this.channelRepo.save(channel);
+
+        // 记录健康检查
+        const healthStatus = latency < 2000 ? 'good' : latency < 5000 ? 'warning' : 'bad';
+        await this.channelHealthService.recordHealthCheck({
+          channelId: channel.id,
+          channelName: channel.name,
+          status: healthStatus,
+          responseTime: latency,
+          success: true,
+          checkType: 'manual',
+        });
+
         return { success: true, message: `连接成功 (${latency}ms)`, latency };
       } else {
         const errorText = await response.text();
@@ -154,6 +168,18 @@ export class ChannelsService {
         
         channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
         await this.channelRepo.save(channel);
+
+        // 记录健康检查
+        await this.channelHealthService.recordHealthCheck({
+          channelId: channel.id,
+          channelName: channel.name,
+          status: 'bad',
+          responseTime: latency,
+          success: false,
+          errorMessage,
+          checkType: 'manual',
+        });
+
         return { success: false, message: errorMessage };
       }
     } catch (error) {
@@ -173,6 +199,18 @@ export class ChannelsService {
       
       channel.testResult = JSON.stringify({ success: false, error: errMsg, testedAt: new Date().toISOString() });
       await this.channelRepo.save(channel);
+
+      // 记录健康检查
+      await this.channelHealthService.recordHealthCheck({
+        channelId: channel.id,
+        channelName: channel.name,
+        status: 'bad',
+        responseTime: latency,
+        success: false,
+        errorMessage: errMsg,
+        checkType: 'manual',
+      });
+
       return { success: false, message: errMsg };
     }
   }

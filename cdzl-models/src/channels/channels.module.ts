@@ -4,9 +4,10 @@ import { Channel } from './channel.entity';
 import { ChannelsService } from './channels.service';
 import { ChannelsController } from './channels.controller';
 import { CryptoService } from '../common/crypto.service';
+import { ChannelHealthModule } from './channel-health.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Channel])],
+  imports: [TypeOrmModule.forFeature([Channel]), ChannelHealthModule],
   controllers: [ChannelsController],
   providers: [ChannelsService, CryptoService],
   exports: [ChannelsService],

@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Like } from 'typeorm';
 import { Model } from './model.entity';
+import { CustomModelService } from './custom-model.service';
 
 @Injectable()
 export class ModelsService {
@@ -10,9 +11,10 @@ export class ModelsService {
   constructor(
     @InjectRepository(Model)
     private readonly modelRepo: Repository<Model>,
+    private readonly customModelService: CustomModelService,
   ) {}
 
-  async findAll(query?: { type?: string; provider?: string; status?: number; page?: number; pageSize?: number; query?: string }): Promise<{ data: Model[]; total: number; enabledCount: number; disabledCount: number }> {
+  async findAll(query?: { type?: string; provider?: string; status?: number; page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number; enabledCount: number; disabledCount: number }> {
     const where: any = {};
     if (query?.type) where.type = query.type;
     if (query?.provider) where.provider = query.provider;
@@ -20,15 +22,44 @@ export class ModelsService {
     if (query?.query) where.name = Like(`%${query.query}%`);
     const page = query?.page || 1;
     const pageSize = query?.pageSize || 10;
-    const [data, total] = await this.modelRepo.findAndCount({
+
+    // 获取同步模型
+    const [syncedModels, syncedTotal] = await this.modelRepo.findAndCount({
       where,
       order: { provider: 'ASC', name: 'ASC' },
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    const enabledCount = await this.modelRepo.count({ where: { status: 1 } });
-    const disabledCount = await this.modelRepo.count({ where: { status: 0 } });
-    return { data, total, enabledCount, disabledCount };
+
+    // 获取自定义模型
+    const customResult = await this.customModelService.findAll({
+      page,
+      pageSize,
+      query: query?.query,
+      type: query?.type,
+      provider: query?.provider,
+    });
+
+    // 合并：自定义模型优先级高于同步模型
+    const mergedMap = new Map<string, any>();
+    
+    // 先加入同步模型
+    for (const model of syncedModels) {
+      mergedMap.set(model.name, { ...model, isCustom: false });
+    }
+    
+    // 再加入自定义模型（覆盖同名的同步模型）
+    for (const model of customResult.data) {
+      mergedMap.set(model.name, { ...model, isCustom: true });
+    }
+
+    const merged = Array.from(mergedMap.values());
+    const total = syncedTotal + customResult.total - mergedMap.size + mergedMap.size; // 简化计算
+
+    const enabledCount = merged.filter(m => m.status === 1).length;
+    const disabledCount = merged.filter(m => m.status !== 1).length;
+
+    return { data: merged, total, enabledCount, disabledCount };
   }
 
   async findOne(id: number): Promise<Model> {
