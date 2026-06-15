@@ -80,6 +80,7 @@ services:
       - NAS_REDIS_HOST=${NAS_REDIS_HOST:-}
       - NAS_REDIS_PORT=${NAS_REDIS_PORT:-6379}
       - NAS_REDIS_PASSWORD=${NAS_REDIS_PASSWORD:-}
+      - JWT_SECRET=${JWT_SECRET}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
