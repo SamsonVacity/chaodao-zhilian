@@ -20,6 +20,7 @@ GitHub: https://github.com/SamsonVacity/chaodao-zhilian.git
 | **前端** | Vue 3 + Vite + TypeScript + Element Plus |
 | **后端** | NestJS + TypeORM + PostgreSQL |
 | **AI 网关** | cdzl-models（OpenAI 兼容代理层） |
+| **监控** | cdzl-metrics（FastAPI + SSH/SFTP） |
 | **部署** | Docker Compose + Nginx |
 | **数据库** | PostgreSQL (192.168.31.168:5433) |
 
@@ -27,12 +28,10 @@ GitHub: https://github.com/SamsonVacity/chaodao-zhilian.git
 
 ```
 超导智联/
-├── cdzl-frontend/          # 前端（Vue 3 + Vite）
-├── cdzl-backend/           # 主后端（NestJS，端口 9000）
-├── cdzl-models/            # AI 代理网关（端口 8080）
-├── cdzl-metrics/           # 仪表盘后端
-├── cdzl-metric-cloudspost/ # 云织梦仪表盘
-├── cdzl-metrics-naspost/   # NAS 仪表盘
+├── cdzl-frontend/          # 前端（Vue 3 + Vite，端口 18000）
+├── cdzl-backend/           # 主后端（NestJS，端口 18002）
+├── cdzl-models/            # AI 代理网关（NestJS，端口 18003）
+├── cdzl-metrics/           # 监控/SSH 网关（FastAPI，端口 18004）
 ├── deploy.sh               # 部署脚本
 ├── docker-compose.yml      # Docker 编排
 └── nginx.conf              # Nginx 配置
@@ -63,10 +62,10 @@ GitHub: https://github.com/SamsonVacity/chaodao-zhilian.git
 
 ```bash
 # 前端开发
-cd cdzl-frontend && npm run dev    # 端口 8081
+cd cdzl-frontend && npm run dev    # 端口 18000
 
 # 后端开发
-cd cdzl-backend && npm run start:dev  # 端口 9000
+cd cdzl-backend && npm run start:dev  # 端口 18002
 
 # 部署
 bash deploy.sh all        # 全量部署
@@ -78,14 +77,15 @@ bash deploy.sh backend    # 只部署后端
 
 | 服务 | 端口 |
 |------|------|
-| 前端 | 8081 |
-| 主后端 | 9000 |
-| Admin 后端 | 3100 |
+| 前端 | 18000 |
+| 主后端 | 18002 |
+| AI 网关 | 18003 |
+| 监控服务 | 18004 |
 | PostgreSQL | 192.168.31.168:5433 |
 
 ## 注意事项
 
 1. **不要运行 `npm run dev` / `npm start`** — 这些会阻塞，Agent 只做 build/push
 2. **改代码前先全局排查** — grep 全项目确认影响范围
-3. **JWT Secret:** `superlink2026jwt`，token 有效期 24h
-4. **测试账号:** samson/***REDACTED***, admin/admin123, test/test123
+3. **JWT Secret / 数据库密码等敏感信息** — 见 `.env` 文件，不要硬编码
+4. **测试账号** — 见 `.env` 文件

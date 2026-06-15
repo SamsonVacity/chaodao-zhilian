@@ -3,21 +3,23 @@
 
   视觉层次（从底到顶）：
     1. CSS 渐变底色（深空黑 + 星云色彩）
-    2. CSS conic-gradient 星云旋转层（300s 一圈）
-    3. CSS linear-gradient 流光扫过层（12s 周期）
-    4. Canvas 背景星（150 颗，3层视差，闪烁）
-    5. Canvas 星座连线（近距星之间）
-    6. Canvas 轨道环（3 条椭圆轨道）
-    7. Canvas 吸积盘粒子（120 颗，多色旋转）
-    8. Canvas 星尘（30 颗，彩色漂浮）
-    9. Canvas 流星（多色，高概率）
-    10. Canvas 鼠标涟漪
-    11. Canvas 彗星尾迹 + 粒子尾焰（10 颗）
-    12. Canvas 产品星辰（10 颗，沿轨道旋转，可点击）
-    13. Canvas 光爆效果（hover 时）
-    14. HTML 中心标题 shimmer + 底部提示
+    2. Canvas 背景星（150 颗，3层视差，闪烁，鼠标视差响应）
+    3. Canvas 星座连线（近距星之间）
+    4. Canvas 轨道环（3 条椭圆轨道）
+    5. Canvas 吸积盘粒子（120 颗，多色旋转）
+    6. Canvas 星尘（30 颗，彩色漂浮）
+    7. Canvas 流星 + 彗星（增强版：渐变尾迹、头部光晕、30%概率彗星）
+    8. Canvas 鼠标涟漪
+    9. Canvas 彗星尾迹 + 粒子尾焰（10 颗）
+    10. Canvas 产品星辰（10 颗，沿轨道旋转，呼吸脉冲光效，可点击）
+    11. Canvas 光爆效果（hover 时）
+    12. HTML 中心标题 shimmer + 底部提示
 
-  交互：鼠标悬停星辰高亮+光爆，点击打开产品详情弹窗
+  交互：
+    - 鼠标视差：不同深度的星层以不同速度响应鼠标移动
+    - 星辰呼吸脉冲：持续的 glow pulse + 十字光芒
+    - 鼠标悬停星辰：高亮 + 光爆
+    - 点击星辰：打开产品详情弹窗
 -->
 <template>
   <div class="starfield-universe">
@@ -49,8 +51,41 @@
     </div>
     
     <!-- 底部提示 -->
-    <div class="hint">— 点击星辰探索产品 —</div>
+    <div class="hint" v-show="!showListView">— 点击星辰探索产品 —</div>
     
+    <!-- 视图切换按钮 -->
+    <button class="view-toggle" @click="toggleView" :title="showListView ? '星辰视图' : '列表视图'">
+      <span class="toggle-icon" :class="{ rotated: showListView }">{{ showListView ? '✦' : '☰' }}</span>
+    </button>
+
+    <!-- 列表视图 -->
+    <Transition name="list-fade">
+      <div v-if="showListView" class="list-view">
+        <div class="list-grid">
+          <div
+            v-for="product in products"
+            :key="product.id"
+            class="service-card"
+            @click="openProductById(product.id)"
+          >
+            <div class="card-glow" :style="{ background: `linear-gradient(135deg, ${product.color}20, transparent)` }"></div>
+            <div class="card-icon" :style="{ background: `linear-gradient(135deg, ${product.color}, ${product.color2})` }">
+              {{ product.icon }}
+            </div>
+            <div class="card-info">
+              <h3>{{ product.name }}</h3>
+              <div class="card-subtitle">{{ product.subtitle }}</div>
+              <div class="card-desc">{{ product.description }}</div>
+              <div class="card-tags">
+                <span v-for="tag in product.tags" :key="tag" class="card-tag" :style="{ borderColor: product.color + '40' }">{{ tag }}</span>
+              </div>
+            </div>
+            <div class="card-arrow" :style="{ color: product.color }">→</div>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
     <!-- 产品弹窗 -->
     <Transition name="modal">
       <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
@@ -139,9 +174,14 @@ const authStore = useAuthStore()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const showModal = ref(false)
+const showListView = ref(false)
 const currentProduct = ref<Product | null>(null)
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const isCanvasReady = ref(false)
+
+const toggleView = () => {
+  showListView.value = !showListView.value
+}
 
 let ctx: CanvasRenderingContext2D | null = null
 let bgOffscreen: HTMLCanvasElement | null = null
@@ -488,6 +528,8 @@ interface ShootingStar {
   alpha: number
   life: number
   color?: { r: number; g: number; b: number }
+  isComet?: boolean
+  trail?: { x: number; y: number }[]
 }
 
 const bgStars: BgStar[] = []
@@ -607,46 +649,9 @@ const createStardust = (): Stardust => {
 }
 
 const renderBackground = () => {
+  // 离屏 canvas 现在为空，所有元素在动画循环中带视差绘制
   if (!bgOffCtx) return
-  const c = bgOffCtx
-  c.clearRect(0, 0, W, H)
-  
-  // 星座连线（近距星之间）
-  const nearStars = bgStars.filter(s => s.layer >= 1)
-  c.strokeStyle = `rgba(255, 255, 255, ${CONSTELLATION_LINE_ALPHA})`
-  c.lineWidth = 0.3
-  for (let i = 0; i < nearStars.length; i++) {
-    for (let j = i + 1; j < nearStars.length; j++) {
-      const dx = nearStars[i].x - nearStars[j].x
-      const dy = nearStars[i].y - nearStars[j].y
-      const dist = Math.sqrt(dx * dx + dy * dy)
-      if (dist < CONSTELLATION_MAX_DIST) {
-        const alpha = (1 - dist / CONSTELLATION_MAX_DIST) * CONSTELLATION_LINE_ALPHA
-        c.strokeStyle = `rgba(255, 255, 255, ${alpha})`
-        c.beginPath()
-        c.moveTo(nearStars[i].x, nearStars[i].y)
-        c.lineTo(nearStars[j].x, nearStars[j].y)
-        c.stroke()
-      }
-    }
-  }
-  
-  // 绘制所有背景星
-  bgStars.forEach(star => {
-    c.beginPath()
-    c.arc(star.x, star.y, star.r, 0, Math.PI * 2)
-    c.fillStyle = `rgba(255,255,255,${star.alpha})`
-    c.fill()
-  })
-  
-  const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
-  radii.forEach((r, i) => {
-    c.beginPath()
-    c.ellipse(W / 2, H / 2, r, r, 0, 0, Math.PI * 2)
-    c.strokeStyle = `rgba(255,255,255,${0.04 + 0.02 * i})`
-    c.lineWidth = 0.5
-    c.stroke()
-  })
+  bgOffCtx.clearRect(0, 0, W, H)
 }
 
 const drawEffects = (t: number, dt: number) => {
@@ -747,25 +752,31 @@ const drawEffects = (t: number, dt: number) => {
     c.fill()
   }
   
-  // 流星（多色，更高概率）
-  if (Math.random() < 0.006 && shootingStars.length < 3) {
+  // 流星（增强版：彗星 + 快速流星）
+  if (Math.random() < 0.008 && shootingStars.length < 5) {
+    const isComet = Math.random() < 0.3 // 30% 概率出现彗星
     const colors = [
-      { r: 255, g: 255, b: 255 },  // 白
-      { r: 180, g: 200, b: 255 },  // 蓝白
-      { r: 255, g: 220, b: 180 },  // 暖黄
-      { r: 200, g: 180, b: 255 },  // 淡紫
-      { r: 180, g: 255, b: 240 },  // 青
+      { r: 255, g: 255, b: 255 },
+      { r: 180, g: 200, b: 255 },
+      { r: 255, g: 220, b: 180 },
+      { r: 200, g: 180, b: 255 },
+      { r: 180, g: 255, b: 240 },
+      { r: 255, g: 180, b: 200 },
     ]
     const col = colors[Math.floor(Math.random() * colors.length)]
+    const speed = isComet ? 1.5 + Math.random() * 2 : 4 + Math.random() * 6
+    const angle = Math.PI * 0.15 + Math.random() * Math.PI * 0.25 // 从左上到右下
     shootingStars.push({
-      x: Math.random() * W * 0.8,
-      y: Math.random() * H * 0.3,
-      vx: 3 + Math.random() * 5,
-      vy: 2 + Math.random() * 4,
-      length: 80 + Math.random() * 150,
-      alpha: 0.9,
+      x: Math.random() * W * 0.6,
+      y: -20 + Math.random() * H * 0.2,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      length: isComet ? 200 + Math.random() * 200 : 100 + Math.random() * 120,
+      alpha: 1,
       life: 0,
-      color: col
+      color: col,
+      isComet,
+      trail: []
     } as any)
   }
   
@@ -774,31 +785,73 @@ const drawEffects = (t: number, dt: number) => {
     s.x += s.vx
     s.y += s.vy
     s.life++
-    s.alpha = Math.max(0, 0.9 - s.life * 0.015)
-    if (s.y > H || s.alpha <= 0) {
+    
+    // 记录轨迹
+    if (!s.trail) s.trail = []
+    s.trail.push({ x: s.x, y: s.y })
+    const maxTrail = s.isComet ? 60 : 25
+    if (s.trail.length > maxTrail) s.trail.shift()
+    
+    s.alpha = Math.max(0, (s.isComet ? 0.85 : 0.9) - s.life * 0.008)
+    if (s.y > H + 50 || s.x > W + 50 || s.alpha <= 0) {
       shootingStars.splice(i, 1)
       continue
     }
+    
     const col = s.color || { r: 255, g: 255, b: 255 }
-    const tailLen = 5
-    const gradient = c.createLinearGradient(s.x, s.y, s.x - s.vx * tailLen, s.y - s.vy * tailLen)
-    gradient.addColorStop(0, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha})`)
-    gradient.addColorStop(0.3, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.4})`)
-    gradient.addColorStop(1, 'transparent')
-    c.beginPath()
-    c.moveTo(s.x, s.y)
-    c.lineTo(s.x - s.vx * tailLen, s.y - s.vy * tailLen)
-    c.strokeStyle = gradient
-    c.lineWidth = 2.5
-    c.stroke()
+    
+    // 绘制渐变尾迹
+    if (s.trail.length >= 2) {
+      for (let t = 1; t < s.trail.length; t++) {
+        const progress = t / s.trail.length
+        const alpha = s.alpha * progress * 0.6
+        const width = (s.isComet ? 3.5 : 2) * progress
+        c.beginPath()
+        c.moveTo(s.trail[t - 1].x, s.trail[t - 1].y)
+        c.lineTo(s.trail[t].x, s.trail[t].y)
+        c.strokeStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${alpha})`
+        c.lineWidth = width
+        c.lineCap = 'round'
+        c.stroke()
+      }
+      
+      // 外层模糊尾迹
+      if (s.isComet) {
+        c.beginPath()
+        c.moveTo(s.trail[0].x, s.trail[0].y)
+        for (let t = 1; t < s.trail.length; t++) {
+          c.lineTo(s.trail[t].x, s.trail[t].y)
+        }
+        const blurGrad = c.createLinearGradient(
+          s.trail[0].x, s.trail[0].y,
+          s.trail[s.trail.length - 1].x, s.trail[s.trail.length - 1].y
+        )
+        blurGrad.addColorStop(0, 'transparent')
+        blurGrad.addColorStop(0.5, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.15})`)
+        blurGrad.addColorStop(1, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.4})`)
+        c.strokeStyle = blurGrad
+        c.lineWidth = 12
+        c.lineCap = 'round'
+        c.stroke()
+      }
+    }
     
     // 流星头部光晕
-    const headGlow = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, 8)
-    headGlow.addColorStop(0, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.5})`)
+    const headSize = s.isComet ? 14 : 8
+    const headGlow = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, headSize * 2)
+    headGlow.addColorStop(0, `rgba(255, 255, 255, ${s.alpha * 0.8})`)
+    headGlow.addColorStop(0.2, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.6})`)
+    headGlow.addColorStop(0.5, `rgba(${col.r}, ${col.g}, ${col.b}, ${s.alpha * 0.2})`)
     headGlow.addColorStop(1, 'transparent')
     c.beginPath()
-    c.arc(s.x, s.y, 8, 0, Math.PI * 2)
+    c.arc(s.x, s.y, headSize * 2, 0, Math.PI * 2)
     c.fillStyle = headGlow
+    c.fill()
+    
+    // 白色内核
+    c.beginPath()
+    c.arc(s.x, s.y, s.isComet ? 3 : 1.5, 0, Math.PI * 2)
+    c.fillStyle = `rgba(255, 255, 255, ${s.alpha})`
     c.fill()
   }
   
@@ -866,15 +919,31 @@ const drawProductStar = (star: ProductStar, t: number) => {
   if (!ctx) return
   const c = ctx
   const p = star.product
-  const pulse = 1 + 0.12 * Math.sin(t * 0.002 + star.pulsePhase)
+  
+  // 呼吸脉冲：更明显的缩放 + 透明度变化
+  const pulsePhase = Math.sin(t * 0.0015 + star.pulsePhase)
+  const pulse = 1 + 0.18 * pulsePhase
+  const glowPulse = 0.7 + 0.3 * Math.sin(t * 0.0012 + star.pulsePhase + 0.5) // 光晕独立脉冲
   const s = star.size * (star.hovered ? 1.3 : 1) * pulse
   
+  // 外层脉冲光环（呼吸效果）
+  const outerRingR = s * (2.5 + 0.5 * pulsePhase)
+  c.beginPath()
+  c.arc(star.x, star.y, outerRingR, 0, Math.PI * 2)
+  const outerGrad = c.createRadialGradient(star.x, star.y, s * 1.5, star.x, star.y, outerRingR)
+  outerGrad.addColorStop(0, 'transparent')
+  outerGrad.addColorStop(0.5, p.color + Math.round(glowPulse * 25).toString(16).padStart(2, '0'))
+  outerGrad.addColorStop(1, 'transparent')
+  c.fillStyle = outerGrad
+  c.fill()
+  
   // 外层光晕（梯度缓存）
-  const glowR = star.glowSize * (star.hovered ? 1.5 : 1)
+  const glowR = star.glowSize * (star.hovered ? 1.5 : 1) * (0.8 + 0.4 * glowPulse)
   if (!star._glowGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== glowR) {
     star._glowGrad = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR)
-    star._glowGrad.addColorStop(0, p.color + '40')
-    star._glowGrad.addColorStop(0.4, p.color + '15')
+    star._glowGrad.addColorStop(0, p.color + '50')
+    star._glowGrad.addColorStop(0.3, p.color + '20')
+    star._glowGrad.addColorStop(0.6, p.color + '08')
     star._glowGrad.addColorStop(1, 'transparent')
     star._lastGradX = star.x
     star._lastGradY = star.y
@@ -889,7 +958,8 @@ const drawProductStar = (star: ProductStar, t: number) => {
   if (!star._coreGrad || star._lastGradX !== star.x || star._lastGradY !== star.y || star._lastGradS !== s) {
     star._coreGrad = c.createRadialGradient(star.x, star.y, 0, star.x, star.y, s)
     star._coreGrad.addColorStop(0, '#fff')
-    star._coreGrad.addColorStop(0.2, p.color)
+    star._coreGrad.addColorStop(0.15, '#fff')
+    star._coreGrad.addColorStop(0.3, p.color)
     star._coreGrad.addColorStop(0.7, p.color2 + 'cc')
     star._coreGrad.addColorStop(1, p.color2 + '00')
   }
@@ -897,6 +967,22 @@ const drawProductStar = (star: ProductStar, t: number) => {
   c.arc(star.x, star.y, s, 0, Math.PI * 2)
   c.fillStyle = star._coreGrad
   c.fill()
+  
+  // 十字光芒（增强科技感）
+  const rayLen = s * (1.5 + 0.3 * pulsePhase)
+  const rayAlpha = 0.15 + 0.1 * pulsePhase
+  c.save()
+  c.globalAlpha = rayAlpha
+  c.strokeStyle = p.color
+  c.lineWidth = 0.8
+  for (let a = 0; a < 4; a++) {
+    const angle = (a * Math.PI) / 2
+    c.beginPath()
+    c.moveTo(star.x + Math.cos(angle) * s * 0.3, star.y + Math.sin(angle) * s * 0.3)
+    c.lineTo(star.x + Math.cos(angle) * rayLen, star.y + Math.sin(angle) * rayLen)
+    c.stroke()
+  }
+  c.restore()
   
   // 图标
   c.font = `${s * 0.9}px serif`
@@ -1006,9 +1092,106 @@ const animate = (t: number) => {
   // ---- 清空主画布 ----
   c.clearRect(0, 0, W, H)
   
-  // ---- 1. 预渲染的离屏背景 ----
+  // ---- 1. 预渲染的离屏背景（带视差偏移） ----
   if (bgOffscreen) {
-    c.drawImage(bgOffscreen, 0, 0)
+    // 鼠标视差：不同层的星以不同速度偏移
+    const parallaxX = (mouseX - W / 2) / W
+    const parallaxY = (mouseY - H / 2) / H
+    
+    // 远景层偏移最小
+    const farOffsetX = parallaxX * -8
+    const farOffsetY = parallaxY * -8
+    // 中景层偏移中等
+    const midOffsetX = parallaxX * -16
+    const midOffsetY = parallaxY * -16
+    // 近景层偏移最大
+    const nearOffsetX = parallaxX * -30
+    const nearOffsetY = parallaxY * -30
+    
+    // 绘制远景星（层 0）
+    for (const star of bgStars) {
+      if (star.layer !== 0) continue
+      const sx = star.baseX + farOffsetX
+      const sy = star.baseY + farOffsetY
+      const twinkle = 0.5 + 0.5 * Math.sin(t * star.speed * 10 + star.phase)
+      c.beginPath()
+      c.arc(sx, sy, star.r, 0, Math.PI * 2)
+      c.fillStyle = `rgba(255,255,255,${star.alpha * twinkle})`
+      c.fill()
+    }
+    
+    // 绘制中景星（层 1）+ 轨道环
+    for (const star of bgStars) {
+      if (star.layer !== 1) continue
+      const sx = star.baseX + midOffsetX
+      const sy = star.baseY + midOffsetY
+      const twinkle = 0.5 + 0.5 * Math.sin(t * star.speed * 10 + star.phase)
+      c.beginPath()
+      c.arc(sx, sy, star.r, 0, Math.PI * 2)
+      c.fillStyle = `rgba(255,255,255,${star.alpha * twinkle})`
+      c.fill()
+    }
+    
+    // 绘制轨道环（视差偏移）
+    const centerX = W / 2 + midOffsetX * 0.5
+    const centerY = H / 2 + midOffsetY * 0.5
+    const radii = [Math.min(W, H) * 0.32, Math.min(W, H) * 0.35, Math.min(W, H) * 0.38]
+    radii.forEach((r, i) => {
+      c.beginPath()
+      c.ellipse(centerX, centerY, r, r, 0, 0, Math.PI * 2)
+      c.strokeStyle = `rgba(255,255,255,${0.04 + 0.02 * i})`
+      c.lineWidth = 0.5
+      c.stroke()
+    })
+    
+    // 绘制星座连线（视差偏移）
+    const nearStars = bgStars.filter(s => s.layer >= 1)
+    c.lineWidth = 0.3
+    for (let i = 0; i < nearStars.length; i++) {
+      for (let j = i + 1; j < nearStars.length; j++) {
+        const si = nearStars[i]
+        const sj = nearStars[j]
+        const sxi = si.baseX + (si.layer === 1 ? midOffsetX : nearOffsetX)
+        const syi = si.baseY + (si.layer === 1 ? midOffsetY : nearOffsetY)
+        const sxj = sj.baseX + (sj.layer === 1 ? midOffsetX : nearOffsetX)
+        const syj = sj.baseY + (sj.layer === 1 ? midOffsetY : nearOffsetY)
+        const dx = sxi - sxj
+        const dy = syi - syj
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist < CONSTELLATION_MAX_DIST) {
+          const alpha = (1 - dist / CONSTELLATION_MAX_DIST) * CONSTELLATION_LINE_ALPHA
+          c.strokeStyle = `rgba(255, 255, 255, ${alpha})`
+          c.beginPath()
+          c.moveTo(sxi, syi)
+          c.lineTo(sxj, syj)
+          c.stroke()
+        }
+      }
+    }
+    
+    // 绘制近景星（层 2）
+    for (const star of bgStars) {
+      if (star.layer !== 2) continue
+      const sx = star.baseX + nearOffsetX
+      const sy = star.baseY + nearOffsetY
+      const twinkle = 0.5 + 0.5 * Math.sin(t * star.speed * 10 + star.phase)
+      c.beginPath()
+      c.arc(sx, sy, star.r, 0, Math.PI * 2)
+      c.fillStyle = `rgba(255,255,255,${star.alpha * twinkle})`
+      c.fill()
+      
+      // 近景星加微光晕
+      if (star.r > 0.8) {
+        const glowR = star.r * 4
+        const glow = c.createRadialGradient(sx, sy, 0, sx, sy, glowR)
+        glow.addColorStop(0, `rgba(200, 220, 255, ${star.alpha * twinkle * 0.2})`)
+        glow.addColorStop(1, 'transparent')
+        c.beginPath()
+        c.arc(sx, sy, glowR, 0, Math.PI * 2)
+        c.fillStyle = glow
+        c.fill()
+      }
+    }
   }
   
   // ---- 2. 银河特效 ----
@@ -1215,31 +1398,7 @@ onUnmounted(() => {
     radial-gradient(circle at 70% 30%, rgba(244, 114, 182, 0.06) 0%, transparent 35%),
     linear-gradient(180deg, #050510 0%, #080818 40%, #0a0a24 70%, #060612 100%);
 
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -50%;
-    background:
-      conic-gradient(from 0deg at 50% 50%,
-        rgba(99, 102, 241, 0.08) 0deg,
-        rgba(167, 139, 250, 0.06) 60deg,
-        rgba(244, 114, 182, 0.04) 120deg,
-        rgba(96, 165, 250, 0.06) 180deg,
-        rgba(129, 140, 248, 0.08) 240deg,
-        rgba(99, 102, 241, 0.06) 300deg,
-        rgba(167, 139, 250, 0.08) 360deg
-      );
-    animation: nebulaRotate 300s linear infinite;
-    opacity: 0.8;
-  }
-
 }
-
-@keyframes nebulaRotate {
-  to { transform: rotate(360deg); }
-}
-
-
 
 .stars-canvas {
   position: absolute;
@@ -1477,5 +1636,211 @@ onUnmounted(() => {
 .modal-leave-from {
   opacity: 1;
   .modal { transform: scale(1) translateY(0); }
+}
+
+/* ===== 视图切换按钮 ===== */
+.view-toggle {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 50;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 12, 29, 0.7);
+  backdrop-filter: blur(16px);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+
+  &:hover {
+    background: rgba(124, 58, 237, 0.2);
+    border-color: rgba(124, 58, 237, 0.4);
+    box-shadow: 0 4px 30px rgba(124, 58, 237, 0.3);
+    transform: scale(1.05);
+  }
+
+  .toggle-icon {
+    display: inline-block;
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    &.rotated { transform: rotate(90deg); }
+  }
+}
+
+/* ===== 列表视图 ===== */
+.list-view {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 24px 24px;
+  overflow-y: auto;
+}
+
+.list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 20px;
+  max-width: 1100px;
+  width: 100%;
+}
+
+.service-card {
+  position: relative;
+  background: rgba(12, 12, 29, 0.75);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  padding: 28px;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  cursor: pointer;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.12);
+    transform: translateY(-4px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+
+    .card-glow { opacity: 1; }
+    .card-arrow { opacity: 1; transform: translateX(0); }
+  }
+
+  .card-glow {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+
+  .card-icon {
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  .card-info {
+    flex: 1;
+    min-width: 0;
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      margin: 0 0 4px;
+      letter-spacing: 1px;
+    }
+
+    .card-subtitle {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.35);
+      margin-bottom: 10px;
+      letter-spacing: 0.5px;
+    }
+
+    .card-desc {
+      font-size: 13px;
+      line-height: 1.7;
+      color: rgba(255, 255, 255, 0.55);
+      margin-bottom: 12px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .card-tag {
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid;
+      color: rgba(255, 255, 255, 0.5);
+    }
+  }
+
+  .card-arrow {
+    flex-shrink: 0;
+    font-size: 20px;
+    opacity: 0;
+    transform: translateX(-8px);
+    transition: all 0.3s ease;
+    margin-top: 4px;
+  }
+}
+
+/* ===== 列表视图过渡动画 ===== */
+.list-fade-enter-active {
+  transition: opacity 0.4s ease;
+  .list-grid { transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+}
+.list-fade-leave-active {
+  transition: opacity 0.3s ease;
+  .list-grid { transition: transform 0.3s ease; }
+}
+.list-fade-enter-from {
+  opacity: 0;
+  .list-grid { transform: translateY(20px); }
+}
+.list-fade-leave-to {
+  opacity: 0;
+  .list-grid { transform: translateY(-10px); }
+}
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 767px) {
+  .view-toggle {
+    top: 16px;
+    right: 16px;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    font-size: 18px;
+  }
+
+  .list-view {
+    padding: 70px 16px 16px;
+  }
+
+  .list-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .service-card {
+    padding: 20px;
+    gap: 16px;
+
+    .card-icon {
+      width: 48px;
+      height: 48px;
+      font-size: 22px;
+    }
+
+    .card-info h3 { font-size: 16px; }
+  }
 }
 </style>

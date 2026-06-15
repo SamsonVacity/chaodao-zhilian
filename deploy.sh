@@ -7,6 +7,12 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SERVICE="${1:-all}"
 
+# 从环境变量读取 sudo 密码（优先级：环境变量 > .env 文件）
+if [ -z "$DEPLOY_SUDO_PASSWORD" ] && [ -f "$PROJECT_DIR/.env" ]; then
+    source "$PROJECT_DIR/.env"
+fi
+SUDO_PASSWORD="${DEPLOY_SUDO_PASSWORD:?请设置 DEPLOY_SUDO_PASSWORD 环境变量或在 .env 中配置}"
+
 # 颜色
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -51,7 +57,7 @@ build_frontend() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker-compose build backend && docker-compose up -d backend'
     log "backend 已重启"
 }
 
@@ -59,21 +65,21 @@ deploy_frontend() {
     log "构建并重启 frontend..."
     build_frontend
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
     log "frontend 已重启"
 }
 
 deploy_models() {
     log "构建并重启 models..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker-compose build models && docker-compose up -d models'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker-compose build models && docker-compose up -d models'
     log "models 已重启"
 }
 
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker-compose build metrics && docker-compose up -d metrics'
     log "metrics 已重启"
 }
 
@@ -110,7 +116,7 @@ verify() {
     # 容器状态
     log "容器状态:"
     cd "$PROJECT_DIR"
-    echo '***REDACTED***' | sudo -S docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep cdzl
+    echo "$SUDO_PASSWORD" | sudo -S docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep cdzl
 
     if [ "$all_ok" = true ]; then
         log "全部服务正常 ✅"

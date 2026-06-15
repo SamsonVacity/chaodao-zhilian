@@ -44,8 +44,17 @@ async function bootstrap() {
   app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor());
 
   // CORS 跨域配置
+  const corsOrigins = (configService.get<string>('CORS_ORIGINS', '') || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  const defaultOrigins = [
+    'https://cdzl.cloud',
+    'http://YOUR_HOST_IP:18000',
+    'http://localhost:18000',
+  ];
   app.enableCors({
-    origin: true,
+    origin: corsOrigins.length > 0 ? corsOrigins : defaultOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],

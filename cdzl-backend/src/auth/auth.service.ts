@@ -173,12 +173,10 @@ export class AuthService {
   }
 
   async resetPassword(userId: string, oldPassword: string, newPassword: string) {
-    const user = await this.usersService.findById(userId);
+    const user = await this.usersService.findByIdWithPassword(userId);
     if (!user) throw new UnauthorizedException('用户不存在');
-    const userWithPw = await this.usersService.findByUsernameWithPassword(user.username);
-    if (!userWithPw) throw new UnauthorizedException('用户不存在');
 
-    if (!verifyPassword(oldPassword, userWithPw.password)) {
+    if (!verifyPassword(oldPassword, user.password)) {
       throw new UnauthorizedException('原密码错误');
     }
 

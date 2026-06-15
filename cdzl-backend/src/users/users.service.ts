@@ -70,6 +70,14 @@ export class UsersService {
     return this.repo.findOne({ where: { id } });
   }
 
+  /** 根据 ID 查询用户（含密码字段，用于密码验证） */
+  async findByIdWithPassword(id: string): Promise<User | null> {
+    return this.repo.findOne({
+      where: { id },
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+    });
+  }
+
   /** 根据用户名查询（包含密码字段，用于登录验证） */
   async findByUsername(username: string) {
     const user = await this.repo.findOne({

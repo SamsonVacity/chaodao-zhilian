@@ -8,7 +8,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { translateBackendMessage } from '@/utils/api-error'
+import { getFriendlyMessage } from './error-messages'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
@@ -115,23 +115,7 @@ adminRequest.interceptors.response.use(
     // 非 401 或登录请求的 401
     // silentError 标记的请求不弹 toast（如 fetchProfile 静默降级）
     if (!originalRequest?.silentError) {
-      const respData = error.response?.data as any
-      const backendMessage = respData?.error?.message || respData?.message
-      const rawMessage = translateBackendMessage(backendMessage) || error.message || '请求失败'
-      
-      // 用户友好错误消息映射
-      const friendlyMessages: Record<string, string> = {
-        'Network Error': '网络连接失败，请检查网络',
-        'timeout': '请求超时，请稍后重试',
-        'Request failed with status code 401': '登录已过期，请重新登录',
-        'Request failed with status code 403': '没有权限执行此操作',
-        'Request failed with status code 404': '请求的资源不存在',
-        'Request failed with status code 500': '服务器内部错误，请稍后重试',
-        'Request failed with status code 502': '服务暂时不可用，请稍后重试',
-        'Request failed with status code 503': '服务维护中，请稍后重试',
-      }
-
-      const message = backendMessage || friendlyMessages[rawMessage] || rawMessage
+      const message = getFriendlyMessage(error)
       ElMessage.error(message)
     }
     return Promise.reject(error)

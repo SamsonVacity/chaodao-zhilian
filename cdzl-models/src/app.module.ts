@@ -51,9 +51,9 @@ import { Webhook } from './webhooks/webhook.entity';
             port: config.get<number>('DB_PORT', 5432),
             username: config.get<string>('DB_USERNAME', 'superlink'),
             password: config.get<string>('DB_PASSWORD', ''),
-            database: config.get<string>('DB_DATABASE', 'cdzl_models'),
+            database: config.get<string>('DB_DATABASE', 'superlink'),
             entities: [Channel, ChannelHealthLog, Token, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
-            synchronize: true,
+            synchronize: false,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           };
         }
@@ -62,7 +62,7 @@ import { Webhook } from './webhooks/webhook.entity';
           type: 'better-sqlite3',
           database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
           entities: [Channel, ChannelHealthLog, Token, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
-          synchronize: true,
+          synchronize: false,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
         };
       },
