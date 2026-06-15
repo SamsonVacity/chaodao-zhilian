@@ -306,7 +306,11 @@ def _row_to_dict(row) -> dict:
         d["is_favorite"] = bool(d["is_favorite"])
     # 解密密码（不返回给外部调用者）
     if "password" in d and d["password"] and _is_encrypted(d["password"]):
-        d["password"] = _decrypt(d["password"])
+        try:
+            d["password"] = _decrypt(d["password"])
+        except Exception:
+            # 解密失败（密钥变更等），清除密码，用户需重新设置
+            d["password"] = None
     return d
 
 
