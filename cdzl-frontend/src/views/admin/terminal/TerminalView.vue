@@ -228,16 +228,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { Monitor, Plus, Close, Rank, Grid, Folder, Search, ArrowUp, ArrowDown, Key } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { parseApiError } from '@/utils/api-error'
 import VaultSidebar from './VaultSidebar.vue'
-import TerminalTab from './TerminalTab.vue'
+const TerminalTab = defineAsyncComponent(() => import('./TerminalTab.vue'))
 import HostDialog from './HostDialog.vue'
-import SftpPanel from './SftpPanel.vue'
-import KeyManager from './KeyManager.vue'
+const SftpPanel = defineAsyncComponent(() => import('./SftpPanel.vue'))
+const KeyManager = defineAsyncComponent(() => import('./KeyManager.vue'))
 import {
   getHosts, deleteHost, getKeys,
   type SshHost, type SshKey
