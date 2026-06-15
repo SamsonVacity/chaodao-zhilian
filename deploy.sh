@@ -27,8 +27,13 @@ sync_cloud_nginx() {
     ssh ubuntu@YOUR_DEPLOY_HOST "
         # 从本机 nginx.conf 提取 models 代理端口
         MODELS_PORT=\$(grep -oP 'proxy_pass http://127.0.0.1:\K[0-9]+(?=/api/v1/models)' /tmp/cdzl-nginx.conf || echo '18003')
-        # 更新云服务器配置
+        # 从本机 nginx.conf 提取 ws/ssh 代理端口
+        WSSH_PORT=\$(grep -oP 'proxy_pass http://127.0.0.1:\K[0-9]+(?=.*ws/ssh)' /tmp/cdzl-nginx.conf || grep -A1 'location /ws/ssh' /tmp/cdzl-nginx.conf | grep proxy_pass | grep -oP '[0-9]+(?=;)' || echo '18004')
+        # 更新云服务器配置 - models
         sudo sed -i \"s|proxy_pass http://YOUR_HOST_IP:[0-9]*/api/v1/models/;|proxy_pass http://YOUR_HOST_IP:\$MODELS_PORT/api/v1/models/;|\" /etc/nginx/sites-enabled/superlink
+        # 更新云服务器配置 - ws/ssh
+        sudo sed -i \"s|proxy_pass http://YOUR_HOST_IP:[0-9]*;.*# ws/ssh|proxy_pass http://YOUR_HOST_IP:\$WSSH_PORT;  # ws/ssh|\" /etc/nginx/sites-enabled/superlink 2>/dev/null
+        grep -q 'ws/ssh' /etc/nginx/sites-enabled/superlink && grep -A1 'ws/ssh' /etc/nginx/sites-enabled/superlink | grep -q '18004' || sudo sed -i '/location \/ws\/ssh/,/proxy_pass/{s|proxy_pass http://YOUR_HOST_IP:[0-9]*;|proxy_pass http://YOUR_HOST_IP:\$WSSH_PORT;|}' /etc/nginx/sites-enabled/superlink
         sudo nginx -t && sudo systemctl reload nginx
         rm -f /tmp/cdzl-nginx.conf
     " 2>/dev/null && log "云服务器 nginx 已同步" || warn "云服务器同步失败，请手动检查"
