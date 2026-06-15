@@ -39,10 +39,9 @@ services:
     image: cdzl-models:latest
     container_name: cdzl-models
     restart: always
-    ports:
-      - "18003:3001"
+    network_mode: host
     environment:
-      - PORT=3001
+      - PORT=18003
       - DB_TYPE=postgres
       - DB_HOST=${DB_HOST:-192.168.31.168}
       - DB_PORT=${DB_PORT:-5433}
