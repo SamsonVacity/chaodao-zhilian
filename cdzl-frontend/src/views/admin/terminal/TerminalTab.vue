@@ -104,7 +104,7 @@ function initTerminal() {
 
   terminal = new Terminal({
     theme: THEME,
-    fontFamily: '"Cascadia Code", "JetBrains Mono", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Microsoft YaHei", monospace',
+    fontFamily: '"Courier New", "Noto Sans Mono CJK SC", "Microsoft YaHei", "PingFang SC", monospace',
     fontSize: 14,
     lineHeight: 1.3,
     cursorBlink: true,
@@ -379,6 +379,11 @@ onUnmounted(() => {
 
   :deep(.xterm) {
     padding: 8px;
+    font-family: 'Courier New', 'PingFang SC', 'Microsoft YaHei', 'SimHei', monospace !important;
+  }
+
+  :deep(.xterm-helper-textarea) {
+    font-family: 'Courier New', 'PingFang SC', 'Microsoft YaHei', 'SimHei', monospace !important;
   }
 
   :deep(.xterm-viewport) {
