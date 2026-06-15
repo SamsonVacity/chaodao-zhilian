@@ -8,6 +8,8 @@
     class="terminal-tab"
     :class="{ active }"
     :style="{ display: active ? 'block' : 'none' }"
+    @contextmenu.prevent="showContextMenu"
+    @mousedown="handleMouseDown"
   >
     <div v-if="showReconnect" class="reconnect-overlay">
       <div class="reconnect-content">
@@ -18,11 +20,75 @@
         </el-button>
       </div>
     </div>
+
+    <!-- 右键菜单 -->
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.visible"
+        class="terminal-context-menu"
+        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+        @click.stop
+      >
+        <div class="context-menu-item" @click="copySelection">
+          <span class="menu-label">复制</span>
+          <span class="menu-shortcut">Ctrl+Insert</span>
+        </div>
+        <div class="context-menu-item" @click="pasteFromClipboard">
+          <span class="menu-label">粘贴</span>
+          <span class="menu-shortcut">Shift+Insert</span>
+        </div>
+        <div class="context-menu-divider"></div>
+        <div class="context-menu-item" @click="selectAll">
+          <span class="menu-label">全选</span>
+          <span class="menu-shortcut">Ctrl+A</span>
+        </div>
+        <div class="context-menu-item" @click="clearSelection">
+          <span class="menu-label">清除选区</span>
+          <span class="menu-shortcut">Escape</span>
+        </div>
+        <div class="context-menu-divider"></div>
+        <div class="context-menu-item" @click="clearTerminal">
+          <span class="menu-label">清屏</span>
+          <span class="menu-shortcut">Ctrl+L</span>
+        </div>
+        <div class="context-menu-item" @click="scrollToTop">
+          <span class="menu-label">回到顶部</span>
+          <span class="menu-shortcut">Ctrl+Home</span>
+        </div>
+        <div class="context-menu-item" @click="scrollToBottom">
+          <span class="menu-label">回到底部</span>
+          <span class="menu-shortcut">Ctrl+End</span>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 粘贴确认对话框 -->
+    <el-dialog
+      v-model="pasteConfirm.visible"
+      title="粘贴确认"
+      width="420px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="true"
+      class="paste-confirm-dialog"
+    >
+      <div class="paste-confirm-content">
+        <el-icon :size="24" color="#FBBF24"><WarningFilled /></el-icon>
+        <div class="paste-info">
+          <p class="paste-warning">即将粘贴以下内容到终端：</p>
+          <div class="paste-preview">{{ pasteConfirm.preview }}</div>
+          <p class="paste-hint">包含 {{ pasteConfirm.lineCount }} 行内容，请确认是否执行</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="pasteConfirm.visible = false">取消</el-button>
+        <el-button type="primary" @click="confirmPaste">确认粘贴</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, inject } from 'vue'
+import { ref, reactive, watch, onMounted, onUnmounted, inject } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -53,6 +119,21 @@ const showReconnect = ref(false)
 const reconnectMessage = ref('')
 const reconnecting = ref(false)
 
+// 右键菜单状态
+const contextMenu = reactive({
+  visible: false,
+  x: 0,
+  y: 0,
+})
+
+// 粘贴确认状态
+const pasteConfirm = reactive({
+  visible: false,
+  text: '',
+  preview: '',
+  lineCount: 0,
+})
+
 let terminal: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let searchAddon: SearchAddon | null = null
@@ -66,11 +147,14 @@ let pingInterval: ReturnType<typeof setInterval> | null = null
 let lastActivity = Date.now()
 let visibilityHandler: (() => void) | null = null
 let connecting = false
+let contextMenuHandler: ((e: MouseEvent) => void) | null = null
+let keyDownHandler: ((e: KeyboardEvent) => void) | null = null
 
 const MAX_RECONNECT_ATTEMPTS = 10
 const BASE_RECONNECT_DELAY = 1000
 const PING_INTERVAL = 25000
 const PONG_TIMEOUT = 5000
+const PASTE_LINE_THRESHOLD = 3
 let pongTimer: ReturnType<typeof setTimeout> | null = null
 let pongReceived = true
 
@@ -111,6 +195,7 @@ function initTerminal() {
     cursorStyle: 'bar',
     scrollback: 5000,
     allowProposedApi: true,
+    rightClickSelectsWord: false,
   })
 
   fitAddon = new FitAddon()
@@ -157,6 +242,189 @@ function initTerminal() {
     }
   })
   resizeObserver.observe(containerRef.value)
+
+  // 注册全局键盘快捷键
+  keyDownHandler = handleKeyDown
+  document.addEventListener('keydown', keyDownHandler)
+}
+
+// 键盘快捷键处理
+function handleKeyDown(e: KeyboardEvent) {
+  if (!terminal || !props.active) return
+
+  // Ctrl+Insert: 复制
+  if (e.ctrlKey && e.key === 'Insert') {
+    e.preventDefault()
+    copySelection()
+    return
+  }
+
+  // Shift+Insert: 粘贴
+  if (e.shiftKey && e.key === 'Insert') {
+    e.preventDefault()
+    pasteFromClipboard()
+    return
+  }
+
+  // Ctrl+Shift+C: 复制（备选方案，避免与终端 Ctrl+C 冲突）
+  if (e.ctrlKey && e.shiftKey && e.key === 'C') {
+    e.preventDefault()
+    copySelection()
+    return
+  }
+
+  // Ctrl+L: 清屏
+  if (e.ctrlKey && e.key === 'l') {
+    e.preventDefault()
+    clearTerminal()
+    return
+  }
+
+  // Ctrl+Home: 回到顶部
+  if (e.ctrlKey && e.key === 'Home') {
+    e.preventDefault()
+    scrollToTop()
+    return
+  }
+
+  // Ctrl+End: 回到底部
+  if (e.ctrlKey && e.key === 'End') {
+    e.preventDefault()
+    scrollToBottom()
+    return
+  }
+
+  // Escape: 清除选区/关闭菜单
+  if (e.key === 'Escape') {
+    contextMenu.visible = false
+    terminal.clearSelection()
+    return
+  }
+}
+
+// 鼠标事件处理
+function handleMouseDown(e: MouseEvent) {
+  // 鼠标中键粘贴（Linux 习惯）
+  if (e.button === 1) {
+    e.preventDefault()
+    pasteFromClipboard()
+    return
+  }
+
+  // 点击其他地方关闭菜单
+  if (contextMenu.visible) {
+    contextMenu.visible = false
+  }
+}
+
+// 复制选中文本
+async function copySelection() {
+  if (!terminal) return
+
+  const selection = terminal.getSelection()
+  if (!selection) return
+
+  try {
+    await navigator.clipboard.writeText(selection)
+    // 可选：显示复制成功提示
+  } catch {
+    // 降级方案：使用 execCommand
+    const textarea = document.createElement('textarea')
+    textarea.value = selection
+    textarea.style.position = 'fixed'
+    textarea.style.left = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
+}
+
+// 从剪贴板粘贴
+async function pasteFromClipboard() {
+  try {
+    const text = await navigator.clipboard.readText()
+    if (!text) return
+
+    // 多行内容需要确认
+    const lines = text.split('\n').filter(l => l.trim())
+    if (lines.length > PASTE_LINE_THRESHOLD) {
+      showPasteConfirm(text)
+    } else {
+      doPaste(text)
+    }
+  } catch {
+    // 剪贴板访问被拒绝，提示用户
+    console.warn('无法访问剪贴板，请使用 Ctrl+Shift+V 粘贴')
+  }
+}
+
+// 显示粘贴确认对话框
+function showPasteConfirm(text: string) {
+  const lines = text.split('\n')
+  pasteConfirm.text = text
+  pasteConfirm.lineCount = lines.filter(l => l.trim()).length
+  pasteConfirm.preview = lines.slice(0, 5).join('\n') + (lines.length > 5 ? '\n...' : '')
+  pasteConfirm.visible = true
+}
+
+// 确认粘贴
+function confirmPaste() {
+  pasteConfirm.visible = false
+  doPaste(pasteConfirm.text)
+}
+
+// 执行粘贴
+function doPaste(text: string) {
+  if (!terminal || !ws || ws.readyState !== WebSocket.OPEN) return
+
+  // 逐字符发送，模拟真实输入
+  for (const char of text) {
+    ws.send(JSON.stringify({ type: 'input', data: char }))
+  }
+}
+
+// 全选
+function selectAll() {
+  if (!terminal) return
+  terminal.selectAll()
+}
+
+// 清除选区
+function clearSelection() {
+  if (!terminal) return
+  terminal.clearSelection()
+}
+
+// 清屏
+function clearTerminal() {
+  if (!terminal) return
+  terminal.clear()
+}
+
+// 回到顶部
+function scrollToTop() {
+  if (!terminal) return
+  terminal.scrollToTop()
+}
+
+// 回到底部
+function scrollToBottom() {
+  if (!terminal) return
+  terminal.scrollToBottom()
+}
+
+// 显示右键菜单
+function showContextMenu(e: MouseEvent) {
+  e.preventDefault()
+  contextMenu.x = e.clientX
+  contextMenu.y = e.clientY
+  contextMenu.visible = true
+}
+
+// 关闭右键菜单
+function closeContextMenu() {
+  contextMenu.visible = false
 }
 
 function connectWs() {
@@ -317,6 +585,10 @@ function cleanup() {
     terminal.dispose()
     terminal = null
   }
+  if (keyDownHandler) {
+    document.removeEventListener('keydown', keyDownHandler)
+    keyDownHandler = null
+  }
   fitAddon = null
   searchAddon = null
 }
@@ -344,6 +616,10 @@ watch(() => props.active, (isActive) => {
 onMounted(() => {
   initTerminal()
 
+  // 点击页面其他地方关闭右键菜单
+  contextMenuHandler = closeContextMenu
+  document.addEventListener('click', contextMenuHandler)
+
   visibilityHandler = () => {
     if (document.visibilityState === 'visible') {
       if (ws && ws.readyState === WebSocket.CLOSED && !manualClose && !connecting) {
@@ -364,6 +640,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (contextMenuHandler) {
+    document.removeEventListener('click', contextMenuHandler)
+  }
   if (visibilityHandler) {
     document.removeEventListener('visibilitychange', visibilityHandler)
   }
@@ -412,6 +691,137 @@ onUnmounted(() => {
     p {
       margin: 12px 0 16px;
       font-size: 14px;
+    }
+  }
+}
+</style>
+
+<style lang="scss">
+/* 右键菜单样式 */
+.terminal-context-menu {
+  position: fixed;
+  min-width: 180px;
+  background: #1E293B;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: 8px;
+  padding: 4px 0;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  z-index: 10000;
+  animation: contextMenuFadeIn 0.15s ease-out;
+
+  .context-menu-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 16px;
+    color: #E2E8F0;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.2);
+      color: #A5B4FC;
+    }
+
+    .menu-shortcut {
+      color: #64748B;
+      font-size: 12px;
+      margin-left: 24px;
+    }
+  }
+
+  .context-menu-divider {
+    height: 1px;
+    background: rgba(99, 102, 241, 0.2);
+    margin: 4px 8px;
+  }
+}
+
+@keyframes contextMenuFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 粘贴确认对话框样式 */
+.paste-confirm-dialog {
+  .el-dialog {
+    background: #1E293B;
+    border: 1px solid rgba(99, 102, 241, 0.3);
+    border-radius: 12px;
+  }
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(99, 102, 241, 0.2);
+    padding: 16px 20px;
+    margin: 0;
+  }
+
+  .el-dialog__title {
+    color: #E2E8F0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .el-dialog__body {
+    padding: 20px;
+  }
+
+  .paste-confirm-content {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+
+    .paste-info {
+      flex: 1;
+
+      .paste-warning {
+        color: #FBBF24;
+        font-weight: 500;
+        margin-bottom: 12px;
+      }
+
+      .paste-preview {
+        background: #0A0A1A;
+        border: 1px solid rgba(99, 102, 241, 0.2);
+        border-radius: 8px;
+        padding: 12px;
+        color: #E2E8F0;
+        font-family: 'Courier New', monospace;
+        font-size: 13px;
+        line-height: 1.5;
+        max-height: 150px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+
+      .paste-hint {
+        color: #64748B;
+        font-size: 12px;
+        margin-top: 12px;
+      }
+    }
+  }
+
+  .el-dialog__footer {
+    border-top: 1px solid rgba(99, 102, 241, 0.2);
+    padding: 12px 20px;
+  }
+
+  .el-button--primary {
+    background: #6366F1;
+    border-color: #6366F1;
+
+    &:hover {
+      background: #818CF8;
+      border-color: #818CF8;
     }
   }
 }
