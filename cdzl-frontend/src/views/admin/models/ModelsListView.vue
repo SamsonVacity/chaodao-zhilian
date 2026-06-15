@@ -65,8 +65,7 @@
         </span>
       </div>
       <div class="toolbar-right">
-        <el-select v-model="filterProvider" placeholder="全部提供商" clearable class="dark-select provider-filter">
-          <el-option label="全部提供商" value="" />
+        <el-select v-model="filterProvider" placeholder="全部提供商" clearable class="dark-select provider-filter" @clear="filterProvider = undefined">
           <el-option
             v-for="p in providerList"
             :key="p.name"
@@ -80,8 +79,8 @@
             </span>
           </el-option>
         </el-select>
-        <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select type-filter">
-          <el-option label="全部类型" value="" />
+        <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select type-filter" @clear="filterType = undefined">
+          <el-option label="全部类型" :value="undefined" />
           <el-option label="对话" value="chat" />
           <el-option label="图像" value="image" />
           <el-option label="音频" value="audio" />
@@ -107,11 +106,11 @@
     <!-- 活跃筛选标签 -->
     <div v-if="filterProvider || filterType || searchQuery" class="active-filters">
       <span class="filter-label">筛选：</span>
-      <el-tag v-if="filterProvider" closable size="small" type="primary" effect="dark" @close="filterProvider = ''">
+      <el-tag v-if="filterProvider" closable size="small" type="primary" effect="dark" @close="filterProvider = undefined">
         <span class="provider-dot-sm" :style="{ background: getProviderColor(filterProvider), marginRight: '4px' }"></span>
         {{ filterProvider }}
       </el-tag>
-      <el-tag v-if="filterType" closable size="small" effect="dark" @close="filterType = ''">
+      <el-tag v-if="filterType" closable size="small" effect="dark" @close="filterType = undefined">
         {{ getTypeName(filterType) }}
       </el-tag>
       <el-tag v-if="searchQuery" closable size="small" effect="dark" @close="searchQuery = ''; handleSearch()">
@@ -136,7 +135,7 @@
           <div
             class="sidebar-item"
             :class="{ active: !filterProvider }"
-            @click="filterProvider = ''"
+            @click="filterProvider = undefined"
           >
             <span class="provider-dot" style="background: #6366F1;"></span>
             <span class="provider-name">全部</span>
@@ -344,8 +343,8 @@ import request from '@/api/request'
 const models = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
-const filterType = ref('')
-const filterProvider = ref('')
+const filterType = ref<string | undefined>(undefined)
+const filterProvider = ref<string | undefined>(undefined)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 const currentPage = ref(1)
 const pageSize = ref(20)
@@ -529,8 +528,8 @@ const handleDetail = (row: any) => {
 // 清除所有筛选
 const clearAllFilters = () => {
   searchQuery.value = ''
-  filterType.value = ''
-  filterProvider.value = ''
+  filterType.value = undefined
+  filterProvider.value = undefined
   currentPage.value = 1
   fetchModels()
 }
