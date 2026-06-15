@@ -65,6 +65,21 @@
         </span>
       </div>
       <div class="toolbar-right">
+        <el-select v-model="filterProvider" placeholder="全部提供商" clearable class="dark-select provider-filter">
+          <el-option label="全部提供商" value="" />
+          <el-option
+            v-for="p in providerList"
+            :key="p.name"
+            :label="p.name"
+            :value="p.name"
+          >
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span class="provider-dot-sm" :style="{ background: getProviderColor(p.name) }"></span>
+              {{ p.name }}
+              <span style="margin-left:auto;font-size:11px;color:rgba(255,255,255,0.35);">{{ p.count }}</span>
+            </span>
+          </el-option>
+        </el-select>
         <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select type-filter">
           <el-option label="全部类型" value="" />
           <el-option label="对话" value="chat" />
@@ -87,6 +102,22 @@
           </el-tooltip>
         </div>
       </div>
+    </div>
+
+    <!-- 活跃筛选标签 -->
+    <div v-if="filterProvider || filterType || searchQuery" class="active-filters">
+      <span class="filter-label">筛选：</span>
+      <el-tag v-if="filterProvider" closable size="small" type="primary" effect="dark" @close="filterProvider = ''">
+        <span class="provider-dot-sm" :style="{ background: getProviderColor(filterProvider), marginRight: '4px' }"></span>
+        {{ filterProvider }}
+      </el-tag>
+      <el-tag v-if="filterType" closable size="small" effect="dark" @close="filterType = ''">
+        {{ getTypeName(filterType) }}
+      </el-tag>
+      <el-tag v-if="searchQuery" closable size="small" effect="dark" @close="searchQuery = ''; handleSearch()">
+        搜索: {{ searchQuery }}
+      </el-tag>
+      <el-button type="primary" link size="small" @click="clearAllFilters">清除全部</el-button>
     </div>
 
     <!-- 主内容区：侧边栏 + 内容 -->
@@ -495,6 +526,15 @@ const handleDetail = (row: any) => {
   detailVisible.value = true
 }
 
+// 清除所有筛选
+const clearAllFilters = () => {
+  searchQuery.value = ''
+  filterType.value = ''
+  filterProvider.value = ''
+  currentPage.value = 1
+  fetchModels()
+}
+
 // 监听筛选条件变化
 watch([filterType, filterProvider], () => {
   currentPage.value = 1
@@ -598,6 +638,34 @@ onMounted(() => {
 
   .type-filter {
     width: 130px;
+  }
+
+  .provider-filter {
+    width: 150px;
+  }
+}
+
+// ===== 活跃筛选标签 =====
+.active-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.15);
+  border-radius: 8px;
+  font-size: 12px;
+
+  .filter-label {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .el-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
 }
 
