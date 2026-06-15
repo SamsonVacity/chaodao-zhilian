@@ -113,7 +113,11 @@ export const generateKey = (name?: string, keyType?: string) =>
 export function buildSshWsUrl(hostId: string, sessionId?: string): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const host = window.location.host
+  const token = getAuthToken()
   let url = `${protocol}//${host}/ws/ssh?hostId=${hostId}`
+  if (token) {
+    url += `&token=${token}`
+  }
   if (sessionId) {
     url += `&sessionId=${sessionId}`
   }

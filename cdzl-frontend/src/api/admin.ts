@@ -141,11 +141,11 @@ adminRequest.interceptors.response.use(
 export default adminRequest
 
 // 便捷方法
-const get = <T>(url: string, params?: any) => adminRequest.get<T>(url, { params }) as Promise<T>
-const post = <T>(url: string, data?: any) => adminRequest.post<T>(url, data) as Promise<T>
-const put = <T>(url: string, data?: any) => adminRequest.put<T>(url, data) as Promise<T>
-const patch = <T>(url: string, data?: any) => adminRequest.patch<T>(url, data) as Promise<T>
-const del = <T>(url: string) => adminRequest.delete<T>(url) as Promise<T>
+export const get = <T>(url: string, params?: any) => adminRequest.get<T>(url, { params }) as Promise<T>
+export const post = <T>(url: string, data?: any) => adminRequest.post<T>(url, data) as Promise<T>
+export const put = <T>(url: string, data?: any) => adminRequest.put<T>(url, data) as Promise<T>
+export const patch = <T>(url: string, data?: any) => adminRequest.patch<T>(url, data) as Promise<T>
+export const del = <T>(url: string) => adminRequest.delete<T>(url) as Promise<T>
 
 // === 角色管理 ===
 
