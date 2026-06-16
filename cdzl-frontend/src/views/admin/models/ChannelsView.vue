@@ -530,7 +530,8 @@ const localModels = [
 
 const fetchModelsByProvider = async (provider: string) => {
   if (!provider || provider === 'other') {
-    availableModels.value = [...defaultCompatModels]
+    // 获取全部自定义模型
+    await fetchAllCustomModels()
     return
   }
   if (provider === 'local') {
@@ -538,27 +539,49 @@ const fetchModelsByProvider = async (provider: string) => {
     return
   }
   try {
+    // 获取 provider 相关模型
     const res = await request.get('/models/models', {
       params: { provider, pageSize: 200 }
     })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    // 收集所有模型名称，包括自定义模型的 supportedModels
     const modelNames = new Set<string>(defaultCompatModels)
     for (const m of list) {
       if (m.name) modelNames.add(m.name)
-      // 添加自定义模型的 supportedModels
       if (m.supportedModels && Array.isArray(m.supportedModels)) {
         for (const sm of m.supportedModels) {
           if (sm) modelNames.add(sm)
         }
       }
     }
+    // 同时获取全部自定义模型（自定义模型无 provider 字段）
+    await fetchAllCustomModels(modelNames)
     availableModels.value = Array.from(modelNames)
   } catch (error) {
     ElMessage.error('获取模型列表失败')
     availableModels.value = [...defaultCompatModels]
   }
+}
+
+// 获取全部自定义模型（合并到可用模型列表）
+const fetchAllCustomModels = async (targetSet?: Set<string>) => {
+  try {
+    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const names = targetSet || new Set<string>(defaultCompatModels)
+    for (const m of list) {
+      if (m.name) names.add(m.name)
+      if (m.supportedModels && Array.isArray(m.supportedModels)) {
+        for (const sm of m.supportedModels) {
+          if (sm) names.add(sm)
+        }
+      }
+    }
+    if (!targetSet) {
+      availableModels.value = Array.from(names)
+    }
+  } catch { /* 静默 */ }
 }
 
 const handleTypeChange = (type: string) => {
