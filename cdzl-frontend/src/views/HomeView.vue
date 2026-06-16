@@ -152,10 +152,15 @@ const handleUserCommand = async (command: string) => {
   padding: 12px 32px 0 88px;
   min-height: 64px;
   overflow: visible;
+  pointer-events: none;
   background: linear-gradient(180deg, rgba(5, 5, 16, 0.5) 0%, rgba(5, 5, 16, 0.1) 70%, transparent 100%);
   border-bottom: none;
   box-shadow: none;
   z-index: 1000;
+
+  > * {
+    pointer-events: auto;
+  }
   
   .header-left {
     .app-logo {
