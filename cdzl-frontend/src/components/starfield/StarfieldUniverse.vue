@@ -50,10 +50,6 @@
 
     <div class="hint" v-show="!showListView">— 点击星辰探索产品 —</div>
 
-    <button class="view-toggle" @click="showListView = !showListView" :title="showListView ? '星辰视图' : '列表视图'">
-      <span class="toggle-icon" :class="{ rotated: showListView }">{{ showListView ? '✦' : '☰' }}</span>
-    </button>
-
     <ProductListView
       :visible="showListView"
       :products="products"
@@ -247,6 +243,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleWindowResize)
   resetParticles()
 })
+defineExpose({ showListView })
 </script>
 
 <style lang="scss" scoped>
@@ -366,52 +363,10 @@ onUnmounted(() => {
   50% { opacity: 0.6; }
 }
 
-.view-toggle {
-  position: fixed;
-  top: 24px;
-  left: 32px;
-  z-index: 1001;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(12, 12, 29, 0.7);
-  backdrop-filter: blur(16px);
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 20px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-
-  &:hover {
-    background: rgba(124, 58, 237, 0.2);
-    border-color: rgba(124, 58, 237, 0.4);
-    box-shadow: 0 4px 30px rgba(124, 58, 237, 0.3);
-    transform: scale(1.05);
-  }
-
-  .toggle-icon {
-    display: inline-block;
-    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-    &.rotated { transform: rotate(90deg); }
-  }
-}
-
 @media (max-width: 767px) {
   .center-title h1 { font-size: 36px; letter-spacing: 10px; }
   .center-title .sub { font-size: 12px; letter-spacing: 6px; }
   .hint { font-size: 14px; letter-spacing: 2px; bottom: 28px; }
-  .view-toggle {
-    top: 16px;
-    left: 16px;
-    width: 42px;
-    height: 42px;
-    border-radius: 12px;
-    font-size: 18px;
-  }
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {

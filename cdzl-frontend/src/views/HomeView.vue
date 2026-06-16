@@ -6,7 +6,12 @@
   <div class="home-view">
 
     <!-- 主内容：万千星辰（2D 或 3D） -->
-    <StarfieldUniverse />
+    <StarfieldUniverse ref="starfieldRef" />
+
+    <!-- 视图切换按钮 -->
+    <button class="view-toggle" @click="toggleView" :title="isListView ? '星辰视图' : '列表视图'">
+      <span class="toggle-icon" :class="{ rotated: isListView }">{{ isListView ? '✦' : '☰' }}</span>
+    </button>
 
     <!-- 首页内容层 -->
     <HomeContent />
@@ -58,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
@@ -71,6 +76,14 @@ import HomeContent from '@/views/home/HomeContent.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const starfieldRef = ref<any>(null)
+const isListView = computed(() => starfieldRef.value?.showListView ?? false)
+
+const toggleView = () => {
+  if (starfieldRef.value) {
+    starfieldRef.value.showListView = !starfieldRef.value.showListView
+  }
+}
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const user = computed(() => authStore.user)
 
@@ -209,6 +222,51 @@ const handleUserCommand = async (command: string) => {
 
 .mr-5 {
   margin-right: 8px;
+}
+
+.view-toggle {
+  position: fixed;
+  top: 24px;
+  left: 32px;
+  z-index: 1002;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 12, 29, 0.7);
+  backdrop-filter: blur(16px);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+
+  &:hover {
+    background: rgba(124, 58, 237, 0.2);
+    border-color: rgba(124, 58, 237, 0.4);
+    box-shadow: 0 4px 30px rgba(124, 58, 237, 0.3);
+    transform: scale(1.05);
+  }
+
+  .toggle-icon {
+    display: inline-block;
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    &.rotated { transform: rotate(90deg); }
+  }
+}
+
+@media (max-width: 767px) {
+  .view-toggle {
+    top: 16px;
+    left: 16px;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    font-size: 18px;
+  }
 }
 
 // ========================================
