@@ -889,7 +889,7 @@ const handleAdd = async () => {
       if (m.name && !names.includes(m.name)) names.push(m.name)
     }
     availableModels.value = names
-    console.log('[Channels] 自定义模型加载:', names.length, '个')
+    console.log('[Channels] availableModels:', JSON.stringify(names))
   } catch (e) {
     console.error('[Channels] 加载自定义模型失败:', e)
     availableModels.value = [...defaultCompatModels]
