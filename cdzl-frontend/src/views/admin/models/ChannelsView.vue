@@ -193,7 +193,7 @@
               effect="plain"
               class="model-chip"
             >
-              {{ getModelDisplay(model) }}
+              {{ model }}
             </el-tag>
             <el-tag v-if="(ch.models || []).length > 3" size="small" type="info" effect="plain" class="model-chip">
               +{{ ch.models.length - 3 }}
@@ -279,14 +279,11 @@
         <el-form-item label="渠道名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入渠道名称" />
         </el-form-item>
-        <el-form-item label="模型" prop="type">
-          <el-select v-model="formData.type" placeholder="请选择模型类型" filterable @change="handleTypeChange">
-            <el-option
-              v-for="item in channelTypes"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
+        <el-form-item label="类型" prop="type">
+          <el-select v-model="formData.type" placeholder="请选择类型" @change="handleTypeChange">
+            <el-option label="OpenAI 兼容" value="openai" />
+            <el-option label="Anthropic 兼容" value="anthropic" />
+            <el-option label="本地推理" value="local" />
           </el-select>
         </el-form-item>
         <el-form-item label="Base URL" prop="baseUrl">
@@ -301,6 +298,28 @@
           />
           <div v-if="formData.type === 'local'" class="form-hint">本地推理可留空</div>
         </el-form-item>
+        <el-form-item label="模型选择">
+          <el-select
+            v-model="formData.selectedModel"
+            filterable
+            remote
+            :remote-method="searchModels"
+            :loading="modelSearchLoading"
+            placeholder="输入模型名称搜索"
+            @change="handleModelSelect"
+          >
+            <el-option
+              v-for="m in modelSearchResults"
+              :key="m.name"
+              :label="m.name"
+              :value="m.name"
+            >
+              <span>{{ m.name }}</span>
+              <span style="float: right; color: rgba(255,255,255,0.4); font-size: 12px;">{{ m.baseUrl }}</span>
+            </el-option>
+          </el-select>
+          <div class="form-hint">从模型列表中选择，将自动填充支持模型</div>
+        </el-form-item>
         <el-form-item label="支持模型" prop="models">
           <el-select
             v-model="formData.models"
@@ -308,16 +327,16 @@
             filterable
             allow-create
             default-first-option
-            placeholder="请选择支持的模型"
-            :filter-method="(val: string) => modelFilterVal = val"
+            placeholder="支持的模型列表"
           >
             <el-option
-              v-for="model in filteredModels"
+              v-for="model in formData.models"
               :key="model"
               :label="model"
               :value="model"
             />
           </el-select>
+          <div class="form-hint">选择模型后自动填充，也可手动输入添加</div>
         </el-form-item>
         <el-row :gutter="16">
           <el-col :span="12">
@@ -475,59 +494,10 @@ import { logAudit } from '@/utils/audit-log'
 const providerBaseUrlMap: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
-  deepseek: 'https://api.deepseek.com',
-  google: 'https://generativelanguage.googleapis.com',
   local: 'http://localhost:11434/v1',
 }
 
-// 模型类型列表
-const channelTypes = ref([
-  { value: 'openai', label: 'OpenAI 兼容' },
-  { value: 'anthropic', label: 'Anthropic 兼容' },
-  { value: 'local', label: '本地推理' },
-])
-
-// 加载全部 provider
-const fetchProviders = async () => {
-  try {
-    const res = await request.get('/models/models/providers')
-    const providers = Array.isArray(res) ? res : (res?.data || [])
-    const existing = new Set(channelTypes.value.map(t => t.value))
-    for (const p of providers) {
-      if (!existing.has(p)) {
-        channelTypes.value.push({ value: p, label: p })
-      }
-    }
-  } catch (e) { /* provider 列表可选，静默处理 */ }
-}
-
-const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
-const availableModels = ref<string[]>([...defaultCompatModels])
-// 缓存全部自定义模型名称，打开弹窗时直接使用
-const cachedCustomModelNames = ref<string[]>([])
-const modelFilterVal = ref('')
-const filteredModels = computed(() => {
-  if (!modelFilterVal.value) return availableModels.value
-  const q = modelFilterVal.value.toLowerCase()
-  return availableModels.value.filter(m => m.toLowerCase().includes(q))
-})
-
-// 模型名称映射：用于渠道列表显示友好名称
-const modelNameMap = ref<Record<string, string>>({})
-const fetchAllModels = async () => {
-  try {
-    const res = await request.get('/models/models', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    const map: Record<string, string> = {}
-    for (const m of list) {
-      if (m.name) map[m.name] = m.name
-    }
-    modelNameMap.value = map
-  } catch { /* 静默 */ }
-}
-const getModelDisplay = (model: string) => modelNameMap.value[model] || model
-
+// 本地模型列表
 const localModels = [
   'llama3.1', 'llama3.2', 'llama3.3',
   'qwen2.5', 'qwen2.5-coder',
@@ -537,66 +507,10 @@ const localModels = [
   'yi', 'internlm2', 'chatglm3',
 ]
 
-const fetchModelsByProvider = async (provider: string) => {
-  if (!provider || provider === 'other') {
-    // 获取全部自定义模型
-    await fetchAllCustomModels()
-    return
-  }
-  if (provider === 'local') {
-    availableModels.value = [...localModels]
-    return
-  }
-  try {
-    // 获取 provider 相关模型
-    const res = await request.get('/models/models', {
-      params: { provider, pageSize: 200 }
-    })
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    const modelNames = new Set<string>(defaultCompatModels)
-    for (const m of list) {
-      if (m.name) modelNames.add(m.name)
-      if (m.supportedModels && Array.isArray(m.supportedModels)) {
-        for (const sm of m.supportedModels) {
-          if (sm) modelNames.add(sm)
-        }
-      }
-    }
-    // 同时获取全部自定义模型（自定义模型无 provider 字段）
-    await fetchAllCustomModels(modelNames)
-    availableModels.value = Array.from(modelNames)
-  } catch (error) {
-    ElMessage.error('获取模型列表失败')
-    availableModels.value = [...defaultCompatModels]
-  }
-}
-
-// 获取全部自定义模型（合并到可用模型列表）
-const fetchAllCustomModels = async (targetSet?: Set<string>) => {
-  try {
-    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    const names = targetSet || new Set<string>(defaultCompatModels)
-    for (const m of list) {
-      if (m.name) names.add(m.name)
-      if (m.supportedModels && Array.isArray(m.supportedModels)) {
-        for (const sm of m.supportedModels) {
-          if (sm) names.add(sm)
-        }
-      }
-    }
-    if (!targetSet) {
-      availableModels.value = Array.from(names)
-    }
-  } catch { /* 静默 */ }
-}
-
 const handleTypeChange = (type: string) => {
   formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
-  fetchModelsByProvider(type)
+  formData.selectedModel = ''
 }
 
 // 负载均衡策略
@@ -734,6 +648,7 @@ const formData = reactive({
   type: '',
   baseUrl: '',
   apiKey: '',
+  selectedModel: '',
   models: [] as string[],
   group: 'default',
   modelMapping: '',
@@ -741,6 +656,48 @@ const formData = reactive({
   priority: 0,
   remark: ''
 })
+
+// 模型搜索
+const modelSearchLoading = ref(false)
+const modelSearchResults = ref<any[]>([])
+
+const searchModels = async (query: string) => {
+  if (!query) {
+    modelSearchResults.value = []
+    return
+  }
+  modelSearchLoading.value = true
+  try {
+    // 同时搜索同步模型和自定义模型
+    const [syncRes, customRes] = await Promise.all([
+      request.get('/models/models', { params: { query, pageSize: 20 } }),
+      request.get('/models/custom', { params: { query, pageSize: 20 } })
+    ])
+    const syncData = syncRes?.data ?? syncRes
+    const syncList = Array.isArray(syncData) ? syncData : (syncData?.data || [])
+    const customData = customRes?.data ?? customRes
+    const customList = Array.isArray(customData) ? customData : (customData?.data || [])
+    // 合并去重
+    const map = new Map<string, any>()
+    for (const m of [...syncList, ...customList]) {
+      if (m.name) map.set(m.name, m)
+    }
+    modelSearchResults.value = Array.from(map.values())
+  } catch {
+    modelSearchResults.value = []
+  } finally {
+    modelSearchLoading.value = false
+  }
+}
+
+const handleModelSelect = (modelName: string) => {
+  const model = modelSearchResults.value.find(m => m.name === modelName)
+  if (model?.supportedModels?.length) {
+    formData.models = [...model.supportedModels]
+  } else {
+    formData.models = []
+  }
+}
 
 // 表单验证规则
 const formRules = computed<FormRules>(() => ({
@@ -751,10 +708,12 @@ const formRules = computed<FormRules>(() => ({
 }))
 
 // 获取渠道类型名称
-const getChannelType = (type: string) => {
-  const found = channelTypes.value.find(item => item.value === type)
-  return found ? found.label : type
+const channelTypeMap: Record<string, string> = {
+  openai: 'OpenAI 兼容',
+  anthropic: 'Anthropic 兼容',
+  local: '本地推理',
 }
+const getChannelType = (type: string) => channelTypeMap[type] || type
 
 // 截断 URL 显示
 const getShortUrl = (url: string) => {
@@ -880,28 +839,14 @@ const handleAdd = async () => {
   formData.type = ''
   formData.baseUrl = ''
   formData.apiKey = ''
+  formData.selectedModel = ''
   formData.models = []
   formData.group = 'default'
   formData.modelMapping = ''
   formData.weight = 0
   formData.priority = 0
   formData.remark = ''
-  // 直接从 API 拉取全部自定义模型
-  try {
-    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    const names = [...defaultCompatModels]
-    for (const m of list) {
-      if (m.name && !names.includes(m.name)) names.push(m.name)
-    }
-    availableModels.value = names
-    console.log('[Channels] availableModels:', JSON.stringify(names))
-  } catch (e) {
-    console.error('[Channels] 加载自定义模型失败:', e)
-    availableModels.value = [...defaultCompatModels]
-  }
-  modelFilterVal.value = ''
+  modelSearchResults.value = []
   dialogVisible.value = true
 }
 
@@ -913,17 +858,14 @@ const handleEdit = (row: any) => {
   formData.type = row.type
   formData.baseUrl = row.baseUrl
   formData.apiKey = row.apiKey ?? row.key
+  formData.selectedModel = ''
   formData.models = row.models || []
   formData.group = row.group || 'default'
   formData.modelMapping = row.modelMapping || ''
   formData.weight = row.weight || 0
   formData.priority = row.priority
   formData.remark = row.remark
-  if (row.type && row.type !== 'other') {
-    fetchModelsByProvider(row.type)
-  } else {
-    availableModels.value = [...defaultCompatModels]
-  }
+  modelSearchResults.value = []
   dialogVisible.value = true
 }
 
@@ -986,11 +928,6 @@ const handleCopyChannel = (row: any) => {
   formData.weight = row.weight || 0
   formData.priority = row.priority || 0
   formData.remark = row.remark || ''
-  if (row.type && row.type !== 'other') {
-    fetchModelsByProvider(row.type)
-  } else {
-    availableModels.value = [...defaultCompatModels]
-  }
   dialogVisible.value = true
 }
 
@@ -1144,21 +1081,8 @@ const fetchStrategy = async () => {
 
 // 初始化
 onMounted(async () => {
-  fetchProviders()
   fetchChannels()
   fetchStrategy()
-  fetchAllModels()
-  // 预加载自定义模型名称缓存
-  try {
-    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    const names: string[] = []
-    for (const m of list) {
-      if (m.name) names.push(m.name)
-    }
-    cachedCustomModelNames.value = names
-  } catch { /* 静默 */ }
   document.addEventListener('keydown', handleKeydown)
 })
 
