@@ -75,6 +75,9 @@
         <el-option label="响应时间" value="responseTime" />
         <el-option label="创建时间" value="createdAt" />
       </el-select>
+      <el-select v-model="filterGroup" placeholder="全部分组" clearable style="width: 130px;" @clear="filterGroup = ''" @change="handleSearch">
+        <el-option v-for="g in groupList" :key="g" :label="g" :value="g" />
+      </el-select>
       <el-button circle @click="fetchChannels" :loading="loading">
         <el-icon><Refresh /></el-icon>
       </el-button>
@@ -200,7 +203,7 @@
           <!-- Base URL -->
           <div class="channel-url" :title="ch.baseUrl">
             <el-icon><Link /></el-icon>
-            {{ ch.baseUrl }}
+            {{ getShortUrl(ch.baseUrl) }}
           </div>
 
           <!-- 操作按钮 -->
@@ -227,7 +230,11 @@
         </div>
       </div>
 
-      <el-empty v-if="!loading && channels.length === 0" description="暂未添加渠道" />
+      <el-empty v-if="!loading && channels.length === 0" description="暂未添加渠道">
+        <el-button type="primary" @click="handleAdd">
+          <el-icon><Plus /></el-icon> 添加第一个渠道
+        </el-button>
+      </el-empty>
     </div>
 
     <!-- 分页 -->
@@ -277,7 +284,7 @@
             v-model="formData.apiKey"
             type="password"
             show-password
-            :placeholder="formData.type === 'local' ? '本地推理通常不需要 API Key' : '请输入 API Key'"
+            :placeholder="formData.type === 'local' ? '本地推理通常不需要 API Key' : (dialogType === 'edit' ? '留空表示不修改' : '请输入 API Key')"
           />
           <div v-if="formData.type === 'local'" class="form-hint">本地推理可留空</div>
         </el-form-item>
@@ -606,10 +613,22 @@ const channels = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const sortBy = ref('default')
+const filterGroup = ref('')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const testingAll = ref(false)
+
+// 分组列表（从渠道数据提取）
+const groupList = computed(() => {
+  const groups = new Set<string>()
+  channels.value.forEach(ch => {
+    if (ch.group) {
+      ch.group.split(',').forEach((g: string) => groups.add(g.trim()))
+    }
+  })
+  return Array.from(groups).sort()
+})
 
 // 健康历史对话框
 const healthDialogVisible = ref(false)
@@ -659,6 +678,17 @@ const formRules = computed<FormRules>(() => ({
 const getChannelType = (type: string) => {
   const found = channelTypes.value.find(item => item.value === type)
   return found ? found.label : type
+}
+
+// 截断 URL 显示
+const getShortUrl = (url: string) => {
+  if (!url) return ''
+  try {
+    const u = new URL(url)
+    return u.hostname
+  } catch {
+    return url.length > 25 ? url.substring(0, 25) + '...' : url
+  }
 }
 
 // 从错误响应中提取用户友好的错误信息
@@ -725,6 +755,13 @@ const fetchChannels = async () => {
         if (sortBy.value === 'responseTime') return (a.responseTime || 0) - (b.responseTime || 0)
         if (sortBy.value === 'createdAt') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         return 0
+      })
+    }
+    // 分组筛选
+    if (filterGroup.value) {
+      channels.value = channels.value.filter(ch => {
+        const groups = (ch.group || 'default').split(',').map((g: string) => g.trim())
+        return groups.includes(filterGroup.value)
       })
     }
     total.value = data?.total ?? channels.value.length

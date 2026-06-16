@@ -77,6 +77,13 @@
         v-loading="loading"
         empty-text="暂未创建令牌"
       >
+        <template #empty>
+          <el-empty description="暂未创建令牌">
+            <el-button type="primary" @click="handleAdd">
+              <el-icon><Plus /></el-icon> 创建第一个令牌
+            </el-button>
+          </el-empty>
+        </template>
         <el-table-column prop="name" label="令牌名称" min-width="150" />
         <el-table-column label="关联用户" width="150">
           <template #default="{ row }">

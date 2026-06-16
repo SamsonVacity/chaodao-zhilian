@@ -195,40 +195,62 @@
                 <el-icon><Monitor /></el-icon>
                 {{ getTypeName(model.type) }}
               </span>
-              <span class="meta-item">
+              <span v-if="model.inputPrice || model.outputPrice" class="meta-item">
                 <el-icon><Coin /></el-icon>
                 ${{ model.inputPrice }} / ${{ model.outputPrice }}
               </span>
             </div>
             <div class="card-bottom">
-              <span class="context-tag">
+              <span v-if="model.contextWindow" class="context-tag">
                 <el-icon><Document /></el-icon>
                 {{ formatNumber(model.contextWindow) }}
               </span>
               <div class="card-badges">
-                <el-tag v-if="model.supportFunction" size="small" type="warning" effect="plain">Fn</el-tag>
-                <el-tag v-if="model.supportStream" size="small" type="primary" effect="plain">Stream</el-tag>
+                <el-tooltip v-if="model.supportFunction" content="支持函数调用" placement="top">
+                  <el-tag size="small" type="warning" effect="plain">Fn</el-tag>
+                </el-tooltip>
+                <el-tooltip v-if="model.supportStream" content="支持流式输出" placement="top">
+                  <el-tag size="small" type="primary" effect="plain">Stream</el-tag>
+                </el-tooltip>
               </div>
             </div>
           </div>
-          <el-empty v-if="!loading && models.length === 0" description="暂无模型数据" />
+          <el-empty v-if="!loading && models.length === 0" description="暂无模型数据">
+            <el-button type="primary" @click="handleAddModel">
+              <el-icon><Plus /></el-icon> 创建第一个模型
+            </el-button>
+          </el-empty>
         </div>
 
         <!-- 表格视图 -->
         <el-card v-else class="table-card" shadow="never">
+          <!-- 批量操作栏 -->
+          <div v-if="selectedModels.length > 0" class="batch-bar">
+            <span>已选择 {{ selectedModels.length }} 项</span>
+            <el-button type="danger" size="small" @click="handleBatchDelete">
+              <el-icon><Delete /></el-icon> 批量删除
+            </el-button>
+            <el-button size="small" @click="handleBatchDisable">批量禁用</el-button>
+            <el-button size="small" @click="handleBatchEnable">批量启用</el-button>
+            <el-button link size="small" @click="selectedModels = []">取消选择</el-button>
+          </div>
           <el-table
             :data="models"
             stripe
             v-loading="loading"
             empty-text="暂无模型数据"
+            @selection-change="handleSelectionChange"
           >
+            <el-table-column type="selection" width="40" />
             <el-table-column prop="name" label="模型名称" min-width="180" />
-            <el-table-column prop="provider" label="Base URL" width="120">
+            <el-table-column prop="provider" label="Base URL" width="140">
               <template #default="{ row }">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
-                  {{ row.baseUrl }}
-                </div>
+                <el-tooltip :content="row.baseUrl" placement="top">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
+                    {{ getShortUrl(row.baseUrl) }}
+                  </div>
+                </el-tooltip>
               </template>
             </el-table-column>
             <el-table-column prop="type" label="类型" width="100">
@@ -345,6 +367,12 @@
         <div class="detail-desc" v-if="currentModel.description">
           <div class="detail-desc-label">描述</div>
           <div class="detail-desc-text">{{ currentModel.description }}</div>
+        </div>
+        <div class="detail-desc" v-if="currentModel.supportedModels?.length">
+          <div class="detail-desc-label">支持模型</div>
+          <div class="detail-tags">
+            <el-tag v-for="m in currentModel.supportedModels" :key="m" size="small" style="margin: 2px;">{{ m }}</el-tag>
+          </div>
         </div>
       </div>
     </el-dialog>
@@ -470,6 +498,56 @@ const disabledCount = ref(0)
 
 // 视图模式
 const viewMode = ref<'card' | 'table'>('card')
+
+// 批量选择
+const selectedModels = ref<any[]>([])
+const handleSelectionChange = (val: any[]) => {
+  selectedModels.value = val
+}
+
+// 批量操作
+const handleBatchDelete = async () => {
+  try {
+    await ElMessageBox.confirm(`确定要删除选中的 ${selectedModels.value.length} 个模型吗？`, '批量删除', { type: 'warning' })
+    for (const m of selectedModels.value) {
+      await request.delete(`/models/custom/${m.id}`)
+    }
+    ElMessage.success(`已删除 ${selectedModels.value.length} 个模型`)
+    selectedModels.value = []
+    fetchModels()
+  } catch (error: any) {
+    if (error !== 'cancel') ElMessage.error('批量删除失败')
+  }
+}
+
+const handleBatchEnable = async () => {
+  for (const m of selectedModels.value) {
+    if (m.status !== 1) await request.put(`/models/custom/${m.id}/toggle`)
+  }
+  ElMessage.success('已批量启用')
+  selectedModels.value = []
+  fetchModels()
+}
+
+const handleBatchDisable = async () => {
+  for (const m of selectedModels.value) {
+    if (m.status === 1) await request.put(`/models/custom/${m.id}/toggle`)
+  }
+  ElMessage.success('已批量禁用')
+  selectedModels.value = []
+  fetchModels()
+}
+
+// 截断 URL 显示
+const getShortUrl = (url: string) => {
+  if (!url) return ''
+  try {
+    const u = new URL(url)
+    return u.hostname
+  } catch {
+    return url.length > 20 ? url.substring(0, 20) + '...' : url
+  }
+}
 
 // 侧边栏
 const sidebarCollapsed = ref(false)
@@ -1142,6 +1220,20 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(12px);
+}
+
+// 批量操作栏
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  border-radius: 8px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .price-text {
