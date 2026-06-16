@@ -57,7 +57,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const register = async (username: string, email: string, password: string): Promise<boolean> => {
     try {
-      const params: RegisterParams = { username, email, password }
+      const params: RegisterParams = { username, password }
+      if (email) params.email = email
       await apiRegister(params)
       return true
     } catch (error) {

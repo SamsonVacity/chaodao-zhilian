@@ -41,8 +41,10 @@ export class AuthService {
     const existingUser = await this.usersService.findByUsernameWithPassword(dto.username);
     if (existingUser) throw new ConflictException('用户名已存在');
 
-    const existingEmail = await this.usersService.findByEmail(dto.email);
-    if (existingEmail) throw new ConflictException('邮箱已存在');
+    if (dto.email) {
+      const existingEmail = await this.usersService.findByEmail(dto.email);
+      if (existingEmail) throw new ConflictException('邮箱已存在');
+    }
 
     // 密码强度校验
     const validation = validatePassword(dto.password);
@@ -53,7 +55,7 @@ export class AuthService {
     const hashedPassword = hashPassword(dto.password);
     const user = await this.usersService.create({
       username: dto.username,
-      email: dto.email,
+      email: dto.email || '',
       nickname: dto.nickname,
       password: hashedPassword,
       role: 'user' as any,

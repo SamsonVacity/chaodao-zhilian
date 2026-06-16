@@ -35,7 +35,7 @@ export class User {
   username: string;
 
   @ApiProperty({ description: '邮箱' })
-  @Column({ type: 'varchar', length: 255, unique: true })
+  @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
   email: string;
 
   @Column({ type: 'varchar', length: 255, select: false })

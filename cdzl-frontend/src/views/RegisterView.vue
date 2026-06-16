@@ -37,7 +37,7 @@
         <el-form-item prop="email">
           <el-input
             v-model="form.email"
-            placeholder="请输入邮箱"
+            placeholder="请输入邮箱（选填）"
             size="large"
             :prefix-icon="Message"
             class="custom-input"
@@ -159,7 +159,6 @@ const rules: FormRules = {
     { min: 3, max: 20, message: '用户名长度为 3-20 个字符', trigger: 'blur' }
   ],
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
     { type: 'email', message: '请输入正确的邮箱格式', trigger: 'blur' }
   ],
   password: [

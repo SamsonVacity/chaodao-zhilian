@@ -31,7 +31,7 @@ export const login = (data: LoginParams) => {
 // 注册
 export interface RegisterParams {
   username: string
-  email: string
+  email?: string
   password: string
   nickname?: string
 }

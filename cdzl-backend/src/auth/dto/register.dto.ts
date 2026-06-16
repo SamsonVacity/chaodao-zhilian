@@ -14,10 +14,11 @@ export class RegisterDto {
   @MaxLength(50)
   username: string;
 
-  @ApiProperty({ description: '邮箱', example: 'user@example.com' })
+  @ApiProperty({ description: '邮箱（选填）', example: 'user@example.com', required: false })
+  @IsOptional()
   @IsEmail()
   @MaxLength(255)
-  email: string;
+  email?: string;
 
   @ApiProperty({ description: '密码', example: 'password123' })
   @IsString()
