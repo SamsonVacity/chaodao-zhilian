@@ -37,6 +37,11 @@
             <el-icon><Upload /></el-icon>
           </el-button>
         </el-tooltip>
+        <el-tooltip content="下载文件" v-if="selectedFile">
+          <el-button size="small" circle @click="downloadSelectedFile">
+            <el-icon><Download /></el-icon>
+          </el-button>
+        </el-tooltip>
         <el-tooltip content="刷新">
           <el-button size="small" circle @click="fetchList">
             <el-icon><Refresh /></el-icon>
@@ -260,6 +265,14 @@ const goUp = () => {
 // ========== Upload ==========
 const triggerUpload = () => {
   fileInputRef.value?.click()
+}
+
+const downloadSelectedFile = async () => {
+  if (!selectedFile.value) return
+  const item = files.value.find(f => f.name === selectedFile.value)
+  if (item && !item.is_dir) {
+    await downloadFile(item)
+  }
 }
 
 const handleFileUpload = async (e: Event) => {

@@ -1643,7 +1643,7 @@ onUnmounted(() => {
   position: fixed;
   top: 24px;
   left: 32px;
-  z-index: 50;
+  z-index: 1001;
   width: 48px;
   height: 48px;
   border-radius: 14px;

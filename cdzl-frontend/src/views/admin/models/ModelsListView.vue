@@ -355,19 +355,7 @@
           <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
         </el-form-item>
         <el-form-item label="Base URL" required>
-          <el-select v-model="editForm.baseUrl" filterable allow-create placeholder="选择或输入提供商">
-            <el-option label="OpenAI" value="openai" />
-            <el-option label="Anthropic" value="anthropic" />
-            <el-option label="Google" value="google" />
-            <el-option label="DeepSeek" value="deepseek" />
-            <el-option label="Meta" value="meta" />
-            <el-option label="Mistral" value="mistral" />
-            <el-option label="阿里云" value="alibaba" />
-            <el-option label="百度" value="baidu" />
-            <el-option label="智谱" value="zhipu" />
-            <el-option label="月之暗面" value="moonshot" />
-            <el-option label="其他" value="other" />
-          </el-select>
+          <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
         </el-form-item>
         <el-form-item label="类型" required>
           <el-select v-model="editForm.type">
