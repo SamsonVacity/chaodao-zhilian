@@ -92,6 +92,22 @@
           <el-icon><Plus /></el-icon>
           添加模型
         </el-button>
+        <el-dropdown @command="handleModelAction">
+          <el-button>
+            <el-icon><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="export">
+                <el-icon><Download /></el-icon> 导出模型
+              </el-dropdown-item>
+              <el-dropdown-item command="import">
+                <el-icon><Upload /></el-icon> 导入模型
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <input ref="importInputRef" type="file" accept=".json" style="display:none;" @change="handleImportFile" />
         <div class="view-toggle">
           <el-tooltip content="卡片视图" placement="top">
             <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
@@ -469,7 +485,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete } from '@element-plus/icons-vue'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
@@ -491,6 +507,65 @@ const disabledCount = ref(0)
 
 // 视图模式
 const viewMode = ref<'card' | 'table'>('card')
+
+// 导入导出
+const importInputRef = ref<HTMLInputElement>()
+
+const handleModelAction = (command: string) => {
+  if (command === 'export') handleExport()
+  if (command === 'import') importInputRef.value?.click()
+}
+
+const handleExport = () => {
+  const data = models.value.map(m => ({
+    name: m.name,
+    baseUrl: m.baseUrl,
+    type: m.type,
+    inputPrice: m.inputPrice,
+    outputPrice: m.outputPrice,
+    contextWindow: m.contextWindow,
+    maxOutput: m.maxOutput,
+    supportFunction: m.supportFunction,
+    supportStream: m.supportStream,
+    supportedModels: m.supportedModels,
+    description: m.description,
+  }))
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `models-export-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success(`已导出 ${data.length} 个模型`)
+}
+
+const handleImportFile = async (e: Event) => {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const data = JSON.parse(text)
+    if (!Array.isArray(data)) {
+      ElMessage.error('文件格式错误：应为 JSON 数组')
+      return
+    }
+    let count = 0
+    for (const item of data) {
+      if (!item.name || !item.baseUrl) continue
+      try {
+        await request.post('/models/custom', item)
+        count++
+      } catch { /* skip duplicate */ }
+    }
+    ElMessage.success(`成功导入 ${count} 个模型`)
+    fetchModels()
+  } catch {
+    ElMessage.error('文件解析失败')
+  }
+  // 清空 input 以便重复选择同一文件
+  if (importInputRef.value) importInputRef.value.value = ''
+}
 
 // 批量选择
 const selectedModels = ref<any[]>([])

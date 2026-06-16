@@ -375,12 +375,28 @@
               <div class="quota-card">
                 <div class="quota-label">今日用量</div>
                 <div class="quota-value">{{ formatQuota(currentToken.dailyUsed) }} / {{ currentToken.dailyQuota > 0 ? formatQuota(currentToken.dailyQuota) : '无限' }}</div>
+                <el-progress
+                  v-if="currentToken.dailyQuota > 0"
+                  :percentage="Math.min(100, Math.round((currentToken.dailyUsed / currentToken.dailyQuota) * 100))"
+                  :color="currentToken.dailyUsed / currentToken.dailyQuota > 0.9 ? '#EF4444' : '#10B981'"
+                  :stroke-width="4"
+                  :show-text="false"
+                  style="margin-top: 8px;"
+                />
               </div>
             </el-col>
             <el-col :span="12">
               <div class="quota-card">
                 <div class="quota-label">本月用量</div>
                 <div class="quota-value">{{ formatQuota(currentToken.monthlyUsed) }} / {{ currentToken.monthlyQuota > 0 ? formatQuota(currentToken.monthlyQuota) : '无限' }}</div>
+                <el-progress
+                  v-if="currentToken.monthlyQuota > 0"
+                  :percentage="Math.min(100, Math.round((currentToken.monthlyUsed / currentToken.monthlyQuota) * 100))"
+                  :color="currentToken.monthlyUsed / currentToken.monthlyQuota > 0.9 ? '#EF4444' : '#10B981'"
+                  :stroke-width="4"
+                  :show-text="false"
+                  style="margin-top: 8px;"
+                />
               </div>
             </el-col>
           </el-row>
