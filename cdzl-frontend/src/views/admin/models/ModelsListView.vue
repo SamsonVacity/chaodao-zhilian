@@ -175,20 +175,18 @@
                 {{ model.baseUrl }}
               </div>
               <div class="card-actions">
+                <el-switch
+                  :model-value="model.status === 1"
+                  @change="handleToggleStatus(model)"
+                  size="small"
+                  @click.stop
+                />
                 <el-button type="primary" link size="small" @click.stop="handleEditModel(model)">
                   <el-icon><Edit /></el-icon>
                 </el-button>
                 <el-button type="danger" link size="small" @click.stop="handleDeleteModel(model)">
                   <el-icon><Delete /></el-icon>
                 </el-button>
-                <el-tag
-                  :type="model.status === 1 ? 'success' : 'info'"
-                  size="small"
-                  effect="dark"
-                  class="status-badge"
-                >
-                  {{ model.status === 1 ? '启用' : '禁用' }}
-                </el-tag>
               </div>
             </div>
             <div class="card-name" :title="model.name">{{ model.name }}</div>
@@ -248,11 +246,13 @@
                 {{ formatNumber(row.contextWindow) }}
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="80">
+            <el-table-column prop="status" label="状态" width="100">
               <template #default="{ row }">
-                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small" effect="dark">
-                  {{ row.status === 1 ? '启用' : '禁用' }}
-                </el-tag>
+                <el-switch
+                  :model-value="row.status === 1"
+                  @change="handleToggleStatus(row)"
+                  size="small"
+                />
               </template>
             </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
@@ -728,6 +728,17 @@ const handleDeleteModel = async (row: any) => {
   }
 }
 
+// 状态切换
+const handleToggleStatus = async (row: any) => {
+  try {
+    await request.put(`/models/custom/${row.id}/toggle`)
+    ElMessage.success(`模型已${row.status === 1 ? '禁用' : '启用'}`)
+    fetchModels()
+  } catch (error: any) {
+    ElMessage.error(error.message || '状态更新失败')
+  }
+}
+
 // 清除所有筛选
 const clearAllFilters = () => {
   searchQuery.value = ''
@@ -1044,6 +1055,10 @@ onMounted(() => {
     border-color: rgba(99, 102, 241, 0.4);
     box-shadow: 0 0 20px rgba(99, 102, 241, 0.15);
     transform: translateY(-2px);
+
+    .card-actions {
+      opacity: 1;
+    }
   }
 
   .card-top {
@@ -1062,7 +1077,9 @@ onMounted(() => {
     .card-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
     }
 
     .status-badge {

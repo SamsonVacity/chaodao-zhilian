@@ -69,6 +69,12 @@
           </template>
         </el-input>
       </div>
+      <el-select v-model="sortBy" placeholder="排序方式" style="width: 140px;" @change="handleSortChange">
+        <el-option label="默认排序" value="default" />
+        <el-option label="优先级" value="priority" />
+        <el-option label="响应时间" value="responseTime" />
+        <el-option label="创建时间" value="createdAt" />
+      </el-select>
       <el-button circle @click="fetchChannels" :loading="loading">
         <el-icon><Refresh /></el-icon>
       </el-button>
@@ -599,6 +605,7 @@ const errorCount = computed(() => channels.value.filter(c => getHealthStatus(c) 
 const channels = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
+const sortBy = ref('default')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -711,6 +718,15 @@ const fetchChannels = async () => {
       models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || []),
       _testing: false,
     }))
+    // 排序
+    if (sortBy.value !== 'default') {
+      channels.value.sort((a: any, b: any) => {
+        if (sortBy.value === 'priority') return (b.priority || 0) - (a.priority || 0)
+        if (sortBy.value === 'responseTime') return (a.responseTime || 0) - (b.responseTime || 0)
+        if (sortBy.value === 'createdAt') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        return 0
+      })
+    }
     total.value = data?.total ?? channels.value.length
   } catch (error) {
     ElMessage.error('获取渠道列表失败')
@@ -721,6 +737,12 @@ const fetchChannels = async () => {
 
 // 搜索
 const handleSearch = () => {
+  currentPage.value = 1
+  fetchChannels()
+}
+
+// 排序
+const handleSortChange = () => {
   currentPage.value = 1
   fetchChannels()
 }

@@ -4,6 +4,46 @@
 -->
 <template>
   <div class="tokens-view">
+    <!-- 统计卡片 -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(99, 102, 241, 0.15);">
+          <el-icon :size="22" color="#6366F1"><Key /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ total }}</div>
+          <div class="stat-label">令牌总数</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(16, 185, 129, 0.15);">
+          <el-icon :size="22" color="#10B981"><CircleCheckFilled /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ activeCount }}</div>
+          <div class="stat-label">活跃</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15);">
+          <el-icon :size="22" color="#F59E0B"><Timer /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ expiredCount }}</div>
+          <div class="stat-label">已过期</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(168, 85, 247, 0.15);">
+          <el-icon :size="22" color="#A855F7"><Coin /></el-icon>
+        </div>
+        <div class="stat-info">
+          <div class="stat-value">{{ formatQuota(totalUsedQuota) }}</div>
+          <div class="stat-label">总额度消耗</div>
+        </div>
+      </div>
+    </div>
+
     <!-- 操作栏 -->
     <div class="action-bar">
       <el-button type="primary" @click="handleAdd">
@@ -54,7 +94,12 @@
         <el-table-column prop="key" label="令牌 Key" min-width="200">
           <template #default="{ row }">
             <div class="key-cell">
-              <code>{{ row.key }}</code>
+              <code>{{ row.key?.substring(0, 8) }}****</code>
+              <el-tooltip :content="row.key" placement="top">
+                <el-button type="primary" link size="small">
+                  <el-icon><View /></el-icon>
+                </el-button>
+              </el-tooltip>
               <el-button type="primary" link size="small" @click="handleCopy(row.key)">
                 <el-icon><CopyDocument /></el-icon>
               </el-button>
@@ -79,29 +124,35 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="quota" label="额度" width="120">
+        <el-table-column label="额度使用" width="180">
           <template #default="{ row }">
-            {{ row.quota === -1 ? '无限' : formatQuota(row.quota) }}
+            <div v-if="row.quota === -1" class="quota-unlimited">无限额度</div>
+            <div v-else class="quota-progress-cell">
+              <el-progress
+                :percentage="getQuotaPercent(row)"
+                :color="getQuotaColor(row)"
+                :stroke-width="6"
+                :show-text="false"
+                style="flex: 1;"
+              />
+              <span class="quota-text">{{ formatQuota(row.usedQuota) }} / {{ formatQuota(row.quota) }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="usedQuota" label="已用额度" width="120">
+        <el-table-column prop="expiresAt" label="过期时间" width="160">
           <template #default="{ row }">
-            {{ formatQuota(row.usedQuota) }}
+            <el-tag v-if="isExpired(row)" size="small" type="danger" effect="plain">已过期</el-tag>
+            <span v-else>{{ row.expiresAt ? formatTime(row.expiresAt) : '永不过期' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="expiresAt" label="过期时间" width="180">
-          <template #default="{ row }">
-            {{ row.expiresAt ? formatTime(row.expiresAt) : '永不过期' }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'">
               {{ row.status === 1 ? '启用' : '禁用' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link size="small" @click="showDetail(row)">
               <el-icon><View /></el-icon>
@@ -170,7 +221,9 @@
             v-model="formData.models"
             multiple
             filterable
-            placeholder="留空表示全部模型"
+            allow-create
+            default-first-option
+            placeholder="留空表示全部模型，或输入模型名称"
           >
             <el-option
               v-for="model in availableModels"
@@ -225,6 +278,10 @@
             value-format="YYYY-MM-DD HH:mm:ss"
           />
         </el-form-item>
+        <el-form-item label="IP 白名单">
+          <el-input v-model="formData.subnet" placeholder="留空表示不限制，如 192.168.1.0/24" />
+          <div class="form-hint">限制只有指定 IP 可以使用此令牌</div>
+        </el-form-item>
         <el-form-item label="状态">
           <el-switch
             v-model="formData.status"
@@ -253,13 +310,20 @@
       width="700px"
     >
       <div v-if="currentToken" class="token-detail">
-        <!-- 基本信息 -->
         <el-descriptions :column="2" border>
           <el-descriptions-item label="令牌 ID">{{ currentToken.id }}</el-descriptions-item>
           <el-descriptions-item label="状态">
             <el-tag :type="currentToken.status === 1 ? 'success' : 'danger'" size="small">
               {{ currentToken.status === 1 ? '启用' : '禁用' }}
             </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="令牌 Key">
+            <div class="key-cell">
+              <code>{{ currentToken.key }}</code>
+              <el-button type="primary" link size="small" @click="handleCopy(currentToken.key)">
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+            </div>
           </el-descriptions-item>
           <el-descriptions-item label="关联用户">
             {{ currentToken.linkedUserId ? getUserName(Number(currentToken.linkedUserId)) : '未关联' }}
@@ -270,6 +334,9 @@
           </el-descriptions-item>
           <el-descriptions-item label="最后使用">
             {{ currentToken.lastUsedAt ? formatTime(currentToken.lastUsedAt) : '从未使用' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="IP 白名单">
+            {{ currentToken.subnet || '不限制' }}
           </el-descriptions-item>
         </el-descriptions>
 
@@ -337,7 +404,7 @@
           <el-descriptions :column="2" border>
             <el-descriptions-item label="可用模型">
               <div v-if="currentToken.models" class="model-tags">
-                <el-tag v-for="model in currentToken.models.split(',')" :key="model" size="small" class="model-tag">
+                <el-tag v-for="model in (Array.isArray(currentToken.models) ? currentToken.models : currentToken.models.split(','))" :key="model" size="small" class="model-tag">
                   {{ model.trim() }}
                 </el-tag>
               </div>
@@ -350,13 +417,37 @@
         </div>
       </div>
     </el-dialog>
+
+    <!-- 创建成功弹窗 - 展示 Key -->
+    <el-dialog
+      v-model="createdDialogVisible"
+      title="令牌创建成功"
+      width="500px"
+      :close-on-click-modal="false"
+    >
+      <div class="created-content">
+        <div class="created-icon">
+          <el-icon :size="48" color="#10B981"><CircleCheckFilled /></el-icon>
+        </div>
+        <p class="created-tip">请妥善保管您的令牌 Key，关闭后将无法再次查看完整 Key</p>
+        <div class="created-key-box">
+          <code class="created-key">{{ createdTokenKey }}</code>
+          <el-button type="primary" size="small" @click="handleCopy(createdTokenKey)">
+            <el-icon><CopyDocument /></el-icon> 复制
+          </el-button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View } from '@element-plus/icons-vue'
+import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View, Key, CircleCheckFilled, Timer, Coin } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -383,8 +474,10 @@ interface Token {
   tpmLimit: number
   expiredTime: number
   lastUsedAt?: string | Date
-  models?: string
+  models?: string | string[]
   subnet?: string
+  quota: number
+  expiresAt: string
   createdAt: string
   updatedAt: string
 }
@@ -457,11 +550,40 @@ const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 
+// 统计
+const activeCount = computed(() => tokens.value.filter(t => t.status === 1 && !isExpired(t)).length)
+const expiredCount = computed(() => tokens.value.filter(t => isExpired(t)).length)
+const totalUsedQuota = computed(() => tokens.value.reduce((sum, t) => sum + (t.usedQuota || 0), 0))
+
+// 判断是否过期
+const isExpired = (row: Token) => {
+  if (!row.expiresAt) return false
+  return new Date(row.expiresAt) < new Date()
+}
+
+// 额度进度条百分比
+const getQuotaPercent = (row: Token) => {
+  if (!row.quota || row.quota <= 0) return 0
+  return Math.min(100, Math.round((row.usedQuota / row.quota) * 100))
+}
+
+// 额度进度条颜色
+const getQuotaColor = (row: Token) => {
+  const pct = getQuotaPercent(row)
+  if (pct > 95) return '#EF4444'
+  if (pct > 80) return '#F59E0B'
+  return '#10B981'
+}
+
 // 对话框
 const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+
+// 创建成功弹窗
+const createdDialogVisible = ref(false)
+const createdTokenKey = ref('')
 
 // 表单数据
 const formData = reactive({
@@ -473,6 +595,7 @@ const formData = reactive({
   rpmLimit: 0,
   tpmLimit: 0,
   expiresAt: '',
+  subnet: '',
   status: 1,
   remark: ''
 })
@@ -514,7 +637,6 @@ const fetchTokens = async () => {
         query: searchQuery.value
       }
     })
-    // cdzl-models 返回数组直接（无 wrapper）
     const data = res?.data ?? res
     tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
@@ -554,6 +676,7 @@ const handleAdd = () => {
   formData.rpmLimit = 0
   formData.tpmLimit = 0
   formData.expiresAt = ''
+  formData.subnet = ''
   formData.status = 1
   formData.remark = ''
   dialogVisible.value = true
@@ -570,6 +693,7 @@ const handleEdit = (row: any) => {
   formData.rpmLimit = row.rpmLimit || 0
   formData.tpmLimit = row.tpmLimit || 0
   formData.expiresAt = row.expiresAt
+  formData.subnet = row.subnet || ''
   formData.status = row.status
   formData.remark = row.remark
   dialogVisible.value = true
@@ -584,14 +708,22 @@ const handleSubmit = async () => {
     submitting.value = true
     try {
       if (dialogType.value === 'add') {
-        await request.post('/models/tokens', formData)
+        const res = await request.post('/models/tokens', formData)
         ElMessage.success('令牌创建成功')
+        dialogVisible.value = false
+        // 展示创建的 Key
+        const newKey = (res as any)?.key || (res as any)?.data?.key
+        if (newKey) {
+          createdTokenKey.value = newKey
+          createdDialogVisible.value = true
+        }
+        fetchTokens()
       } else {
         await request.put(`/models/tokens/${formData.id}`, formData)
         ElMessage.success('令牌更新成功')
+        dialogVisible.value = false
+        fetchTokens()
       }
-      dialogVisible.value = false
-      fetchTokens()
     } catch (error) {
       ElMessage.error('提交失败，请重试')
     } finally {
@@ -628,7 +760,58 @@ onMounted(() => {
 .tokens-view {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+}
+
+// ===== 统计卡片 =====
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(99, 102, 241, 0.3);
+    transform: translateY(-1px);
+  }
+
+  .stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .stat-info {
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.45);
+      margin-top: 2px;
+    }
+  }
 }
 
 // 操作栏
@@ -701,7 +884,7 @@ onMounted(() => {
 .key-cell {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 
   code {
     background: rgba(255, 255, 255, 0.06);
@@ -709,6 +892,25 @@ onMounted(() => {
     border-radius: 4px;
     font-size: 12px;
     color: rgba(255, 255, 255, 0.75);
+    font-family: 'SF Mono', Monaco, monospace;
+  }
+}
+
+// 额度进度条
+.quota-unlimited {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.quota-progress-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .quota-text {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -757,6 +959,81 @@ onMounted(() => {
   color: rgba(255, 255, 255, 0.45);
 }
 
+// 详情部分
+.detail-section {
+  margin-top: 20px;
+
+  h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    margin-bottom: 12px;
+  }
+}
+
+.quota-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+
+  .quota-label {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    margin-bottom: 4px;
+  }
+
+  .quota-value {
+    font-size: 18px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+
+    &.used { color: #F59E0B; }
+    &.remain { color: #10B981; }
+  }
+}
+
+.model-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+// 创建成功弹窗
+.created-content {
+  text-align: center;
+  padding: 16px 0;
+}
+
+.created-icon {
+  margin-bottom: 16px;
+}
+
+.created-tip {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 20px;
+}
+
+.created-key-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.created-key {
+  font-size: 14px;
+  font-family: 'SF Mono', Monaco, monospace;
+  color: #A5B4FC;
+  word-break: break-all;
+}
+
 // 对话框样式
 :deep(.el-dialog) {
   background: #1E1B4B;
@@ -797,88 +1074,20 @@ onMounted(() => {
   }
 }
 
-// 移动端适配
+// ===== 响应式适配 =====
 @media (max-width: 767px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
   .action-bar {
     flex-wrap: wrap;
 
     .search-box {
       width: 100%;
       margin-left: 0;
+      margin-top: 8px;
     }
-  }
-}
-
-// 令牌详情样式
-.token-detail {
-  .detail-section {
-    margin-top: 20px;
-
-    h4 {
-      font-size: 14px;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.9);
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
-  }
-
-  .quota-card {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
-    padding: 12px;
-    text-align: center;
-
-    .quota-label {
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.5);
-      margin-bottom: 4px;
-    }
-
-    .quota-value {
-      font-size: 18px;
-      font-weight: 600;
-      color: #fff;
-
-      &.used {
-        color: #F59E0B;
-      }
-
-      &.remain {
-        color: #10B981;
-      }
-    }
-  }
-
-  .model-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .model-tag {
-    background: rgba(99, 102, 241, 0.2);
-    border-color: rgba(99, 102, 241, 0.3);
-  }
-}
-
-// 详情对话框样式
-:deep(.el-dialog) {
-  background: #1E1B4B;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  .el-dialog__title {
-    color: #fff;
-  }
-
-  .el-descriptions__label {
-    color: rgba(255, 255, 255, 0.6);
-  }
-
-  .el-descriptions__content {
-    color: rgba(255, 255, 255, 0.9);
   }
 }
 </style>
