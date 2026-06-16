@@ -309,9 +309,10 @@
             allow-create
             default-first-option
             placeholder="请选择支持的模型"
+            :filter-method="(val: string) => modelFilterVal = val"
           >
             <el-option
-              v-for="model in availableModels"
+              v-for="model in filteredModels"
               :key="model"
               :label="model"
               :value="model"
@@ -504,6 +505,12 @@ const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
 const availableModels = ref<string[]>([...defaultCompatModels])
 // 缓存全部自定义模型名称，打开弹窗时直接使用
 const cachedCustomModelNames = ref<string[]>([])
+const modelFilterVal = ref('')
+const filteredModels = computed(() => {
+  if (!modelFilterVal.value) return availableModels.value
+  const q = modelFilterVal.value.toLowerCase()
+  return availableModels.value.filter(m => m.toLowerCase().includes(q))
+})
 
 // 模型名称映射：用于渠道列表显示友好名称
 const modelNameMap = ref<Record<string, string>>({})
@@ -894,6 +901,7 @@ const handleAdd = async () => {
     console.error('[Channels] 加载自定义模型失败:', e)
     availableModels.value = [...defaultCompatModels]
   }
+  modelFilterVal.value = ''
   dialogVisible.value = true
 }
 
