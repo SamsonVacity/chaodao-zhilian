@@ -866,7 +866,7 @@ const handleCurrentChange = (val: number) => {
 }
 
 // 添加
-const handleAdd = () => {
+const handleAdd = async () => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = ''
@@ -879,7 +879,21 @@ const handleAdd = () => {
   formData.weight = 0
   formData.priority = 0
   formData.remark = ''
-  availableModels.value = [...defaultCompatModels, ...cachedCustomModelNames.value]
+  // 直接从 API 拉取全部自定义模型
+  try {
+    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const names = [...defaultCompatModels]
+    for (const m of list) {
+      if (m.name && !names.includes(m.name)) names.push(m.name)
+    }
+    availableModels.value = names
+    console.log('[Channels] 自定义模型加载:', names.length, '个')
+  } catch (e) {
+    console.error('[Channels] 加载自定义模型失败:', e)
+    availableModels.value = [...defaultCompatModels]
+  }
   dialogVisible.value = true
 }
 
