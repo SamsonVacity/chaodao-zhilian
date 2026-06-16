@@ -462,12 +462,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
-import { translateBackendMessage } from '@/utils/api-error'
+import { translateBackendMessage, handleApiError } from '@/utils/api-error'
 
 // 渠道类型 → 默认 Base URL 映射
 const providerBaseUrlMap: Record<string, string> = {
@@ -1097,7 +1097,20 @@ onMounted(() => {
   fetchChannels()
   fetchStrategy()
   fetchAllModels()
+  document.addEventListener('keydown', handleKeydown)
 })
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeydown)
+})
+
+const handleKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault()
+    const searchInput = document.querySelector('.search-box input') as HTMLInputElement
+    searchInput?.focus()
+  }
+}
 </script>
 
 <style lang="scss" scoped>

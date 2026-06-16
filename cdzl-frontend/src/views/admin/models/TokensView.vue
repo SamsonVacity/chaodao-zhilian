@@ -452,12 +452,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View, Key, CircleCheckFilled, Timer, Coin } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { handleApiError } from '@/utils/api-error'
 import { formatQuota, formatTime } from '@/utils/format'
 
 const router = useRouter()
@@ -509,7 +510,7 @@ const fetchUsers = async () => {
     const data = res?.data ?? res
     usersList.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
   } catch (error) {
-    ElMessage.error('获取用户列表失败')
+    handleApiError(error, '获取用户列表失败')
   } finally {
     usersLoading.value = false
   }
@@ -544,7 +545,7 @@ const fetchAvailableModels = async () => {
     }
     modelNameMap.value = map
   } catch (error) {
-    ElMessage.error('获取模型列表失败')
+    handleApiError(error, '获取模型列表失败')
   }
 }
 const getModelDisplay = (model: string) => modelNameMap.value[model] || model
@@ -648,7 +649,7 @@ const fetchTokens = async () => {
     tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
   } catch (error) {
-    ElMessage.error('获取令牌列表失败')
+    handleApiError(error, '获取令牌列表失败')
   } finally {
     loading.value = false
   }
@@ -732,7 +733,7 @@ const handleSubmit = async () => {
         fetchTokens()
       }
     } catch (error) {
-      ElMessage.error('提交失败，请重试')
+      handleApiError(error, '提交失败')
     } finally {
       submitting.value = false
     }
@@ -750,7 +751,7 @@ const handleDelete = async (row: any) => {
     fetchTokens()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error('删除失败，请重试')
+      handleApiError(error, '删除失败')
     }
   }
 }
@@ -760,7 +761,20 @@ onMounted(() => {
   fetchAvailableModels()
   fetchTokens()
   fetchUsers()
+  document.addEventListener('keydown', handleKeydown)
 })
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeydown)
+})
+
+const handleKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault()
+    const searchInput = document.querySelector('.search-box input') as HTMLInputElement
+    searchInput?.focus()
+  }
+}
 </script>
 
 <style lang="scss" scoped>

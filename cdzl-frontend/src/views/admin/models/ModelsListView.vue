@@ -468,10 +468,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
+import { handleApiError } from '@/utils/api-error'
 
 // 列表数据
 const models = ref<any[]>([])
@@ -508,7 +509,7 @@ const handleBatchDelete = async () => {
     selectedModels.value = []
     fetchModels()
   } catch (error: any) {
-    if (error !== 'cancel') ElMessage.error('批量删除失败')
+    if (error !== 'cancel') handleApiError(error, '批量删除失败')
   }
 }
 
@@ -662,7 +663,7 @@ const fetchModels = async () => {
     // 提取提供商列表
     buildProviderList()
   } catch (error) {
-    ElMessage.error('获取模型列表失败')
+    handleApiError(error, '获取模型列表失败')
   } finally {
     loading.value = false
   }
@@ -774,7 +775,7 @@ const handleSaveModel = async () => {
     editDialogVisible.value = false
     fetchModels()
   } catch (error: any) {
-    ElMessage.error(error.message || '保存失败')
+    handleApiError(error, '保存失败')
   } finally {
     saving.value = false
   }
@@ -793,7 +794,7 @@ const handleDeleteModel = async (row: any) => {
     fetchModels()
   } catch (error: any) {
     if (error !== 'cancel') {
-      ElMessage.error(error.message || '删除失败')
+      handleApiError(error, '删除失败')
     }
   }
 }
@@ -805,7 +806,7 @@ const handleToggleStatus = async (row: any) => {
     ElMessage.success(`模型已${row.status === 1 ? '禁用' : '启用'}`)
     fetchModels()
   } catch (error: any) {
-    ElMessage.error(error.message || '状态更新失败')
+    handleApiError(error, '状态更新失败')
   }
 }
 
@@ -827,7 +828,22 @@ watch([filterType, filterProvider], () => {
 // 初始化
 onMounted(() => {
   fetchModels()
+  // 键盘快捷键
+  document.addEventListener('keydown', handleKeydown)
 })
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeydown)
+})
+
+const handleKeydown = (e: KeyboardEvent) => {
+  // Ctrl+K / Cmd+K 聚焦搜索
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault()
+    const searchInput = document.querySelector('.search-input input') as HTMLInputElement
+    searchInput?.focus()
+  }
+}
 </script>
 
 <style lang="scss" scoped>
