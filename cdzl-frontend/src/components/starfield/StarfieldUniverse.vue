@@ -1642,7 +1642,7 @@ onUnmounted(() => {
 .view-toggle {
   position: fixed;
   top: 24px;
-  right: 24px;
+  left: 32px;
   z-index: 50;
   width: 48px;
   height: 48px;
@@ -1814,7 +1814,7 @@ onUnmounted(() => {
 @media (max-width: 767px) {
   .view-toggle {
     top: 16px;
-    right: 16px;
+    left: 16px;
     width: 42px;
     height: 42px;
     border-radius: 12px;
