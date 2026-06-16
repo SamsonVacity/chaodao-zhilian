@@ -20,9 +20,9 @@ export class CustomModel {
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @ApiProperty({ description: '提供商' })
-  @Column({ type: 'varchar', length: 50 })
-  provider: string;
+  @ApiProperty({ description: 'Base URL (模型接口地址)' })
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  baseUrl: string;
 
   @ApiProperty({ description: '模型类型: chat/image/audio/video/embedding/multimodal' })
   @Column({ type: 'varchar', length: 20, default: 'chat' })
