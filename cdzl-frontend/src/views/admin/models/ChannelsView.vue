@@ -208,24 +208,37 @@
 
           <!-- 操作按钮 -->
           <div class="channel-actions">
-            <el-button type="primary" link size="small" @click="handleEdit(ch)">
-              <el-icon><Edit /></el-icon> 编辑
-            </el-button>
-            <el-button
-              type="success"
-              link
-              size="small"
-              @click="handleTest(ch)"
-              :loading="ch._testing"
-            >
-              <el-icon><Connection /></el-icon> 测试
-            </el-button>
-            <el-button type="info" link size="small" @click="showHealthHistory(ch)">
-              <el-icon><TrendCharts /></el-icon> 健康
-            </el-button>
-            <el-button type="danger" link size="small" @click="handleDelete(ch)">
-              <el-icon><Delete /></el-icon> 删除
-            </el-button>
+            <el-tooltip content="编辑渠道配置" placement="top">
+              <el-button type="primary" link size="small" @click="handleEdit(ch)">
+                <el-icon><Edit /></el-icon> 编辑
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="测试连接是否正常" placement="top">
+              <el-button
+                type="success"
+                link
+                size="small"
+                @click="handleTest(ch)"
+                :loading="ch._testing"
+              >
+                <el-icon><Connection /></el-icon> 测试
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="从当前渠道复制创建新渠道" placement="top">
+              <el-button type="info" link size="small" @click="handleCopyChannel(ch)">
+                <el-icon><DocumentCopy /></el-icon> 复制
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="查看健康历史记录" placement="top">
+              <el-button type="info" link size="small" @click="showHealthHistory(ch)">
+                <el-icon><TrendCharts /></el-icon> 健康
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="删除此渠道" placement="top">
+              <el-button type="danger" link size="small" @click="handleDelete(ch)">
+                <el-icon><Delete /></el-icon> 删除
+              </el-button>
+            </el-tooltip>
           </div>
         </div>
       </div>
@@ -375,44 +388,73 @@
           </el-row>
         </div>
 
-        <!-- 历史记录表格 -->
-        <el-table :data="healthRecords" stripe border v-loading="healthLoading" empty-text="暂无健康记录" max-height="400">
-          <el-table-column prop="checkedAt" label="检查时间" width="180">
-            <template #default="{ row }">
-              {{ formatTime(row.checkedAt) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="status" label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.status === 'good' ? 'success' : row.status === 'warning' ? 'warning' : 'danger'" size="small">
-                {{ row.status === 'good' ? '正常' : row.status === 'warning' ? '较慢' : '异常' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="responseTime" label="响应时间" width="120">
-            <template #default="{ row }">
-              {{ row.responseTime ? row.responseTime + 'ms' : '—' }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="success" label="结果" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.success ? 'success' : 'danger'" size="small" effect="plain">
-                {{ row.success ? '成功' : '失败' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="errorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
-        </el-table>
+        <!-- 最近记录（只显示最近5条） -->
+        <div class="health-recent" v-if="!healthLoading">
+          <h4 style="font-size: 14px; color: rgba(255,255,255,0.7); margin-bottom: 12px;">最近检查</h4>
+          <el-table :data="healthRecords.slice(0, 5)" stripe border size="small" empty-text="暂无健康记录">
+            <el-table-column prop="checkedAt" label="时间" width="180">
+              <template #default="{ row }">{{ formatTime(row.checkedAt) }}</template>
+            </el-table-column>
+            <el-table-column prop="status" label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'good' ? 'success' : row.status === 'warning' ? 'warning' : 'danger'" size="small">
+                  {{ row.status === 'good' ? '正常' : row.status === 'warning' ? '较慢' : '异常' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="responseTime" label="响应时间" width="120">
+              <template #default="{ row }">{{ row.responseTime ? row.responseTime + 'ms' : '—' }}</template>
+            </el-table-column>
+            <el-table-column prop="success" label="结果" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.success ? 'success' : 'danger'" size="small" effect="plain">
+                  {{ row.success ? '成功' : '失败' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div v-if="healthTotal > 5" style="text-align: center; margin-top: 12px;">
+            <el-button type="primary" link @click="fetchHealthHistory(1)">
+              查看全部 {{ healthTotal }} 条记录
+            </el-button>
+          </div>
+        </div>
 
-        <!-- 分页 -->
-        <div class="health-pagination">
-          <el-pagination
-            v-model:current-page="healthPage"
-            :page-size="20"
-            :total="healthTotal"
-            layout="total, prev, pager, next"
-            @current-change="fetchHealthHistory"
-          />
+        <!-- 全部记录（点击"查看全部"后显示） -->
+        <div v-if="showAllHealth" class="health-all">
+          <h4 style="font-size: 14px; color: rgba(255,255,255,0.7); margin: 16px 0 12px;">全部记录</h4>
+          <el-table :data="healthRecords" stripe border v-loading="healthLoading" empty-text="暂无健康记录" max-height="300">
+            <el-table-column prop="checkedAt" label="检查时间" width="180">
+              <template #default="{ row }">{{ formatTime(row.checkedAt) }}</template>
+            </el-table-column>
+            <el-table-column prop="status" label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'good' ? 'success' : row.status === 'warning' ? 'warning' : 'danger'" size="small">
+                  {{ row.status === 'good' ? '正常' : row.status === 'warning' ? '较慢' : '异常' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="responseTime" label="响应时间" width="120">
+              <template #default="{ row }">{{ row.responseTime ? row.responseTime + 'ms' : '—' }}</template>
+            </el-table-column>
+            <el-table-column prop="success" label="结果" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.success ? 'success' : 'danger'" size="small" effect="plain">
+                  {{ row.success ? '成功' : '失败' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="errorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
+          </el-table>
+          <div class="health-pagination">
+            <el-pagination
+              v-model:current-page="healthPage"
+              :page-size="20"
+              :total="healthTotal"
+              layout="total, prev, pager, next"
+              @current-change="fetchHealthHistory"
+            />
+          </div>
         </div>
       </div>
     </el-dialog>
@@ -421,7 +463,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -637,6 +679,7 @@ const healthRecords = ref<any[]>([])
 const healthLoading = ref(false)
 const healthPage = ref(1)
 const healthTotal = ref(0)
+const showAllHealth = ref(false)
 const healthStats = reactive({
   goodCount: 0,
   warningCount: 0,
@@ -878,6 +921,28 @@ const handleDelete = async (row: any) => {
   }
 }
 
+// 复制渠道
+const handleCopyChannel = (row: any) => {
+  dialogType.value = 'add'
+  formData.id = null
+  formData.name = `${row.name} (副本)`
+  formData.type = row.type
+  formData.baseUrl = row.baseUrl
+  formData.apiKey = '' // 复制时不复制 key
+  formData.models = row.models || []
+  formData.group = row.group || 'default'
+  formData.modelMapping = row.modelMapping || ''
+  formData.weight = row.weight || 0
+  formData.priority = row.priority || 0
+  formData.remark = row.remark || ''
+  if (row.type && row.type !== 'other') {
+    fetchModelsByProvider(row.type)
+  } else {
+    availableModels.value = [...defaultCompatModels]
+  }
+  dialogVisible.value = true
+}
+
 // 状态变更
 const handleStatusChange = async (row: any) => {
   try {
@@ -965,18 +1030,23 @@ const formatTime = (dateStr: string) => {
 const showHealthHistory = async (channel: any) => {
   healthChannel.value = channel
   healthPage.value = 1
+  showAllHealth.value = false
   healthDialogVisible.value = true
   await fetchHealthHistory()
   await fetchHealthStats()
 }
 
 // 获取健康历史
-const fetchHealthHistory = async () => {
+const fetchHealthHistory = async (page?: number) => {
   if (!healthChannel.value) return
+  if (page !== undefined) {
+    healthPage.value = page
+    showAllHealth.value = true
+  }
   healthLoading.value = true
   try {
     const res = await request.get(`/models/channels/${healthChannel.value.id}/health`, {
-      params: { page: healthPage.value, pageSize: 20 }
+      params: { page: healthPage.value, pageSize: showAllHealth.value ? 20 : 5 }
     })
     const data = res?.data ?? res
     healthRecords.value = data?.data || []

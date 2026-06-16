@@ -381,89 +381,81 @@
     <el-dialog
       v-model="editDialogVisible"
       :title="editForm.id ? '编辑模型' : '添加模型'"
-      width="600px"
+      width="720px"
       class="edit-dialog"
     >
-      <el-form :model="editForm" label-width="100px">
-        <el-form-item label="模型名称" required>
-          <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
-        </el-form-item>
-        <el-form-item label="Base URL" required>
-          <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
-        </el-form-item>
-        <el-form-item label="类型" required>
-          <el-select v-model="editForm.type">
-            <el-option label="对话" value="chat" />
-            <el-option label="图像" value="image" />
-            <el-option label="音频" value="audio" />
-            <el-option label="视频" value="video" />
-            <el-option label="嵌入" value="embedding" />
-            <el-option label="多模态" value="multimodal" />
-          </el-select>
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
+      <el-form :model="editForm" label-width="90px">
+        <div class="form-two-col">
+          <!-- 左栏：基本信息 -->
+          <div class="form-col">
+            <div class="form-col-title">基本信息</div>
+            <el-form-item label="模型名称" required>
+              <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
+            </el-form-item>
+            <el-form-item label="Base URL" required>
+              <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
+            </el-form-item>
+            <el-form-item label="类型" required>
+              <el-select v-model="editForm.type" style="width: 100%;">
+                <el-option label="对话" value="chat" />
+                <el-option label="图像" value="image" />
+                <el-option label="音频" value="audio" />
+                <el-option label="视频" value="video" />
+                <el-option label="嵌入" value="embedding" />
+                <el-option label="多模态" value="multimodal" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="状态">
+              <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+            </el-form-item>
+            <el-form-item label="描述">
+              <el-input v-model="editForm.description" type="textarea" :rows="3" placeholder="模型描述（可选）" />
+            </el-form-item>
+          </div>
+          <!-- 右栏：高级配置 -->
+          <div class="form-col">
+            <div class="form-col-title">高级配置</div>
             <el-form-item label="输入价格">
               <el-input-number v-model="editForm.inputPrice" :min="0" :precision="4" style="width: 100%" />
               <div class="form-hint">$/1M tokens</div>
             </el-form-item>
-          </el-col>
-          <el-col :span="12">
             <el-form-item label="输出价格">
               <el-input-number v-model="editForm.outputPrice" :min="0" :precision="4" style="width: 100%" />
               <div class="form-hint">$/1M tokens</div>
             </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="16">
-          <el-col :span="12">
             <el-form-item label="上下文窗口">
               <el-input-number v-model="editForm.contextWindow" :min="0" :step="1000" style="width: 100%" />
             </el-form-item>
-          </el-col>
-          <el-col :span="12">
             <el-form-item label="最大输出">
               <el-input-number v-model="editForm.maxOutput" :min="0" :step="1000" style="width: 100%" />
             </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="16">
-          <el-col :span="12">
             <el-form-item label="函数调用">
               <el-switch v-model="editForm.supportFunction" />
             </el-form-item>
-          </el-col>
-          <el-col :span="12">
             <el-form-item label="流式输出">
               <el-switch v-model="editForm.supportStream" />
             </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="支持模型">
-          <el-select
-            v-model="editForm.supportedModels"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            placeholder="输入模型名称后按回车添加"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="model in editForm.supportedModels"
-              :key="model"
-              :label="model"
-              :value="model"
-            />
-          </el-select>
-          <div class="form-hint">该模型支持的子模型名称，用于渠道配置时选择</div>
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="editForm.description" type="textarea" :rows="3" placeholder="模型描述（可选）" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
-        </el-form-item>
+            <el-form-item label="支持模型">
+              <el-select
+                v-model="editForm.supportedModels"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                placeholder="输入模型名称后按回车添加"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="model in editForm.supportedModels"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
+              </el-select>
+              <div class="form-hint">用于渠道配置时选择</div>
+            </el-form-item>
+          </div>
+        </div>
       </el-form>
       <template #footer>
         <el-button @click="editDialogVisible = false">取消</el-button>
@@ -1234,6 +1226,28 @@ onMounted(() => {
   border-radius: 8px;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.7);
+}
+
+// 表单两栏布局
+.form-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.form-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .form-col-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.6);
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    margin-bottom: 4px;
+  }
 }
 
 .price-text {
