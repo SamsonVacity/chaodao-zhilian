@@ -879,6 +879,8 @@ const handleAdd = () => {
   formData.remark = ''
   availableModels.value = [...defaultCompatModels]
   dialogVisible.value = true
+  // 加载全部自定义模型，确保新添加的模型可见
+  fetchAllCustomModels()
 }
 
 // 编辑
