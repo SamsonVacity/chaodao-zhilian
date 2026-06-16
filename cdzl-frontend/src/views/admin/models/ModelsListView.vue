@@ -180,7 +180,7 @@
         <!-- 卡片视图 -->
         <div v-if="viewMode === 'card'" class="card-grid" v-loading="loading">
           <div
-            v-for="model in models"
+            v-for="model in displayedModels"
             :key="model.id || model.name"
             class="model-card"
             @click="handleDetail(model)"
@@ -236,6 +236,12 @@
               <el-icon><Plus /></el-icon> 创建第一个模型
             </el-button>
           </el-empty>
+          <!-- 加载更多 -->
+          <div v-if="displayedModels.length < models.length" class="load-more">
+            <el-button @click="loadMore" :loading="loadingMore">
+              加载更多 ({{ displayedModels.length }} / {{ models.length }})
+            </el-button>
+          </div>
         </div>
 
         <!-- 表格视图 -->
@@ -489,6 +495,7 @@ import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DA
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
+import { logAudit } from '@/utils/audit-log'
 
 // 列表数据
 const models = ref<any[]>([])
@@ -538,6 +545,7 @@ const handleExport = () => {
   a.click()
   URL.revokeObjectURL(url)
   ElMessage.success(`已导出 ${data.length} 个模型`)
+  logAudit({ module: 'models', action: 'export', targetName: `${data.length} 个模型` })
 }
 
 const handleImportFile = async (e: Event) => {
@@ -559,6 +567,7 @@ const handleImportFile = async (e: Event) => {
       } catch { /* skip duplicate */ }
     }
     ElMessage.success(`成功导入 ${count} 个模型`)
+    logAudit({ module: 'models', action: 'import', targetName: `${count} 个模型` })
     fetchModels()
   } catch {
     ElMessage.error('文件解析失败')
@@ -572,6 +581,25 @@ const selectedModels = ref<any[]>([])
 const handleSelectionChange = (val: any[]) => {
   selectedModels.value = val
 }
+
+// 虚拟滚动 - 分页加载卡片
+const CARD_PAGE_SIZE = 20
+const displayedCount = ref(CARD_PAGE_SIZE)
+const loadingMore = ref(false)
+const displayedModels = computed(() => models.value.slice(0, displayedCount.value))
+
+const loadMore = () => {
+  loadingMore.value = true
+  setTimeout(() => {
+    displayedCount.value += CARD_PAGE_SIZE
+    loadingMore.value = false
+  }, 200)
+}
+
+// 重置显示数量（筛选变化时）
+watch([filterType, filterProvider], () => {
+  displayedCount.value = CARD_PAGE_SIZE
+})
 
 // 批量操作
 const handleBatchDelete = async () => {
@@ -843,9 +871,11 @@ const handleSaveModel = async () => {
     if (editForm.id) {
       await request.put(`/models/custom/${editForm.id}`, editForm)
       ElMessage.success('模型更新成功')
+    logAudit({ module: 'models', action: 'update', targetName: editForm.name, targetId: editForm.id || undefined })
     } else {
       await request.post('/models/custom', editForm)
       ElMessage.success('模型创建成功')
+    logAudit({ module: 'models', action: 'create', targetName: editForm.name })
     }
     editDialogVisible.value = false
     fetchModels()
@@ -866,6 +896,7 @@ const handleDeleteModel = async (row: any) => {
     })
     await request.delete(`/models/custom/${row.id}`)
     ElMessage.success('模型已删除')
+    logAudit({ module: 'models', action: 'delete', targetName: row.name, targetId: row.id })
     fetchModels()
   } catch (error: any) {
     if (error !== 'cancel') {
@@ -879,6 +910,7 @@ const handleToggleStatus = async (row: any) => {
   try {
     await request.put(`/models/custom/${row.id}/toggle`)
     ElMessage.success(`模型已${row.status === 1 ? '禁用' : '启用'}`)
+    logAudit({ module: 'models', action: 'toggle', targetName: row.name, targetId: row.id, detail: row.status === 1 ? '禁用' : '启用' })
     fetchModels()
   } catch (error: any) {
     handleApiError(error, '状态更新失败')
@@ -1339,6 +1371,13 @@ const handleKeydown = (e: KeyboardEvent) => {
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     margin-bottom: 4px;
   }
+}
+
+// 加载更多
+.load-more {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 16px;
 }
 
 .price-text {

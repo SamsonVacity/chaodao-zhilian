@@ -475,6 +475,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
+import { logAudit } from '@/utils/audit-log'
 import { formatQuota, formatTime } from '@/utils/format'
 
 const router = useRouter()
@@ -734,6 +735,7 @@ const handleSubmit = async () => {
       if (dialogType.value === 'add') {
         const res = await request.post('/models/tokens', formData)
         ElMessage.success('令牌创建成功')
+        logAudit({ module: 'tokens', action: 'create', targetName: formData.name })
         dialogVisible.value = false
         // 展示创建的 Key
         const newKey = (res as any)?.key || (res as any)?.data?.key
@@ -745,6 +747,7 @@ const handleSubmit = async () => {
       } else {
         await request.put(`/models/tokens/${formData.id}`, formData)
         ElMessage.success('令牌更新成功')
+        logAudit({ module: 'tokens', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
         dialogVisible.value = false
         fetchTokens()
       }
@@ -764,6 +767,7 @@ const handleDelete = async (row: any) => {
     })
     await request.delete(`/models/tokens/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'tokens', action: 'delete', targetName: row.name, targetId: row.id })
     fetchTokens()
   } catch (error) {
     if (error !== 'cancel') {

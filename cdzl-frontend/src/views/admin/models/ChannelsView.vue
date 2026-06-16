@@ -468,6 +468,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
 import { translateBackendMessage, handleApiError } from '@/utils/api-error'
+import { logAudit } from '@/utils/audit-log'
 
 // 渠道类型 → 默认 Base URL 映射
 const providerBaseUrlMap: Record<string, string> = {
@@ -891,11 +892,13 @@ const handleSubmit = async () => {
         const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
         await request.post('/models/channels', payload)
         ElMessage.success('渠道添加成功')
+        logAudit({ module: 'channels', action: 'create', targetName: formData.name })
       } else {
         const { apiKey, id, ...rest } = formData
         const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
         await request.put(`/models/channels/${formData.id}`, payload)
         ElMessage.success('渠道更新成功')
+        logAudit({ module: 'channels', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
       }
       dialogVisible.value = false
       fetchChannels()
@@ -913,6 +916,7 @@ const handleDelete = async (row: any) => {
     await ElMessageBox.confirm('确定要删除该渠道吗？', '提示', { type: 'warning' })
     await request.delete(`/models/channels/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'channels', action: 'delete', targetName: row.name, targetId: row.id })
     fetchChannels()
   } catch (error) {
     if (error !== 'cancel') {
