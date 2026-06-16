@@ -37,7 +37,7 @@ export class ModelsService {
       pageSize,
       query: query?.query,
       type: query?.type,
-      provider: query?.provider,
+      baseUrl: query?.provider,
     });
 
     // 合并：自定义模型优先级高于同步模型

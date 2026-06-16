@@ -25,7 +25,7 @@ export class CustomModelController {
       pageSize: pageSize ? parseInt(pageSize) : 20,
       query,
       type,
-      provider,
+      baseUrl: provider,
     });
   }
 
