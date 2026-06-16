@@ -37,11 +37,6 @@
             <el-icon><Upload /></el-icon>
           </el-button>
         </el-tooltip>
-        <el-tooltip content="下载文件" v-if="selectedFileItem && !selectedFileItem.is_dir">
-          <el-button size="small" circle @click="downloadFile(selectedFileItem!)">
-            <el-icon><Download /></el-icon>
-          </el-button>
-        </el-tooltip>
         <el-tooltip content="刷新">
           <el-button size="small" circle @click="fetchList">
             <el-icon><Refresh /></el-icon>
@@ -220,11 +215,6 @@ const chmodTarget = ref('')
 const pathSegments = computed(() => {
   const parts = currentPath.value.split('/').filter(Boolean)
   return ['/', ...parts]
-})
-
-const selectedFileItem = computed(() => {
-  if (!selectedFile.value) return null
-  return files.value.find(f => f.name === selectedFile.value) || null
 })
 
 const joinPath = (base: string, name: string) => {
