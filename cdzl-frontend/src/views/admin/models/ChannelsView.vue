@@ -502,6 +502,8 @@ const fetchProviders = async () => {
 
 const defaultCompatModels = ['OpenAI 兼容', 'Anthropic 兼容']
 const availableModels = ref<string[]>([...defaultCompatModels])
+// 缓存全部自定义模型名称，打开弹窗时直接使用
+const cachedCustomModelNames = ref<string[]>([])
 
 // 模型名称映射：用于渠道列表显示友好名称
 const modelNameMap = ref<Record<string, string>>({})
@@ -877,10 +879,8 @@ const handleAdd = () => {
   formData.weight = 0
   formData.priority = 0
   formData.remark = ''
-  availableModels.value = [...defaultCompatModels]
+  availableModels.value = [...defaultCompatModels, ...cachedCustomModelNames.value]
   dialogVisible.value = true
-  // 加载全部自定义模型，确保新添加的模型可见
-  fetchAllCustomModels()
 }
 
 // 编辑
@@ -1121,11 +1121,22 @@ const fetchStrategy = async () => {
 }
 
 // 初始化
-onMounted(() => {
+onMounted(async () => {
   fetchProviders()
   fetchChannels()
   fetchStrategy()
   fetchAllModels()
+  // 预加载自定义模型名称缓存
+  try {
+    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const names: string[] = []
+    for (const m of list) {
+      if (m.name) names.push(m.name)
+    }
+    cachedCustomModelNames.value = names
+  } catch { /* 静默 */ }
   document.addEventListener('keydown', handleKeydown)
 })
 
