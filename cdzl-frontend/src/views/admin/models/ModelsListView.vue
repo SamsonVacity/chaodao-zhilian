@@ -178,6 +178,9 @@
                 <el-button type="primary" link size="small" @click.stop="handleEditModel(model)">
                   <el-icon><Edit /></el-icon>
                 </el-button>
+                <el-button type="danger" link size="small" @click.stop="handleDeleteModel(model)">
+                  <el-icon><Delete /></el-icon>
+                </el-button>
                 <el-tag
                   :type="model.status === 1 ? 'success' : 'info'"
                   size="small"
@@ -252,13 +255,16 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100" fixed="right">
+            <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click="handleDetail(row)">
                   <el-icon><View /></el-icon>
                 </el-button>
                 <el-button type="primary" link size="small" @click="handleEditModel(row)">
                   <el-icon><Edit /></el-icon>
+                </el-button>
+                <el-button type="danger" link size="small" @click="handleDeleteModel(row)">
+                  <el-icon><Delete /></el-icon>
                 </el-button>
               </template>
             </el-table-column>
@@ -443,8 +449,8 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 
 // 列表数据
@@ -701,6 +707,24 @@ const handleSaveModel = async () => {
     ElMessage.error(error.message || '保存失败')
   } finally {
     saving.value = false
+  }
+}
+
+// 删除模型
+const handleDeleteModel = async (row: any) => {
+  try {
+    await ElMessageBox.confirm(`确定要删除模型 "${row.name}" 吗？`, '删除确认', {
+      confirmButtonText: '确定删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    await request.delete(`/models/custom/${row.id}`)
+    ElMessage.success('模型已删除')
+    fetchModels()
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '删除失败')
+    }
   }
 }
 
