@@ -38,8 +38,8 @@
           <el-icon :size="22" color="#A855F7"><Grid /></el-icon>
         </div>
         <div class="stat-info">
-          <div class="stat-value">{{ total }}</div>
-          <div class="stat-label">模型总数</div>
+          <div class="stat-value">{{ providerCount }}</div>
+          <div class="stat-label">提供商</div>
         </div>
       </div>
     </div>
@@ -49,7 +49,7 @@
       <div class="search-area">
         <el-input
           v-model="searchQuery"
-          placeholder="搜索模型名称..."
+          placeholder="搜索模型名称、提供商..."
           clearable
           class="search-input"
           @clear="handleSearch"
@@ -65,7 +65,22 @@
         </span>
       </div>
       <div class="toolbar-right">
-        <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select" @clear="filterType = undefined">
+        <el-select v-model="filterProvider" placeholder="全部提供商" clearable class="dark-select provider-filter" @clear="filterProvider = undefined">
+          <el-option
+            v-for="p in providerList"
+            :key="p.name"
+            :label="p.name"
+            :value="p.name"
+          >
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span class="provider-dot-sm" :style="{ background: getProviderColor(p.name) }"></span>
+              {{ p.name }}
+              <span style="margin-left:auto;font-size:11px;color:rgba(255,255,255,0.35);">{{ p.count }}</span>
+            </span>
+          </el-option>
+        </el-select>
+        <el-select v-model="filterType" placeholder="全部类型" clearable class="dark-select type-filter" @clear="filterType = undefined">
+          <el-option label="全部类型" :value="undefined" />
           <el-option label="对话" value="chat" />
           <el-option label="图像" value="image" />
           <el-option label="音频" value="audio" />
@@ -77,11 +92,28 @@
           <el-icon><Plus /></el-icon>
           添加模型
         </el-button>
+        <div class="view-toggle">
+          <el-tooltip content="卡片视图" placement="top">
+            <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
+              <el-icon><Grid /></el-icon>
+            </button>
+          </el-tooltip>
+          <el-tooltip content="表格视图" placement="top">
+            <button :class="{ active: viewMode === 'table' }" @click="viewMode = 'table'">
+              <el-icon><List /></el-icon>
+            </button>
+          </el-tooltip>
+        </div>
       </div>
     </div>
 
     <!-- 活跃筛选标签 -->
-    <div v-if="filterType || searchQuery" class="active-filters">
+    <div v-if="filterProvider || filterType || searchQuery" class="active-filters">
+      <span class="filter-label">筛选：</span>
+      <el-tag v-if="filterProvider" closable size="small" type="primary" effect="dark" @close="filterProvider = undefined">
+        <span class="provider-dot-sm" :style="{ background: getProviderColor(filterProvider), marginRight: '4px' }"></span>
+        {{ filterProvider }}
+      </el-tag>
       <el-tag v-if="filterType" closable size="small" effect="dark" @close="filterType = undefined">
         {{ getTypeName(filterType) }}
       </el-tag>
@@ -91,8 +123,44 @@
       <el-button type="primary" link size="small" @click="clearAllFilters">清除全部</el-button>
     </div>
 
-    <!-- 内容区 -->
-    <div class="content-area" style="width:100%;">
+    <!-- 主内容区：侧边栏 + 内容 -->
+    <div class="main-content">
+      <!-- 侧边分类面板 -->
+      <aside class="provider-sidebar" :class="{ collapsed: sidebarCollapsed }">
+        <div class="sidebar-header">
+          <span v-if="!sidebarCollapsed">提供商</span>
+          <el-tooltip :content="sidebarCollapsed ? '展开' : '收起'" placement="right">
+            <button class="collapse-btn" @click="sidebarCollapsed = !sidebarCollapsed">
+              <el-icon><DArrowLeft v-if="!sidebarCollapsed" /><DArrowRight v-else /></el-icon>
+            </button>
+          </el-tooltip>
+        </div>
+        <div class="sidebar-list" v-if="!sidebarCollapsed">
+          <div
+            class="sidebar-item"
+            :class="{ active: !filterProvider }"
+            @click="filterProvider = undefined"
+          >
+            <span class="provider-dot" style="background: #6366F1;"></span>
+            <span class="provider-name">全部</span>
+            <span class="provider-count">{{ total }}</span>
+          </div>
+          <div
+            v-for="p in providerList"
+            :key="p.name"
+            class="sidebar-item"
+            :class="{ active: filterProvider === p.name }"
+            @click="filterProvider = p.name"
+          >
+            <span class="provider-dot" :style="{ background: getProviderColor(p.name) }"></span>
+            <span class="provider-name">{{ p.name }}</span>
+            <span class="provider-count">{{ p.count }}</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 内容区 -->
+      <div class="content-area">
         <!-- 卡片视图 -->
         <div v-if="viewMode === 'card'" class="card-grid" v-loading="loading">
           <div
@@ -104,7 +172,7 @@
             <div class="card-top">
               <div class="card-provider">
                 <span class="provider-dot-sm" :style="{ background: getProviderColor(model.baseUrl) }"></span>
-                {{ model.baseUrl || '未配置' }}
+                {{ model.baseUrl }}
               </div>
               <div class="card-actions">
                 <el-button type="primary" link size="small" @click.stop="handleEditModel(model)">
@@ -154,11 +222,11 @@
             empty-text="暂无模型数据"
           >
             <el-table-column prop="name" label="模型名称" min-width="180" />
-            <el-table-column prop="baseUrl" label="Base URL" width="200">
+            <el-table-column prop="provider" label="Base URL" width="120">
               <template #default="{ row }">
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px;">{{ row.baseUrl || '未配置' }}</span>
+                  {{ row.baseUrl }}
                 </div>
               </template>
             </el-table-column>
@@ -224,7 +292,7 @@
         <div class="detail-header">
           <div class="detail-title-row">
             <span class="detail-provider-dot" :style="{ background: getProviderColor(currentModel.baseUrl) }"></span>
-            <span class="detail-provider">{{ currentModel.baseUrl || '未配置' }}</span>
+            <span class="detail-provider">{{ currentModel.baseUrl }}</span>
             <el-tag :type="getTypeTag(currentModel.type)" size="small">{{ getTypeName(currentModel.type) }}</el-tag>
             <el-tag :type="currentModel.status === 1 ? 'success' : 'danger'" size="small" effect="dark">
               {{ currentModel.status === 1 ? '启用' : '禁用' }}
@@ -286,9 +354,20 @@
         <el-form-item label="模型名称" required>
           <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
         </el-form-item>
-        <el-form-item label="Base URL">
-          <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
-          <div class="form-hint">模型接口地址，留空则使用渠道的 Base URL</div>
+        <el-form-item label="Base URL" required>
+          <el-select v-model="editForm.baseUrl" filterable allow-create placeholder="选择或输入提供商">
+            <el-option label="OpenAI" value="openai" />
+            <el-option label="Anthropic" value="anthropic" />
+            <el-option label="Google" value="google" />
+            <el-option label="DeepSeek" value="deepseek" />
+            <el-option label="Meta" value="meta" />
+            <el-option label="Mistral" value="mistral" />
+            <el-option label="阿里云" value="alibaba" />
+            <el-option label="百度" value="baidu" />
+            <el-option label="智谱" value="zhipu" />
+            <el-option label="月之暗面" value="moonshot" />
+            <el-option label="其他" value="other" />
+          </el-select>
         </el-form-item>
         <el-form-item label="类型" required>
           <el-select v-model="editForm.type">
@@ -366,6 +445,7 @@ const models = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const filterType = ref<string | undefined>(undefined)
+const filterProvider = ref<string | undefined>(undefined)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 const currentPage = ref(1)
 const pageSize = ref(20)
@@ -377,6 +457,9 @@ const disabledCount = ref(0)
 
 // 视图模式
 const viewMode = ref<'card' | 'table'>('card')
+
+// 侧边栏
+const sidebarCollapsed = ref(false)
 
 // 详情对话框
 const detailVisible = ref(false)
@@ -400,18 +483,36 @@ const editForm = reactive({
   status: 1,
 })
 
-// Base URL 颜色映射（根据域名关键词）
-const getProviderColor = (url: string) => {
-  if (!url) return '#6366F1'
-  const lower = url.toLowerCase()
-  if (lower.includes('openai')) return '#10B981'
-  if (lower.includes('anthropic')) return '#D97706'
-  if (lower.includes('google')) return '#4285F4'
-  if (lower.includes('deepseek')) return '#6366F1'
-  if (lower.includes('zhipu') || lower.includes('chatglm')) return '#7C3AED'
-  if (lower.includes('moonshot') || lower.includes('kimi')) return '#8B5CF6'
-  if (lower.includes('alibaba') || lower.includes('qwen')) return '#FF6A00'
-  return '#6366F1'
+// 提供商列表（从当前数据提取）
+const providerList = ref<{ name: string; count: number }[]>([])
+const providerCount = computed(() => providerList.value.length)
+
+// 提供商颜色映射
+const providerColorMap: Record<string, string> = {
+  openai: '#10B981',
+  anthropic: '#D97706',
+  google: '#4285F4',
+  deepseek: '#6366F1',
+  meta: '#3B82F6',
+  mistral: '#F59E0B',
+  microsoft: '#00A4EF',
+  alibaba: '#FF6A00',
+  baidu: '#2932E1',
+  zhipu: '#7C3AED',
+  moonshot: '#8B5CF6',
+  minimax: '#EC4899',
+  baichuan: '#14B8A6',
+  yi: '#F97316',
+  xai: '#EF4444',
+  cohere: '#06B6D4',
+  stability: '#A855F7',
+  amazon: '#FF9900',
+}
+
+const getProviderColor = (name: string) => {
+  if (!name) return '#6366F1'
+  const key = name.toLowerCase()
+  return providerColorMap[key] || '#6366F1'
 }
 
 // 获取类型标签
@@ -456,12 +557,13 @@ const formatNumber = (num: number) => {
 const fetchModels = async () => {
   loading.value = true
   try {
-    const res: any = await request.get('/models/custom', {
+    const res: any = await request.get('/models/models', {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
         query: searchQuery.value || undefined,
         type: filterType.value || undefined,
+        // provider removed
       }
     })
     if (res && typeof res === 'object' && 'data' in res) {
@@ -473,10 +575,30 @@ const fetchModels = async () => {
       models.value = Array.isArray(res) ? res : []
       total.value = models.value.length
     }
+    // 提取提供商列表
+    buildProviderList()
   } catch (error) {
     ElMessage.error('获取模型列表失败')
   } finally {
     loading.value = false
+  }
+}
+
+// 构建提供商分类列表（使用批量统计接口，避免N+1查询）
+const buildProviderList = async () => {
+  try {
+    const res: any = await request.get('/models/models/provider-stats')
+    const stats = Array.isArray(res) ? res : (res?.data || [])
+    providerList.value = stats.slice(0, 30).map((s: any) => ({
+      name: s.name,
+      count: s.count ?? 0,
+    }))
+  } catch {
+    const map = new Map<string, number>()
+    models.value.forEach(m => {
+      if (m.provider) map.set(m.provider, (map.get(m.provider) || 0) + 1)
+    })
+    providerList.value = Array.from(map.entries()).map(([name, count]) => ({ name, count }))
   }
 }
 
@@ -534,7 +656,7 @@ const handleAddModel = () => {
 const handleEditModel = (row: any) => {
   editForm.id = row.id
   editForm.name = row.name
-  editForm.baseUrl = row.baseUrl || ''
+  editForm.baseUrl = row.baseUrl
   editForm.type = row.type
   editForm.inputPrice = row.inputPrice || 0
   editForm.outputPrice = row.outputPrice || 0
@@ -549,8 +671,8 @@ const handleEditModel = (row: any) => {
 
 // 保存模型
 const handleSaveModel = async () => {
-  if (!editForm.name) {
-    ElMessage.warning('请填写模型名称')
+  if (!editForm.name || !editForm.baseUrl) {
+    ElMessage.warning('请填写模型名称和提供商')
     return
   }
 
@@ -576,12 +698,13 @@ const handleSaveModel = async () => {
 const clearAllFilters = () => {
   searchQuery.value = ''
   filterType.value = undefined
+  filterProvider.value = undefined
   currentPage.value = 1
   fetchModels()
 }
 
 // 监听筛选条件变化
-watch([filterType], () => {
+watch([filterType, filterProvider], () => {
   currentPage.value = 1
   fetchModels()
 })
@@ -684,6 +807,10 @@ onMounted(() => {
   .type-filter {
     width: 130px;
   }
+
+  .provider-filter {
+    width: 150px;
+  }
 }
 
 // ===== 活跃筛选标签 =====
@@ -736,6 +863,110 @@ onMounted(() => {
     &.active {
       background: rgba(99, 102, 241, 0.3);
       color: #A5B4FC;
+    }
+  }
+}
+
+// ===== 主内容布局 =====
+.main-content {
+  display: flex;
+  gap: 16px;
+  min-height: 400px;
+}
+
+// ===== 侧边栏 =====
+.provider-sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  transition: width 0.25s ease;
+
+  &.collapsed {
+    width: 48px;
+  }
+
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.7);
+
+    .collapse-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.4);
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.15s;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.7);
+      }
+    }
+  }
+
+  .sidebar-list {
+    padding: 8px;
+    overflow-y: auto;
+    max-height: calc(100vh - 360px);
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-size: 13px;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.1);
+    }
+
+    &.active {
+      background: rgba(99, 102, 241, 0.2);
+
+      .provider-name {
+        color: #A5B4FC;
+        font-weight: 500;
+      }
+    }
+
+    .provider-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .provider-name {
+      flex: 1;
+      color: rgba(255, 255, 255, 0.7);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .provider-count {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.35);
+      font-variant-numeric: tabular-nums;
     }
   }
 }
@@ -1075,6 +1306,25 @@ onMounted(() => {
     flex-direction: column;
   }
 
+  .provider-sidebar {
+    width: 100% !important;
+
+    .sidebar-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: none;
+    }
+
+    .sidebar-item {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .collapse-btn {
+      display: none;
+    }
+  }
 
   .card-grid {
     grid-template-columns: 1fr;
