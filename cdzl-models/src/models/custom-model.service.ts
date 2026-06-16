@@ -17,7 +17,7 @@ export class CustomModelService {
     pageSize?: number;
     query?: string;
     type?: string;
-    provider?: string;
+    baseUrl?: string;
     status?: number;
   }): Promise<{ data: CustomModel[]; total: number; page: number; pageSize: number }> {
     const page = params?.page || 1;
@@ -25,15 +25,15 @@ export class CustomModelService {
     const qb = this.modelRepo.createQueryBuilder('model');
 
     if (params?.query) {
-      qb.andWhere('(model.name LIKE :q OR model.provider LIKE :q OR model.description LIKE :q)', {
+      qb.andWhere('(model.name LIKE :q OR model."baseUrl" LIKE :q OR model.description LIKE :q)', {
         q: `%${params.query}%`,
       });
     }
     if (params?.type) {
       qb.andWhere('model.type = :type', { type: params.type });
     }
-    if (params?.provider) {
-      qb.andWhere('model.provider = :provider', { provider: params.provider });
+    if (params?.baseUrl) {
+      qb.andWhere('model."baseUrl" = :baseUrl', { baseUrl: params.baseUrl });
     }
     if (params?.status !== undefined) {
       qb.andWhere('model.status = :status', { status: params.status });
@@ -67,7 +67,7 @@ export class CustomModelService {
 
     const model = this.modelRepo.create(data);
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`创建自定义模型: ${saved.name} (${saved.provider})`);
+    this.logger.log(`创建自定义模型: ${saved.name} (${saved.baseUrl})`);
     return saved;
   }
 
@@ -107,10 +107,10 @@ export class CustomModelService {
   async getProviderStats(): Promise<{ name: string; count: number }[]> {
     const result = await this.modelRepo
       .createQueryBuilder('model')
-      .select('model.provider', 'name')
+      .select('model."baseUrl"', 'name')
       .addSelect('COUNT(1)', 'count')
       .where('model.status = :status', { status: 1 })
-      .groupBy('model.provider')
+      .groupBy('model."baseUrl"')
       .orderBy('count', 'DESC')
       .getRawMany();
     return result;
