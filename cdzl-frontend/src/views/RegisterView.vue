@@ -496,4 +496,42 @@ onUnmounted(() => {
   0%, 100% { transform: translateX(-120%); }
   50% { transform: translateX(120%); }
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .auth-card {
+    width: 90vw;
+    max-width: 400px;
+    padding: 36px 24px;
+    border-radius: 16px;
+  }
+
+  .card-header {
+    margin-bottom: 32px;
+
+    h1 {
+      font-size: 28px;
+      letter-spacing: 4px;
+    }
+
+    p {
+      font-size: 13px;
+    }
+  }
+
+  .register-form :deep(.el-input__wrapper) {
+    padding: 12px 14px;
+  }
+
+  .submit-btn {
+    height: 48px;
+    font-size: 15px;
+  }
+
+  .form-footer {
+    font-size: 13px;
+  }
+}
 </style>

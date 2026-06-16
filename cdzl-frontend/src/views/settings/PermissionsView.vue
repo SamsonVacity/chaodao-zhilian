@@ -481,4 +481,53 @@ onMounted(() => {
     opacity: 0.7;
   }
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .permissions-page {
+    padding: 16px;
+  }
+
+  .page-header .header-left .page-title {
+    font-size: 18px;
+  }
+
+  .section {
+    padding: 16px;
+
+    .section-title {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+  }
+
+  .perm-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .perm-actions {
+    flex-direction: column;
+
+    .el-button {
+      width: 100%;
+    }
+  }
+
+  .selected-user-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+
+    .selected-info {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+  }
+}
 </style>

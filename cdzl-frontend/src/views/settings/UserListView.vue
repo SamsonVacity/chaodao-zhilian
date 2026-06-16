@@ -581,4 +581,46 @@ onMounted(fetchUsers)
     margin-bottom: 6px;
   }
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+
+    .el-button {
+      width: 100%;
+    }
+  }
+
+  .filter-bar {
+    flex-direction: column;
+
+    .search-input,
+    .filter-select {
+      width: 100%;
+    }
+
+    .el-button {
+      width: 100%;
+    }
+  }
+
+  .user-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pagination-bar {
+    justify-content: center;
+  }
+
+  .role-stats {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

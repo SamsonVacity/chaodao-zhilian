@@ -131,4 +131,36 @@ const product = computed(() => {
 .mr-5 {
   margin-right: 8px;
 }
+
+// ========================================
+// 移动端适配
+// ========================================
+@media (max-width: 767px) {
+  .product-detail-view {
+    padding: 16px;
+  }
+
+  .detail-container {
+    padding: 24px;
+    border-radius: 12px;
+  }
+
+  .product-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+
+    .product-icon {
+      font-size: 48px;
+    }
+
+    .product-info h1 {
+      font-size: 22px;
+    }
+
+    .back-btn {
+      width: 100%;
+    }
+  }
+}
 </style>
