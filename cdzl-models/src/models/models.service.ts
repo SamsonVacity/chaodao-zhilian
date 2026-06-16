@@ -31,13 +31,12 @@ export class ModelsService {
       take: pageSize,
     });
 
-    // 获取自定义模型
+    // 获取自定义模型（自定义模型无 provider 字段，不过滤）
     const customResult = await this.customModelService.findAll({
       page,
       pageSize,
       query: query?.query,
       type: query?.type,
-      baseUrl: query?.provider,
     });
 
     // 合并：自定义模型优先级高于同步模型

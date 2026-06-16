@@ -52,6 +52,10 @@ export class CustomModel {
   @Column({ type: 'boolean', default: true })
   supportStream: boolean;
 
+  @ApiProperty({ description: '支持的模型名称列表 (JSON 数组)', required: false })
+  @Column({ type: 'jsonb', nullable: true, default: () => "'[]'" })
+  supportedModels: string[];
+
   @ApiProperty({ description: '模型描述', required: false })
   @Column({ type: 'text', nullable: true })
   description: string;

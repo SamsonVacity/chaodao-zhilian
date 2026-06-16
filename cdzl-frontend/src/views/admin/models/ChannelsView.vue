@@ -487,7 +487,18 @@ const fetchModelsByProvider = async (provider: string) => {
     })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    availableModels.value = [...defaultCompatModels, ...list.map((m: any) => m.name)]
+    // 收集所有模型名称，包括自定义模型的 supportedModels
+    const modelNames = new Set<string>(defaultCompatModels)
+    for (const m of list) {
+      if (m.name) modelNames.add(m.name)
+      // 添加自定义模型的 supportedModels
+      if (m.supportedModels && Array.isArray(m.supportedModels)) {
+        for (const sm of m.supportedModels) {
+          if (sm) modelNames.add(sm)
+        }
+      }
+    }
+    availableModels.value = Array.from(modelNames)
   } catch (error) {
     ElMessage.error('获取模型列表失败')
     availableModels.value = [...defaultCompatModels]

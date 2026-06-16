@@ -405,6 +405,25 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <el-form-item label="支持模型">
+          <el-select
+            v-model="editForm.supportedModels"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="输入模型名称后按回车添加"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="model in editForm.supportedModels"
+              :key="model"
+              :label="model"
+              :value="model"
+            />
+          </el-select>
+          <div class="form-hint">该模型支持的子模型名称，用于渠道配置时选择</div>
+        </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="editForm.description" type="textarea" :rows="3" placeholder="模型描述（可选）" />
         </el-form-item>
@@ -467,6 +486,7 @@ const editForm = reactive({
   maxOutput: 0,
   supportFunction: false,
   supportStream: true,
+  supportedModels: [] as string[],
   description: '',
   status: 1,
 })
@@ -635,6 +655,7 @@ const handleAddModel = () => {
   editForm.maxOutput = 0
   editForm.supportFunction = false
   editForm.supportStream = true
+  editForm.supportedModels = []
   editForm.description = ''
   editForm.status = 1
   editDialogVisible.value = true
@@ -652,6 +673,7 @@ const handleEditModel = (row: any) => {
   editForm.maxOutput = row.maxOutput || 0
   editForm.supportFunction = row.supportFunction || false
   editForm.supportStream = row.supportStream !== false
+  editForm.supportedModels = row.supportedModels || []
   editForm.description = row.description || ''
   editForm.status = row.status
   editDialogVisible.value = true
