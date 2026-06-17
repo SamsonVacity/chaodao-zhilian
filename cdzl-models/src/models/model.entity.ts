@@ -15,17 +15,29 @@ export class Model {
   @Column({ type: 'varchar', length: 50 })
   type: string;
 
+  @ApiProperty({ description: '渠道类型 (openai/anthropic/local)' })
+  @Column({ type: 'varchar', length: 50, default: 'openai' })
+  channelType: string;
+
   @ApiProperty({ description: '提供商', required: false })
   @Column({ type: 'varchar', length: 100, nullable: true })
   provider: string;
 
-  @ApiProperty({ description: '输入价格 (每 1M tokens)', required: false })
-  @Column({ name: 'price_input', type: 'real', nullable: true })
-  inputPrice: number;
+  @ApiProperty({ description: '缓存命中价格 (每 1M tokens)', required: false })
+  @Column({ name: 'cache_hit_price', type: 'real', default: 0 })
+  cacheHitPrice: number;
+
+  @ApiProperty({ description: '缓存未命中价格 (每 1M tokens)', required: false })
+  @Column({ name: 'cache_miss_price', type: 'real', default: 0 })
+  cacheMissPrice: number;
 
   @ApiProperty({ description: '输出价格 (每 1M tokens)', required: false })
-  @Column({ name: 'price_output', type: 'real', nullable: true })
+  @Column({ name: 'price_output', type: 'real', default: 0 })
   outputPrice: number;
+
+  @ApiProperty({ description: '货币类型 (USD/CNY)', required: false })
+  @Column({ type: 'varchar', length: 10, default: 'USD' })
+  currency: string;
 
   @ApiProperty({ description: '上下文窗口大小', required: false })
   @Column({ name: 'max_context', type: 'int', nullable: true })
@@ -42,10 +54,6 @@ export class Model {
   @ApiProperty({ description: '支持的模型名称列表 (JSON 数组)', required: false })
   @Column({ type: 'jsonb', nullable: true, default: () => "'[]'" })
   supportedModels: string[];
-
-  @ApiProperty({ description: '模型描述', required: false })
-  @Column({ type: 'text', nullable: true })
-  description: string;
 
   @ApiProperty({ description: '是否支持函数调用' })
   @Column({ name: 'support_function', type: 'boolean', default: false })
