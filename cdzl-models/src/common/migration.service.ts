@@ -34,6 +34,28 @@ export class MigrationService implements OnModuleInit {
           RAISE NOTICE 'Added column supportedModels to custom_models';
         END IF;
       END$$;`,
+      // models: 添加 baseUrl 字段
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'models' AND column_name = 'baseUrl'
+        ) THEN
+          ALTER TABLE models ADD COLUMN "baseUrl" varchar(500);
+          RAISE NOTICE 'Added column baseUrl to models';
+        END IF;
+      END$$;`,
+      // models: 添加 supportedModels 字段
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'models' AND column_name = 'supportedModels'
+        ) THEN
+          ALTER TABLE models ADD COLUMN "supportedModels" jsonb DEFAULT '[]';
+          RAISE NOTICE 'Added column supportedModels to models';
+        END IF;
+      END$$;`,
     ];
 
     for (const query of queries) {
@@ -46,20 +68,30 @@ export class MigrationService implements OnModuleInit {
   }
 
   private async runSqliteMigrations() {
-    const queries = [
-      // SQLite: 检查列是否存在，如果不存在则添加
-      `SELECT * FROM pragma_table_info('custom_models') WHERE name = 'supportedModels'`,
+    const sqliteMigrations = [
+      {
+        check: `SELECT * FROM pragma_table_info('custom_models') WHERE name = 'supportedModels'`,
+        alter: `ALTER TABLE custom_models ADD COLUMN "supportedModels" TEXT DEFAULT '[]'`,
+        label: 'supportedModels to custom_models',
+      },
+      {
+        check: `SELECT * FROM pragma_table_info('models') WHERE name = 'baseUrl'`,
+        alter: `ALTER TABLE models ADD COLUMN "baseUrl" TEXT`,
+        label: 'baseUrl to models',
+      },
+      {
+        check: `SELECT * FROM pragma_table_info('models') WHERE name = 'supportedModels'`,
+        alter: `ALTER TABLE models ADD COLUMN "supportedModels" TEXT DEFAULT '[]'`,
+        label: 'supportedModels to models',
+      },
     ];
 
-    for (let i = 0; i < queries.length; i++) {
+    for (const migration of sqliteMigrations) {
       try {
-        const result = await this.dataSource.query(queries[i]);
+        const result = await this.dataSource.query(migration.check);
         if (result.length === 0) {
-          // Column doesn't exist, add it
-          if (i === 0) {
-            await this.dataSource.query(`ALTER TABLE custom_models ADD COLUMN "supportedModels" TEXT DEFAULT '[]'`);
-            this.logger.log('Added column supportedModels to custom_models (SQLite)');
-          }
+          await this.dataSource.query(migration.alter);
+          this.logger.log(`Added column ${migration.label} (SQLite)`);
         }
       } catch (e: any) {
         this.logger.warn(`Migration skip: ${e.message}`);

@@ -263,71 +263,140 @@
       />
     </div>
 
-    <!-- 添加/编辑对话框 -->
+    <!-- 添加/编辑对话框（步骤向导） -->
     <el-dialog
       v-model="dialogVisible"
       :title="dialogType === 'add' ? '添加渠道' : '编辑渠道'"
-      width="640px"
-      class="channel-dialog"
+      width="700px"
+      class="channel-dialog wizard-dialog"
+      :close-on-click-modal="false"
     >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="100px"
-      >
-        <el-form-item label="渠道名称" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入渠道名称" />
-        </el-form-item>
-        <el-form-item label="类型" prop="type">
-          <el-select v-model="formData.type" placeholder="请选择类型" @change="handleTypeChange">
-            <el-option label="OpenAI 兼容" value="openai" />
-            <el-option label="Anthropic 兼容" value="anthropic" />
-            <el-option label="本地推理" value="local" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="Base URL" prop="baseUrl">
-          <el-input v-model="formData.baseUrl" placeholder="请输入 API 地址" />
-        </el-form-item>
-        <el-form-item label="API Key" prop="apiKey">
+      <!-- 步骤条 -->
+      <el-steps :active="wizardStep" finish-status="success" align-center class="wizard-steps">
+        <el-step title="名称" />
+        <el-step title="类型" />
+        <el-step title="模型" />
+        <el-step title="地址" />
+        <el-step title="密钥" />
+        <el-step title="支持模型" />
+      </el-steps>
+
+      <div class="wizard-body">
+        <!-- 第一步：渠道名称 -->
+        <div v-show="wizardStep === 0" class="wizard-step-content">
+          <div class="step-title">为渠道起个名字</div>
+          <div class="step-desc">方便识别和管理，例如 "OpenAI主力"、"Claude备用"</div>
           <el-input
-            v-model="formData.apiKey"
-            type="password"
-            show-password
-            :placeholder="formData.type === 'local' ? '本地推理通常不需要 API Key' : (dialogType === 'edit' ? '留空表示不修改' : '请输入 API Key')"
+            v-model="formData.name"
+            placeholder="请输入渠道名称"
+            size="large"
+            autofocus
+            @keyup.enter="wizardNext"
           />
-          <div v-if="formData.type === 'local'" class="form-hint">本地推理可留空</div>
-        </el-form-item>
-        <el-form-item label="模型选择">
+          <div v-if="wizardTouched && !formData.name" class="step-error">请输入渠道名称</div>
+        </div>
+
+        <!-- 第二步：选择类型 -->
+        <div v-show="wizardStep === 1" class="wizard-step-content">
+          <div class="step-title">选择渠道类型</div>
+          <div class="step-desc">不同类型的 API 接口协议不同</div>
+          <div class="type-cards">
+            <div
+              v-for="t in typeOptions"
+              :key="t.value"
+              class="type-card"
+              :class="{ active: formData.type === t.value }"
+              @click="handleTypeSelect(t.value)"
+            >
+              <div class="type-card-icon" :style="{ background: t.bg }">
+                <el-icon :size="28" :color="t.color"><component :is="t.icon" /></el-icon>
+              </div>
+              <div class="type-card-info">
+                <div class="type-card-name">{{ t.label }}</div>
+                <div class="type-card-desc">{{ t.desc }}</div>
+              </div>
+              <el-icon v-if="formData.type === t.value" class="type-check" color="#10B981"><CircleCheckFilled /></el-icon>
+            </div>
+          </div>
+          <div v-if="wizardTouched && !formData.type" class="step-error">请选择渠道类型</div>
+        </div>
+
+        <!-- 第三步：选择模型 -->
+        <div v-show="wizardStep === 2" class="wizard-step-content">
+          <div class="step-title">选择模型</div>
+          <div class="step-desc">从 {{ getChannelType(formData.type) }} 的模型列表中选择</div>
           <el-select
             v-model="formData.selectedModel"
             filterable
-            remote
-            :remote-method="searchModels"
+            placeholder="搜索或选择模型"
+            size="large"
+            style="width: 100%;"
             :loading="modelSearchLoading"
-            placeholder="输入模型名称搜索"
             @change="handleModelSelect"
           >
             <el-option
-              v-for="m in modelSearchResults"
+              v-for="m in filteredModels"
               :key="m.name"
               :label="m.name"
               :value="m.name"
             >
-              <span>{{ m.name }}</span>
-              <span style="float: right; color: rgba(255,255,255,0.4); font-size: 12px;">{{ m.baseUrl }}</span>
+              <div class="model-option">
+                <span class="model-option-name">{{ m.name }}</span>
+                <span class="model-option-provider">{{ m.provider }}</span>
+              </div>
             </el-option>
           </el-select>
-          <div class="form-hint">从模型列表中选择，将自动填充支持模型</div>
-        </el-form-item>
-        <el-form-item label="支持模型" prop="models">
+          <div v-if="filteredModels.length === 0 && !modelSearchLoading" class="step-hint">
+            <el-icon><InfoFilled /></el-icon> 该类型下暂无模型，请先在模型管理中同步或添加
+          </div>
+          <div v-if="wizardTouched && !formData.selectedModel" class="step-error">请选择一个模型</div>
+        </div>
+
+        <!-- 第四步：Base URL -->
+        <div v-show="wizardStep === 3" class="wizard-step-content">
+          <div class="step-title">API 地址</div>
+          <div class="step-desc">已根据模型自动填入，可按需修改</div>
+          <el-input
+            v-model="formData.baseUrl"
+            placeholder="请输入 API 地址"
+            size="large"
+          />
+          <div class="step-hint">
+            <el-icon><InfoFilled /></el-icon> 典型格式：https://api.openai.com/v1
+          </div>
+          <div v-if="wizardTouched && !formData.baseUrl" class="step-error">请输入 Base URL</div>
+        </div>
+
+        <!-- 第五步：API Key -->
+        <div v-show="wizardStep === 4" class="wizard-step-content">
+          <div class="step-title">API 密钥</div>
+          <div class="step-desc">{{ formData.type === 'local' ? '本地推理通常不需要密钥，可跳过' : '输入提供商分配的 API Key' }}</div>
+          <el-input
+            v-model="formData.apiKey"
+            type="password"
+            show-password
+            size="large"
+            :placeholder="formData.type === 'local' ? '可留空' : (dialogType === 'edit' ? '留空表示不修改' : '请输入 API Key')"
+          />
+          <div v-if="formData.type === 'local'" class="step-hint">
+            <el-icon><InfoFilled /></el-icon> 本地推理服务（如 Ollama）通常无需密钥
+          </div>
+          <div v-if="wizardTouched && formData.type !== 'local' && !formData.apiKey && dialogType !== 'edit'" class="step-error">请输入 API Key</div>
+        </div>
+
+        <!-- 第六步：支持模型 -->
+        <div v-show="wizardStep === 5" class="wizard-step-content">
+          <div class="step-title">支持的模型列表</div>
+          <div class="step-desc">已从所选模型自动填充，可手动添加或移除</div>
           <el-select
             v-model="formData.models"
             multiple
             filterable
             allow-create
             default-first-option
-            placeholder="支持的模型列表"
+            placeholder="支持的模型列表（回车添加自定义）"
+            size="large"
+            style="width: 100%;"
           >
             <el-option
               v-for="model in formData.models"
@@ -336,37 +405,62 @@
               :value="model"
             />
           </el-select>
-          <div class="form-hint">选择模型后自动填充，也可手动输入添加</div>
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="优先级">
-              <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+          <div v-if="wizardTouched && formData.models.length === 0" class="step-error">请至少选择一个支持的模型</div>
+        </div>
+      </div>
+
+      <!-- 高级选项（折叠） -->
+      <el-collapse v-if="wizardStep === 5" class="wizard-advanced">
+        <el-collapse-item title="高级选项" name="advanced">
+          <el-form label-width="80px" class="advanced-form">
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item label="优先级">
+                  <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="权重">
+                  <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-form-item label="分组">
+              <el-input v-model="formData.group" placeholder="default" />
+              <div class="form-hint">逗号分隔多组，如 "vip,default"</div>
             </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="权重">
-              <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+            <el-form-item label="模型映射">
+              <el-input v-model="formData.modelMapping" type="textarea" :rows="2" placeholder='{"gpt-4":"gpt-4o-mini"}' />
+              <div class="form-hint">JSON 格式：用户请求模型 → 实际调用模型</div>
             </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="分组">
-          <el-input v-model="formData.group" placeholder="default" />
-          <div class="form-hint">逗号分隔多组，如 "vip,default"</div>
-        </el-form-item>
-        <el-form-item label="模型映射">
-          <el-input v-model="formData.modelMapping" type="textarea" :rows="2" placeholder='{"gpt-4":"gpt-4o-mini"}' />
-          <div class="form-hint">JSON 格式：用户请求模型 → 实际调用模型</div>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="formData.remark" type="textarea" :rows="3" />
-        </el-form-item>
-      </el-form>
+            <el-form-item label="备注">
+              <el-input v-model="formData.remark" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-form>
+        </el-collapse-item>
+      </el-collapse>
+
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit" :loading="submitting">
-          {{ dialogType === 'add' ? '添加' : '保存' }}
-        </el-button>
+        <div class="wizard-footer">
+          <el-button v-if="wizardStep > 0" @click="wizardPrev">上一步</el-button>
+          <div class="wizard-footer-spacer" />
+          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button
+            v-if="wizardStep < 5"
+            type="primary"
+            @click="wizardNext"
+          >
+            下一步
+          </el-button>
+          <el-button
+            v-if="wizardStep === 5"
+            type="primary"
+            @click="handleSubmit"
+            :loading="submitting"
+          >
+            {{ dialogType === 'add' ? '添加渠道' : '保存修改' }}
+          </el-button>
+        </div>
       </template>
     </el-dialog>
 
@@ -483,7 +577,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy, InfoFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -497,20 +591,104 @@ const providerBaseUrlMap: Record<string, string> = {
   local: 'http://localhost:11434/v1',
 }
 
-// 本地模型列表
-const localModels = [
-  'llama3.1', 'llama3.2', 'llama3.3',
-  'qwen2.5', 'qwen2.5-coder',
-  'deepseek-v2', 'deepseek-coder-v2',
-  'mistral', 'mixtral',
-  'gemma2', 'phi3', 'codellama',
-  'yi', 'internlm2', 'chatglm3',
+// 类型选项（卡片式）
+const typeOptions = [
+  {
+    value: 'openai',
+    label: 'OpenAI 兼容',
+    desc: 'GPT-4o、Claude（代理）、DeepSeek 等',
+    icon: Connection,
+    color: '#10B981',
+    bg: 'rgba(16, 185, 129, 0.15)',
+  },
+  {
+    value: 'anthropic',
+    label: 'Anthropic 兼容',
+    desc: 'Claude 系列模型原生接口',
+    icon: Connection,
+    color: '#F59E0B',
+    bg: 'rgba(245, 158, 11, 0.15)',
+  },
+  {
+    value: 'local',
+    label: '本地推理',
+    desc: 'Ollama、vLLM、LocalAI 等本地服务',
+    icon: Connection,
+    color: '#6366F1',
+    bg: 'rgba(99, 102, 241, 0.15)',
+  },
 ]
 
-const handleTypeChange = (type: string) => {
+// 向导状态
+const wizardStep = ref(0)
+const wizardTouched = ref(false)
+const allModelsCache = ref<any[]>([])
+const filteredModels = ref<any[]>([])
+
+const handleTypeSelect = async (type: string) => {
+  formData.type = type
   formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
   formData.selectedModel = ''
+  await fetchModelsByType(type)
+}
+
+const fetchModelsByType = async (type: string) => {
+  modelSearchLoading.value = true
+  try {
+    const providerMap: Record<string, string> = {
+      openai: 'openai',
+      anthropic: 'anthropic',
+      local: 'local',
+    }
+    const provider = providerMap[type]
+    const params: any = { pageSize: 200 }
+    if (provider) params.provider = provider
+    const [syncRes, customRes] = await Promise.all([
+      request.get('/models/models', { params }),
+      request.get('/models/custom', { params: { pageSize: 200 } }),
+    ])
+    const syncData = syncRes?.data ?? syncRes
+    const syncList = Array.isArray(syncData) ? syncData : (syncData?.data || [])
+    const customData = customRes?.data ?? customRes
+    const customList = Array.isArray(customData) ? customData : (customData?.data || [])
+    const map = new Map<string, any>()
+    for (const m of [...syncList, ...customList]) {
+      if (m.name) map.set(m.name, m)
+    }
+    allModelsCache.value = Array.from(map.values())
+    filteredModels.value = allModelsCache.value
+  } catch {
+    allModelsCache.value = []
+    filteredModels.value = []
+  } finally {
+    modelSearchLoading.value = false
+  }
+}
+
+// 向导导航
+const wizardNext = () => {
+  wizardTouched.value = true
+  if (!validateCurrentStep()) return
+  wizardTouched.value = false
+  if (wizardStep.value < 5) wizardStep.value++
+}
+
+const wizardPrev = () => {
+  wizardTouched.value = false
+  if (wizardStep.value > 0) wizardStep.value--
+}
+
+const validateCurrentStep = (): boolean => {
+  switch (wizardStep.value) {
+    case 0: return !!formData.name.trim()
+    case 1: return !!formData.type
+    case 2: return !!formData.selectedModel
+    case 3: return !!formData.baseUrl.trim()
+    case 4: return formData.type === 'local' || !!formData.apiKey || dialogType.value === 'edit'
+    case 5: return formData.models.length > 0
+    default: return true
+  }
 }
 
 // 负载均衡策略
@@ -691,15 +869,24 @@ const searchModels = async (query: string) => {
 }
 
 const handleModelSelect = (modelName: string) => {
-  const model = modelSearchResults.value.find(m => m.name === modelName)
-  if (model?.supportedModels?.length) {
-    formData.models = [...model.supportedModels]
-  } else {
-    formData.models = []
+  const model = filteredModels.value.find(m => m.name === modelName) || modelSearchResults.value.find(m => m.name === modelName)
+  if (model) {
+    // 自动填充 Base URL（优先用模型的 baseUrl，其次用类型的默认值）
+    if (model.baseUrl) {
+      formData.baseUrl = model.baseUrl
+    } else if (!formData.baseUrl) {
+      formData.baseUrl = providerBaseUrlMap[formData.type] || ''
+    }
+    // 自动填充支持模型
+    if (model.supportedModels?.length) {
+      formData.models = [...model.supportedModels]
+    } else {
+      formData.models = [modelName]
+    }
   }
 }
 
-// 表单验证规则
+// 表单验证规则（向导模式下逐步校验）
 const formRules = computed<FormRules>(() => ({
   name: [{ required: true, message: '请输入渠道名称', trigger: 'blur' }],
   type: [{ required: true, message: '请选择模型类型', trigger: 'change' }],
@@ -847,11 +1034,15 @@ const handleAdd = async () => {
   formData.priority = 0
   formData.remark = ''
   modelSearchResults.value = []
+  filteredModels.value = []
+  allModelsCache.value = []
+  wizardStep.value = 0
+  wizardTouched.value = false
   dialogVisible.value = true
 }
 
 // 编辑
-const handleEdit = (row: any) => {
+const handleEdit = async (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
@@ -866,6 +1057,9 @@ const handleEdit = (row: any) => {
   formData.priority = row.priority
   formData.remark = row.remark
   modelSearchResults.value = []
+  wizardStep.value = 0
+  wizardTouched.value = false
+  if (row.type) await fetchModelsByType(row.type)
   dialogVisible.value = true
 }
 
@@ -915,7 +1109,7 @@ const handleDelete = async (row: any) => {
 }
 
 // 复制渠道
-const handleCopyChannel = (row: any) => {
+const handleCopyChannel = async (row: any) => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = `${row.name} (副本)`
@@ -928,6 +1122,9 @@ const handleCopyChannel = (row: any) => {
   formData.weight = row.weight || 0
   formData.priority = row.priority || 0
   formData.remark = row.remark || ''
+  wizardStep.value = 0
+  wizardTouched.value = false
+  if (row.type) await fetchModelsByType(row.type)
   dialogVisible.value = true
 }
 
@@ -1651,6 +1848,213 @@ const handleKeydown = (e: KeyboardEvent) => {
 
   .el-descriptions__content {
     color: rgba(255, 255, 255, 0.9);
+  }
+}
+
+// ===== 步骤向导 =====
+.wizard-dialog {
+  :deep(.el-dialog__body) {
+    padding: 20px 24px 8px;
+  }
+}
+
+.wizard-steps {
+  margin-bottom: 24px;
+
+  :deep(.el-step__title) {
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 13px;
+
+    &.is-process {
+      color: #A5B4FC;
+      font-weight: 600;
+    }
+    &.is-finish {
+      color: #10B981;
+    }
+  }
+
+  :deep(.el-step__icon) {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.15);
+    color: rgba(255, 255, 255, 0.3);
+
+    &.is-process {
+      background: rgba(99, 102, 241, 0.2);
+      border-color: #6366F1;
+      color: #A5B4FC;
+    }
+    &.is-finish {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: #10B981;
+      color: #10B981;
+    }
+  }
+
+  :deep(.el-step__line) {
+    background-color: rgba(255, 255, 255, 0.08);
+  }
+
+  :deep(.el-step__line-inner) {
+    background-color: #10B981;
+  }
+}
+
+.wizard-body {
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+}
+
+.wizard-step-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .step-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .step-desc {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.45);
+    margin-bottom: 4px;
+  }
+
+  .step-error {
+    font-size: 12px;
+    color: #EF4444;
+    margin-top: 4px;
+  }
+
+  .step-hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.4);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+  }
+}
+
+// 类型卡片
+.type-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.type-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(99, 102, 241, 0.3);
+  }
+
+  &.active {
+    background: rgba(99, 102, 241, 0.1);
+    border-color: rgba(99, 102, 241, 0.5);
+    box-shadow: 0 0 12px rgba(99, 102, 241, 0.12);
+  }
+
+  .type-card-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .type-card-info {
+    flex: 1;
+    min-width: 0;
+
+    .type-card-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.85);
+    }
+
+    .type-card-desc {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.4);
+      margin-top: 3px;
+    }
+  }
+
+  .type-check {
+    flex-shrink: 0;
+  }
+}
+
+// 模型选项
+.model-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+
+  .model-option-name {
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .model-option-provider {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.35);
+  }
+}
+
+// 向导底部
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .wizard-footer-spacer {
+    flex: 1;
+  }
+}
+
+// 高级选项折叠
+.wizard-advanced {
+  margin-top: 12px;
+  border: none;
+
+  :deep(.el-collapse-item__header) {
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 13px;
+    height: 36px;
+    line-height: 36px;
+  }
+
+  :deep(.el-collapse-item__wrap) {
+    background: transparent;
+    border: none;
+  }
+
+  :deep(.el-collapse-item__content) {
+    padding-bottom: 0;
+  }
+}
+
+.advanced-form {
+  :deep(.el-form-item__label) {
+    color: rgba(255, 255, 255, 0.6);
   }
 }
 </style>

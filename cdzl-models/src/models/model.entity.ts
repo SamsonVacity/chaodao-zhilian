@@ -35,6 +35,14 @@ export class Model {
   @Column({ name: 'max_output', type: 'int', nullable: true })
   maxOutput: number;
 
+  @ApiProperty({ description: 'Base URL (模型接口地址)', required: false })
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  baseUrl: string;
+
+  @ApiProperty({ description: '支持的模型名称列表 (JSON 数组)', required: false })
+  @Column({ type: 'jsonb', nullable: true, default: () => "'[]'" })
+  supportedModels: string[];
+
   @ApiProperty({ description: '模型描述', required: false })
   @Column({ type: 'text', nullable: true })
   description: string;
