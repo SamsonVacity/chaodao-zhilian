@@ -15,10 +15,14 @@ function maskKey(key: string | null): string {
   return key.slice(0, 4) + '****' + key.slice(-4);
 }
 
-/** 深拷贝渠道并掩码 key 字段 */
-function maskChannelKey(channel: Channel): any {
+/** 深拷贝渠道并掩码 key 字段（先解密再掩码） */
+function maskChannelKey(channel: Channel, cryptoService?: CryptoService): any {
   const copy = { ...channel };
-  copy.key = maskKey(copy.key);
+  if (cryptoService) {
+    copy.key = maskKey(cryptoService.decrypt(copy.key));
+  } else {
+    copy.key = maskKey(copy.key);
+  }
   return copy;
 }
 
@@ -44,7 +48,8 @@ export class ChannelsService {
     qb.orderBy('ch.priority', 'DESC').addOrderBy('ch.id', 'DESC');
     qb.skip((page - 1) * pageSize).take(pageSize);
     const [data, total] = await qb.getManyAndCount();
-    return { data: data.map(maskChannelKey), total };
+    const crypto = this.cryptoService;
+    return { data: data.map(ch => maskChannelKey(ch, crypto)), total };
   }
 
   async findOne(id: number, decryptKey = false): Promise<Channel> {
@@ -59,7 +64,7 @@ export class ChannelsService {
   /** 返回给前端的渠道详情（掩码 key） */
   async findOneMasked(id: number): Promise<any> {
     const channel = await this.findOne(id);
-    return maskChannelKey(channel);
+    return maskChannelKey(channel, this.cryptoService);
   }
 
   async create(dto: CreateChannelDto): Promise<any> {
@@ -74,7 +79,7 @@ export class ChannelsService {
     // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    return maskChannelKey(saved);
+    return maskChannelKey(saved, this.cryptoService);
   }
 
   async update(id: number, dto: UpdateChannelDto): Promise<any> {
@@ -90,7 +95,7 @@ export class ChannelsService {
     // 自动重建 Ability
     await this.abilitiesService.rebuildAbilities(saved);
 
-    return maskChannelKey(saved);
+    return maskChannelKey(saved, this.cryptoService);
   }
 
   async remove(id: number): Promise<void> {
