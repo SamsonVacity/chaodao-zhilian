@@ -101,13 +101,9 @@
               <el-dropdown-item command="export">
                 <el-icon><Download /></el-icon> 导出模型
               </el-dropdown-item>
-              <el-dropdown-item command="import">
-                <el-icon><Upload /></el-icon> 导入模型
-              </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <input ref="importInputRef" type="file" accept=".json" style="display:none;" @change="handleImportFile" />
         <div class="view-toggle">
           <el-tooltip content="卡片视图" placement="top">
             <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
@@ -491,7 +487,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download, Upload } from '@element-plus/icons-vue'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
@@ -516,11 +512,8 @@ const disabledCount = ref(0)
 const viewMode = ref<'card' | 'table'>('card')
 
 // 导入导出
-const importInputRef = ref<HTMLInputElement>()
-
 const handleModelAction = (command: string) => {
   if (command === 'export') handleExport()
-  if (command === 'import') importInputRef.value?.click()
 }
 
 const handleExport = () => {
@@ -546,34 +539,6 @@ const handleExport = () => {
   URL.revokeObjectURL(url)
   ElMessage.success(`已导出 ${data.length} 个模型`)
   logAudit({ module: 'models', action: 'export', targetName: `${data.length} 个模型` })
-}
-
-const handleImportFile = async (e: Event) => {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  try {
-    const text = await file.text()
-    const data = JSON.parse(text)
-    if (!Array.isArray(data)) {
-      ElMessage.error('文件格式错误：应为 JSON 数组')
-      return
-    }
-    let count = 0
-    for (const item of data) {
-      if (!item.name || !item.baseUrl) continue
-      try {
-        await request.post('/models/custom', item)
-        count++
-      } catch { /* skip duplicate */ }
-    }
-    ElMessage.success(`成功导入 ${count} 个模型`)
-    logAudit({ module: 'models', action: 'import', targetName: `${count} 个模型` })
-    fetchModels()
-  } catch {
-    ElMessage.error('文件解析失败')
-  }
-  // 清空 input 以便重复选择同一文件
-  if (importInputRef.value) importInputRef.value.value = ''
 }
 
 // 批量选择

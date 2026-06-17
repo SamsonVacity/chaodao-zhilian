@@ -617,6 +617,7 @@ import { logAudit } from '@/utils/audit-log'
 const providerBaseUrlMap: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
+  deepseek: 'https://api.deepseek.com',
   local: 'http://localhost:11434/v1',
 }
 
@@ -639,12 +640,20 @@ const typeOptions = [
     bg: 'rgba(245, 158, 11, 0.15)',
   },
   {
+    value: 'deepseek',
+    label: 'DeepSeek',
+    desc: 'DeepSeek Chat、DeepSeek Coder、DeepSeek Reasoner 等',
+    icon: Connection,
+    color: '#6366F1',
+    bg: 'rgba(99, 102, 241, 0.15)',
+  },
+  {
     value: 'local',
     label: '本地推理',
     desc: 'Ollama、vLLM、LocalAI 等本地服务',
     icon: Connection,
-    color: '#6366F1',
-    bg: 'rgba(99, 102, 241, 0.15)',
+    color: '#8B5CF6',
+    bg: 'rgba(139, 92, 246, 0.15)',
   },
 ]
 

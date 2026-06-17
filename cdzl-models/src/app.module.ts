@@ -9,7 +9,6 @@ import { ModelsModule } from './models/models.module';
 import { CustomModelModule } from './models/custom-model.module';
 import { LogsModule } from './logs/logs.module';
 import { DashboardModule } from './dashboard/dashboard.module';
-import { SyncModule } from './sync/sync.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { AbilitiesModule } from './abilities/abilities.module';
 import { MonitorModule } from './monitor/monitor.module';
@@ -76,7 +75,6 @@ import { Webhook } from './webhooks/webhook.entity';
     CustomModelModule,
     LogsModule,
     DashboardModule,
-    SyncModule,
     ProxyModule,
     AbilitiesModule,
     MonitorModule,
