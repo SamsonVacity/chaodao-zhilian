@@ -81,32 +81,6 @@
       </el-button>
     </div>
 
-    <!-- 负载均衡策略 -->
-    <div class="strategy-section">
-      <div class="strategy-label">
-        <el-icon><Operation /></el-icon>
-        负载均衡策略
-      </div>
-      <div class="strategy-cards">
-        <div
-          v-for="s in strategies"
-          :key="s.value"
-          class="strategy-card-item"
-          :class="{ active: balanceStrategy === s.value }"
-          @click="handleStrategyChange(s.value)"
-        >
-          <div class="strategy-icon-wrap" :style="{ background: s.bg }">
-            <el-icon :size="20" :color="s.color"><component :is="s.icon" /></el-icon>
-          </div>
-          <div class="strategy-card-info">
-            <div class="strategy-card-name">{{ s.label }}</div>
-            <div class="strategy-card-desc">{{ s.desc }}</div>
-          </div>
-          <el-icon v-if="balanceStrategy === s.value" class="strategy-check" color="#10B981"><CircleCheckFilled /></el-icon>
-        </div>
-      </div>
-    </div>
-
     <!-- 渠道卡片列表 -->
     <div class="channels-grid" v-loading="loading">
       <div
@@ -169,6 +143,20 @@
             <div class="metric">
               <span class="metric-label">优先级</span>
               <span class="metric-value mono">{{ ch.priority || 0 }}</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">策略</span>
+              <el-select
+                :model-value="ch.routingStrategy || 'weighted-random'"
+                size="small"
+                @change="(val: string) => handleStrategyChange(ch, val)"
+                style="width: 120px;"
+              >
+                <el-option label="加权随机" value="weighted-random" />
+                <el-option label="延迟优先" value="latency-based" />
+                <el-option label="最少并发" value="least-busy" />
+                <el-option label="成本优先" value="cost-based" />
+              </el-select>
             </div>
           </div>
 
@@ -252,168 +240,265 @@
       />
     </div>
 
-    <!-- 添加/编辑对话框（步骤向导） -->
+    <!-- 添加渠道对话框（向导模式） -->
     <el-dialog
       v-model="dialogVisible"
       :title="dialogType === 'add' ? '添加渠道' : '编辑渠道'"
       width="700px"
-      class="channel-dialog wizard-dialog"
+      class="channel-dialog"
       :close-on-click-modal="false"
     >
-      <!-- 步骤条 -->
-      <el-steps :active="wizardStep" finish-status="success" align-center class="wizard-steps">
-        <el-step title="名称" />
-        <el-step title="类型" />
-        <el-step title="模型" />
-        <el-step title="地址" />
-        <el-step title="密钥" />
-        <el-step title="支持模型" />
-      </el-steps>
+      <!-- 创建模式：向导 -->
+      <template v-if="dialogType === 'add'">
+        <el-steps :active="wizardStep" finish-status="success" align-center class="wizard-steps">
+          <el-step title="名称" />
+          <el-step title="类型" />
+          <el-step title="模型" />
+          <el-step title="地址" />
+          <el-step title="密钥" />
+          <el-step title="支持模型" />
+        </el-steps>
 
-      <div class="wizard-body">
-        <!-- 第一步：渠道名称 -->
-        <div v-show="wizardStep === 0" class="wizard-step-content">
-          <div class="step-title">为渠道起个名字</div>
-          <div class="step-desc">方便识别和管理，例如 "OpenAI主力"、"Claude备用"</div>
-          <el-input
-            v-model="formData.name"
-            placeholder="请输入渠道名称"
-            size="large"
-            autofocus
-            @keyup.enter="wizardNext"
-          />
-          <div v-if="wizardTouched && !formData.name" class="step-error">请输入渠道名称</div>
-        </div>
-
-        <!-- 第二步：选择类型 -->
-        <div v-show="wizardStep === 1" class="wizard-step-content">
-          <div class="step-title">选择渠道类型</div>
-          <div class="step-desc">不同类型的 API 接口协议不同</div>
-          <div class="type-cards">
-            <div
-              v-for="t in typeOptions"
-              :key="t.value"
-              class="type-card"
-              :class="{ active: formData.type === t.value }"
-              @click="handleTypeSelect(t.value)"
-            >
-              <div class="type-card-icon" :style="{ background: t.bg }">
-                <el-icon :size="28" :color="t.color"><component :is="t.icon" /></el-icon>
-              </div>
-              <div class="type-card-info">
-                <div class="type-card-name">{{ t.label }}</div>
-                <div class="type-card-desc">{{ t.desc }}</div>
-              </div>
-              <el-icon v-if="formData.type === t.value" class="type-check" color="#10B981"><CircleCheckFilled /></el-icon>
-            </div>
-          </div>
-          <div v-if="wizardTouched && !formData.type" class="step-error">请选择渠道类型</div>
-        </div>
-
-        <!-- 第三步：选择模型 -->
-        <div v-show="wizardStep === 2" class="wizard-step-content">
-          <div class="step-title">选择模型</div>
-          <div class="step-desc">从 {{ getChannelType(formData.type) }} 的模型列表中选择</div>
-          <el-select
-            v-model="formData.selectedModel"
-            filterable
-            placeholder="搜索或选择模型"
-            size="large"
-            style="width: 100%;"
-            :loading="modelSearchLoading"
-            @change="handleModelSelect"
-          >
-            <el-option
-              v-for="m in filteredModels"
-              :key="m.name"
-              :label="m.name"
-              :value="m.name"
-            >
-              <div class="model-option">
-                <span class="model-option-name">{{ m.name }}</span>
-                <span class="model-option-provider">{{ m.provider }}</span>
-              </div>
-            </el-option>
-          </el-select>
-          <div v-if="filteredModels.length === 0 && !modelSearchLoading" class="step-hint">
-            <el-icon><InfoFilled /></el-icon> 该类型下暂无模型，请先在模型管理中同步或添加
-          </div>
-          <div v-if="wizardTouched && !formData.selectedModel" class="step-error">请选择一个模型</div>
-        </div>
-
-        <!-- 第四步：Base URL -->
-        <div v-show="wizardStep === 3" class="wizard-step-content">
-          <div class="step-title">API 地址</div>
-          <div class="step-desc">已根据模型自动填入，可按需修改</div>
-          <el-input
-            v-model="formData.baseUrl"
-            placeholder="请输入 API 地址"
-            size="large"
-          />
-          <div class="step-hint">
-            <el-icon><InfoFilled /></el-icon> 典型格式：https://api.openai.com/v1
-          </div>
-          <div v-if="wizardTouched && !formData.baseUrl" class="step-error">请输入 Base URL</div>
-        </div>
-
-        <!-- 第五步：API Key -->
-        <div v-show="wizardStep === 4" class="wizard-step-content">
-          <div class="step-title">API 密钥</div>
-          <div class="step-desc">{{ formData.type === 'local' ? '本地推理通常不需要密钥，可跳过' : '输入提供商分配的 API Key' }}</div>
-          <el-input
-            v-model="formData.apiKey"
-            type="password"
-            show-password
-            size="large"
-            :placeholder="formData.type === 'local' ? '可留空' : (dialogType === 'edit' ? '留空表示不修改' : '请输入 API Key')"
-          />
-          <div v-if="formData.type === 'local'" class="step-hint">
-            <el-icon><InfoFilled /></el-icon> 本地推理服务（如 Ollama）通常无需密钥
-          </div>
-          <div v-if="wizardTouched && formData.type !== 'local' && !formData.apiKey && dialogType !== 'edit'" class="step-error">请输入 API Key</div>
-        </div>
-
-        <!-- 第六步：支持模型 -->
-        <div v-show="wizardStep === 5" class="wizard-step-content">
-          <div class="step-title">支持的模型列表</div>
-          <div class="step-desc">已从所选模型自动填充，可手动添加或移除</div>
-          <el-select
-            v-model="formData.models"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            placeholder="支持的模型列表（回车添加自定义）"
-            size="large"
-            style="width: 100%;"
-          >
-            <el-option
-              v-for="model in formData.models"
-              :key="model"
-              :label="model"
-              :value="model"
+        <div class="wizard-body">
+          <!-- 第一步：渠道名称 -->
+          <div v-show="wizardStep === 0" class="wizard-step-content">
+            <div class="step-title">为渠道起个名字</div>
+            <div class="step-desc">方便识别和管理，例如 "OpenAI主力"、"Claude备用"</div>
+            <el-input
+              v-model="formData.name"
+              placeholder="请输入渠道名称"
+              size="large"
+              autofocus
+              @keyup.enter="wizardNext"
             />
-          </el-select>
-          <div v-if="wizardTouched && formData.models.length === 0" class="step-error">请至少选择一个支持的模型</div>
-        </div>
-      </div>
+            <div v-if="wizardTouched && !formData.name" class="step-error">请输入渠道名称</div>
+          </div>
 
-      <!-- 高级选项（折叠） -->
-      <el-collapse v-if="wizardStep === 5" class="wizard-advanced">
-        <el-collapse-item title="高级选项" name="advanced">
-          <el-form label-width="80px" class="advanced-form">
+          <!-- 第二步：选择类型 -->
+          <div v-show="wizardStep === 1" class="wizard-step-content">
+            <div class="step-title">选择渠道类型</div>
+            <div class="step-desc">不同类型的 API 接口协议不同</div>
+            <div class="type-cards">
+              <div
+                v-for="t in typeOptions"
+                :key="t.value"
+                class="type-card"
+                :class="{ active: formData.type === t.value }"
+                @click="handleTypeSelect(t.value)"
+              >
+                <div class="type-card-icon" :style="{ background: t.bg }">
+                  <el-icon :size="28" :color="t.color"><component :is="t.icon" /></el-icon>
+                </div>
+                <div class="type-card-info">
+                  <div class="type-card-name">{{ t.label }}</div>
+                  <div class="type-card-desc">{{ t.desc }}</div>
+                </div>
+                <el-icon v-if="formData.type === t.value" class="type-check" color="#10B981"><CircleCheckFilled /></el-icon>
+              </div>
+            </div>
+            <div v-if="wizardTouched && !formData.type" class="step-error">请选择渠道类型</div>
+          </div>
+
+          <!-- 第三步：选择模型 -->
+          <div v-show="wizardStep === 2" class="wizard-step-content">
+            <div class="step-title">选择模型</div>
+            <div class="step-desc">从 {{ getChannelType(formData.type) }} 的模型列表中选择</div>
+            <el-select
+              v-model="formData.selectedModel"
+              filterable
+              placeholder="搜索或选择模型"
+              size="large"
+              style="width: 100%;"
+              :loading="modelSearchLoading"
+              @change="handleModelSelect"
+            >
+              <el-option
+                v-for="m in filteredModels"
+                :key="m.name"
+                :label="m.name"
+                :value="m.name"
+              >
+                <div class="model-option">
+                  <span class="model-option-name">{{ m.name }}</span>
+                  <span class="model-option-provider">{{ m.provider }}</span>
+                </div>
+              </el-option>
+            </el-select>
+            <div v-if="filteredModels.length === 0 && !modelSearchLoading" class="step-hint">
+              <el-icon><InfoFilled /></el-icon> 该类型下暂无模型，请先在模型管理中同步或添加
+            </div>
+            <div v-if="wizardTouched && !formData.selectedModel" class="step-error">请选择一个模型</div>
+          </div>
+
+          <!-- 第四步：Base URL -->
+          <div v-show="wizardStep === 3" class="wizard-step-content">
+            <div class="step-title">API 地址</div>
+            <div class="step-desc">已根据模型自动填入，可按需修改</div>
+            <el-input
+              v-model="formData.baseUrl"
+              placeholder="请输入 API 地址"
+              size="large"
+            />
+            <div class="step-hint">
+              <el-icon><InfoFilled /></el-icon> 典型格式：https://api.openai.com/v1
+            </div>
+            <div v-if="wizardTouched && !formData.baseUrl" class="step-error">请输入 Base URL</div>
+          </div>
+
+          <!-- 第五步：API Key -->
+          <div v-show="wizardStep === 4" class="wizard-step-content">
+            <div class="step-title">API 密钥</div>
+            <div class="step-desc">{{ formData.type === 'local' ? '本地推理通常不需要密钥，可跳过' : '输入提供商分配的 API Key' }}</div>
+            <el-input
+              v-model="formData.apiKey"
+              type="password"
+              show-password
+              size="large"
+              :placeholder="formData.type === 'local' ? '可留空' : '请输入 API Key'"
+            />
+            <div v-if="formData.type === 'local'" class="step-hint">
+              <el-icon><InfoFilled /></el-icon> 本地推理服务（如 Ollama）通常无需密钥
+            </div>
+            <div v-if="wizardTouched && formData.type !== 'local' && !formData.apiKey" class="step-error">请输入 API Key</div>
+          </div>
+
+          <!-- 第六步：支持模型 -->
+          <div v-show="wizardStep === 5" class="wizard-step-content">
+            <div class="step-title">支持的模型列表</div>
+            <div class="step-desc">已从所选模型自动填充，可手动添加或移除</div>
+            <el-select
+              v-model="formData.models"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              placeholder="支持的模型列表（回车添加自定义）"
+              size="large"
+              style="width: 100%;"
+            >
+              <el-option
+                v-for="model in formData.models"
+                :key="model"
+                :label="model"
+                :value="model"
+              />
+            </el-select>
+            <div v-if="wizardTouched && formData.models.length === 0" class="step-error">请至少选择一个支持的模型</div>
+          </div>
+        </div>
+
+        <!-- 高级选项（折叠） -->
+        <el-collapse v-if="wizardStep === 5" class="wizard-advanced">
+          <el-collapse-item title="高级选项" name="advanced">
+            <el-form label-width="80px" class="advanced-form">
+              <el-row :gutter="16">
+                <el-col :span="12">
+                  <el-form-item label="优先级">
+                    <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="12">
+                  <el-form-item label="权重">
+                    <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-form-item label="路由策略">
+                <el-select v-model="formData.routingStrategy" style="width:100%;">
+                  <el-option label="加权随机 (默认)" value="weighted-random" />
+                  <el-option label="延迟优先" value="latency-based" />
+                  <el-option label="最少并发" value="least-busy" />
+                  <el-option label="成本优先" value="cost-based" />
+                </el-select>
+                <div class="form-hint">决定该渠道在多渠道负载均衡时的选取策略</div>
+              </el-form-item>
+              <el-form-item label="模型映射">
+                <div class="mapping-list">
+                  <div v-for="(item, idx) in formData.modelMappingList" :key="idx" class="mapping-row">
+                    <el-input v-model="item.from" placeholder="请求模型" size="small" style="flex:1;" />
+                    <span class="mapping-arrow">→</span>
+                    <el-input v-model="item.to" placeholder="实际模型" size="small" style="flex:1;" />
+                    <el-button type="danger" link size="small" @click="formData.modelMappingList.splice(idx, 1)">
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </div>
+                  <el-button type="primary" link size="small" @click="formData.modelMappingList.push({ from: '', to: '' })">
+                    <el-icon><Plus /></el-icon> 添加映射
+                  </el-button>
+                </div>
+                <div class="form-hint">用户请求模型自动映射到实际模型</div>
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input v-model="formData.remark" type="textarea" :rows="2" />
+              </el-form-item>
+            </el-form>
+          </el-collapse-item>
+        </el-collapse>
+      </template>
+
+      <!-- 编辑模式：单页表单 -->
+      <template v-else>
+        <el-form label-width="90px" class="edit-form">
+          <div class="form-section">
+            <div class="form-section-title">基本信息</div>
             <el-row :gutter="16">
               <el-col :span="12">
-                <el-form-item label="优先级">
-                  <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+                <el-form-item label="渠道名称" required>
+                  <el-input v-model="formData.name" placeholder="请输入渠道名称" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="权重">
-                  <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+                <el-form-item label="渠道类型" required>
+                  <el-select v-model="formData.type" placeholder="选择类型" style="width:100%;" @change="handleTypeChange">
+                    <el-option
+                      v-for="t in typeOptions"
+                      :key="t.value"
+                      :label="t.label"
+                      :value="t.value"
+                    />
+                  </el-select>
                 </el-form-item>
               </el-col>
             </el-row>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">连接配置</div>
+            <el-form-item label="API 地址" required>
+              <el-input v-model="formData.baseUrl" placeholder="https://api.openai.com/v1" />
+            </el-form-item>
+            <el-form-item label="API Key">
+              <el-input
+                v-model="formData.apiKey"
+                type="password"
+                show-password
+                :placeholder="formData.type === 'local' ? '可留空' : '留空表示不修改'"
+              />
+              <div class="form-hint" v-if="formData.type === 'local'">本地推理服务通常无需密钥</div>
+            </el-form-item>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">模型配置</div>
+            <el-form-item label="支持模型" required>
+              <el-select
+                v-model="formData.models"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                placeholder="输入或选择支持的模型"
+                style="width: 100%;"
+              >
+                <el-option
+                  v-for="model in formData.models"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
+              </el-select>
+              <div class="form-hint">留空表示全部模型</div>
+            </el-form-item>
             <el-form-item label="模型映射">
               <div class="mapping-list">
                 <div v-for="(item, idx) in formData.modelMappingList" :key="idx" class="mapping-row">
@@ -430,27 +515,52 @@
               </div>
               <div class="form-hint">用户请求模型自动映射到实际模型</div>
             </el-form-item>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">高级选项</div>
+            <el-row :gutter="16">
+              <el-col :span="8">
+                <el-form-item label="优先级">
+                  <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="权重">
+                  <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="路由策略">
+                  <el-select v-model="formData.routingStrategy" style="width:100%;">
+                    <el-option label="加权随机" value="weighted-random" />
+                    <el-option label="延迟优先" value="latency-based" />
+                    <el-option label="最少并发" value="least-busy" />
+                    <el-option label="成本优先" value="cost-based" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+            </el-row>
             <el-form-item label="备注">
-              <el-input v-model="formData.remark" type="textarea" :rows="2" />
+              <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="可选" />
             </el-form-item>
-          </el-form>
-        </el-collapse-item>
-      </el-collapse>
+          </div>
+        </el-form>
+      </template>
 
       <template #footer>
         <div class="wizard-footer">
-          <el-button v-if="wizardStep > 0" @click="wizardPrev">上一步</el-button>
+          <el-button v-if="dialogType === 'add' && wizardStep > 0" @click="wizardPrev">上一步</el-button>
           <div class="wizard-footer-spacer" />
           <el-button @click="dialogVisible = false">取消</el-button>
           <el-button
-            v-if="wizardStep < 5"
+            v-if="dialogType === 'add' && wizardStep < 5"
             type="primary"
             @click="wizardNext"
           >
             下一步
           </el-button>
           <el-button
-            v-if="wizardStep === 5"
             type="primary"
             @click="handleSubmit"
             :loading="submitting"
@@ -574,7 +684,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
-import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy, InfoFilled } from '@element-plus/icons-vue'
+import { Plus, Connection, Search, Edit, Delete, Operation, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy, InfoFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import request from '@/api/request'
@@ -627,6 +737,11 @@ const handleTypeSelect = async (type: string) => {
   formData.baseUrl = providerBaseUrlMap[type] || ''
   formData.models = []
   formData.selectedModel = ''
+  await fetchModelsByType(type)
+}
+
+const handleTypeChange = async (type: string) => {
+  formData.baseUrl = providerBaseUrlMap[type] || ''
   await fetchModelsByType(type)
 }
 
@@ -688,43 +803,13 @@ const validateCurrentStep = (): boolean => {
   }
 }
 
-// 负载均衡策略
-const balanceStrategy = ref<'weight' | 'latency' | 'random'>('weight')
-
-const strategies = [
-  {
-    value: 'weight',
-    label: '权重优先',
-    desc: '按权重比例分配请求',
-    icon: Histogram,
-    color: '#6366F1',
-    bg: 'rgba(99, 102, 241, 0.15)',
-  },
-  {
-    value: 'latency',
-    label: '延迟优先',
-    desc: '选择响应最快的渠道',
-    icon: Timer,
-    color: '#10B981',
-    bg: 'rgba(16, 185, 129, 0.15)',
-  },
-  {
-    value: 'random',
-    label: '随机分配',
-    desc: '完全随机选择渠道',
-    icon: RefreshRight,
-    color: '#F59E0B',
-    bg: 'rgba(245, 158, 11, 0.15)',
-  },
-]
-
-const handleStrategyChange = async (val: string) => {
-  balanceStrategy.value = val as any
+const handleStrategyChange = async (channel: any, val: string) => {
   try {
-    await request.put('/models/settings', { balanceStrategy: val })
-    ElMessage.success('负载均衡策略更新成功')
+    await request.put(`/models/channels/${channel.id}`, { routingStrategy: val })
+    channel.routingStrategy = val
+    ElMessage.success('路由策略更新成功')
   } catch {
-    // 策略保存静默处理，后端可能暂未实现
+    ElMessage.error('更新失败')
   }
 }
 
@@ -816,6 +901,7 @@ const formData = reactive({
   modelMappingList: [] as Array<{ from: string; to: string }>,
   weight: 0,
   priority: 0,
+  routingStrategy: 'weighted-random',
   remark: ''
 })
 
@@ -1030,6 +1116,7 @@ const handleEdit = async (row: any) => {
   }
   formData.weight = row.weight || 0
   formData.priority = row.priority
+  formData.routingStrategy = row.routingStrategy || 'weighted-random'
   formData.remark = row.remark
   modelSearchResults.value = []
   wizardStep.value = 0
@@ -1250,23 +1337,9 @@ const fetchHealthStats = async () => {
   }
 }
 
-// 加载负载均衡策略
-const fetchStrategy = async () => {
-  try {
-    const res = await request.get('/models/settings')
-    const data = res?.data ?? res
-    if (data?.balanceStrategy) {
-      balanceStrategy.value = data.balanceStrategy
-    }
-  } catch {
-    // 静默处理
-  }
-}
-
 // 初始化
 onMounted(async () => {
   fetchChannels()
-  fetchStrategy()
   document.addEventListener('keydown', handleKeydown)
 })
 
@@ -1740,12 +1813,28 @@ const handleKeydown = (e: KeyboardEvent) => {
     }
   }
 
-  .strategy-cards {
+  .channels-grid {
     grid-template-columns: 1fr;
   }
 
-  .channels-grid {
-    grid-template-columns: 1fr;
+  .channel-metrics {
+    .metric {
+      flex-wrap: wrap;
+
+      .metric-label {
+        width: 36px;
+      }
+
+      .el-select {
+        width: 100% !important;
+        margin-top: 4px;
+      }
+    }
+  }
+
+  .channel-actions {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 
@@ -1766,6 +1855,60 @@ const handleKeydown = (e: KeyboardEvent) => {
 
     .stat-info .stat-value {
       font-size: 18px;
+    }
+  }
+
+  .channel-card-body {
+    padding: 12px;
+  }
+
+  .channel-name {
+    font-size: 14px;
+  }
+}
+
+// 对话框移动端适配
+:deep(.channel-dialog) {
+  @media (max-width: 767px) {
+    width: 95% !important;
+    margin: 0 auto;
+
+    .el-dialog__body {
+      padding: 16px;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+  }
+
+  @media (max-width: 480px) {
+    width: 100% !important;
+    margin: 0;
+    border-radius: 0;
+    max-height: 100vh;
+
+    .el-dialog {
+      margin: 0;
+      max-height: 100vh;
+    }
+
+    .el-dialog__body {
+      padding: 12px;
+    }
+  }
+}
+
+// 编辑表单移动端适配
+.edit-form {
+  @media (max-width: 767px) {
+    .el-row {
+      .el-col {
+        flex: 0 0 100% !important;
+        max-width: 100% !important;
+      }
+    }
+
+    .el-form-item__label {
+      padding-bottom: 4px !important;
     }
   }
 }
@@ -2040,6 +2183,35 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .advanced-form {
+  :deep(.el-form-item__label) {
+    color: rgba(255, 255, 255, 0.6);
+  }
+}
+
+// 编辑表单
+.edit-form {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 8px;
+
+  .form-section {
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+
+    &:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+  }
+
+  .form-section-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    margin-bottom: 16px;
+  }
+
   :deep(.el-form-item__label) {
     color: rgba(255, 255, 255, 0.6);
   }

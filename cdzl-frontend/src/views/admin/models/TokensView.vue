@@ -552,13 +552,21 @@ const modelNameMap = ref<Record<string, string>>({})
 
 const fetchAvailableModels = async () => {
   try {
-    const res = await request.get('/models/models', { params: { pageSize: 500 } })
+    const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
     const data = res?.data ?? res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
-    availableModels.value = list.map((m: any) => m.name)
+    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const modelSet = new Set<string>()
+    for (const ch of list) {
+      if (ch.status !== 1) continue
+      const models = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
+      for (const model of models) {
+        if (model) modelSet.add(model)
+      }
+    }
+    availableModels.value = Array.from(modelSet)
     const map: Record<string, string> = {}
-    for (const m of list) {
-      if (m.name) map[m.name] = m.name
+    for (const model of availableModels.value) {
+      map[model] = model
     }
     modelNameMap.value = map
   } catch (error) {
