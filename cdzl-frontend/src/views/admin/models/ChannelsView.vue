@@ -566,22 +566,14 @@ const fetchModelsByType = async (type: string) => {
       if (m.name) map.set(m.name, m)
     }
     allModelsCache.value = Array.from(map.values())
-    // 按类型过滤（如果指定了类型）
+    // 按渠道类型过滤：匹配模型的 channelType 或 provider
     if (type) {
-      const typeProviderMap: Record<string, string[]> = {
-        openai: ['openai', 'moonshot', 'zhipu', 'qwen', 'yi', 'baichuan', 'minimax', 'spark', 'stepfun'],
-        anthropic: ['anthropic'],
-        deepseek: ['deepseek'],
-        local: ['local', 'ollama', 'vllm'],
-      }
-      const providers = typeProviderMap[type] || []
-      if (providers.length > 0) {
-        filteredModels.value = allModelsCache.value.filter(m => 
-          providers.includes(m.provider) || !m.provider
-        )
-      } else {
-        filteredModels.value = allModelsCache.value
-      }
+      filteredModels.value = allModelsCache.value.filter(m => {
+        if (m.channelType === type) return true
+        if (m.provider === type) return true
+        if (!m.channelType && !m.provider) return true
+        return false
+      })
     } else {
       filteredModels.value = allModelsCache.value
     }
@@ -596,16 +588,17 @@ const fetchModelsByType = async (type: string) => {
 // 搜索模型（用于渠道配置）
 const searchModelsForChannel = async (query: string) => {
   if (!query) {
-    channelModelOptions.value = allModelsCache.value
+    channelModelOptions.value = filteredModels.value
     return
   }
   modelSearchLoading.value = true
   try {
     const lowerQuery = query.toLowerCase()
-    channelModelOptions.value = allModelsCache.value.filter(m => 
+    channelModelOptions.value = filteredModels.value.filter(m => 
       m.name.toLowerCase().includes(lowerQuery) || 
       (m.provider && m.provider.toLowerCase().includes(lowerQuery)) ||
-      (m.baseUrl && m.baseUrl.toLowerCase().includes(lowerQuery))
+      (m.baseUrl && m.baseUrl.toLowerCase().includes(lowerQuery)) ||
+      (m.channelType && m.channelType.toLowerCase().includes(lowerQuery))
     )
   } finally {
     modelSearchLoading.value = false
