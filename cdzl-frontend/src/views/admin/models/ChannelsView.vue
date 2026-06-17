@@ -651,6 +651,7 @@ const typeOptions = [
 // 模型缓存
 const allModelsCache = ref<any[]>([])
 const filteredModels = ref<any[]>([])
+const modelSearchLoading = ref(false)
 
 const handleTypeChange = async (type: string) => {
   formData.baseUrl = providerBaseUrlMap[type] || ''
@@ -802,57 +803,6 @@ const formData = reactive({
   remark: ''
 })
 
-// 模型搜索
-const modelSearchLoading = ref(false)
-const modelSearchResults = ref<any[]>([])
-
-const searchModels = async (query: string) => {
-  if (!query) {
-    modelSearchResults.value = []
-    return
-  }
-  modelSearchLoading.value = true
-  try {
-    // 同时搜索同步模型和自定义模型
-    const [syncRes, customRes] = await Promise.all([
-      request.get('/models/models', { params: { query, pageSize: 20 } }),
-      request.get('/models/custom', { params: { query, pageSize: 20 } })
-    ])
-    const syncData = syncRes?.data ?? syncRes
-    const syncList = Array.isArray(syncData) ? syncData : (syncData?.data || [])
-    const customData = customRes?.data ?? customRes
-    const customList = Array.isArray(customData) ? customData : (customData?.data || [])
-    // 合并去重
-    const map = new Map<string, any>()
-    for (const m of [...syncList, ...customList]) {
-      if (m.name) map.set(m.name, m)
-    }
-    modelSearchResults.value = Array.from(map.values())
-  } catch {
-    modelSearchResults.value = []
-  } finally {
-    modelSearchLoading.value = false
-  }
-}
-
-const handleModelSelect = (modelName: string) => {
-  const model = filteredModels.value.find(m => m.name === modelName) || allModelsCache.value.find(m => m.name === modelName)
-  if (model) {
-    // 自动填充 Base URL（优先用模型的 baseUrl，其次用类型的默认值）
-    if (model.baseUrl) {
-      formData.baseUrl = model.baseUrl
-    } else if (!formData.baseUrl) {
-      formData.baseUrl = providerBaseUrlMap[formData.type] || ''
-    }
-    // 自动填充支持模型
-    if (model.supportedModels?.length) {
-      formData.models = [...model.supportedModels]
-    } else {
-      formData.models = [modelName]
-    }
-  }
-}
-
 // 获取渠道类型名称
 const channelTypeMap: Record<string, string> = {
   openai: 'OpenAI 兼容',
@@ -985,7 +935,6 @@ const handleAdd = async () => {
   formData.weight = 0
   formData.priority = 0
   formData.remark = ''
-  modelSearchResults.value = []
   filteredModels.value = []
   allModelsCache.value = []
   // 加载所有模型（不限制类型）
@@ -1014,7 +963,6 @@ const handleEdit = async (row: any) => {
   formData.priority = row.priority
   formData.routingStrategy = row.routingStrategy || 'weighted-random'
   formData.remark = row.remark
-  modelSearchResults.value = []
   // 加载所有模型
   await fetchModelsByType(row.type || '')
   dialogVisible.value = true
