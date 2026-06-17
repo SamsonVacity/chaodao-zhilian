@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import { Log } from '../logs/log.entity';
 import { Token } from '../tokens/token.entity';
 import { Channel } from '../channels/channel.entity';
-import { Model } from '../models/model.entity';
+import { CustomModelService } from '../models/custom-model.service';
 
 @Injectable()
 export class DashboardService {
@@ -14,27 +14,33 @@ export class DashboardService {
     @InjectRepository(Log) private readonly logRepo: Repository<Log>,
     @InjectRepository(Token) private readonly tokenRepo: Repository<Token>,
     @InjectRepository(Channel) private readonly channelRepo: Repository<Channel>,
-    @InjectRepository(Model) private readonly modelRepo: Repository<Model>,
+    private readonly customModelService: CustomModelService,
   ) {}
 
   async getStats() {
-    const [totalRequests, totalTokens, totalCost, activeTokens, activeChannels, totalModels] =
-      await Promise.all([
-        this.logRepo.count(),
-        this.logRepo
-          .createQueryBuilder('log')
-          .select('SUM(log.totalTokens)', 'sum')
-          .getRawOne()
-          .then((r: any) => Number(r?.sum) || 0),
-        this.logRepo
-          .createQueryBuilder('log')
-          .select('SUM(log.cost)', 'sum')
-          .getRawOne()
-          .then((r: any) => Number(r?.sum) || 0),
-        this.tokenRepo.count({ where: { status: 1 } }),
-        this.channelRepo.count({ where: { status: 1 } }),
-        this.modelRepo.count(),
-      ]);
+    const [
+      totalRequests,
+      totalTokens,
+      totalCost,
+      activeTokens,
+      activeChannels,
+      modelResult,
+    ] = await Promise.all([
+      this.logRepo.count(),
+      this.logRepo
+        .createQueryBuilder('log')
+        .select('SUM(log.totalTokens)', 'sum')
+        .getRawOne()
+        .then((r: any) => Number(r?.sum) || 0),
+      this.logRepo
+        .createQueryBuilder('log')
+        .select('SUM(log.cost)', 'sum')
+        .getRawOne()
+        .then((r: any) => Number(r?.sum) || 0),
+      this.tokenRepo.count({ where: { status: 1 } }),
+      this.channelRepo.count({ where: { status: 1 } }),
+      this.customModelService.findAll({ pageSize: 1 }),
+    ]);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -64,7 +70,7 @@ export class DashboardService {
       todayCost: Math.round(todayCost * 10000) / 10000,
       activeTokens,
       activeChannels,
-      totalModels,
+      totalModels: modelResult.total,
     };
   }
 
