@@ -399,10 +399,10 @@
     <el-dialog
       v-model="editDialogVisible"
       :title="editForm.id ? '编辑模型' : '添加模型'"
-      width="720px"
+      width="900px"
       class="edit-dialog"
     >
-      <el-form :model="editForm" label-width="90px">
+      <el-form :model="editForm" label-width="120px">
         <div class="form-two-col">
           <!-- 左栏：基本信息 -->
           <div class="form-col">
@@ -410,50 +410,17 @@
             <el-form-item label="模型名称" required>
               <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
             </el-form-item>
+            <el-form-item label="渠道类型" required>
+              <el-select v-model="editForm.channelType" style="width: 100%;">
+                <el-option label="OpenAI 兼容" value="openai" />
+                <el-option label="Anthropic 兼容" value="anthropic" />
+                <el-option label="本地推理" value="local" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="Base URL" required>
               <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
             </el-form-item>
-            <el-form-item label="类型" required>
-              <el-select v-model="editForm.type" style="width: 100%;">
-                <el-option label="对话" value="chat" />
-                <el-option label="图像" value="image" />
-                <el-option label="音频" value="audio" />
-                <el-option label="视频" value="video" />
-                <el-option label="嵌入" value="embedding" />
-                <el-option label="多模态" value="multimodal" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="状态">
-              <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
-            </el-form-item>
-            <el-form-item label="描述">
-              <el-input v-model="editForm.description" type="textarea" :rows="3" placeholder="模型描述（可选）" />
-            </el-form-item>
-          </div>
-          <!-- 右栏：高级配置 -->
-          <div class="form-col">
-            <div class="form-col-title">高级配置</div>
-            <el-form-item label="输入价格">
-              <el-input-number v-model="editForm.inputPrice" :min="0" :precision="4" style="width: 100%" />
-              <div class="form-hint">$/1M tokens</div>
-            </el-form-item>
-            <el-form-item label="输出价格">
-              <el-input-number v-model="editForm.outputPrice" :min="0" :precision="4" style="width: 100%" />
-              <div class="form-hint">$/1M tokens</div>
-            </el-form-item>
-            <el-form-item label="上下文窗口">
-              <el-input-number v-model="editForm.contextWindow" :min="0" :step="1000" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="最大输出">
-              <el-input-number v-model="editForm.maxOutput" :min="0" :step="1000" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="函数调用">
-              <el-switch v-model="editForm.supportFunction" />
-            </el-form-item>
-            <el-form-item label="流式输出">
-              <el-switch v-model="editForm.supportStream" />
-            </el-form-item>
-            <el-form-item label="支持模型">
+            <el-form-item label="支持模型" required>
               <el-select
                 v-model="editForm.supportedModels"
                 multiple
@@ -462,6 +429,7 @@
                 default-first-option
                 placeholder="输入模型名称后按回车添加"
                 style="width: 100%"
+                @change="handleSupportedModelsChange"
               >
                 <el-option
                   v-for="model in editForm.supportedModels"
@@ -470,8 +438,83 @@
                   :value="model"
                 />
               </el-select>
-              <div class="form-hint">用于渠道配置时选择</div>
             </el-form-item>
+            <el-form-item label="状态">
+              <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+            </el-form-item>
+          </div>
+          <!-- 右栏：高级配置 -->
+          <div class="form-col">
+            <div class="form-col-title">高级配置</div>
+            <div class="currency-switch">
+              <span>货币：</span>
+              <el-radio-group v-model="editForm.currency" size="small">
+                <el-radio-button value="USD">美元 $</el-radio-button>
+                <el-radio-button value="CNY">人民币 ¥</el-radio-button>
+              </el-radio-group>
+            </div>
+            <!-- 为每个支持模型显示独立配置 -->
+            <div v-if="editForm.supportedModels.length === 0" class="empty-models-hint">
+              请先在左侧添加支持的模型
+            </div>
+            <div v-else class="model-configs">
+              <div v-for="(modelName, idx) in editForm.supportedModels" :key="modelName" class="model-config-item">
+                <div class="model-config-header">
+                  <span class="model-config-name">{{ modelName }}</span>
+                </div>
+                <div class="model-config-fields">
+                  <el-form-item :label="'缓存命中 (/' + editForm.currency + '/1M)'">
+                    <el-input-number 
+                      v-model="editForm.modelConfigs[idx].cacheHitPrice" 
+                      :min="0" 
+                      :precision="6" 
+                      size="small"
+                      style="width: 100%" 
+                    />
+                  </el-form-item>
+                  <el-form-item :label="'缓存未命中 (/' + editForm.currency + '/1M)'">
+                    <el-input-number 
+                      v-model="editForm.modelConfigs[idx].cacheMissPrice" 
+                      :min="0" 
+                      :precision="6" 
+                      size="small"
+                      style="width: 100%" 
+                    />
+                  </el-form-item>
+                  <el-form-item :label="'输出 (/' + editForm.currency + '/1M)'">
+                    <el-input-number 
+                      v-model="editForm.modelConfigs[idx].outputPrice" 
+                      :min="0" 
+                      :precision="6" 
+                      size="small"
+                      style="width: 100%" 
+                    />
+                  </el-form-item>
+                  <el-form-item label="上下文窗口">
+                    <div class="k-input">
+                      <el-input-number 
+                        v-model="editForm.modelConfigs[idx].contextWindowK" 
+                        :min="0" 
+                        size="small"
+                        style="width: 100%" 
+                      />
+                      <span class="k-unit">k</span>
+                    </div>
+                  </el-form-item>
+                  <el-form-item label="最大输出">
+                    <div class="k-input">
+                      <el-input-number 
+                        v-model="editForm.modelConfigs[idx].maxOutputK" 
+                        :min="0" 
+                        size="small"
+                        style="width: 100%" 
+                      />
+                      <span class="k-unit">k</span>
+                    </div>
+                  </el-form-item>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </el-form>
@@ -625,13 +668,23 @@ const editForm = reactive({
   name: '',
   baseUrl: '',
   type: 'chat',
-  inputPrice: 0,
+  channelType: 'openai',
+  cacheHitPrice: 0,
+  cacheMissPrice: 0,
   outputPrice: 0,
+  currency: 'USD',
   contextWindow: 0,
   maxOutput: 0,
   supportFunction: false,
   supportStream: true,
   supportedModels: [] as string[],
+  modelConfigs: [] as Array<{
+    cacheHitPrice: number;
+    cacheMissPrice: number;
+    outputPrice: number;
+    contextWindowK: number;
+    maxOutputK: number;
+  }>,
   description: '',
   status: 1,
 })
@@ -794,13 +847,17 @@ const handleAddModel = () => {
   editForm.name = ''
   editForm.baseUrl = ''
   editForm.type = 'chat'
-  editForm.inputPrice = 0
+  editForm.channelType = 'openai'
+  editForm.cacheHitPrice = 0
+  editForm.cacheMissPrice = 0
   editForm.outputPrice = 0
+  editForm.currency = 'USD'
   editForm.contextWindow = 0
   editForm.maxOutput = 0
   editForm.supportFunction = false
   editForm.supportStream = true
   editForm.supportedModels = []
+  editForm.modelConfigs = []
   editForm.description = ''
   editForm.status = 1
   editDialogVisible.value = true
@@ -812,8 +869,11 @@ const handleEditModel = (row: any) => {
   editForm.name = row.name
   editForm.baseUrl = row.baseUrl
   editForm.type = row.type
-  editForm.inputPrice = row.inputPrice || 0
+  editForm.channelType = row.channelType || 'openai'
+  editForm.cacheHitPrice = row.cacheHitPrice || 0
+  editForm.cacheMissPrice = row.cacheMissPrice || 0
   editForm.outputPrice = row.outputPrice || 0
+  editForm.currency = row.currency || 'USD'
   editForm.contextWindow = row.contextWindow || 0
   editForm.maxOutput = row.maxOutput || 0
   editForm.supportFunction = row.supportFunction || false
@@ -821,7 +881,40 @@ const handleEditModel = (row: any) => {
   editForm.supportedModels = row.supportedModels || []
   editForm.description = row.description || ''
   editForm.status = row.status
+  // 构建 modelConfigs
+  buildModelConfigs()
   editDialogVisible.value = true
+}
+
+// 构建模型配置
+const buildModelConfigs = () => {
+  const configs: Array<{
+    cacheHitPrice: number;
+    cacheMissPrice: number;
+    outputPrice: number;
+    contextWindowK: number;
+    maxOutputK: number;
+  }> = []
+  
+  for (const modelName of editForm.supportedModels) {
+    // 查找是否已有配置
+    const existingConfig = editForm.modelConfigs.find((_, idx) => 
+      editForm.supportedModels[idx] === modelName
+    )
+    configs.push({
+      cacheHitPrice: existingConfig?.cacheHitPrice || 0,
+      cacheMissPrice: existingConfig?.cacheMissPrice || 0,
+      outputPrice: existingConfig?.outputPrice || 0,
+      contextWindowK: existingConfig?.contextWindowK || 0,
+      maxOutputK: existingConfig?.maxOutputK || 0,
+    })
+  }
+  editForm.modelConfigs = configs
+}
+
+// 支持模型变化时更新配置
+const handleSupportedModelsChange = () => {
+  buildModelConfigs()
 }
 
 // 保存模型
@@ -833,14 +926,27 @@ const handleSaveModel = async () => {
 
   saving.value = true
   try {
+    // 构建保存数据
+    const saveData = {
+      ...editForm,
+      // 将 modelConfigs 中的配置同步到主字段（使用第一个模型的配置作为默认值）
+      cacheHitPrice: editForm.modelConfigs[0]?.cacheHitPrice || 0,
+      cacheMissPrice: editForm.modelConfigs[0]?.cacheMissPrice || 0,
+      outputPrice: editForm.modelConfigs[0]?.outputPrice || 0,
+      contextWindow: (editForm.modelConfigs[0]?.contextWindowK || 0) * 1000,
+      maxOutput: (editForm.modelConfigs[0]?.maxOutputK || 0) * 1000,
+      // 将 modelConfigs 存储到 supportedModels 的扩展字段中
+      modelConfigs: editForm.modelConfigs,
+    }
+
     if (editForm.id) {
-      await request.put(`/models/custom/${editForm.id}`, editForm)
+      await request.put(`/models/custom/${editForm.id}`, saveData)
       ElMessage.success('模型更新成功')
-    logAudit({ module: 'models', action: 'update', targetName: editForm.name, targetId: editForm.id || undefined })
+      logAudit({ module: 'models', action: 'update', targetName: editForm.name, targetId: editForm.id || undefined })
     } else {
-      await request.post('/models/custom', editForm)
+      await request.post('/models/custom', saveData)
       ElMessage.success('模型创建成功')
-    logAudit({ module: 'models', action: 'create', targetName: editForm.name })
+      logAudit({ module: 'models', action: 'create', targetName: editForm.name })
     }
     editDialogVisible.value = false
     fetchModels()
@@ -1335,6 +1441,78 @@ const handleKeydown = (e: KeyboardEvent) => {
     padding-bottom: 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     margin-bottom: 4px;
+  }
+}
+
+// 货币切换
+.currency-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+// 空模型提示
+.empty-models-hint {
+  text-align: center;
+  padding: 24px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 13px;
+}
+
+// 模型配置列表
+.model-configs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.model-config-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.model-config-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.model-config-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.model-config-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+// k 单位输入
+.k-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  
+  .el-input-number {
+    flex: 1;
+  }
+  
+  .k-unit {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.5);
+    min-width: 20px;
   }
 }
 

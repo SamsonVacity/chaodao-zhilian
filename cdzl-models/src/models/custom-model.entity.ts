@@ -28,13 +28,25 @@ export class CustomModel {
   @Column({ type: 'varchar', length: 20, default: 'chat' })
   type: string;
 
-  @ApiProperty({ description: '输入价格 ($/1M tokens)', required: false })
+  @ApiProperty({ description: '渠道类型 (openai/anthropic/local)' })
+  @Column({ type: 'varchar', length: 50, default: 'openai' })
+  channelType: string;
+
+  @ApiProperty({ description: '缓存命中价格 ($/1M tokens)', required: false })
   @Column({ type: 'decimal', precision: 10, scale: 4, default: 0 })
-  inputPrice: number;
+  cacheHitPrice: number;
+
+  @ApiProperty({ description: '缓存未命中价格 ($/1M tokens)', required: false })
+  @Column({ type: 'decimal', precision: 10, scale: 4, default: 0 })
+  cacheMissPrice: number;
 
   @ApiProperty({ description: '输出价格 ($/1M tokens)', required: false })
   @Column({ type: 'decimal', precision: 10, scale: 4, default: 0 })
   outputPrice: number;
+
+  @ApiProperty({ description: '货币类型 (USD/CNY)', required: false })
+  @Column({ type: 'varchar', length: 10, default: 'USD' })
+  currency: string;
 
   @ApiProperty({ description: '上下文窗口 (tokens)', required: false })
   @Column({ type: 'int', default: 0 })

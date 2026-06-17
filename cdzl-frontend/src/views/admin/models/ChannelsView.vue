@@ -250,7 +250,7 @@
     >
       <!-- 创建模式：单页表单（与编辑模式一致） -->
       <template v-if="dialogType === 'add'">
-        <el-form label-width="90px" class="edit-form">
+        <el-form label-width="100px" class="edit-form">
           <div class="form-section">
             <div class="form-section-title">基本信息</div>
             <el-row :gutter="16">
@@ -262,12 +262,9 @@
               <el-col :span="12">
                 <el-form-item label="渠道类型" required>
                   <el-select v-model="formData.type" placeholder="选择类型" style="width:100%;" @change="handleTypeChange">
-                    <el-option
-                      v-for="t in typeOptions"
-                      :key="t.value"
-                      :label="t.label"
-                      :value="t.value"
-                    />
+                    <el-option label="OpenAI 兼容" value="openai" />
+                    <el-option label="Anthropic 兼容" value="anthropic" />
+                    <el-option label="本地推理" value="local" />
                   </el-select>
                 </el-form-item>
               </el-col>
@@ -275,23 +272,32 @@
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">连接配置</div>
-            <el-form-item label="API 地址" required>
-              <el-input v-model="formData.baseUrl" placeholder="https://api.openai.com/v1" />
-            </el-form-item>
-            <el-form-item label="API Key">
-              <el-input
-                v-model="formData.apiKey"
-                type="password"
-                show-password
-                :placeholder="formData.type === 'local' ? '可留空' : '请输入 API Key'"
-              />
-              <div class="form-hint" v-if="formData.type === 'local'">本地推理服务通常无需密钥</div>
-            </el-form-item>
-          </div>
-
-          <div class="form-section">
             <div class="form-section-title">模型配置</div>
+            <el-form-item label="模型名称" required>
+              <el-select
+                v-model="formData.selectedModelName"
+                filterable
+                remote
+                reserve-keyword
+                placeholder="搜索模型名称"
+                :remote-method="searchModelsForChannel"
+                :loading="modelSearchLoading"
+                style="width: 100%;"
+                @change="handleModelSelectForChannel"
+              >
+                <el-option
+                  v-for="model in channelModelOptions"
+                  :key="model.name"
+                  :label="model.name"
+                  :value="model.name"
+                >
+                  <div class="model-option">
+                    <span class="model-option-name">{{ model.name }}</span>
+                    <span class="model-option-provider">{{ model.provider || model.baseUrl }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+            </el-form-item>
             <el-form-item label="支持模型" required>
               <el-select
                 v-model="formData.models"
@@ -299,39 +305,32 @@
                 filterable
                 allow-create
                 default-first-option
-                placeholder="输入或选择支持的模型"
+                placeholder="支持的模型列表"
                 style="width: 100%;"
-                :loading="modelSearchLoading"
               >
                 <el-option
-                  v-for="model in filteredModels"
-                  :key="model.name"
-                  :label="model.name"
-                  :value="model.name"
-                >
-                  <div class="model-option">
-                    <span class="model-option-name">{{ model.name }}</span>
-                    <span class="model-option-provider">{{ model.provider }}</span>
-                  </div>
-                </el-option>
+                  v-for="model in formData.models"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
               </el-select>
-              <div class="form-hint">留空表示全部模型</div>
+              <div class="form-hint">选择模型名称后自动填充，可手动修改</div>
             </el-form-item>
-            <el-form-item label="模型映射">
-              <div class="mapping-list">
-                <div v-for="(item, idx) in formData.modelMappingList" :key="idx" class="mapping-row">
-                  <el-input v-model="item.from" placeholder="请求模型" size="small" style="flex:1;" />
-                  <span class="mapping-arrow">→</span>
-                  <el-input v-model="item.to" placeholder="实际模型" size="small" style="flex:1;" />
-                  <el-button type="danger" link size="small" @click="formData.modelMappingList.splice(idx, 1)">
-                    <el-icon><Delete /></el-icon>
-                  </el-button>
-                </div>
-                <el-button type="primary" link size="small" @click="formData.modelMappingList.push({ from: '', to: '' })">
-                  <el-icon><Plus /></el-icon> 添加映射
-                </el-button>
-              </div>
-              <div class="form-hint">用户请求模型自动映射到实际模型</div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">连接配置</div>
+            <el-form-item label="API 地址" required>
+              <el-input v-model="formData.baseUrl" placeholder="https://api.openai.com/v1" />
+            </el-form-item>
+            <el-form-item label="API Key" required>
+              <el-input
+                v-model="formData.apiKey"
+                type="password"
+                show-password
+                placeholder="请输入 API Key"
+              />
             </el-form-item>
           </div>
 
@@ -617,43 +616,25 @@ import { logAudit } from '@/utils/audit-log'
 const providerBaseUrlMap: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
-  deepseek: 'https://api.deepseek.com',
   local: 'http://localhost:11434/v1',
 }
 
-// 类型选项
+// 类型选项（简化版）
 const typeOptions = [
   {
     value: 'openai',
     label: 'OpenAI 兼容',
     desc: 'GPT-4o、Claude（代理）、DeepSeek 等',
-    icon: Connection,
-    color: '#10B981',
-    bg: 'rgba(16, 185, 129, 0.15)',
   },
   {
     value: 'anthropic',
     label: 'Anthropic 兼容',
     desc: 'Claude 系列模型原生接口',
-    icon: Connection,
-    color: '#F59E0B',
-    bg: 'rgba(245, 158, 11, 0.15)',
-  },
-  {
-    value: 'deepseek',
-    label: 'DeepSeek',
-    desc: 'DeepSeek Chat、DeepSeek Coder、DeepSeek Reasoner 等',
-    icon: Connection,
-    color: '#6366F1',
-    bg: 'rgba(99, 102, 241, 0.15)',
   },
   {
     value: 'local',
     label: '本地推理',
     desc: 'Ollama、vLLM、LocalAI 等本地服务',
-    icon: Connection,
-    color: '#8B5CF6',
-    bg: 'rgba(139, 92, 246, 0.15)',
   },
 ]
 
@@ -661,6 +642,7 @@ const typeOptions = [
 const allModelsCache = ref<any[]>([])
 const filteredModels = ref<any[]>([])
 const modelSearchLoading = ref(false)
+const channelModelOptions = ref<any[]>([])
 
 const handleTypeChange = async (type: string) => {
   formData.baseUrl = providerBaseUrlMap[type] || ''
@@ -708,6 +690,42 @@ const fetchModelsByType = async (type: string) => {
     filteredModels.value = []
   } finally {
     modelSearchLoading.value = false
+  }
+}
+
+// 搜索模型（用于渠道配置）
+const searchModelsForChannel = async (query: string) => {
+  if (!query) {
+    channelModelOptions.value = allModelsCache.value
+    return
+  }
+  modelSearchLoading.value = true
+  try {
+    const lowerQuery = query.toLowerCase()
+    channelModelOptions.value = allModelsCache.value.filter(m => 
+      m.name.toLowerCase().includes(lowerQuery) || 
+      (m.provider && m.provider.toLowerCase().includes(lowerQuery)) ||
+      (m.baseUrl && m.baseUrl.toLowerCase().includes(lowerQuery))
+    )
+  } finally {
+    modelSearchLoading.value = false
+  }
+}
+
+// 选择模型后自动填充
+const handleModelSelectForChannel = (modelName: string) => {
+  const model = allModelsCache.value.find(m => m.name === modelName)
+  if (model) {
+    // 自动填充 Base URL
+    if (model.baseUrl) {
+      formData.baseUrl = model.baseUrl
+    }
+    // 自动填充支持模型
+    if (model.supportedModels?.length) {
+      formData.models = [...model.supportedModels]
+    } else {
+      formData.models = [modelName]
+    }
   }
 }
 
@@ -803,6 +821,7 @@ const formData = reactive({
   type: '',
   baseUrl: '',
   apiKey: '',
+  selectedModelName: '',
   models: [] as string[],
   modelMapping: '',
   modelMappingList: [] as Array<{ from: string; to: string }>,
@@ -816,7 +835,6 @@ const formData = reactive({
 const channelTypeMap: Record<string, string> = {
   openai: 'OpenAI 兼容',
   anthropic: 'Anthropic 兼容',
-  deepseek: 'DeepSeek',
   local: '本地推理',
 }
 const getChannelType = (type: string) => channelTypeMap[type] || type
@@ -938,6 +956,7 @@ const handleAdd = async () => {
   formData.type = ''
   formData.baseUrl = ''
   formData.apiKey = ''
+  formData.selectedModelName = ''
   formData.models = []
   formData.modelMapping = ''
   formData.modelMappingList = []
@@ -946,8 +965,10 @@ const handleAdd = async () => {
   formData.remark = ''
   filteredModels.value = []
   allModelsCache.value = []
+  channelModelOptions.value = []
   // 加载所有模型（不限制类型）
   await fetchModelsByType('')
+  channelModelOptions.value = allModelsCache.value
   dialogVisible.value = true
 }
 
