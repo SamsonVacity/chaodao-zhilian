@@ -321,22 +321,7 @@
             </el-select>
             <div class="form-hint">选择模型名称后自动填充，可手动修改</div>
           </el-form-item>
-          <el-form-item label="模型映射" v-if="dialogType === 'edit'">
-            <div class="mapping-list">
-              <div v-for="(item, idx) in formData.modelMappingList" :key="idx" class="mapping-row">
-                <el-input v-model="item.from" placeholder="请求模型" size="small" style="flex:1;" />
-                <span class="mapping-arrow">→</span>
-                <el-input v-model="item.to" placeholder="实际模型" size="small" style="flex:1;" />
-                <el-button type="danger" link size="small" @click="formData.modelMappingList.splice(idx, 1)">
-                  <el-icon><Delete /></el-icon>
-                </el-button>
-              </div>
-              <el-button type="primary" link size="small" @click="formData.modelMappingList.push({ from: '', to: '' })">
-                <el-icon><Plus /></el-icon> 添加映射
-              </el-button>
-            </div>
-            <div class="form-hint">用户请求模型自动映射到实际模型</div>
-          </el-form-item>
+
         </div>
 
         <div class="form-section">
@@ -560,6 +545,8 @@ const channelModelOptions = ref<any[]>([])
 const handleTypeChange = async (type: string) => {
   // 渠道类型不再自动填充 API 地址，仅用于筛选模型
   await fetchModelsByType(type)
+  // 更新模型搜索候选项为当前类型筛选后的列表
+  channelModelOptions.value = filteredModels.value
 }
 
 const fetchModelsByType = async (type: string) => {
