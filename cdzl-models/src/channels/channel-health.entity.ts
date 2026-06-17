@@ -40,6 +40,6 @@ export class ChannelHealthLog {
   checkType: string;
 
   @ApiProperty({ description: '检查时间' })
-  @CreateDateColumn()
+  @CreateDateColumn({ name: 'createdAt' })
   checkedAt: Date;
 }

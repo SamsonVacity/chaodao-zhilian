@@ -59,10 +59,10 @@ export class ChannelHealthService {
       const days = range === '90d' ? 90 : range === '30d' ? 30 : 7;
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      qb.andWhere('log.checkedAt >= :startDate', { startDate });
+      qb.andWhere('log.createdAt >= :startDate', { startDate });
     }
 
-    qb.orderBy('log.checkedAt', 'DESC');
+    qb.orderBy('log.createdAt', 'DESC');
     qb.skip((page - 1) * pageSize).take(pageSize);
 
     const [data, total] = await qb.getManyAndCount();
@@ -87,7 +87,7 @@ export class ChannelHealthService {
         'AVG(log.responseTime) as "avgResponseTime"',
       ])
       .where('log.channelId = :channelId', { channelId })
-      .andWhere('log.checkedAt >= :startDate', { startDate })
+      .andWhere('log.createdAt >= :startDate', { startDate })
       .getRawOne();
 
     const availability = stats?.totalChecks > 0
@@ -127,7 +127,7 @@ export class ChannelHealthService {
         'COUNT(CASE WHEN log.status = \'bad\' THEN 1 END) as "badCount"',
         'AVG(log.responseTime) as "avgResponseTime"',
       ])
-      .where('log.checkedAt >= :startDate', { startDate })
+      .where('log.createdAt >= :startDate', { startDate })
       .groupBy('log.channelId')
       .addGroupBy('log.channelName')
       .getRawMany();
@@ -154,7 +154,7 @@ export class ChannelHealthService {
     const result = await this.healthRepo
       .createQueryBuilder()
       .delete()
-      .where('checkedAt < :cutoff', { cutoff: cutoffDate })
+      .where('"createdAt" < :cutoff', { cutoff: cutoffDate })
       .execute();
 
     const affected = result.affected || 0;
