@@ -56,6 +56,17 @@ export class MigrationService implements OnModuleInit {
           RAISE NOTICE 'Added column supportedModels to models';
         END IF;
       END$$;`,
+      // channel_health_logs: 添加 errorMessage 字段
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'channel_health_logs' AND column_name = 'errorMessage'
+        ) THEN
+          ALTER TABLE channel_health_logs ADD COLUMN "errorMessage" TEXT;
+          RAISE NOTICE 'Added column errorMessage to channel_health_logs';
+        END IF;
+      END$$;`,
     ];
 
     for (const query of queries) {
@@ -83,6 +94,11 @@ export class MigrationService implements OnModuleInit {
         check: `SELECT * FROM pragma_table_info('models') WHERE name = 'supportedModels'`,
         alter: `ALTER TABLE models ADD COLUMN "supportedModels" TEXT DEFAULT '[]'`,
         label: 'supportedModels to models',
+      },
+      {
+        check: `SELECT * FROM pragma_table_info('channel_health_logs') WHERE name = 'errorMessage'`,
+        alter: `ALTER TABLE channel_health_logs ADD COLUMN "errorMessage" TEXT`,
+        label: 'errorMessage to channel_health_logs',
       },
     ];
 
