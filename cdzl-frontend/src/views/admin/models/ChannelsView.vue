@@ -872,7 +872,7 @@ const handleEdit = async (row: any) => {
   formData.name = row.name
   formData.type = row.type
   formData.baseUrl = row.baseUrl
-  formData.apiKey = row.apiKey ?? row.key
+  formData.apiKey = ''  // 编辑时不显示 key，留空表示不修改
   formData.models = row.models || []
   formData.modelMapping = row.modelMapping || ''
   // 反序列化 modelMapping
@@ -913,7 +913,11 @@ const handleSubmit = async () => {
       logAudit({ module: 'channels', action: 'create', targetName: formData.name })
     } else {
       const { apiKey, id, modelMappingList, ...rest } = formData as any
-      const payload = { ...rest, key: apiKey, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
+      // 编辑时：只传 key（不为空表示要修改），不传则后端保留原值
+      const payload: any = { ...rest, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
+      if (apiKey) {
+        payload.key = apiKey
+      }
       await request.put(`/models/channels/${formData.id}`, payload)
       ElMessage.success('渠道更新成功')
       logAudit({ module: 'channels', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
