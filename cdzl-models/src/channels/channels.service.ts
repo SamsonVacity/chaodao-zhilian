@@ -107,8 +107,9 @@ export class ChannelsService {
     const startTime = Date.now();
 
     try {
-      const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
-      const testUrl = `${baseUrl}/v1/chat/completions`;
+      const rawBaseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+      const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
+      const testUrl = `${baseUrl}/chat/completions`;
 
       let models: string[] = [];
       try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }

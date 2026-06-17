@@ -368,12 +368,13 @@ export class ProxyService {
   }
 
   private buildProxyUrl(channel: Channel, type: string): string {
-    const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    const rawBaseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
     switch (type) {
-      case 'chat': return `${baseUrl}/v1/chat/completions`;
-      case 'embedding': return `${baseUrl}/v1/embeddings`;
-      case 'image': return `${baseUrl}/v1/images/generations`;
-      default: return `${baseUrl}/v1/chat/completions`;
+      case 'chat': return `${baseUrl}/chat/completions`;
+      case 'embedding': return `${baseUrl}/embeddings`;
+      case 'image': return `${baseUrl}/images/generations`;
+      default: return `${baseUrl}/chat/completions`;
     }
   }
 
