@@ -75,9 +75,7 @@
         <el-option label="响应时间" value="responseTime" />
         <el-option label="创建时间" value="createdAt" />
       </el-select>
-      <el-select v-model="filterGroup" placeholder="全部分组" clearable style="width: 130px;" @clear="filterGroup = ''" @change="handleSearch">
-        <el-option v-for="g in groupList" :key="g" :label="g" :value="g" />
-      </el-select>
+
       <el-button circle @click="fetchChannels" :loading="loading">
         <el-icon><Refresh /></el-icon>
       </el-button>
@@ -135,18 +133,9 @@
             />
           </div>
 
-          <!-- 类型 & 分组 -->
+          <!-- 类型 -->
           <div class="channel-tags">
             <el-tag size="small" effect="plain">{{ getChannelType(ch.type) }}</el-tag>
-            <el-tag
-              v-for="g in (ch.group || 'default').split(',').filter(Boolean)"
-              :key="g"
-              size="small"
-              type="success"
-              effect="plain"
-            >
-              {{ g }}
-            </el-tag>
           </div>
 
           <!-- 健康指标 -->
@@ -425,13 +414,21 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <el-form-item label="分组">
-              <el-input v-model="formData.group" placeholder="default" />
-              <div class="form-hint">逗号分隔多组，如 "vip,default"</div>
-            </el-form-item>
             <el-form-item label="模型映射">
-              <el-input v-model="formData.modelMapping" type="textarea" :rows="2" placeholder='{"gpt-4":"gpt-4o-mini"}' />
-              <div class="form-hint">JSON 格式：用户请求模型 → 实际调用模型</div>
+              <div class="mapping-list">
+                <div v-for="(item, idx) in formData.modelMappingList" :key="idx" class="mapping-row">
+                  <el-input v-model="item.from" placeholder="请求模型" size="small" style="flex:1;" />
+                  <span class="mapping-arrow">→</span>
+                  <el-input v-model="item.to" placeholder="实际模型" size="small" style="flex:1;" />
+                  <el-button type="danger" link size="small" @click="formData.modelMappingList.splice(idx, 1)">
+                    <el-icon><Delete /></el-icon>
+                  </el-button>
+                </div>
+                <el-button type="primary" link size="small" @click="formData.modelMappingList.push({ from: '', to: '' })">
+                  <el-icon><Plus /></el-icon> 添加映射
+                </el-button>
+              </div>
+              <div class="form-hint">用户请求模型自动映射到实际模型</div>
             </el-form-item>
             <el-form-item label="备注">
               <el-input v-model="formData.remark" type="textarea" :rows="2" />
@@ -579,7 +576,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { Plus, Connection, Search, Edit, Delete, Operation, Histogram, Timer, RefreshRight, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy, InfoFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { FormInstance, FormRules } from 'element-plus'
+
 import request from '@/api/request'
 import { translateBackendMessage, handleApiError } from '@/utils/api-error'
 import { logAudit } from '@/utils/audit-log'
@@ -780,22 +777,10 @@ const channels = ref<any[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const sortBy = ref('default')
-const filterGroup = ref('')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const testingAll = ref(false)
-
-// 分组列表（从渠道数据提取）
-const groupList = computed(() => {
-  const groups = new Set<string>()
-  channels.value.forEach(ch => {
-    if (ch.group) {
-      ch.group.split(',').forEach((g: string) => groups.add(g.trim()))
-    }
-  })
-  return Array.from(groups).sort()
-})
 
 // 健康历史对话框
 const healthDialogVisible = ref(false)
@@ -816,7 +801,6 @@ const healthStats = reactive({
 // 对话框
 const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
-const formRef = ref<FormInstance>()
 const submitting = ref(false)
 
 // 表单数据
@@ -828,8 +812,8 @@ const formData = reactive({
   apiKey: '',
   selectedModel: '',
   models: [] as string[],
-  group: 'default',
   modelMapping: '',
+  modelMappingList: [] as Array<{ from: string; to: string }>,
   weight: 0,
   priority: 0,
   remark: ''
@@ -885,14 +869,6 @@ const handleModelSelect = (modelName: string) => {
     }
   }
 }
-
-// 表单验证规则（向导模式下逐步校验）
-const formRules = computed<FormRules>(() => ({
-  name: [{ required: true, message: '请输入渠道名称', trigger: 'blur' }],
-  type: [{ required: true, message: '请选择模型类型', trigger: 'change' }],
-  baseUrl: [{ required: true, message: '请输入 Base URL', trigger: 'blur' }],
-  apiKey: formData.type === 'local' ? [] : [{ required: true, message: '请输入 API Key', trigger: 'blur' }],
-}))
 
 // 获取渠道类型名称
 const channelTypeMap: Record<string, string> = {
@@ -979,13 +955,6 @@ const fetchChannels = async () => {
         return 0
       })
     }
-    // 分组筛选
-    if (filterGroup.value) {
-      channels.value = channels.value.filter(ch => {
-        const groups = (ch.group || 'default').split(',').map((g: string) => g.trim())
-        return groups.includes(filterGroup.value)
-      })
-    }
     total.value = data?.total ?? channels.value.length
   } catch (error) {
     ElMessage.error('获取渠道列表失败')
@@ -1028,8 +997,8 @@ const handleAdd = async () => {
   formData.apiKey = ''
   formData.selectedModel = ''
   formData.models = []
-  formData.group = 'default'
   formData.modelMapping = ''
+  formData.modelMappingList = []
   formData.weight = 0
   formData.priority = 0
   formData.remark = ''
@@ -1051,8 +1020,14 @@ const handleEdit = async (row: any) => {
   formData.apiKey = row.apiKey ?? row.key
   formData.selectedModel = ''
   formData.models = row.models || []
-  formData.group = row.group || 'default'
   formData.modelMapping = row.modelMapping || ''
+  // 反序列化 modelMapping
+  try {
+    const parsed = JSON.parse(row.modelMapping || '{}')
+    formData.modelMappingList = Object.entries(parsed).map(([from, to]) => ({ from, to: to as string }))
+  } catch {
+    formData.modelMappingList = []
+  }
   formData.weight = row.weight || 0
   formData.priority = row.priority
   formData.remark = row.remark
@@ -1065,32 +1040,38 @@ const handleEdit = async (row: any) => {
 
 // 提交表单
 const handleSubmit = async () => {
-  if (!formRef.value) return
-  await formRef.value.validate(async (valid) => {
-    if (!valid) return
-    submitting.value = true
-    try {
-      if (dialogType.value === 'add') {
-        const { apiKey, id, ...rest } = formData
-        const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
-        await request.post('/models/channels', payload)
-        ElMessage.success('渠道添加成功')
-        logAudit({ module: 'channels', action: 'create', targetName: formData.name })
-      } else {
-        const { apiKey, id, ...rest } = formData
-        const payload = { ...rest, key: apiKey, models: JSON.stringify(formData.models) }
-        await request.put(`/models/channels/${formData.id}`, payload)
-        ElMessage.success('渠道更新成功')
-        logAudit({ module: 'channels', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
+  // 每步已单独校验，此处不再全量校验
+  submitting.value = true
+  try {
+    // 序列化 modelMappingList → modelMapping JSON 字符串
+    const mappingObj: Record<string, string> = {}
+    for (const item of formData.modelMappingList) {
+      if (item.from.trim() && item.to.trim()) {
+        mappingObj[item.from.trim()] = item.to.trim()
       }
-      dialogVisible.value = false
-      fetchChannels()
-    } catch (error) {
-      ElMessage.error('提交失败，请重试')
-    } finally {
-      submitting.value = false
     }
-  })
+    const modelMappingStr = Object.keys(mappingObj).length > 0 ? JSON.stringify(mappingObj) : ''
+
+    if (dialogType.value === 'add') {
+      const { apiKey, id, modelMappingList, ...rest } = formData as any
+      const payload = { ...rest, key: apiKey, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
+      await request.post('/models/channels', payload)
+      ElMessage.success('渠道添加成功')
+      logAudit({ module: 'channels', action: 'create', targetName: formData.name })
+    } else {
+      const { apiKey, id, modelMappingList, ...rest } = formData as any
+      const payload = { ...rest, key: apiKey, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
+      await request.put(`/models/channels/${formData.id}`, payload)
+      ElMessage.success('渠道更新成功')
+      logAudit({ module: 'channels', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
+    }
+    dialogVisible.value = false
+    fetchChannels()
+  } catch (error) {
+    ElMessage.error('提交失败，请重试')
+  } finally {
+    submitting.value = false
+  }
 }
 
 // 删除
@@ -1117,8 +1098,14 @@ const handleCopyChannel = async (row: any) => {
   formData.baseUrl = row.baseUrl
   formData.apiKey = '' // 复制时不复制 key
   formData.models = row.models || []
-  formData.group = row.group || 'default'
   formData.modelMapping = row.modelMapping || ''
+  // 反序列化 modelMapping
+  try {
+    const parsed = JSON.parse(row.modelMapping || '{}')
+    formData.modelMappingList = Object.entries(parsed).map(([from, to]) => ({ from, to: to as string }))
+  } catch {
+    formData.modelMappingList = []
+  }
   formData.weight = row.weight || 0
   formData.priority = row.priority || 0
   formData.remark = row.remark || ''
@@ -2055,6 +2042,26 @@ const handleKeydown = (e: KeyboardEvent) => {
 .advanced-form {
   :deep(.el-form-item__label) {
     color: rgba(255, 255, 255, 0.6);
+  }
+}
+
+// 模型映射列表
+.mapping-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.mapping-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .mapping-arrow {
+    color: rgba(255, 255, 255, 0.35);
+    font-size: 14px;
+    flex-shrink: 0;
   }
 }
 </style>
