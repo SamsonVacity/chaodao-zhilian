@@ -248,7 +248,7 @@ const handleCommand = async (cmd: string, host: SshHost) => {
 }
 
 onMounted(() => {
-  refreshStatus()
+  // 不自动检查状态，由用户手动点击刷新
 })
 </script>
 
