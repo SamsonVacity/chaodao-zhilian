@@ -115,25 +115,27 @@
         </el-table-column>
         <el-table-column prop="models" label="可用模型" min-width="180">
           <template #default="{ row }">
-            <el-tag
-              v-for="model in row.models?.slice(0, 2)"
-              :key="model"
-              size="small"
-              class="model-tag"
-            >
-              {{ getModelDisplay(model) }}
-            </el-tag>
-            <el-tag v-if="row.models?.length > 2" size="small" type="info">
-              +{{ row.models.length - 2 }}
-            </el-tag>
-            <el-tag v-if="row.models?.length === 0" size="small" type="warning">
-              全部模型
-            </el-tag>
+            <template v-if="getModelList(row).length === 0">
+              <el-tag size="small" type="warning">全部模型</el-tag>
+            </template>
+            <template v-else>
+              <el-tag
+                v-for="model in getModelList(row).slice(0, 2)"
+                :key="model"
+                size="small"
+                class="model-tag"
+              >
+                {{ getModelDisplay(model) }}
+              </el-tag>
+              <el-tag v-if="getModelList(row).length > 2" size="small" type="info">
+                +{{ getModelList(row).length - 2 }}
+              </el-tag>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="额度使用" width="180">
           <template #default="{ row }">
-            <div v-if="row.quota === -1" class="quota-unlimited">无限额度</div>
+            <div v-if="row.unlimitedQuota" class="quota-unlimited">无限额度</div>
             <div v-else class="quota-progress-cell">
               <el-progress
                 :percentage="getQuotaPercent(row)"
@@ -142,14 +144,14 @@
                 :show-text="false"
                 style="flex: 1;"
               />
-              <span class="quota-text">{{ formatQuota(row.usedQuota) }} / {{ formatQuota(row.quota) }}</span>
+              <span class="quota-text">{{ formatQuota(row.usedQuota) }} / {{ formatQuota((row.remainQuota || 0) + (row.usedQuota || 0)) }}</span>
             </div>
           </template>
         </el-table-column>
         <el-table-column prop="expiresAt" label="过期时间" width="160">
           <template #default="{ row }">
             <el-tag v-if="isExpired(row)" size="small" type="danger" effect="plain">已过期</el-tag>
-            <span v-else>{{ row.expiresAt ? formatTime(row.expiresAt) : '永不过期' }}</span>
+            <span v-else>{{ getExpiryText(row) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="80">
@@ -507,12 +509,12 @@ interface Token {
   monthlyUsed: number
   rpmLimit: number
   tpmLimit: number
+  routingStrategy?: string
   expiredTime: number
   lastUsedAt?: string | Date
   models?: string | string[]
   subnet?: string
-  quota: number
-  expiresAt: string
+  expiresAt?: string
   createdAt: string
   updatedAt: string
 }
@@ -585,6 +587,13 @@ const fetchAvailableModels = async () => {
 }
 const getModelDisplay = (model: string) => modelNameMap.value[model] || model
 
+// 将 models (字符串或数组) 统一转为数组
+const getModelList = (row: Token): string[] => {
+  if (!row.models) return []
+  if (Array.isArray(row.models)) return row.models
+  return row.models.split(',').map(m => m.trim()).filter(Boolean)
+}
+
 // 列表数据
 const tokens = ref<Token[]>([])
 const loading = ref(false)
@@ -594,20 +603,28 @@ const pageSize = ref(20)
 const total = ref(0)
 
 // 统计
-const activeCount = computed(() => tokens.value.filter(t => t.status === 1 && !isExpired(t)).length)
+const activeCount = computed(() => tokens.value.filter(t => t.status === 1).length)
 const expiredCount = computed(() => tokens.value.filter(t => isExpired(t)).length)
 const totalUsedQuota = computed(() => tokens.value.reduce((sum, t) => sum + (t.usedQuota || 0), 0))
 
 // 判断是否过期
 const isExpired = (row: Token) => {
-  if (!row.expiresAt) return false
-  return new Date(row.expiresAt) < new Date()
+  if (!row.expiredTime || row.expiredTime <= 0) return false
+  return row.expiredTime * 1000 < Date.now()
+}
+
+// 过期时间文本
+const getExpiryText = (row: Token) => {
+  if (!row.expiredTime || row.expiredTime <= 0) return '永不过期'
+  return formatTime(new Date(row.expiredTime * 1000))
 }
 
 // 额度进度条百分比
 const getQuotaPercent = (row: Token) => {
-  if (!row.quota || row.quota <= 0) return 0
-  return Math.min(100, Math.round((row.usedQuota / row.quota) * 100))
+  if (row.unlimitedQuota) return 0
+  const total = (row.remainQuota || 0) + (row.usedQuota || 0)
+  if (total <= 0) return 0
+  return Math.min(100, Math.round(((row.usedQuota || 0) / total) * 100))
 }
 
 // 额度进度条颜色
@@ -733,15 +750,28 @@ const handleEdit = (row: any) => {
   formData.id = row.id
   formData.name = row.name
   formData.userId = row.userId || null
-  formData.models = row.models || []
-  formData.quota = row.quota
+  // models 可能是逗号分隔字符串或数组
+  const modelsVal = row.models
+  if (typeof modelsVal === 'string') {
+    formData.models = modelsVal ? modelsVal.split(',').map((m: string) => m.trim()).filter(Boolean) : []
+  } else if (Array.isArray(modelsVal)) {
+    formData.models = modelsVal
+  } else {
+    formData.models = []
+  }
+  // 额度反映射
+  formData.quota = row.unlimitedQuota ? -1 : (row.remainQuota || 0)
   formData.rpmLimit = row.rpmLimit || 0
   formData.tpmLimit = row.tpmLimit || 0
   formData.routingStrategy = row.routingStrategy || 'weighted-random'
-  formData.expiresAt = row.expiresAt
+  // 过期时间反映射：时间戳 → 字符串
+  if (row.expiredTime && row.expiredTime > 0) {
+    formData.expiresAt = new Date(row.expiredTime * 1000).toISOString().replace('T', ' ').substring(0, 19)
+  } else {
+    formData.expiresAt = ''
+  }
   formData.subnet = row.subnet || ''
   formData.status = row.status
-  formData.remark = row.remark
   dialogVisible.value = true
 }
 
@@ -754,7 +784,29 @@ const handleSubmit = async () => {
     submitting.value = true
     try {
       if (dialogType.value === 'add') {
-        const res = await request.post('/models/tokens', formData)
+        // 映射前端字段到 CreateTokenDto 格式
+        const dto: any = {
+          name: formData.name,
+          userId: formData.userId || undefined,
+          models: formData.models.length > 0 ? formData.models.join(',') : undefined,
+          subnet: formData.subnet || undefined,
+          rpmLimit: formData.rpmLimit || 0,
+          tpmLimit: formData.tpmLimit || 0,
+          routingStrategy: formData.routingStrategy || 'weighted-random',
+        }
+        // 额度映射：quota 为 -1 表示无限
+        if (formData.quota === -1) {
+          dto.unlimitedQuota = true
+          dto.remainQuota = 0
+        } else {
+          dto.unlimitedQuota = false
+          dto.remainQuota = formData.quota
+        }
+        // 过期时间：字符串 → 时间戳
+        if (formData.expiresAt) {
+          dto.expiredTime = Math.floor(new Date(formData.expiresAt).getTime() / 1000)
+        }
+        const res = await request.post('/models/tokens', dto)
         ElMessage.success('令牌创建成功')
         logAudit({ module: 'tokens', action: 'create', targetName: formData.name })
         dialogVisible.value = false
@@ -766,7 +818,30 @@ const handleSubmit = async () => {
         }
         fetchTokens()
       } else {
-        await request.put(`/models/tokens/${formData.id}`, formData)
+        // 编辑也做同样映射
+        const dto: any = {
+          name: formData.name,
+          models: formData.models.length > 0 ? formData.models.join(',') : undefined,
+          subnet: formData.subnet || undefined,
+          rpmLimit: formData.rpmLimit || 0,
+          tpmLimit: formData.tpmLimit || 0,
+          routingStrategy: formData.routingStrategy || 'weighted-random',
+        }
+        if (formData.quota === -1) {
+          dto.unlimitedQuota = true
+          dto.remainQuota = 0
+        } else {
+          dto.unlimitedQuota = false
+          dto.remainQuota = formData.quota
+        }
+        if (formData.expiresAt) {
+          dto.expiredTime = Math.floor(new Date(formData.expiresAt).getTime() / 1000)
+        }
+        // 状态
+        if (formData.status !== undefined) {
+          dto.status = formData.status
+        }
+        await request.put(`/models/tokens/${formData.id}`, dto)
         ElMessage.success('令牌更新成功')
         logAudit({ module: 'tokens', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
         dialogVisible.value = false

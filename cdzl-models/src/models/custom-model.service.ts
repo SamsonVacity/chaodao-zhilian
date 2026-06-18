@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomModel, CustomModelStatus } from './custom-model.entity';
+import { Channel } from '../channels/channel.entity';
 
 @Injectable()
 export class CustomModelService {
@@ -10,6 +11,8 @@ export class CustomModelService {
   constructor(
     @InjectRepository(CustomModel)
     private readonly modelRepo: Repository<CustomModel>,
+    @InjectRepository(Channel)
+    private readonly channelRepo: Repository<Channel>,
   ) {}
 
   async findAll(params?: {
@@ -73,6 +76,7 @@ export class CustomModelService {
 
   async update(id: number, data: Partial<CustomModel>): Promise<CustomModel> {
     const model = await this.findOne(id);
+    const oldName = model.name;
 
     // 如果修改了名称，检查唯一性
     if (data.name && data.name !== model.name) {
@@ -85,13 +89,23 @@ export class CustomModelService {
     Object.assign(model, data);
     const saved = await this.modelRepo.save(model);
     this.logger.log(`更新自定义模型: ${saved.name} (ID: ${saved.id})`);
+
+    // 如果名称变了，同步所有引用该模型的渠道
+    if (data.name && data.name !== oldName) {
+      await this.syncChannelsAfterRename(oldName, data.name);
+    }
+
     return saved;
   }
 
   async remove(id: number): Promise<void> {
     const model = await this.findOne(id);
+    const modelName = model.name;
     await this.modelRepo.remove(model);
-    this.logger.log(`删除自定义模型: ${model.name} (ID: ${id})`);
+    this.logger.log(`删除自定义模型: ${modelName} (ID: ${id})`);
+
+    // 清理所有引用该模型的渠道
+    await this.syncChannelsAfterDelete(modelName);
   }
 
   async toggleStatus(id: number): Promise<CustomModel> {
@@ -114,5 +128,59 @@ export class CustomModelService {
       .orderBy('count', 'DESC')
       .getRawMany();
     return result;
+  }
+
+  /**
+   * 模型改名后，同步所有引用该模型名称的渠道
+   */
+  private async syncChannelsAfterRename(oldName: string, newName: string): Promise<void> {
+    const channels = await this.channelRepo
+      .createQueryBuilder('ch')
+      .where('ch.models LIKE :oldName', { oldName: `%${oldName}%` })
+      .getMany();
+
+    if (channels.length === 0) {
+      this.logger.log(`没有渠道引用模型 "${oldName}"，跳过同步`);
+      return;
+    }
+
+    for (const ch of channels) {
+      if (!ch.models) continue;
+      const modelList = ch.models.split(',').map(m => m.trim());
+      const updated = modelList.map(m => (m === oldName ? newName : m));
+      ch.models = updated.join(',');
+      await this.channelRepo.save(ch);
+      this.logger.log(`渠道 "${ch.name}" (#${ch.id}) 模型引用已同步: ${oldName} → ${newName}`);
+    }
+
+    this.logger.log(`共同步 ${channels.length} 个渠道的模型引用: ${oldName} → ${newName}`);
+  }
+
+  /**
+   * 删除模型后，从所有渠道中移除对该模型的引用
+   */
+  private async syncChannelsAfterDelete(modelName: string): Promise<void> {
+    const channels = await this.channelRepo
+      .createQueryBuilder('ch')
+      .where('ch.models LIKE :modelName', { modelName: `%${modelName}%` })
+      .getMany();
+
+    if (channels.length === 0) {
+      this.logger.log(`没有渠道引用模型 "${modelName}"，无需清理`);
+      return;
+    }
+
+    for (const ch of channels) {
+      if (!ch.models) continue;
+      const modelList = ch.models.split(',').map(m => m.trim());
+      const updated = modelList.filter(m => m !== modelName);
+      if (updated.length !== modelList.length) {
+        ch.models = updated.join(',');
+        await this.channelRepo.save(ch);
+        this.logger.warn(`渠道 "${ch.name}" (#${ch.id}) 已移除已删除模型的引用: ${modelName}`);
+      }
+    }
+
+    this.logger.warn(`共从 ${channels.length} 个渠道中移除了对已删除模型 "${modelName}" 的引用`);
   }
 }

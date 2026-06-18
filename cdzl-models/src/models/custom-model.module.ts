@@ -3,9 +3,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { CustomModel } from './custom-model.entity';
 import { CustomModelService } from './custom-model.service';
 import { CustomModelController } from './custom-model.controller';
+import { Channel } from '../channels/channel.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CustomModel])],
+  imports: [TypeOrmModule.forFeature([CustomModel, Channel])],
   controllers: [CustomModelController],
   providers: [CustomModelService],
   exports: [CustomModelService],
