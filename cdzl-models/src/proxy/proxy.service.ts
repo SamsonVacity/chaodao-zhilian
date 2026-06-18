@@ -3,8 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
 import { Log } from '../logs/log.entity';
-import { Token, TokenStatus } from '../tokens/token.entity';
-import { AbilitiesService } from '../abilities/abilities.service';
+import { Token, TokenStatus, RoutingStrategy } from '../tokens/token.entity';
+import { AbilitiesService, RoutingContext } from '../abilities/abilities.service';
 import { MonitorService } from '../monitor/monitor.service';
 import { TokensService } from '../tokens/tokens.service';
 import { RatesService } from '../rates/rates.service';
@@ -109,11 +109,18 @@ export class ProxyService {
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const strategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
+      const context: RoutingContext | undefined =
+        strategy === RoutingStrategy.AUTO
+          ? { estimatedTokens, isStream }
+          : undefined;
+
       const channel = await this.abilitiesService.getRandomSatisfiedChannel(
         group,
         originalModel,
-        (token as any).routingStrategy || 'weighted-random',
+        strategy,
         attempt > 0,
+        context,
       );
 
       if (!channel) break;

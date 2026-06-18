@@ -16,6 +16,12 @@ interface CandidateRow {
   tpmLimit: number;
 }
 
+/** Auto 策略所需的请求上下文 */
+export interface RoutingContext {
+  estimatedTokens: number;
+  isStream: boolean;
+}
+
 @Injectable()
 export class AbilitiesService {
   private readonly logger = new Logger(AbilitiesService.name);
@@ -37,7 +43,7 @@ export class AbilitiesService {
    * - least-busy：选当前并发请求最少的
    * - latency-based：选延迟最低的
    * - cost-based：选余额最高的（余额越高越便宜）
-   * - auto：多维综合评分（延迟 35% + 成本 25% + 并发 25% + 权重 15%）
+   * - auto：动态场景判断 → 大请求走成本、流式走延迟、高峰期走最少并发、常规走加权随机
    *
    * 所有策略都会先过滤掉 RPM/TPM 超限的渠道。
    */
@@ -46,6 +52,7 @@ export class AbilitiesService {
     model: string,
     routingStrategy: RoutingStrategy = RoutingStrategy.WEIGHTED_RANDOM,
     ignoreFirstPriority = false,
+    context?: RoutingContext,
   ): Promise<Channel | null> {
     // 查询候选渠道，包含路由所需字段
     let qb = this.abilityRepo
@@ -96,7 +103,7 @@ export class AbilitiesService {
     }
 
     // 统一按传入的 routingStrategy 在所有候选中选择
-    const picked = this.pickByStrategy(routingStrategy, eligible);
+    const picked = this.pickByStrategy(routingStrategy, eligible, context);
     if (!picked) return null;
 
     return this.channelRepo.findOne({ where: { id: picked.channelId } });
@@ -109,6 +116,7 @@ export class AbilitiesService {
   private pickByStrategy(
     strategy: RoutingStrategy,
     candidates: CandidateRow[],
+    context?: RoutingContext,
   ): { channelId: number; score: number } | null {
     if (!candidates.length) return null;
 
@@ -120,7 +128,7 @@ export class AbilitiesService {
       case RoutingStrategy.COST_BASED:
         return this.pickCostBased(candidates);
       case RoutingStrategy.AUTO:
-        return this.pickAuto(candidates);
+        return this.pickAuto(candidates, context || { estimatedTokens: 0, isStream: false });
       case RoutingStrategy.WEIGHTED_RANDOM:
       default:
         return this.pickWeightedRandom(candidates);
@@ -204,49 +212,45 @@ export class AbilitiesService {
     return { channelId: best.channelId, score: bestBalance + 1 };
   }
 
-  /** 智能自动：多维综合评分 */
+  /** 智能自动：分析请求特征 → 动态选择最合适的策略 */
   private pickAuto(
     candidates: CandidateRow[],
-  ): { channelId: number; score: number } {
-    // 收集各维度原始值
-    const latencies = candidates.map((c) => Number(c.responseTime) || 999999);
-    const balances = candidates.map((c) => Number(c.balance) || 0);
+    ctx: RoutingContext,
+  ): { channelId: number; score: number } | null {
+    const { estimatedTokens, isStream } = ctx;
+
+    // 获取当前候选渠道的并发情况
     const concurrencies = candidates.map((c) =>
       this.metricsService.getConcurrency(c.channelId),
     );
-    const weights = candidates.map((c) => Math.max(1, Number(c.channelWeight) || 1));
-
-    const maxBalance = Math.max(...balances, 1);
     const maxConcurrency = Math.max(...concurrencies, 1);
-    const maxWeight = Math.max(...weights, 1);
+    const sumConcurrency = concurrencies.reduce((a, b) => a + b, 0);
+    const loadRatio = sumConcurrency / (candidates.length * maxConcurrency + 1);
 
-    let best = candidates[0];
-    let bestScore = -Infinity;
-
-    for (let i = 0; i < candidates.length; i++) {
-      // 各维度归一化到 [0, 1]（越高越好）
-      const latencyScore = 1 / (latencies[i] + 1);     // 延迟越低分越高
-      const costScore = balances[i] / maxBalance;       // 余额越高分越高
-      const busyScore = 1 - concurrencies[i] / (maxConcurrency + 1); // 并发越少分越高
-      const weightScore = weights[i] / maxWeight;       // 权重越高分越高
-
-      // 加权综合分
-      const composite =
-        latencyScore * 0.35 +
-        costScore * 0.25 +
-        busyScore * 0.25 +
-        weightScore * 0.15;
-
-      if (composite > bestScore) {
-        bestScore = composite;
-        best = candidates[i];
-      }
+    // 场景判断 → 动态委托给对应策略
+    if (estimatedTokens > 2000) {
+      this.logger.debug(
+        `Auto: 大请求 (${estimatedTokens} tokens) → cost-based`,
+      );
+      return this.pickCostBased(candidates);
     }
 
-    // score 取加权权重（用于跨策略组，虽然目前 Auto 独占一轮）
-    const bestWeight =
-      weights[candidates.indexOf(best)] || Number(best.channelWeight) || 1;
-    return { channelId: best.channelId, score: bestWeight };
+    if (isStream) {
+      this.logger.debug('Auto: 流式请求 → latency-based');
+      return this.pickLatencyBased(candidates);
+    }
+
+    if (loadRatio > 0.6) {
+      this.logger.debug(
+        `Auto: 高峰期 (负载 ${(loadRatio * 100).toFixed(0)}%) → least-busy`,
+      );
+      return this.pickLeastBusy(candidates);
+    }
+
+    this.logger.debug(
+      `Auto: 常规请求 (负载 ${(loadRatio * 100).toFixed(0)}%) → weighted-random`,
+    );
+    return this.pickWeightedRandom(candidates);
   }
 
   async getGroupModels(group: string): Promise<string[]> {
