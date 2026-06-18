@@ -51,7 +51,7 @@ export class CustomModelService {
 
   async findOne(id: number): Promise<CustomModel> {
     const model = await this.modelRepo.findOne({ where: { id } });
-    if (!model) throw new NotFoundException(`模型 #${id} 不存在`);
+    if (!model) throw new NotFoundException(`?? #${id} ???`);
     return model;
   }
 
@@ -60,17 +60,17 @@ export class CustomModelService {
   }
 
   async create(data: Partial<CustomModel>): Promise<CustomModel> {
-    // 检查名称唯一性
+    // ???????
     if (data.name) {
       const existing = await this.findByName(data.name);
       if (existing) {
-        throw new Error(`模型 "${data.name}" 已存在`);
+        throw new Error(`?? "${data.name}" ???`);
       }
     }
 
     const model = this.modelRepo.create(data);
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`创建自定义模型: ${saved.name} (${saved.baseUrl})`);
+    this.logger.log(`???????: ${saved.name} (${saved.baseUrl})`);
     return saved;
   }
 
@@ -78,19 +78,19 @@ export class CustomModelService {
     const model = await this.findOne(id);
     const oldName = model.name;
 
-    // 如果修改了名称，检查唯一性
+    // ???????,?????
     if (data.name && data.name !== model.name) {
       const existing = await this.findByName(data.name);
       if (existing) {
-        throw new Error(`模型 "${data.name}" 已存在`);
+        throw new Error(`?? "${data.name}" ???`);
       }
     }
 
     Object.assign(model, data);
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`更新自定义模型: ${saved.name} (ID: ${saved.id})`);
+    this.logger.log(`???????: ${saved.name} (ID: ${saved.id})`);
 
-    // 如果名称变了，同步所有引用该模型的渠道
+    // ??????,????????????
     if (data.name && data.name !== oldName) {
       await this.syncChannelsAfterRename(oldName, data.name);
     }
@@ -102,9 +102,9 @@ export class CustomModelService {
     const model = await this.findOne(id);
     const modelName = model.name;
     await this.modelRepo.remove(model);
-    this.logger.log(`删除自定义模型: ${modelName} (ID: ${id})`);
+    this.logger.log(`???????: ${modelName} (ID: ${id})`);
 
-    // 清理所有引用该模型的渠道
+    // ????????????
     await this.syncChannelsAfterDelete(modelName);
   }
 
@@ -114,7 +114,7 @@ export class CustomModelService {
       ? CustomModelStatus.DISABLED
       : CustomModelStatus.ENABLED;
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`切换模型状态: ${saved.name} → ${saved.status === 1 ? '启用' : '禁用'}`);
+    this.logger.log(`??????: ${saved.name} ? ${saved.status === 1 ? '??' : '??'}`);
     return saved;
   }
 
@@ -131,7 +131,7 @@ export class CustomModelService {
   }
 
   /**
-   * 模型改名后，同步所有引用该模型名称的渠道
+   * ?????,??????????????
    */
   private async syncChannelsAfterRename(oldName: string, newName: string): Promise<void> {
     const channels = await this.channelRepo
@@ -140,7 +140,7 @@ export class CustomModelService {
       .getMany();
 
     if (channels.length === 0) {
-      this.logger.log(`没有渠道引用模型 "${oldName}"，跳过同步`);
+      this.logger.log(`???????? "${oldName}",????`);
       return;
     }
 
@@ -150,14 +150,14 @@ export class CustomModelService {
       const updated = modelList.map(m => (m === oldName ? newName : m));
       ch.models = updated.join(',');
       await this.channelRepo.save(ch);
-      this.logger.log(`渠道 "${ch.name}" (#${ch.id}) 模型引用已同步: ${oldName} → ${newName}`);
+      this.logger.log(`?? "${ch.name}" (#${ch.id}) ???????: ${oldName} ? ${newName}`);
     }
 
-    this.logger.log(`共同步 ${channels.length} 个渠道的模型引用: ${oldName} → ${newName}`);
+    this.logger.log(`??? ${channels.length} ????????: ${oldName} ? ${newName}`);
   }
 
   /**
-   * 删除模型后，从所有渠道中移除对该模型的引用
+   * ?????,???????????????
    */
   private async syncChannelsAfterDelete(modelName: string): Promise<void> {
     const channels = await this.channelRepo
@@ -166,7 +166,7 @@ export class CustomModelService {
       .getMany();
 
     if (channels.length === 0) {
-      this.logger.log(`没有渠道引用模型 "${modelName}"，无需清理`);
+      this.logger.log(`???????? "${modelName}",????`);
       return;
     }
 
@@ -177,10 +177,10 @@ export class CustomModelService {
       if (updated.length !== modelList.length) {
         ch.models = updated.join(',');
         await this.channelRepo.save(ch);
-        this.logger.warn(`渠道 "${ch.name}" (#${ch.id}) 已移除已删除模型的引用: ${modelName}`);
+        this.logger.warn(`?? "${ch.name}" (#${ch.id}) ???????????: ${modelName}`);
       }
     }
 
-    this.logger.warn(`共从 ${channels.length} 个渠道中移除了对已删除模型 "${modelName}" 的引用`);
+    this.logger.warn(`?? ${channels.length} ????????????? "${modelName}" ???`);
   }
 }
