@@ -104,7 +104,7 @@
     >
       <el-table-column type="selection" width="42" />
 
-      <el-table-column label="用户" min-width="180">
+      <el-table-column label="用户" min-width="220">
         <template #default="{ row }">
           <div class="user-cell">
             <el-avatar :size="32" :src="row.avatar || defaultAvatar">
@@ -120,7 +120,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="角色" width="100">
+      <el-table-column label="角色" width="110">
         <template #default="{ row }">
           <el-tag :color="getRoleColor(row.role)" effect="dark" size="small" style="color:#fff;border:none;">
             {{ getRoleLabel(row.role) }}
@@ -128,7 +128,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="状态" width="80">
+      <el-table-column label="状态" width="80" align="center">
         <template #default="{ row }">
           <el-switch
             v-model="row.isActive"
@@ -139,13 +139,13 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="最后登录" width="150">
+      <el-table-column label="最后登录" min-width="140">
         <template #default="{ row }">
           <span class="time-text">{{ row.lastLoginAt ? formatTime(row.lastLoginAt) : '从未登录' }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="注册时间" width="150">
+      <el-table-column label="注册时间" min-width="140">
         <template #default="{ row }">
           <span class="time-text">{{ formatTime(row.createdAt) }}</span>
         </template>
