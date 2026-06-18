@@ -654,6 +654,39 @@ async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(g
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class SftpWrite(BaseModel):
+    path: str
+    content: str
+
+@router.put("/api/sftp/{host_id}/write")
+async def sftp_write(host_id: str, body: SftpWrite, user: dict = Depends(get_current_user)):
+    """写入文件内容（覆盖写入）"""
+    body.path = _sanitize_path(body.path)
+    loop = asyncio.get_running_loop()
+    try:
+        def _write():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                # 将内容编码为 bytes 并写入
+                data = body.content.encode("utf-8")
+                f = sftp.open(body.path, "wb")
+                f.write(data)
+                f.close()
+                return {"size": len(data)}
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        result = await loop.run_in_executor(None, _write)
+        log_audit(host_id, "sftp_write", body.path, detail=f"{result['size']} bytes")
+        return {"message": "saved", "path": body.path, "size": result["size"]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP write error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ========== WebSocket SSH Proxy ==========
 
 @router.websocket("/ws/ssh")

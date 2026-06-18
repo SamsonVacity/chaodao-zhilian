@@ -193,13 +193,32 @@
           <el-icon :size="48"><Document /></el-icon>
           <p>{{ previewError }}</p>
         </div>
+        <textarea
+          v-else-if="isEditing"
+          v-model="editContent"
+          class="preview-editor"
+          spellcheck="false"
+        ></textarea>
         <pre v-else-if="previewContent" class="preview-code">{{ previewContent }}</pre>
         <div v-else-if="!previewLoading" class="preview-empty">
           <p>文件内容为空</p>
         </div>
       </div>
       <template #footer>
-        <el-button @click="showPreviewDialog = false">关闭</el-button>
+        <div class="preview-footer">
+          <div class="preview-footer-left">
+            <el-button v-if="!previewError && !isEditing" type="primary" @click="startEdit">
+              <el-icon><Edit /></el-icon> 编辑
+            </el-button>
+          </div>
+          <div class="preview-footer-right">
+            <el-button v-if="isEditing" @click="cancelEdit">取消</el-button>
+            <el-button v-if="isEditing" type="primary" :loading="saving" @click="saveFile">
+              <el-icon><Check /></el-icon> 保存
+            </el-button>
+            <el-button @click="showPreviewDialog = false">关闭</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -209,13 +228,13 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   Folder, Document, Upload, Download, Refresh, MoreFilled,
-  Edit, Delete, Lock, FolderAdd, View
+  Edit, Delete, Lock, FolderAdd, View, Check
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { parseApiError } from '@/utils/api-error'
 import axios from 'axios'
 import {
-  sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir, sftpRead,
+  sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir, sftpRead, sftpWrite,
   type SftpEntry
 } from '@/api/terminal'
 import { useAuthStore } from '@/stores/auth'
@@ -249,6 +268,9 @@ const previewFileName = ref('')
 const previewContent = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
+const isEditing = ref(false)
+const editContent = ref('')
+const saving = ref(false)
 
 const pathSegments = computed(() => {
   const parts = currentPath.value.split('/').filter(Boolean)
@@ -400,6 +422,8 @@ const viewFile = async (item: SftpEntry) => {
   previewFileName.value = item.name
   previewContent.value = ''
   previewError.value = ''
+  isEditing.value = false
+  editContent.value = ''
   previewLoading.value = true
   showPreviewDialog.value = true
 
@@ -415,6 +439,7 @@ const viewFile = async (item: SftpEntry) => {
       previewError.value = '文件编码无法识别，无法预览。'
     } else if (result.content !== undefined) {
       previewContent.value = result.content
+      editContent.value = result.content
     } else {
       previewError.value = '读取文件失败。'
     }
@@ -422,6 +447,31 @@ const viewFile = async (item: SftpEntry) => {
     previewError.value = `读取失败: ${parseApiError(err) || '未知错误'}`
   } finally {
     previewLoading.value = false
+  }
+}
+
+const startEdit = () => {
+  editContent.value = previewContent.value
+  isEditing.value = true
+}
+
+const cancelEdit = () => {
+  editContent.value = previewContent.value
+  isEditing.value = false
+}
+
+const saveFile = async () => {
+  const fullPath = joinPath(currentPath.value, previewFileName.value)
+  saving.value = true
+  try {
+    await sftpWrite(props.hostId, fullPath, editContent.value)
+    previewContent.value = editContent.value
+    isEditing.value = false
+    ElMessage.success('文件已保存')
+  } catch (err: any) {
+    ElMessage.error(`保存失败: ${parseApiError(err) || '未知错误'}`)
+  } finally {
+    saving.value = false
   }
 }
 
@@ -773,6 +823,39 @@ onMounted(() => {
   padding: 40px;
   color: rgba(255, 255, 255, 0.35);
   font-size: 14px;
+}
+
+.preview-editor {
+  width: 100%;
+  min-height: 400px;
+  max-height: 60vh;
+  font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  resize: vertical;
+  outline: none;
+  tab-size: 4;
+
+  &:focus {
+    border-color: rgba(99, 102, 241, 0.5);
+  }
+}
+
+.preview-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  .preview-footer-left,
+  .preview-footer-right {
+    display: flex;
+    gap: 8px;
+  }
 }
 
 .sftp-dialog {

@@ -184,6 +184,9 @@ export interface SftpReadResult {
 export const sftpRead = (hostId: string, path: string) =>
   metricsRequest.get<SftpReadResult>(`/api/sftp/${hostId}/read`, { params: { path } }).then(r => r.data)
 
+export const sftpWrite = (hostId: string, path: string, content: string) =>
+  metricsRequest.put(`/api/sftp/${hostId}/write`, { path, content }).then(r => r.data)
+
 // ========== Audit Log API ==========
 
 export interface AuditLog {
