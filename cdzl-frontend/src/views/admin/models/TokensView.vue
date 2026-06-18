@@ -276,6 +276,15 @@
           </div>
           <div class="form-hint">0 表示不限制</div>
         </el-form-item>
+        <el-form-item label="路由策略">
+          <el-select v-model="formData.routingStrategy" style="width: 220px;">
+            <el-option label="加权随机（默认）" value="weighted-random" />
+            <el-option label="最低延迟" value="latency-based" />
+            <el-option label="最少并发" value="least-busy" />
+            <el-option label="最低成本" value="cost-based" />
+          </el-select>
+          <div class="form-hint">决定该令牌请求时如何从候选渠道中选择</div>
+        </el-form-item>
         <el-form-item label="过期时间">
           <el-date-picker
             v-model="formData.expiresAt"
@@ -627,6 +636,7 @@ const formData = reactive({
   quota: -1,
   rpmLimit: 0,
   tpmLimit: 0,
+  routingStrategy: 'weighted-random',
   expiresAt: '',
   subnet: '',
   status: 1,
@@ -708,6 +718,7 @@ const handleAdd = () => {
   formData.quota = -1
   formData.rpmLimit = 0
   formData.tpmLimit = 0
+  formData.routingStrategy = 'weighted-random'
   formData.expiresAt = ''
   formData.subnet = ''
   formData.status = 1
@@ -725,6 +736,7 @@ const handleEdit = (row: any) => {
   formData.quota = row.quota
   formData.rpmLimit = row.rpmLimit || 0
   formData.tpmLimit = row.tpmLimit || 0
+  formData.routingStrategy = row.routingStrategy || 'weighted-random'
   formData.expiresAt = row.expiresAt
   formData.subnet = row.subnet || ''
   formData.status = row.status
