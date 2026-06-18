@@ -37,6 +37,7 @@ export class AbilitiesService {
    * - least-busy：选当前并发请求最少的
    * - latency-based：选延迟最低的
    * - cost-based：选余额最高的（余额越高越便宜）
+   * - auto：多维综合评分（延迟 35% + 成本 25% + 并发 25% + 权重 15%）
    *
    * 所有策略都会先过滤掉 RPM/TPM 超限的渠道。
    */
@@ -118,6 +119,8 @@ export class AbilitiesService {
         return this.pickLatencyBased(candidates);
       case RoutingStrategy.COST_BASED:
         return this.pickCostBased(candidates);
+      case RoutingStrategy.AUTO:
+        return this.pickAuto(candidates);
       case RoutingStrategy.WEIGHTED_RANDOM:
       default:
         return this.pickWeightedRandom(candidates);
@@ -199,6 +202,51 @@ export class AbilitiesService {
     }
 
     return { channelId: best.channelId, score: bestBalance + 1 };
+  }
+
+  /** 智能自动：多维综合评分 */
+  private pickAuto(
+    candidates: CandidateRow[],
+  ): { channelId: number; score: number } {
+    // 收集各维度原始值
+    const latencies = candidates.map((c) => Number(c.responseTime) || 999999);
+    const balances = candidates.map((c) => Number(c.balance) || 0);
+    const concurrencies = candidates.map((c) =>
+      this.metricsService.getConcurrency(c.channelId),
+    );
+    const weights = candidates.map((c) => Math.max(1, Number(c.channelWeight) || 1));
+
+    const maxBalance = Math.max(...balances, 1);
+    const maxConcurrency = Math.max(...concurrencies, 1);
+    const maxWeight = Math.max(...weights, 1);
+
+    let best = candidates[0];
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      // 各维度归一化到 [0, 1]（越高越好）
+      const latencyScore = 1 / (latencies[i] + 1);     // 延迟越低分越高
+      const costScore = balances[i] / maxBalance;       // 余额越高分越高
+      const busyScore = 1 - concurrencies[i] / (maxConcurrency + 1); // 并发越少分越高
+      const weightScore = weights[i] / maxWeight;       // 权重越高分越高
+
+      // 加权综合分
+      const composite =
+        latencyScore * 0.35 +
+        costScore * 0.25 +
+        busyScore * 0.25 +
+        weightScore * 0.15;
+
+      if (composite > bestScore) {
+        bestScore = composite;
+        best = candidates[i];
+      }
+    }
+
+    // score 取加权权重（用于跨策略组，虽然目前 Auto 独占一轮）
+    const bestWeight =
+      weights[candidates.indexOf(best)] || Number(best.channelWeight) || 1;
+    return { channelId: best.channelId, score: bestWeight };
   }
 
   async getGroupModels(group: string): Promise<string[]> {

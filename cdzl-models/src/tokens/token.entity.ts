@@ -9,10 +9,16 @@ export enum TokenStatus {
 }
 
 export enum RoutingStrategy {
+  /** 加权随机（按渠道权重分配） */
   WEIGHTED_RANDOM = 'weighted-random',
+  /** 最少并发（避开拥堵渠道） */
   LEAST_BUSY = 'least-busy',
+  /** 最低延迟（永远走最快渠道） */
   LATENCY_BASED = 'latency-based',
+  /** 最低成本（走余额最高的渠道） */
   COST_BASED = 'cost-based',
+  /** 智能自动（多维综合评分：延迟+成本+并发+权重） */
+  AUTO = 'auto',
 }
 
 @Entity('tokens')

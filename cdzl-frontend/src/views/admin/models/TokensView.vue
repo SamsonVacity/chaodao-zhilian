@@ -278,6 +278,7 @@
         </el-form-item>
         <el-form-item label="路由策略">
           <el-select v-model="formData.routingStrategy" style="width: 220px;">
+            <el-option label="智能 Auto（推荐）" value="auto" />
             <el-option label="加权随机（默认）" value="weighted-random" />
             <el-option label="最低延迟" value="latency-based" />
             <el-option label="最少并发" value="least-busy" />
