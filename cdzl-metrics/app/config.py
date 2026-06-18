@@ -29,7 +29,9 @@ def _load_or_create_key(env_var: str, key_file: str) -> str:
 ENCRYPTION_KEY = _load_or_create_key("ENCRYPTION_KEY", "/data/.encryption_key")
 
 # JWT 验证密钥（与 cdzl-backend 共享）
-JWT_SECRET = os.getenv("JWT_SECRET", "REDACTED")
+JWT_SECRET = os.getenv("JWT_SECRET")
+if not JWT_SECRET:
+    raise RuntimeError("JWT_SECRET environment variable is required")
 JWT_ALGORITHM = "HS256"
 
 # PostgreSQL 数据库配置（与 cdzl-backend 共享同一个 superlink 数据库）

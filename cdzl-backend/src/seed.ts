@@ -48,7 +48,7 @@ async function seed() {
 
   let admin = await usersService.findByUsername('admin');
   if (!admin) {
-    const hashedPassword = hashPassword('admin123');
+    const hashedPassword = hashPassword(process.env.SEED_ADMIN_PASSWORD || 'admin123');
     admin = await usersService.create({
       username: 'admin',
       email: 'admin@superlink.dev',
@@ -71,7 +71,7 @@ async function seed() {
 
   let testUser = await usersService.findByUsername('test');
   if (!testUser) {
-    const hashedPassword = hashPassword('test123');
+    const hashedPassword = hashPassword(process.env.SEED_TEST_PASSWORD || 'test123');
     testUser = await usersService.create({
       username: 'test',
       email: 'test@superlink.dev',
