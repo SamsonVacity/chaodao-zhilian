@@ -192,9 +192,11 @@
           <el-select v-model="editForm.role" style="width:100%;">
             <el-option label="管理员" value="admin" />
             <el-option label="维护者" value="maintainer" />
+            <el-option label="编辑者" value="editor" />
             <el-option label="高级用户" value="senior" />
             <el-option label="普通用户" value="user" />
             <el-option label="访客" value="guest" />
+            <el-option label="VIP" value="vip" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
