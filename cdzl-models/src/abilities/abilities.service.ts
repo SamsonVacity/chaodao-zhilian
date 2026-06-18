@@ -2,14 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
-import { Channel, RoutingStrategy } from '../channels/channel.entity';
+import { Channel } from '../channels/channel.entity';
+import { RoutingStrategy } from '../tokens/token.entity';
 import { CacheService } from '../cache/cache.service';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
 
 interface CandidateRow {
   channelId: number;
   channelWeight: number;
-  routingStrategy: string;
   responseTime: number;
   balance: number;
   rpmLimit: number;
@@ -32,8 +32,8 @@ export class AbilitiesService {
   /**
    * 获取一个满足条件的渠道
    *
-   * 策略（按渠道 routingStrategy 字段分派）：
-   * - weighted-random：按优先级分组 + 同优先级内加权随机（默认，现有行为）
+   * 策略由调用方（Token）决定：
+   * - weighted-random：按优先级分组 + 同优先级内加权随机（默认）
    * - least-busy：选当前并发请求最少的
    * - latency-based：选延迟最低的
    * - cost-based：选余额最高的（余额越高越便宜）
@@ -43,6 +43,7 @@ export class AbilitiesService {
   async getRandomSatisfiedChannel(
     group: string,
     model: string,
+    routingStrategy: RoutingStrategy = RoutingStrategy.WEIGHTED_RANDOM,
     ignoreFirstPriority = false,
   ): Promise<Channel | null> {
     // 查询候选渠道，包含路由所需字段
@@ -51,7 +52,6 @@ export class AbilitiesService {
       .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
       .addSelect('a.channelId', 'a_channelId')
       .addSelect('c.weight', 'channelWeight')
-      .addSelect('c.routingStrategy', 'routingStrategy')
       .addSelect('c.responseTime', 'responseTime')
       .addSelect('c.balance', 'balance')
       .addSelect('c.rpmLimit', 'rpmLimit')
@@ -94,27 +94,11 @@ export class AbilitiesService {
       return null;
     }
 
-    // 按 routingStrategy 分组，每组内选一个
-    const byStrategy = new Map<string, CandidateRow[]>();
-    for (const r of eligible) {
-      const strategy = r.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM;
-      if (!byStrategy.has(strategy)) byStrategy.set(strategy, []);
-      byStrategy.get(strategy)!.push(r);
-    }
+    // 统一按传入的 routingStrategy 在所有候选中选择
+    const picked = this.pickByStrategy(routingStrategy, eligible);
+    if (!picked) return null;
 
-    // 每个策略组内选一个，汇总所有选中的候选
-    const finalCandidates: { channelId: number; score: number }[] = [];
-
-    for (const [strategy, candidates] of byStrategy) {
-      const picked = this.pickByStrategy(strategy as RoutingStrategy, candidates);
-      if (picked) finalCandidates.push(picked);
-    }
-
-    if (!finalCandidates.length) return null;
-
-    // 多策略组时，按 score 加权随机（score 统一为正数）
-    const selected = this.weightedPick(finalCandidates);
-    return this.channelRepo.findOne({ where: { id: selected } });
+    return this.channelRepo.findOne({ where: { id: picked.channelId } });
   }
 
   /**
@@ -215,28 +199,6 @@ export class AbilitiesService {
     }
 
     return { channelId: best.channelId, score: bestBalance + 1 };
-  }
-
-  /** 多策略组间的加权随机 */
-  private weightedPick(
-    candidates: { channelId: number; score: number }[],
-  ): number {
-    if (candidates.length === 1) return candidates[0].channelId;
-
-    // 归一化 score 为正权重
-    const minScore = Math.min(...candidates.map((c) => c.score));
-    const adjusted = candidates.map((c) => ({
-      channelId: c.channelId,
-      weight: Math.max(1, c.score - minScore + 1),
-    }));
-
-    const totalWeight = adjusted.reduce((sum, w) => sum + w.weight, 0);
-    let rand = Math.random() * totalWeight;
-    for (const w of adjusted) {
-      rand -= w.weight;
-      if (rand <= 0) return w.channelId;
-    }
-    return adjusted[0].channelId;
   }
 
   async getGroupModels(group: string): Promise<string[]> {

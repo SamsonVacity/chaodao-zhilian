@@ -112,6 +112,7 @@ export class ProxyService {
       const channel = await this.abilitiesService.getRandomSatisfiedChannel(
         group,
         originalModel,
+        (token as any).routingStrategy || 'weighted-random',
         attempt > 0,
       );
 

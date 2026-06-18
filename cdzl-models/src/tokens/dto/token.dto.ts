@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsInt, IsBoolean, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsBoolean, Min, IsIn } from 'class-validator';
+import { RoutingStrategy } from '../token.entity';
 
 export class CreateTokenDto {
   @ApiProperty({ description: '令牌名称' })
@@ -45,6 +46,10 @@ export class CreateTokenDto {
   @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', default: 0, required: false })
   @IsInt() @Min(0) @IsOptional()
   tpmLimit?: number;
+
+  @ApiProperty({ description: '路由策略', enum: RoutingStrategy, default: RoutingStrategy.WEIGHTED_RANDOM, required: false })
+  @IsIn(Object.values(RoutingStrategy)) @IsOptional()
+  routingStrategy?: RoutingStrategy;
 
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()
@@ -99,6 +104,10 @@ export class UpdateTokenDto {
   @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', required: false })
   @IsInt() @Min(0) @IsOptional()
   tpmLimit?: number;
+
+  @ApiProperty({ description: '路由策略', enum: RoutingStrategy, required: false })
+  @IsIn(Object.values(RoutingStrategy)) @IsOptional()
+  routingStrategy?: RoutingStrategy;
 
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()

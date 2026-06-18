@@ -8,6 +8,13 @@ export enum TokenStatus {
   EXHAUSTED = 4,
 }
 
+export enum RoutingStrategy {
+  WEIGHTED_RANDOM = 'weighted-random',
+  LEAST_BUSY = 'least-busy',
+  LATENCY_BASED = 'latency-based',
+  COST_BASED = 'cost-based',
+}
+
 @Entity('tokens')
 export class Token {
   @ApiProperty({ description: '令牌 ID' })
@@ -93,6 +100,10 @@ export class Token {
   @ApiProperty({ description: '每分钟 Token 限制 (0=不限制)', required: false })
   @Column({ type: 'int', default: 0 })
   tpmLimit: number;
+
+  @ApiProperty({ description: '路由策略', enum: RoutingStrategy })
+  @Column({ type: 'varchar', length: 32, default: RoutingStrategy.WEIGHTED_RANDOM })
+  routingStrategy: RoutingStrategy;
 
   @ApiProperty({ description: '最后使用时间', required: false })
   @Column({ nullable: true })

@@ -153,6 +153,18 @@ export class MigrationService implements OnModuleInit {
           RAISE NOTICE 'Added column currency to custom_models';
         END IF;
       END$$;`,
+      // tokens: 添加 routingStrategy 字段（路由策略从 Channel 迁移至 Token）
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'tokens' AND column_name = 'routingStrategy'
+        ) THEN
+          ALTER TABLE tokens ADD COLUMN "routingStrategy" varchar(32) DEFAULT 'weighted-random';
+          RAISE NOTICE 'Added column routingStrategy to tokens';
+        END IF;
+      END$$;`,
+
       // 迁移原有价格数据到缓存未命中字段（保留 inputPrice 和 outputPrice 作为缓存未命中价格）
       `DO $$
       BEGIN
@@ -246,6 +258,11 @@ export class MigrationService implements OnModuleInit {
         check: `SELECT * FROM pragma_table_info('custom_models') WHERE name = 'currency'`,
         alter: `ALTER TABLE custom_models ADD COLUMN "currency" TEXT DEFAULT 'USD'`,
         label: 'currency to custom_models',
+      },
+      {
+        check: `SELECT * FROM pragma_table_info('tokens') WHERE name = 'routingStrategy'`,
+        alter: `ALTER TABLE tokens ADD COLUMN "routingStrategy" TEXT DEFAULT 'weighted-random'`,
+        label: 'routingStrategy to tokens',
       },
     ];
 

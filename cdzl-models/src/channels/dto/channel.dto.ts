@@ -1,6 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsInt, IsNumber, Min, Max, IsIn } from 'class-validator';
-import { RoutingStrategy } from '../channel.entity';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsNumber, Min, Max } from 'class-validator';
 
 export class CreateChannelDto {
   @ApiProperty({ description: '渠道名称' })
@@ -50,10 +49,6 @@ export class CreateChannelDto {
   @ApiProperty({ description: '优先级', required: false })
   @IsInt() @Min(0) @IsOptional()
   priority?: number;
-
-  @ApiProperty({ description: '路由策略', enum: RoutingStrategy, required: false })
-  @IsIn(Object.values(RoutingStrategy)) @IsOptional()
-  routingStrategy?: RoutingStrategy;
 
   @ApiProperty({ description: 'RPM 限制 (每分钟请求数，0=不限)', required: false })
   @IsInt() @Min(0) @IsOptional()
@@ -116,10 +111,6 @@ export class UpdateChannelDto {
   @ApiProperty({ description: '余额', required: false })
   @IsNumber() @IsOptional()
   balance?: number;
-
-  @ApiProperty({ description: '路由策略', enum: RoutingStrategy, required: false })
-  @IsIn(Object.values(RoutingStrategy)) @IsOptional()
-  routingStrategy?: RoutingStrategy;
 
   @ApiProperty({ description: 'RPM 限制 (每分钟请求数，0=不限)', required: false })
   @IsInt() @Min(0) @IsOptional()

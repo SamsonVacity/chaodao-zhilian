@@ -7,17 +7,6 @@ export enum ChannelStatus {
   AUTO_DISABLED = 3,
 }
 
-export enum RoutingStrategy {
-  /** 加权随机（默认，现有行为） */
-  WEIGHTED_RANDOM = 'weighted-random',
-  /** 选当前并发请求最少的渠道 */
-  LEAST_BUSY = 'least-busy',
-  /** 选延迟最低的渠道 */
-  LATENCY_BASED = 'latency-based',
-  /** 选费率最低的渠道 */
-  COST_BASED = 'cost-based',
-}
-
 @Entity('channels')
 export class Channel {
   @ApiProperty({ description: '渠道 ID' })
@@ -87,10 +76,6 @@ export class Channel {
   @ApiProperty({ description: '响应时间 (ms)', required: false })
   @Column({ type: 'int', default: 0 })
   responseTime: number;
-
-  @ApiProperty({ description: '路由策略', enum: RoutingStrategy, required: false })
-  @Column({ type: 'varchar', length: 32, default: RoutingStrategy.WEIGHTED_RANDOM })
-  routingStrategy: RoutingStrategy;
 
   @ApiProperty({ description: 'RPM 限制 (每分钟请求数，0=不限)', required: false })
   @Column({ type: 'int', default: 0 })
