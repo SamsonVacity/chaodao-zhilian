@@ -576,6 +576,84 @@ async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(get_cur
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# 最大可预览文件大小 (1MB)
+MAX_PREVIEW_SIZE = 1 * 1024 * 1024
+
+# 文本文件扩展名
+TEXT_EXTENSIONS = {
+    '.txt', '.log', '.md', '.json', '.yaml', '.yml', '.xml', '.csv', '.ini', '.conf',
+    '.cfg', '.sh', '.bash', '.zsh', '.fish', '.py', '.js', '.ts', '.jsx', '.tsx',
+    '.vue', '.html', '.htm', '.css', '.scss', '.less', '.sql', '.go', '.rs', '.java',
+    '.c', '.cpp', '.h', '.hpp', '.rb', '.php', '.pl', '.lua', '.r', '.m', '.swift',
+    '.kt', '.scala', '.hs', '.ex', '.exs', '.erl', '.clj', '.lisp', '.el', '.vim',
+    '.toml', '.ini', '.cfg', '.env', '.gitignore', '.dockerignore', '.editorconfig',
+    '.prettierrc', '.eslintrc', '.babelrc', 'Makefile', 'Dockerfile', 'Vagrantfile',
+    'Gemfile', 'Rakefile', 'CMakeLists.txt', 'LICENSE', 'README', 'CHANGELOG',
+}
+
+def _is_text_file(filename: str) -> bool:
+    """判断是否为文本文件"""
+    import os
+    _, ext = os.path.splitext(filename.lower())
+    basename = os.path.basename(filename)
+    # 无扩展名的常见文本文件
+    if basename in {'Makefile', 'Dockerfile', 'Vagrantfile', 'Gemfile', 'Rakefile',
+                    'LICENSE', 'README', 'CHANGELOG', '.gitignore', '.dockerignore',
+                    '.editorconfig', '.env', 'Procfile', 'Jenkinsfile'}:
+        return True
+    return ext in TEXT_EXTENSIONS
+
+@router.get("/api/sftp/{host_id}/read")
+async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
+    """读取文件内容（仅文本文件，限制 1MB）"""
+    path = _sanitize_path(path)
+    loop = asyncio.get_running_loop()
+    try:
+        def _read():
+            ssh_client, sftp = _get_sftp_client(host_id)
+            try:
+                # 检查文件大小
+                stat = sftp.stat(path)
+                if stat.st_size > MAX_PREVIEW_SIZE:
+                    return {"error": "file_too_large", "size": stat.st_size, "max_size": MAX_PREVIEW_SIZE}
+
+                # 判断是否为文本文件
+                if not _is_text_file(path):
+                    return {"error": "binary_file", "size": stat.st_size}
+
+                # 读取文件内容
+                f = sftp.open(path, "rb")
+                data = f.read()
+                f.close()
+
+                # 尝试解码为文本
+                try:
+                    content = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    try:
+                        content = data.decode("latin-1")
+                    except:
+                        return {"error": "decode_error", "size": stat.st_size}
+
+                return {
+                    "content": content,
+                    "size": stat.st_size,
+                    "encoding": "utf-8" if "utf-8" in content.__class__.__name__ else "latin-1",
+                }
+            finally:
+                sftp.close()
+                ssh_client.close()
+
+        result = await loop.run_in_executor(None, _read)
+        log_audit(host_id, "sftp_read", path)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"SFTP read error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ========== WebSocket SSH Proxy ==========
 
 @router.websocket("/ws/ssh")

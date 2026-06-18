@@ -107,6 +107,9 @@
             <el-icon class="sftp-more-btn" @click.stop><MoreFilled /></el-icon>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item v-if="!item.is_dir" command="view">
+                  <el-icon><View /></el-icon>查看
+                </el-dropdown-item>
                 <el-dropdown-item v-if="!item.is_dir" command="download">
                   <el-icon><Download /></el-icon>下载
                 </el-dropdown-item>
@@ -176,6 +179,29 @@
         <el-button type="primary" @click="doNewFolder" :loading="operating">创建</el-button>
       </template>
     </el-dialog>
+
+    <!-- 文件预览弹窗 -->
+    <el-dialog
+      v-model="showPreviewDialog"
+      :title="previewFileName"
+      width="70%"
+      class="sftp-dialog preview-dialog"
+      destroy-on-close
+    >
+      <div v-loading="previewLoading" class="preview-content">
+        <div v-if="previewError" class="preview-error">
+          <el-icon :size="48"><Document /></el-icon>
+          <p>{{ previewError }}</p>
+        </div>
+        <pre v-else-if="previewContent" class="preview-code">{{ previewContent }}</pre>
+        <div v-else-if="!previewLoading" class="preview-empty">
+          <p>文件内容为空</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="showPreviewDialog = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -183,13 +209,13 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   Folder, Document, Upload, Download, Refresh, MoreFilled,
-  Edit, Delete, Lock, FolderAdd
+  Edit, Delete, Lock, FolderAdd, View
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { parseApiError } from '@/utils/api-error'
 import axios from 'axios'
 import {
-  sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir,
+  sftpList, sftpUpload, sftpDelete, sftpRename, sftpChmod, sftpMkdir, sftpRead,
   type SftpEntry
 } from '@/api/terminal'
 import { useAuthStore } from '@/stores/auth'
@@ -216,6 +242,13 @@ const chmodValue = ref('')
 const newFolderName = ref('')
 const renameTarget = ref('')
 const chmodTarget = ref('')
+
+// 文件预览相关
+const showPreviewDialog = ref(false)
+const previewFileName = ref('')
+const previewContent = ref('')
+const previewLoading = ref(false)
+const previewError = ref('')
 
 const pathSegments = computed(() => {
   const parts = currentPath.value.split('/').filter(Boolean)
@@ -361,10 +394,43 @@ const downloadFile = async (item: SftpEntry) => {
   }
 }
 
+// ========== View File ==========
+const viewFile = async (item: SftpEntry) => {
+  const fullPath = joinPath(currentPath.value, item.name)
+  previewFileName.value = item.name
+  previewContent.value = ''
+  previewError.value = ''
+  previewLoading.value = true
+  showPreviewDialog.value = true
+
+  try {
+    const result = await sftpRead(props.hostId, fullPath)
+    if (result.error === 'file_too_large') {
+      const sizeKB = Math.round((result.size || 0) / 1024)
+      previewError.value = `文件过大（${sizeKB} KB），无法预览。最大支持 1MB。`
+    } else if (result.error === 'binary_file') {
+      const sizeKB = Math.round((result.size || 0) / 1024)
+      previewError.value = `二进制文件（${sizeKB} KB），无法预览。`
+    } else if (result.error === 'decode_error') {
+      previewError.value = '文件编码无法识别，无法预览。'
+    } else if (result.content !== undefined) {
+      previewContent.value = result.content
+    } else {
+      previewError.value = '读取文件失败。'
+    }
+  } catch (err: any) {
+    previewError.value = `读取失败: ${parseApiError(err) || '未知错误'}`
+  } finally {
+    previewLoading.value = false
+  }
+}
+
 // ========== File Commands ==========
 const handleFileCommand = async (cmd: string, item: SftpEntry) => {
   const fullPath = joinPath(currentPath.value, item.name)
-  if (cmd === 'download') {
+  if (cmd === 'view') {
+    await viewFile(item)
+  } else if (cmd === 'download') {
     await downloadFile(item)
   } else if (cmd === 'delete') {
     try {
@@ -655,6 +721,58 @@ onMounted(() => {
   margin-top: 8px;
   font-size: 12px;
   color: rgba(255, 255, 255, 0.35);
+}
+
+.preview-dialog {
+  :deep(.el-dialog) {
+    max-height: 80vh;
+  }
+}
+
+.preview-content {
+  min-height: 200px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.preview-code {
+  font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: auto;
+}
+
+.preview-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.5);
+
+  p {
+    margin: 0;
+    font-size: 14px;
+    text-align: center;
+  }
+}
+
+.preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 14px;
 }
 
 .sftp-dialog {

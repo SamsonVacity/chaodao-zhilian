@@ -174,6 +174,16 @@ export const sftpChmod = (hostId: string, path: string, mode: number) =>
 export const sftpMkdir = (hostId: string, path: string, mode: number = 0o755) =>
   metricsRequest.post(`/api/sftp/${hostId}/mkdir`, { path, mode }).then(r => r.data)
 
+export interface SftpReadResult {
+  content?: string
+  size?: number
+  encoding?: string
+  error?: 'file_too_large' | 'binary_file' | 'decode_error'
+}
+
+export const sftpRead = (hostId: string, path: string) =>
+  metricsRequest.get<SftpReadResult>(`/api/sftp/${hostId}/read`, { params: { path } }).then(r => r.data)
+
 // ========== Audit Log API ==========
 
 export interface AuditLog {
