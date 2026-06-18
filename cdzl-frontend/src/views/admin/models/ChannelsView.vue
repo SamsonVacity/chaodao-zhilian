@@ -893,7 +893,15 @@ const handleEdit = async (row: any) => {
 
 // 提交表单
 const handleSubmit = async () => {
-  // 每步已单独校验，此处不再全量校验
+  // 前端校验必填项
+  if (!formData.name.trim()) {
+    ElMessage.warning('请填写渠道名称')
+    return
+  }
+  if (!formData.type) {
+    ElMessage.warning('请选择渠道类型')
+    return
+  }
   submitting.value = true
   try {
     // 序列化 modelMappingList → modelMapping JSON 字符串
