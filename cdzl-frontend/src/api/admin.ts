@@ -247,6 +247,7 @@ export interface AuditLog {
   details?: any
   ip?: string
   userAgent?: string
+  source?: string
   createdAt: string
 }
 
@@ -256,6 +257,9 @@ export interface QueryAuditParams {
   userId?: string
   action?: string
   resource?: string
+  startDate?: string
+  endDate?: string
+  source?: string
 }
 
 export interface PaginatedAuditResponse {
@@ -265,7 +269,17 @@ export interface PaginatedAuditResponse {
   limit: number
 }
 
+export interface AuditStats {
+  total: number
+  byAction: { action: string; count: number }[]
+  byResource: { resource: string; count: number }[]
+  bySource: { source: string; count: number }[]
+  byUser: { username: string; count: number }[]
+  byDate: { date: string; count: number }[]
+}
+
 export const getAuditLogs = (params?: QueryAuditParams) => get<PaginatedAuditResponse>('/admin/audit', params)
+export const getAuditStats = (params?: { startDate?: string; endDate?: string }) => get<AuditStats>('/admin/audit/stats', params)
 
 // === 用户管理 (Admin) ===
 

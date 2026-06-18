@@ -4,7 +4,7 @@
  * QueryAuditDto — 查询操作日志参数
  */
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsNumber } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
 /** 查询操作日志 DTO */
 export class QueryAuditDto {
@@ -30,4 +30,19 @@ export class QueryAuditDto {
   @IsOptional()
   @IsString()
   resource?: string;
+
+  @ApiPropertyOptional({ description: '开始日期 (ISO 格式)', example: '2026-06-01' })
+  @IsOptional()
+  @IsString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ description: '结束日期 (ISO 格式)', example: '2026-06-18' })
+  @IsOptional()
+  @IsString()
+  endDate?: string;
+
+  @ApiPropertyOptional({ description: '按来源筛选', example: 'web', enum: ['web', 'feishu', 'api'] })
+  @IsOptional()
+  @IsString()
+  source?: string;
 }
