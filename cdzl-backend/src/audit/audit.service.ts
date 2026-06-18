@@ -56,8 +56,9 @@ export class AuditService {
   async getStats(query: {
     startDate?: string;
     endDate?: string;
+    userId?: string;
   }) {
-    const { startDate, endDate } = query;
+    const { startDate, endDate, userId } = query;
     const qb = this.repo.createQueryBuilder('log');
 
     if (startDate) qb.andWhere('log.createdAt >= :startDate', { startDate });
@@ -66,6 +67,7 @@ export class AuditService {
       end.setHours(23, 59, 59, 999);
       qb.andWhere('log.createdAt <= :endDate', { endDate: end });
     }
+    if (userId) qb.andWhere('log.userId = :userId', { userId });
 
     // 按操作类型统计
     const byAction = await qb
@@ -75,36 +77,32 @@ export class AuditService {
       .getRawMany();
 
     // 按资源类型统计
-    const byResource = await this.repo.createQueryBuilder('log')
+    const resourceQb = this.repo.createQueryBuilder('log')
       .select('log.resource', 'resource')
-      .addSelect('COUNT(*)', 'count')
-      .where(startDate ? 'log.createdAt >= :startDate' : '1=1', { startDate })
-      .andWhere(endDate ? 'log.createdAt <= :endDate' : '1=1', {
-        endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined,
-      })
-      .groupBy('log.resource')
-      .getRawMany();
+      .addSelect('COUNT(*)', 'count');
+    if (startDate) resourceQb.andWhere('log.createdAt >= :startDate', { startDate });
+    if (endDate) resourceQb.andWhere('log.createdAt <= :endDate', { endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined });
+    if (userId) resourceQb.andWhere('log.userId = :userId', { userId });
+    const byResource = await resourceQb.groupBy('log.resource').getRawMany();
 
     // 按来源统计
-    const bySource = await this.repo.createQueryBuilder('log')
+    const sourceQb = this.repo.createQueryBuilder('log')
       .select('log.source', 'source')
-      .addSelect('COUNT(*)', 'count')
-      .where(startDate ? 'log.createdAt >= :startDate' : '1=1', { startDate })
-      .andWhere(endDate ? 'log.createdAt <= :endDate' : '1=1', {
-        endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined,
-      })
-      .groupBy('log.source')
-      .getRawMany();
+      .addSelect('COUNT(*)', 'count');
+    if (startDate) sourceQb.andWhere('log.createdAt >= :startDate', { startDate });
+    if (endDate) sourceQb.andWhere('log.createdAt <= :endDate', { endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined });
+    if (userId) sourceQb.andWhere('log.userId = :userId', { userId });
+    const bySource = await sourceQb.groupBy('log.source').getRawMany();
 
     // 按用户统计（Top 10）
-    const byUser = await this.repo.createQueryBuilder('log')
+    const userQb = this.repo.createQueryBuilder('log')
       .leftJoin('log.user', 'user')
       .select('COALESCE(user.nickname, user.username, \'系统\')', 'username')
-      .addSelect('COUNT(*)', 'count')
-      .where(startDate ? 'log.createdAt >= :startDate' : '1=1', { startDate })
-      .andWhere(endDate ? 'log.createdAt <= :endDate' : '1=1', {
-        endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined,
-      })
+      .addSelect('COUNT(*)', 'count');
+    if (startDate) userQb.andWhere('log.createdAt >= :startDate', { startDate });
+    if (endDate) userQb.andWhere('log.createdAt <= :endDate', { endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined });
+    if (userId) userQb.andWhere('log.userId = :userId', { userId });
+    const byUser = await userQb
       .groupBy('user.id')
       .addGroupBy('user.nickname')
       .addGroupBy('user.username')
@@ -113,13 +111,14 @@ export class AuditService {
       .getRawMany();
 
     // 按日期统计（最近 30 天）
-    const byDate = await this.repo.createQueryBuilder('log')
+    const dateQb = this.repo.createQueryBuilder('log')
       .select("TO_CHAR(log.createdAt, 'YYYY-MM-DD')", 'date')
-      .addSelect('COUNT(*)', 'count')
-      .where(startDate ? 'log.createdAt >= :startDate' : 'log.createdAt >= NOW() - INTERVAL \'30 days\'', { startDate })
-      .andWhere(endDate ? 'log.createdAt <= :endDate' : '1=1', {
-        endDate: endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : undefined,
-      })
+      .addSelect('COUNT(*)', 'count');
+    if (startDate) dateQb.andWhere('log.createdAt >= :startDate', { startDate });
+    else dateQb.andWhere("log.createdAt >= NOW() - INTERVAL '30 days'");
+    if (endDate) dateQb.andWhere('log.createdAt <= :endDate', { endDate: new Date(new Date(endDate).setHours(23, 59, 59, 999)) });
+    if (userId) dateQb.andWhere('log.userId = :userId', { userId });
+    const byDate = await dateQb
       .groupBy("TO_CHAR(log.createdAt, 'YYYY-MM-DD')")
       .orderBy("TO_CHAR(log.createdAt, 'YYYY-MM-DD')", 'ASC')
       .getRawMany();
