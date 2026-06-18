@@ -28,7 +28,7 @@
           <el-table-column label="权限" min-width="240">
             <template #default="{ row }">
               <div class="perm-tags">
-                <el-tag v-for="perm in (row.permissions || []).slice(0, 5)" :key="perm" size="small" effect="plain" class="perm-tag">{{ perm }}</el-tag>
+                <el-tag v-for="perm in (row.permissions || []).slice(0, 5)" :key="perm" size="small" effect="plain" class="perm-tag" :title="perm">{{ permLabel(perm) }}</el-tag>
                 <el-tag v-if="(row.permissions || []).length > 5" size="small" type="info" effect="plain">+{{ row.permissions.length - 5 }}</el-tag>
                 <span v-if="!row.permissions?.length" class="no-perms">无权限</span>
               </div>
@@ -68,7 +68,7 @@
               </thead>
               <tbody>
                 <tr v-for="perm in allPermissions" :key="perm">
-                  <td class="perm-name">{{ perm }}</td>
+                  <td class="perm-name" :title="perm">{{ permLabel(perm) }}</td>
                   <td v-for="role in roles" :key="role.id" class="perm-check">
                     <el-icon v-if="role.permissions?.includes(perm)" class="check-icon"><Check /></el-icon>
                     <span v-else class="no-check">—</span>
@@ -100,7 +100,7 @@
               <el-button size="small" type="primary" @click="addPerm" :disabled="!newPerm.trim()">添加</el-button>
             </div>
             <div class="perm-list" v-if="form.permissions.length">
-              <el-tag v-for="(perm, idx) in form.permissions" :key="idx" closable size="small" @close="form.permissions.splice(idx, 1)">{{ perm }}</el-tag>
+              <el-tag v-for="(perm, idx) in form.permissions" :key="idx" closable size="small" :title="perm" @close="form.permissions.splice(idx, 1)">{{ permLabel(perm) }}</el-tag>
             </div>
             <span v-else class="no-perms-hint">暂无权限，添加权限标识</span>
           </div>
@@ -147,6 +147,65 @@ const form = reactive({
 const rules = {
   name: [{ required: true, message: '请输入角色标识', trigger: 'blur' }],
   displayName: [{ required: true, message: '请输入显示名称', trigger: 'blur' }],
+}
+
+// 权限翻译映射
+const permLabelMap: Record<string, string> = {
+  '*': '全部权限',
+  'read:all': '查看全部',
+  'read:public': '查看公开内容',
+  'read:own': '查看自身内容',
+  'write:all': '编辑全部',
+  'write:own': '编辑自身内容',
+  'write:modules': '编辑模块',
+  'write:content': '编辑内容',
+  'publish:content': '发布内容',
+  'delete:all': '删除全部',
+  'manage:tokens': '管理令牌',
+  'manage:channels': '管理渠道',
+  'manage:users': '管理用户',
+  'manage:roles': '管理角色',
+  'manage:services': '管理服务',
+  'use:advanced': '使用高级功能',
+  'use:premium': '使用高级服务',
+  'user:read': '查看用户',
+  'user:write': '编辑用户',
+  'user:delete': '删除用户',
+  'role:read': '查看角色',
+  'role:write': '编辑角色',
+  'role:delete': '删除角色',
+  'service:read': '查看服务',
+  'service:write': '编辑服务',
+  'service:delete': '删除服务',
+  'token:read': '查看令牌',
+  'token:write': '编辑令牌',
+  'token:delete': '删除令牌',
+  'channel:read': '查看渠道',
+  'channel:write': '编辑渠道',
+  'channel:delete': '删除渠道',
+  'model:read': '查看模型',
+  'model:write': '编辑模型',
+  'model:delete': '删除模型',
+  'audit:read': '查看审计日志',
+  'settings:read': '查看设置',
+  'settings:write': '编辑设置',
+}
+
+const permLabel = (perm: string) => {
+  if (permLabelMap[perm]) return permLabelMap[perm]
+  // 尝试智能翻译：将冒号分隔的格式转为中文
+  const parts = perm.split(':')
+  if (parts.length === 2) {
+    const actionMap: Record<string, string> = { read: '查看', write: '编辑', delete: '删除', manage: '管理', use: '使用' }
+    const resourceMap: Record<string, string> = {
+      user: '用户', role: '角色', service: '服务', token: '令牌', channel: '渠道',
+      model: '模型', content: '内容', module: '模块', permission: '权限', setting: '设置',
+    }
+    const action = actionMap[parts[0]] || parts[0]
+    const resource = resourceMap[parts[1]] || parts[1]
+    return `${action}${resource}`
+  }
+  return perm
 }
 
 const allPermissions = computed(() => {
