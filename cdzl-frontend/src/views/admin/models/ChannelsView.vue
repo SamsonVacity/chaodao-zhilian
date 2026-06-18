@@ -145,20 +145,6 @@
               <span class="metric-label">优先级</span>
               <span class="metric-value mono">{{ ch.priority || 0 }}</span>
             </div>
-            <div class="metric">
-              <span class="metric-label">策略</span>
-              <el-select
-                :model-value="ch.routingStrategy || 'weighted-random'"
-                size="small"
-                @change="(val: string) => handleStrategyChange(ch, val)"
-                style="width: 120px;"
-              >
-                <el-option label="加权随机" value="weighted-random" />
-                <el-option label="延迟优先" value="latency-based" />
-                <el-option label="最少并发" value="least-busy" />
-                <el-option label="成本优先" value="cost-based" />
-              </el-select>
-            </div>
           </div>
 
           <!-- 模型标签 -->
@@ -356,16 +342,6 @@
             <el-col :xs="24" :sm="8">
               <el-form-item label="权重">
                 <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="8">
-              <el-form-item label="路由策略">
-                <el-select v-model="formData.routingStrategy" style="width:100%;">
-                  <el-option label="加权随机" value="weighted-random" />
-                  <el-option label="延迟优先" value="latency-based" />
-                  <el-option label="最少并发" value="least-busy" />
-                  <el-option label="成本优先" value="cost-based" />
-                </el-select>
               </el-form-item>
             </el-col>
           </el-row>
@@ -622,16 +598,6 @@ const handleModelSelectForChannel = (modelName: string) => {
   }
 }
 
-const handleStrategyChange = async (channel: any, val: string) => {
-  try {
-    await request.put(`/models/channels/${channel.id}`, { routingStrategy: val })
-    channel.routingStrategy = val
-    ElMessage.success('路由策略更新成功')
-  } catch {
-    ElMessage.error('更新失败')
-  }
-}
-
 // 权重颜色
 const getWeightColor = (weight: number) => {
   if (weight >= 80) return '#22c55e'
@@ -720,7 +686,6 @@ const formData = reactive({
   modelMappingList: [] as Array<{ from: string; to: string }>,
   weight: 0,
   priority: 0,
-  routingStrategy: 'weighted-random',
   remark: ''
 })
 
@@ -884,7 +849,6 @@ const handleEdit = async (row: any) => {
   }
   formData.weight = row.weight || 0
   formData.priority = row.priority
-  formData.routingStrategy = row.routingStrategy || 'weighted-random'
   formData.remark = row.remark
   // 加载所有模型
   await fetchModelsByType(row.type || '')

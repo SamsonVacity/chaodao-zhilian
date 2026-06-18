@@ -2,18 +2,24 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
-import { Channel, RoutingStrategy } from '../channels/channel.entity';
+import { Channel } from '../channels/channel.entity';
+import { RoutingStrategy } from '../tokens/token.entity';
 import { CacheService } from '../cache/cache.service';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
 
 interface CandidateRow {
   channelId: number;
   channelWeight: number;
-  routingStrategy: string;
   responseTime: number;
   balance: number;
   rpmLimit: number;
   tpmLimit: number;
+}
+
+/** Auto 策略所需的请求上下文 */
+export interface RoutingContext {
+  estimatedTokens: number;
+  isStream: boolean;
 }
 
 @Injectable()
@@ -32,18 +38,21 @@ export class AbilitiesService {
   /**
    * 获取一个满足条件的渠道
    *
-   * 策略（按渠道 routingStrategy 字段分派）：
-   * - weighted-random：按优先级分组 + 同优先级内加权随机（默认，现有行为）
+   * 策略由调用方（Token）决定：
+   * - weighted-random：按优先级分组 + 同优先级内加权随机（默认）
    * - least-busy：选当前并发请求最少的
    * - latency-based：选延迟最低的
    * - cost-based：选余额最高的（余额越高越便宜）
+   * - auto：动态场景判断 → 大请求走成本、流式走延迟、高峰期走最少并发、常规走加权随机
    *
    * 所有策略都会先过滤掉 RPM/TPM 超限的渠道。
    */
   async getRandomSatisfiedChannel(
     group: string,
     model: string,
+    routingStrategy: RoutingStrategy = RoutingStrategy.WEIGHTED_RANDOM,
     ignoreFirstPriority = false,
+    context?: RoutingContext,
   ): Promise<Channel | null> {
     // 查询候选渠道，包含路由所需字段
     let qb = this.abilityRepo
@@ -51,7 +60,6 @@ export class AbilitiesService {
       .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
       .addSelect('a.channelId', 'a_channelId')
       .addSelect('c.weight', 'channelWeight')
-      .addSelect('c.routingStrategy', 'routingStrategy')
       .addSelect('c.responseTime', 'responseTime')
       .addSelect('c.balance', 'balance')
       .addSelect('c.rpmLimit', 'rpmLimit')
@@ -94,27 +102,11 @@ export class AbilitiesService {
       return null;
     }
 
-    // 按 routingStrategy 分组，每组内选一个
-    const byStrategy = new Map<string, CandidateRow[]>();
-    for (const r of eligible) {
-      const strategy = r.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM;
-      if (!byStrategy.has(strategy)) byStrategy.set(strategy, []);
-      byStrategy.get(strategy)!.push(r);
-    }
+    // 统一按传入的 routingStrategy 在所有候选中选择
+    const picked = this.pickByStrategy(routingStrategy, eligible, context);
+    if (!picked) return null;
 
-    // 每个策略组内选一个，汇总所有选中的候选
-    const finalCandidates: { channelId: number; score: number }[] = [];
-
-    for (const [strategy, candidates] of byStrategy) {
-      const picked = this.pickByStrategy(strategy as RoutingStrategy, candidates);
-      if (picked) finalCandidates.push(picked);
-    }
-
-    if (!finalCandidates.length) return null;
-
-    // 多策略组时，按 score 加权随机（score 统一为正数）
-    const selected = this.weightedPick(finalCandidates);
-    return this.channelRepo.findOne({ where: { id: selected } });
+    return this.channelRepo.findOne({ where: { id: picked.channelId } });
   }
 
   /**
@@ -124,6 +116,7 @@ export class AbilitiesService {
   private pickByStrategy(
     strategy: RoutingStrategy,
     candidates: CandidateRow[],
+    context?: RoutingContext,
   ): { channelId: number; score: number } | null {
     if (!candidates.length) return null;
 
@@ -134,6 +127,8 @@ export class AbilitiesService {
         return this.pickLatencyBased(candidates);
       case RoutingStrategy.COST_BASED:
         return this.pickCostBased(candidates);
+      case RoutingStrategy.AUTO:
+        return this.pickAuto(candidates, context || { estimatedTokens: 0, isStream: false });
       case RoutingStrategy.WEIGHTED_RANDOM:
       default:
         return this.pickWeightedRandom(candidates);
@@ -217,26 +212,45 @@ export class AbilitiesService {
     return { channelId: best.channelId, score: bestBalance + 1 };
   }
 
-  /** 多策略组间的加权随机 */
-  private weightedPick(
-    candidates: { channelId: number; score: number }[],
-  ): number {
-    if (candidates.length === 1) return candidates[0].channelId;
+  /** 智能自动：分析请求特征 → 动态选择最合适的策略 */
+  private pickAuto(
+    candidates: CandidateRow[],
+    ctx: RoutingContext,
+  ): { channelId: number; score: number } | null {
+    const { estimatedTokens, isStream } = ctx;
 
-    // 归一化 score 为正权重
-    const minScore = Math.min(...candidates.map((c) => c.score));
-    const adjusted = candidates.map((c) => ({
-      channelId: c.channelId,
-      weight: Math.max(1, c.score - minScore + 1),
-    }));
+    // 获取当前候选渠道的并发情况
+    const concurrencies = candidates.map((c) =>
+      this.metricsService.getConcurrency(c.channelId),
+    );
+    const maxConcurrency = Math.max(...concurrencies, 1);
+    const sumConcurrency = concurrencies.reduce((a, b) => a + b, 0);
+    const loadRatio = sumConcurrency / (candidates.length * maxConcurrency + 1);
 
-    const totalWeight = adjusted.reduce((sum, w) => sum + w.weight, 0);
-    let rand = Math.random() * totalWeight;
-    for (const w of adjusted) {
-      rand -= w.weight;
-      if (rand <= 0) return w.channelId;
+    // 场景判断 → 动态委托给对应策略
+    if (estimatedTokens > 2000) {
+      this.logger.debug(
+        `Auto: 大请求 (${estimatedTokens} tokens) → cost-based`,
+      );
+      return this.pickCostBased(candidates);
     }
-    return adjusted[0].channelId;
+
+    if (isStream) {
+      this.logger.debug('Auto: 流式请求 → latency-based');
+      return this.pickLatencyBased(candidates);
+    }
+
+    if (loadRatio > 0.6) {
+      this.logger.debug(
+        `Auto: 高峰期 (负载 ${(loadRatio * 100).toFixed(0)}%) → least-busy`,
+      );
+      return this.pickLeastBusy(candidates);
+    }
+
+    this.logger.debug(
+      `Auto: 常规请求 (负载 ${(loadRatio * 100).toFixed(0)}%) → weighted-random`,
+    );
+    return this.pickWeightedRandom(candidates);
   }
 
   async getGroupModels(group: string): Promise<string[]> {

@@ -410,6 +410,16 @@
             <el-form-item label="模型名称" required>
               <el-input v-model="editForm.name" placeholder="例如: gpt-4o" />
             </el-form-item>
+            <el-form-item label="模型类型" required>
+              <el-select v-model="editForm.type" style="width: 100%;">
+                <el-option label="对话" value="chat" />
+                <el-option label="图像" value="image" />
+                <el-option label="音频" value="audio" />
+                <el-option label="视频" value="video" />
+                <el-option label="嵌入" value="embedding" />
+                <el-option label="多模态" value="multimodal" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="渠道类型" required>
               <el-select v-model="editForm.channelType" style="width: 100%;">
                 <el-option label="OpenAI 兼容" value="openai" />
@@ -438,6 +448,12 @@
                   :value="model"
                 />
               </el-select>
+            </el-form-item>
+            <el-form-item label="函数调用">
+              <el-switch v-model="editForm.supportFunction" active-text="支持" inactive-text="不支持" />
+            </el-form-item>
+            <el-form-item label="流式输出">
+              <el-switch v-model="editForm.supportStream" active-text="支持" inactive-text="不支持" />
             </el-form-item>
             <el-form-item label="状态">
               <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />

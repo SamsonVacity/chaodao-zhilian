@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomModel, CustomModelStatus } from './custom-model.entity';
+import { Channel } from '../channels/channel.entity';
 
 @Injectable()
 export class CustomModelService {
@@ -10,6 +11,8 @@ export class CustomModelService {
   constructor(
     @InjectRepository(CustomModel)
     private readonly modelRepo: Repository<CustomModel>,
+    @InjectRepository(Channel)
+    private readonly channelRepo: Repository<Channel>,
   ) {}
 
   async findAll(params?: {
@@ -48,7 +51,7 @@ export class CustomModelService {
 
   async findOne(id: number): Promise<CustomModel> {
     const model = await this.modelRepo.findOne({ where: { id } });
-    if (!model) throw new NotFoundException(`模型 #${id} 不存在`);
+    if (!model) throw new NotFoundException(`?? #${id} ???`);
     return model;
   }
 
@@ -57,41 +60,52 @@ export class CustomModelService {
   }
 
   async create(data: Partial<CustomModel>): Promise<CustomModel> {
-    // 检查名称唯一性
+    // ???????
     if (data.name) {
       const existing = await this.findByName(data.name);
       if (existing) {
-        throw new Error(`模型 "${data.name}" 已存在`);
+        throw new Error(`?? "${data.name}" ???`);
       }
     }
 
     const model = this.modelRepo.create(data);
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`创建自定义模型: ${saved.name} (${saved.baseUrl})`);
+    this.logger.log(`???????: ${saved.name} (${saved.baseUrl})`);
     return saved;
   }
 
   async update(id: number, data: Partial<CustomModel>): Promise<CustomModel> {
     const model = await this.findOne(id);
+    const oldName = model.name;
 
-    // 如果修改了名称，检查唯一性
+    // ???????,?????
     if (data.name && data.name !== model.name) {
       const existing = await this.findByName(data.name);
       if (existing) {
-        throw new Error(`模型 "${data.name}" 已存在`);
+        throw new Error(`?? "${data.name}" ???`);
       }
     }
 
     Object.assign(model, data);
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`更新自定义模型: ${saved.name} (ID: ${saved.id})`);
+    this.logger.log(`???????: ${saved.name} (ID: ${saved.id})`);
+
+    // ??????,????????????
+    if (data.name && data.name !== oldName) {
+      await this.syncChannelsAfterRename(oldName, data.name);
+    }
+
     return saved;
   }
 
   async remove(id: number): Promise<void> {
     const model = await this.findOne(id);
+    const modelName = model.name;
     await this.modelRepo.remove(model);
-    this.logger.log(`删除自定义模型: ${model.name} (ID: ${id})`);
+    this.logger.log(`???????: ${modelName} (ID: ${id})`);
+
+    // ????????????
+    await this.syncChannelsAfterDelete(modelName);
   }
 
   async toggleStatus(id: number): Promise<CustomModel> {
@@ -100,7 +114,7 @@ export class CustomModelService {
       ? CustomModelStatus.DISABLED
       : CustomModelStatus.ENABLED;
     const saved = await this.modelRepo.save(model);
-    this.logger.log(`切换模型状态: ${saved.name} → ${saved.status === 1 ? '启用' : '禁用'}`);
+    this.logger.log(`??????: ${saved.name} ? ${saved.status === 1 ? '??' : '??'}`);
     return saved;
   }
 
@@ -114,5 +128,59 @@ export class CustomModelService {
       .orderBy('count', 'DESC')
       .getRawMany();
     return result;
+  }
+
+  /**
+   * ?????,??????????????
+   */
+  private async syncChannelsAfterRename(oldName: string, newName: string): Promise<void> {
+    const channels = await this.channelRepo
+      .createQueryBuilder('ch')
+      .where('ch.models LIKE :oldName', { oldName: `%${oldName}%` })
+      .getMany();
+
+    if (channels.length === 0) {
+      this.logger.log(`???????? "${oldName}",????`);
+      return;
+    }
+
+    for (const ch of channels) {
+      if (!ch.models) continue;
+      const modelList = ch.models.split(',').map(m => m.trim());
+      const updated = modelList.map(m => (m === oldName ? newName : m));
+      ch.models = updated.join(',');
+      await this.channelRepo.save(ch);
+      this.logger.log(`?? "${ch.name}" (#${ch.id}) ???????: ${oldName} ? ${newName}`);
+    }
+
+    this.logger.log(`??? ${channels.length} ????????: ${oldName} ? ${newName}`);
+  }
+
+  /**
+   * ?????,???????????????
+   */
+  private async syncChannelsAfterDelete(modelName: string): Promise<void> {
+    const channels = await this.channelRepo
+      .createQueryBuilder('ch')
+      .where('ch.models LIKE :modelName', { modelName: `%${modelName}%` })
+      .getMany();
+
+    if (channels.length === 0) {
+      this.logger.log(`???????? "${modelName}",????`);
+      return;
+    }
+
+    for (const ch of channels) {
+      if (!ch.models) continue;
+      const modelList = ch.models.split(',').map(m => m.trim());
+      const updated = modelList.filter(m => m !== modelName);
+      if (updated.length !== modelList.length) {
+        ch.models = updated.join(',');
+        await this.channelRepo.save(ch);
+        this.logger.warn(`?? "${ch.name}" (#${ch.id}) ???????????: ${modelName}`);
+      }
+    }
+
+    this.logger.warn(`?? ${channels.length} ????????????? "${modelName}" ???`);
   }
 }

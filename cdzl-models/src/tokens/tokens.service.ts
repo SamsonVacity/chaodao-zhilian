@@ -53,6 +53,7 @@ export class TokensService {
       subnet: dto.subnet || null,
       rpmLimit: dto.rpmLimit ?? 0,
       tpmLimit: dto.tpmLimit ?? 0,
+      routingStrategy: dto.routingStrategy ?? 'weighted-random' as any,
       status: TokenStatus.ENABLED,
     } as Token);
     const saved = await this.tokenRepo.save(token as Token);
@@ -73,6 +74,7 @@ export class TokensService {
     if (dto.monthlyQuota !== undefined) token.monthlyQuota = dto.monthlyQuota;
     if (dto.rpmLimit !== undefined) token.rpmLimit = dto.rpmLimit;
     if (dto.tpmLimit !== undefined) token.tpmLimit = dto.tpmLimit;
+    if (dto.routingStrategy !== undefined) token.routingStrategy = dto.routingStrategy as any;
     if (dto.linkedUserId !== undefined) token.linkedUserId = dto.linkedUserId;
     if (dto.linkedUserRole !== undefined) token.linkedUserRole = dto.linkedUserRole;
     const saved = await this.tokenRepo.save(token);
