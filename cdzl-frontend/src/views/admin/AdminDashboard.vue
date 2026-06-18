@@ -124,12 +124,12 @@ const services = ref<AdminService[]>([])
 const healthyCount = ref(0)
 
 const statusLabel = (s: string) => {
-  const map: Record<string, string> = { healthy: '正常', warning: '告警', error: '异常', unknown: '未知' }
+  const map: Record<string, string> = { active: '在线', inactive: '离线', error: '异常', maintenance: '维护中' }
   return map[s] || s
 }
 
 const roleLabels: Record<string, string> = {
-  admin: '管理员', maintainer: '维护者', senior: '高级用户', user: '普通用户', guest: '访客',
+  admin: '管理员', maintainer: '维护者', editor: '编辑者', senior: '高级用户', user: '普通用户', guest: '访客', vip: 'VIP',
 }
 
 const fetchData = async () => {
@@ -158,7 +158,7 @@ const fetchData = async () => {
       const svcData = raw?.data ?? raw
       services.value = Array.isArray(svcData) ? svcData : (svcData?.data || svcData?.items || [])
       kpiCards.value[2].value = String(services.value.length)
-      healthyCount.value = services.value.filter(s => s.status === 'healthy').length
+      healthyCount.value = services.value.filter(s => s.status === 'active').length
       kpiCards.value[3].value = String(healthyCount.value)
     }
 
@@ -515,22 +515,22 @@ onUnmounted(() => {
     border-radius: 50%;
     flex-shrink: 0;
 
-    &.dot-healthy {
+    &.dot-active {
       background: #34D399;
       box-shadow: 0 0 8px rgba(52, 211, 153, 0.4);
     }
-    &.dot-warning {
-      background: #FBBF24;
-      box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
-      animation: pulse-yellow 2s infinite;
+    &.dot-inactive {
+      background: #64748B;
     }
     &.dot-error {
       background: #F87171;
       box-shadow: 0 0 8px rgba(248, 113, 113, 0.4);
       animation: pulse-red 1.5s infinite;
     }
-    &.dot-unknown {
-      background: #64748B;
+    &.dot-maintenance {
+      background: #FBBF24;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+      animation: pulse-yellow 2s infinite;
     }
   }
 
@@ -549,10 +549,10 @@ onUnmounted(() => {
     font-weight: 500;
     flex-shrink: 0;
 
-    &.status-healthy { color: #34D399; }
-    &.status-warning { color: #FBBF24; }
+    &.status-active { color: #34D399; }
+    &.status-inactive { color: #64748B; }
     &.status-error { color: #F87171; }
-    &.status-unknown { color: #64748B; }
+    &.status-maintenance { color: #FBBF24; }
   }
 }
 
