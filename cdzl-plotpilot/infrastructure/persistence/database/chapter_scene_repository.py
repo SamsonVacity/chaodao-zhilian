@@ -15,13 +15,17 @@ Row = Dict[str, object]
 class ChapterSceneRepository:
     """章节场景仓储"""
 
-    def __init__(self, db_path: str):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[Union[str, "DatabaseConnection"]] = None):
+        from infrastructure.persistence.database.connection import DatabaseConnection, get_database
+
+        if isinstance(db_path, DatabaseConnection):
+            self._db_instance = db_path
+        else:
+            self._db_instance = get_database()
+        self.db_path = db_path  # 保留兼容
 
     def _db(self):
-        from infrastructure.persistence.database.connection import get_database
-
-        return get_database(self.db_path)
+        return self._db_instance
 
     async def save(self, scene: ChapterScene) -> ChapterScene:
         """保存章节场景"""
@@ -96,12 +100,23 @@ class ChapterSceneRepository:
         for scene in scenes:
             db.execute(
                 """
-                    INSERT OR REPLACE INTO chapter_scenes (
+                    INSERT INTO chapter_scenes (
                         id, chapter_id, scene_number, order_index,
                         location_id, timeline, summary, purpose,
                         content, word_count, characters,
                         created_at, updated_at
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        scene_number = EXCLUDED.scene_number,
+                        order_index = EXCLUDED.order_index,
+                        location_id = EXCLUDED.location_id,
+                        timeline = EXCLUDED.timeline,
+                        summary = EXCLUDED.summary,
+                        purpose = EXCLUDED.purpose,
+                        content = EXCLUDED.content,
+                        word_count = EXCLUDED.word_count,
+                        characters = EXCLUDED.characters,
+                        updated_at = EXCLUDED.updated_at
                 """,
                 (
                     scene.id,

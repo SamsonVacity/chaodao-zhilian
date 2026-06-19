@@ -14,13 +14,17 @@ Row = Dict[str, object]
 class ChapterElementRepository:
     """章节元素关联仓储"""
 
-    def __init__(self, db_path: str):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[Union[str, "DatabaseConnection"]] = None):
+        from infrastructure.persistence.database.connection import DatabaseConnection, get_database
+
+        if isinstance(db_path, DatabaseConnection):
+            self._db_instance = db_path
+        else:
+            self._db_instance = get_database()
+        self.db_path = db_path  # 保留兼容
 
     def _db(self):
-        from infrastructure.persistence.database.connection import get_database
-
-        return get_database(self.db_path)
+        return self._db_instance
 
     async def save(self, element: ChapterElement) -> ChapterElement:
         """保存章节元素关联"""
@@ -54,11 +58,18 @@ class ChapterElementRepository:
         for element in elements:
             db.execute(
                 """
-                    INSERT OR REPLACE INTO chapter_elements (
+                    INSERT INTO chapter_elements (
                         id, chapter_id, element_type, element_id,
                         relation_type, importance, appearance_order, notes,
                         created_at
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        element_type = EXCLUDED.element_type,
+                        element_id = EXCLUDED.element_id,
+                        relation_type = EXCLUDED.relation_type,
+                        importance = EXCLUDED.importance,
+                        appearance_order = EXCLUDED.appearance_order,
+                        notes = EXCLUDED.notes
                 """,
                 (
                     element.id,

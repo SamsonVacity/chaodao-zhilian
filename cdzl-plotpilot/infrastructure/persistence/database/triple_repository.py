@@ -127,7 +127,6 @@ class TripleRepository:
             from infrastructure.persistence.database.connection import get_database
 
             self._db = get_database()
-        self.db_path = self._db.db_path
         self._kr = SqliteKnowledgeRepository(self._db)
 
     def persist_triple_sync(self, novel_id: str, triple: Triple) -> None:

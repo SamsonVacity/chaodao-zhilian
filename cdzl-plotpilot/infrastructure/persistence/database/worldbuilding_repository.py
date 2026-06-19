@@ -11,15 +11,15 @@ from domain.worldbuilding.worldbuilding import Worldbuilding
 class WorldbuildingRepository:
     """世界观构建仓储"""
 
-    def __init__(self, db_path: str):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = db_path  # 保留兼容，PG 走环境变量
         self._ensure_table()
 
     def _ensure_table(self):
         """确保表存在"""
         from infrastructure.persistence.database.connection import get_database
 
-        db = get_database(self.db_path)
+        db = get_database()
         db.execute("""
                 CREATE TABLE IF NOT EXISTS worldbuilding (
                     id TEXT PRIMARY KEY,
@@ -59,8 +59,12 @@ class WorldbuildingRepository:
         db.commit()
 
     def _ensure_v2_columns(self, db) -> None:
-        cur = db.execute("PRAGMA table_info(worldbuilding)")
-        cols = {row[1] for row in cur.fetchall()}
+        """PostgreSQL: 用 information_schema 检查列是否存在"""
+        cur = db.execute("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_name = 'worldbuilding'
+        """)
+        cols = {row[0] for row in cur.fetchall()}
         if "schema_version" not in cols:
             db.execute("ALTER TABLE worldbuilding ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1")
         if "dimensions" not in cols:
@@ -70,7 +74,7 @@ class WorldbuildingRepository:
         """根据小说ID获取世界观"""
         from infrastructure.persistence.database.connection import get_database
 
-        db = get_database(self.db_path)
+        db = get_database()
         row = db.fetch_one(
             "SELECT * FROM worldbuilding WHERE novel_id = %s",
             (novel_id,),
@@ -133,11 +137,11 @@ class WorldbuildingRepository:
         """保存世界观"""
         from infrastructure.persistence.database.connection import get_database
 
-        db = get_database(self.db_path)
+        db = get_database()
         dimensions = worldbuilding.normalized_dimensions()
         db.execute(
             """
-                INSERT OR REPLACE INTO worldbuilding (
+                INSERT INTO worldbuilding (
                     id, novel_id,
                     power_system, physics_rules, magic_tech,
                     terrain, climate, resources, ecology,
@@ -147,6 +151,26 @@ class WorldbuildingRepository:
                     schema_version, dimensions,
                     created_at, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    power_system = EXCLUDED.power_system,
+                    physics_rules = EXCLUDED.physics_rules,
+                    magic_tech = EXCLUDED.magic_tech,
+                    terrain = EXCLUDED.terrain,
+                    climate = EXCLUDED.climate,
+                    resources = EXCLUDED.resources,
+                    ecology = EXCLUDED.ecology,
+                    politics = EXCLUDED.politics,
+                    economy = EXCLUDED.economy,
+                    class_system = EXCLUDED.class_system,
+                    history = EXCLUDED.history,
+                    religion = EXCLUDED.religion,
+                    taboos = EXCLUDED.taboos,
+                    food_clothing = EXCLUDED.food_clothing,
+                    language_slang = EXCLUDED.language_slang,
+                    entertainment = EXCLUDED.entertainment,
+                    schema_version = EXCLUDED.schema_version,
+                    dimensions = EXCLUDED.dimensions,
+                    updated_at = EXCLUDED.updated_at
             """,
             (
                 worldbuilding.id,
@@ -179,6 +203,6 @@ class WorldbuildingRepository:
         """删除小说的世界观"""
         from infrastructure.persistence.database.connection import get_database
 
-        db = get_database(self.db_path)
+        db = get_database()
         db.execute("DELETE FROM worldbuilding WHERE novel_id = %s", (novel_id,))
         db.commit()

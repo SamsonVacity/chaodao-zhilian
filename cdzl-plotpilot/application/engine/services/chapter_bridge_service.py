@@ -161,18 +161,16 @@ class ChapterBridgeService:
         policy: Optional[ChapterContinuityPolicy] = None,
     ):
         self._llm = llm_service
-        self._db_path = db_path
+        self._db_path = db_path  # 保留兼容，实际 PG 走环境变量
         self.policy = policy or ChapterContinuityPolicy()
         self._ensure_table()
 
     def _ensure_table(self):
         """确保 chapter_bridges 表存在"""
-        if not self._db_path:
-            return
         try:
             from infrastructure.persistence.database.connection import get_database
 
-            db = get_database(self._db_path)
+            db = get_database()
             db.execute(
                 f"""
                 CREATE TABLE IF NOT EXISTS {self._TABLE} (
@@ -687,8 +685,6 @@ class ChapterBridgeService:
 
     def _save_bridge(self, novel_id: str, chapter_number: int, bridge: ChapterBridge):
         """持久化桥段到 DB"""
-        if not self._db_path:
-            return
         try:
             data = {
                 "suspense_hook": bridge.suspense_hook,
@@ -703,9 +699,12 @@ class ChapterBridgeService:
             }
             from infrastructure.persistence.database.connection import get_database
 
-            db = get_database(self._db_path)
+            db = get_database()
             db.execute(
-                f"INSERT OR REPLACE INTO {self._TABLE} (novel_id, chapter_number, bridge_data, created_at) VALUES (?, ?, ?, ?)",
+                f"INSERT INTO {self._TABLE} (novel_id, chapter_number, bridge_data, created_at) "
+                f"VALUES (%s, %s, %s, %s) "
+                f"ON CONFLICT (novel_id, chapter_number) DO UPDATE SET "
+                f"bridge_data = EXCLUDED.bridge_data, created_at = EXCLUDED.created_at",
                 (novel_id, chapter_number, json.dumps(data, ensure_ascii=False), bridge.created_at),
             )
             db.commit()
@@ -714,13 +713,11 @@ class ChapterBridgeService:
 
     def get_bridge(self, novel_id: str, chapter_number: int) -> Optional[ChapterBridge]:
         """从 DB 读取桥段"""
-        if not self._db_path:
-            return None
         try:
             from infrastructure.persistence.database.connection import get_database
 
-            row = get_database(self._db_path).fetch_one(
-                f"SELECT bridge_data FROM {self._TABLE} WHERE novel_id = ? AND chapter_number = ?",
+            row = get_database().fetch_one(
+                f"SELECT bridge_data FROM {self._TABLE} WHERE novel_id = %s AND chapter_number = %s",
                 (novel_id, chapter_number),
             )
             if not row:

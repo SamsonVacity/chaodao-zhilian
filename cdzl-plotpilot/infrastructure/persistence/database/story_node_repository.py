@@ -1,8 +1,7 @@
 """
-故事结构节点 Repository
+故事结构节点 Repository（PostgreSQL）
 """
 
-import sqlite3
 import json
 import logging
 from typing import List, Optional, Union
@@ -14,45 +13,28 @@ from domain.structure.story_node import StoryNode, NodeType, StoryTree, Planning
 
 
 class StoryNodeRepository:
-    """故事结构节点仓储
+    """故事结构节点仓储（PostgreSQL）
 
-    改进：接受 DatabaseConnection 实例，复用线程本地连接（WAL 模式 + busy_timeout），
-    避免每个方法 connect→close 短连接模式。
-    向后兼容：仍接受 db_path 字符串（与 `get_database(db_path)` 共用线程本地连接）。
+    接受 DatabaseConnection 实例或 db_path 字符串（兼容旧接口，实际走 PG 连接池）。
     """
 
-    def __init__(self, db: Union[str, "DatabaseConnection"]):
+    def __init__(self, db: Union[str, "DatabaseConnection"] = None):
         # 延迟导入避免循环引用
-        from infrastructure.persistence.database.connection import DatabaseConnection
+        from infrastructure.persistence.database.connection import DatabaseConnection, get_database
 
         if isinstance(db, DatabaseConnection):
             self._db = db
-            self.db_path = db.db_path
         elif isinstance(db, str):
-            self._db = None
-            self.db_path = db
+            self._db = get_database(db)
+        elif db is None:
+            self._db = get_database()
         else:
-            self._db = None
-            self.db_path = str(db)
-
-    def _get_connection(self) -> sqlite3.Connection:
-        """获取数据库连接（优先复用 DatabaseConnection 线程本地连接）。"""
-        if self._db is not None:
-            return self._db.get_connection()
-        from infrastructure.persistence.database.connection import get_database
-
-        return get_database(self.db_path).get_connection()
-
-    def _should_close_after_use(self) -> bool:
-        """不再在方法末尾 close：db_path 模式也走全局 DatabaseConnection，避免误关线程本地连接。"""
-        return False
+            self._db = get_database(str(db))
 
     def save_sync(self, node: StoryNode) -> StoryNode:
         """同步保存（供 NovelService 等非 async 调用链使用）。"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
+        self._db.execute(
+            """
                 INSERT INTO story_nodes (
                     id, novel_id, parent_id, node_type, number, title, description, order_index,
                     planning_status, planning_source,
@@ -62,7 +44,8 @@ class StoryNodeRepository:
                     pov_character_id, timeline_start, timeline_end,
                     metadata, created_at, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (
+            """,
+            (
                 node.id,
                 node.novel_id,
                 node.parent_id,
@@ -91,12 +74,9 @@ class StoryNodeRepository:
                 json.dumps(node.metadata),
                 node.created_at.isoformat(),
                 node.updated_at.isoformat(),
-            ))
-            conn.commit()
-            return node
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            ),
+        )
+        return node
 
     async def save(self, node: StoryNode) -> StoryNode:
         """保存节点"""
@@ -105,10 +85,8 @@ class StoryNodeRepository:
     async def update(self, node: StoryNode) -> StoryNode:
         """更新节点"""
         node.updated_at = datetime.now()
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
+        self._db.execute(
+            """
                 UPDATE story_nodes SET
                     parent_id = %s,
                     node_type = %s,
@@ -136,7 +114,8 @@ class StoryNodeRepository:
                     metadata = %s,
                     updated_at = %s
                 WHERE id = %s
-            """, (
+            """,
+            (
                 node.parent_id,
                 node.node_type.value,
                 node.number,
@@ -163,24 +142,20 @@ class StoryNodeRepository:
                 json.dumps(node.metadata),
                 node.updated_at.isoformat(),
                 node.id,
-            ))
-            conn.commit()
-            return node
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            ),
+        )
+        return node
 
     async def save_batch(self, nodes: List[StoryNode]) -> List[StoryNode]:
         """批量保存节点"""
         if not nodes:
             return nodes
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            for node in nodes:
-                try:
-                    cursor.execute("""
-                        INSERT OR REPLACE INTO story_nodes (
+
+        for node in nodes:
+            try:
+                self._db.execute(
+                    """
+                        INSERT INTO story_nodes (
                             id, novel_id, parent_id, node_type, number, title, description, order_index,
                             planning_status, planning_source,
                             chapter_start, chapter_end, chapter_count, suggested_chapter_count,
@@ -189,7 +164,29 @@ class StoryNodeRepository:
                             pov_character_id, timeline_start, timeline_end,
                             metadata, created_at, updated_at
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """, (
+                        ON CONFLICT (id) DO UPDATE SET
+                            novel_id = EXCLUDED.novel_id, parent_id = EXCLUDED.parent_id,
+                            node_type = EXCLUDED.node_type, number = EXCLUDED.number,
+                            title = EXCLUDED.title, description = EXCLUDED.description,
+                            order_index = EXCLUDED.order_index,
+                            planning_status = EXCLUDED.planning_status,
+                            planning_source = EXCLUDED.planning_source,
+                            chapter_start = EXCLUDED.chapter_start,
+                            chapter_end = EXCLUDED.chapter_end,
+                            chapter_count = EXCLUDED.chapter_count,
+                            suggested_chapter_count = EXCLUDED.suggested_chapter_count,
+                            content = EXCLUDED.content, outline = EXCLUDED.outline,
+                            word_count = EXCLUDED.word_count, status = EXCLUDED.status,
+                            themes = EXCLUDED.themes, key_events = EXCLUDED.key_events,
+                            narrative_arc = EXCLUDED.narrative_arc,
+                            conflicts = EXCLUDED.conflicts,
+                            pov_character_id = EXCLUDED.pov_character_id,
+                            timeline_start = EXCLUDED.timeline_start,
+                            timeline_end = EXCLUDED.timeline_end,
+                            metadata = EXCLUDED.metadata,
+                            updated_at = EXCLUDED.updated_at
+                    """,
+                    (
                         node.id,
                         node.novel_id,
                         node.parent_id,
@@ -218,54 +215,39 @@ class StoryNodeRepository:
                         json.dumps(node.metadata),
                         node.created_at.isoformat(),
                         node.updated_at.isoformat(),
-                    ))
-                except sqlite3.IntegrityError as e:
-                    if "FOREIGN KEY" in str(e):
-                        if not self._novel_exists(cursor, node.novel_id):
-                            logger.warning(
-                                "save_batch: novel %s 已被删除，跳过 story_node %s 的写入",
-                                node.novel_id, node.id,
-                            )
-                            continue
-                    raise
-            conn.commit()
-            return nodes
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+                    ),
+                )
+            except Exception as e:
+                if "foreign key" in str(e).lower():
+                    if not self._novel_exists(node.novel_id):
+                        logger.warning(
+                            "save_batch: novel %s 已被删除，跳过 story_node %s 的写入",
+                            node.novel_id, node.id,
+                        )
+                        continue
+                raise
+        return nodes
 
-    @staticmethod
-    def _novel_exists(cursor: sqlite3.Cursor, novel_id: str) -> bool:
-        cursor.execute("SELECT 1 FROM novels WHERE id = %s", (novel_id,))
-        return cursor.fetchone() is not None
+    def _novel_exists(self, novel_id: str) -> bool:
+        row = self._db.fetch_one("SELECT 1 FROM novels WHERE id = %s", (novel_id,))
+        return row is not None
 
     async def get_by_id(self, node_id: str) -> Optional[StoryNode]:
         """根据 ID 获取节点"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM story_nodes WHERE id = %s", (node_id,))
-            row = cursor.fetchone()
-            return self._row_to_entity(row) if row else None
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+        row = self._db.fetch_one("SELECT * FROM story_nodes WHERE id = %s", (node_id,))
+        return self._row_to_entity(row) if row else None
 
     def get_by_novel_sync(self, novel_id: str) -> List[StoryNode]:
         """同步列出某小说的全部结构节点。"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
+        rows = self._db.fetch_all(
+            """
                 SELECT * FROM story_nodes
                 WHERE novel_id = %s
                 ORDER BY order_index
-            """, (novel_id,))
-            rows = cursor.fetchall()
-            return [self._row_to_entity(row) for row in rows]
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            """,
+            (novel_id,),
+        )
+        return [self._row_to_entity(row) for row in rows]
 
     async def get_by_novel(self, novel_id: str) -> List[StoryNode]:
         """获取小说的所有节点"""
@@ -281,19 +263,15 @@ class StoryNodeRepository:
 
     def get_children_sync(self, parent_id: str) -> List[StoryNode]:
         """同步获取子节点。"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
+        rows = self._db.fetch_all(
+            """
                 SELECT * FROM story_nodes
                 WHERE parent_id = %s
                 ORDER BY order_index
-            """, (parent_id,))
-            rows = cursor.fetchall()
-            return [self._row_to_entity(row) for row in rows]
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            """,
+            (parent_id,),
+        )
+        return [self._row_to_entity(row) for row in rows]
 
     async def get_children(self, parent_id: str) -> List[StoryNode]:
         """获取子节点"""
@@ -301,43 +279,25 @@ class StoryNodeRepository:
 
     async def get_chapters_by_novel(self, novel_id: str) -> List[StoryNode]:
         """获取小说的所有章节"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
+        rows = self._db.fetch_all(
+            """
                 SELECT * FROM story_nodes
                 WHERE novel_id = %s AND node_type = 'chapter'
                 ORDER BY order_index
-            """, (novel_id,))
-            rows = cursor.fetchall()
-            return [self._row_to_entity(row) for row in rows]
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            """,
+            (novel_id,),
+        )
+        return [self._row_to_entity(row) for row in rows]
 
     async def delete(self, node_id: str) -> bool:
         """删除节点（级联删除子节点）"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM story_nodes WHERE id = %s", (node_id,))
-            conn.commit()
-            return cursor.rowcount > 0
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+        cur = self._db.execute("DELETE FROM story_nodes WHERE id = %s", (node_id,))
+        return getattr(cur, "rowcount", 0) > 0
 
     async def delete_by_novel(self, novel_id: str) -> int:
         """删除小说的所有节点"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM story_nodes WHERE novel_id = %s", (novel_id,))
-            conn.commit()
-            return cursor.rowcount
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+        cur = self._db.execute("DELETE FROM story_nodes WHERE novel_id = %s", (novel_id,))
+        return int(getattr(cur, "rowcount", 0) or 0)
 
     async def apply_merge_plan(self, creates: List[dict], updates: List[dict], deletes: List[str]) -> None:
         """应用宏观规划合并计划（原子性事务）
@@ -347,137 +307,153 @@ class StoryNodeRepository:
             updates: 需要更新的节点字典列表
             deletes: 需要删除的节点 ID 列表
         """
-        conn = self._get_connection()
-        try:
-            conn.execute("BEGIN")
-            cursor = conn.cursor()
+        with self._db.transaction() as conn:
+            cur = conn.cursor()
 
             # 1. 批量删除
             if deletes:
                 placeholders = ",".join(["%s"] * len(deletes))
-                cursor.execute(f"DELETE FROM story_nodes WHERE id IN ({placeholders})", deletes)
+                cur.execute(f"DELETE FROM story_nodes WHERE id IN ({placeholders})", deletes)
 
             # 2. 批量更新（只更新 title, description, order_index）
             if updates:
                 for u in updates:
-                    cursor.execute("""
-                        UPDATE story_nodes
-                        SET title=%s, description=%s, order_index=%s, updated_at=%s
-                        WHERE id=%s
-                    """, (
-                        u['title'],
-                        u.get('description', ''),
-                        u['order_index'],
-                        datetime.now().isoformat(),
-                        u['id']
-                    ))
+                    cur.execute(
+                        """
+                            UPDATE story_nodes
+                            SET title=%s, description=%s, order_index=%s, updated_at=%s
+                            WHERE id=%s
+                        """,
+                        (
+                            u['title'],
+                            u.get('description', ''),
+                            u['order_index'],
+                            datetime.now().isoformat(),
+                            u['id'],
+                        ),
+                    )
 
             # 3. 批量插入
             if creates:
                 for c in creates:
-                    cursor.execute("""
-                        INSERT INTO story_nodes (
-                            id, novel_id, parent_id, node_type, number, title, description, order_index,
-                            planning_status, planning_source,
-                            chapter_start, chapter_end, chapter_count, suggested_chapter_count,
-                            content, outline, word_count, status,
-                            themes, key_events, narrative_arc, conflicts,
-                            pov_character_id, timeline_start, timeline_end,
-                            metadata, created_at, updated_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """, (
-                        c['id'],
-                        c['novel_id'],
-                        c.get('parent_id'),
-                        c['node_type'],
-                        c.get('number', 0),
-                        c['title'],
-                        c.get('description', ''),
-                        c['order_index'],
-                        c.get('planning_status', 'ai_generated'),
-                        c.get('planning_source', 'ai_macro'),
-                        c.get('chapter_start'),
-                        c.get('chapter_end'),
-                        c.get('chapter_count'),
-                        c.get('suggested_chapter_count'),
-                        c.get('content'),
-                        c.get('outline'),
-                        c.get('word_count', 0),
-                        c.get('status', 'draft'),
-                        json.dumps(c.get('themes', [])),
-                        json.dumps(c.get('key_events', [])),
-                        c.get('narrative_arc'),
-                        json.dumps(c.get('conflicts', [])),
-                        c.get('pov_character_id'),
-                        c.get('timeline_start'),
-                        c.get('timeline_end'),
-                        json.dumps(c.get('metadata', {})),
-                        datetime.now().isoformat(),
-                        datetime.now().isoformat(),
-                    ))
+                    cur.execute(
+                        """
+                            INSERT INTO story_nodes (
+                                id, novel_id, parent_id, node_type, number, title, description, order_index,
+                                planning_status, planning_source,
+                                chapter_start, chapter_end, chapter_count, suggested_chapter_count,
+                                content, outline, word_count, status,
+                                themes, key_events, narrative_arc, conflicts,
+                                pov_character_id, timeline_start, timeline_end,
+                                metadata, created_at, updated_at
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (id) DO UPDATE SET
+                                novel_id = EXCLUDED.novel_id, parent_id = EXCLUDED.parent_id,
+                                node_type = EXCLUDED.node_type, number = EXCLUDED.number,
+                                title = EXCLUDED.title, description = EXCLUDED.description,
+                                order_index = EXCLUDED.order_index,
+                                planning_status = EXCLUDED.planning_status,
+                                planning_source = EXCLUDED.planning_source,
+                                chapter_start = EXCLUDED.chapter_start,
+                                chapter_end = EXCLUDED.chapter_end,
+                                chapter_count = EXCLUDED.chapter_count,
+                                suggested_chapter_count = EXCLUDED.suggested_chapter_count,
+                                content = EXCLUDED.content, outline = EXCLUDED.outline,
+                                word_count = EXCLUDED.word_count, status = EXCLUDED.status,
+                                themes = EXCLUDED.themes, key_events = EXCLUDED.key_events,
+                                narrative_arc = EXCLUDED.narrative_arc,
+                                conflicts = EXCLUDED.conflicts,
+                                pov_character_id = EXCLUDED.pov_character_id,
+                                timeline_start = EXCLUDED.timeline_start,
+                                timeline_end = EXCLUDED.timeline_end,
+                                metadata = EXCLUDED.metadata,
+                                updated_at = EXCLUDED.updated_at
+                        """,
+                        (
+                            c['id'],
+                            c['novel_id'],
+                            c.get('parent_id'),
+                            c['node_type'],
+                            c.get('number', 0),
+                            c['title'],
+                            c.get('description', ''),
+                            c['order_index'],
+                            c.get('planning_status', 'ai_generated'),
+                            c.get('planning_source', 'ai_macro'),
+                            c.get('chapter_start'),
+                            c.get('chapter_end'),
+                            c.get('chapter_count'),
+                            c.get('suggested_chapter_count'),
+                            c.get('content'),
+                            c.get('outline'),
+                            c.get('word_count', 0),
+                            c.get('status', 'draft'),
+                            json.dumps(c.get('themes', [])),
+                            json.dumps(c.get('key_events', [])),
+                            c.get('narrative_arc'),
+                            json.dumps(c.get('conflicts', [])),
+                            c.get('pov_character_id'),
+                            c.get('timeline_start'),
+                            c.get('timeline_end'),
+                            json.dumps(c.get('metadata', {})),
+                            datetime.now().isoformat(),
+                            datetime.now().isoformat(),
+                        ),
+                    )
 
-            conn.commit()
-        except Exception as e:
-            conn.rollback()
-            raise e
-        finally:
-            if self._should_close_after_use():
-                conn.close()
-
-    def _row_to_entity(self, row: sqlite3.Row) -> StoryNode:
+    def _row_to_entity(self, row: dict) -> StoryNode:
         """将数据库行转换为实体"""
-        # sqlite3.Row 不支持 .get() 方法，需要先转换为字典
-        row_dict = dict(row)
-
         return StoryNode(
-            id=row_dict["id"],
-            novel_id=row_dict["novel_id"],
-            parent_id=row_dict["parent_id"],
-            node_type=NodeType(row_dict["node_type"]),
-            number=row_dict["number"],
-            title=row_dict["title"],
-            description=row_dict["description"],
-            order_index=row_dict["order_index"],
+            id=row["id"],
+            novel_id=row["novel_id"],
+            parent_id=row["parent_id"],
+            node_type=NodeType(row["node_type"]),
+            number=row["number"],
+            title=row["title"],
+            description=row["description"],
+            order_index=row["order_index"],
 
-            planning_status=PlanningStatus(row_dict.get("planning_status", "draft")),
-            planning_source=PlanningSource(row_dict.get("planning_source", "manual")),
+            planning_status=PlanningStatus(row.get("planning_status", "draft")),
+            planning_source=PlanningSource(row.get("planning_source", "manual")),
 
-            chapter_start=row_dict["chapter_start"],
-            chapter_end=row_dict["chapter_end"],
-            chapter_count=row_dict["chapter_count"],
-            suggested_chapter_count=row_dict.get("suggested_chapter_count"),
+            chapter_start=row["chapter_start"],
+            chapter_end=row["chapter_end"],
+            chapter_count=row["chapter_count"],
+            suggested_chapter_count=row.get("suggested_chapter_count"),
 
-            content=row_dict["content"],
-            outline=row_dict.get("outline"),
-            word_count=row_dict["word_count"],
-            status=row_dict["status"],
+            content=row["content"],
+            outline=row.get("outline"),
+            word_count=row["word_count"],
+            status=row["status"],
 
-            themes=row_dict.get("themes", "[]"),
-            key_events=row_dict.get("key_events", "[]"),
-            narrative_arc=row_dict.get("narrative_arc"),
-            conflicts=row_dict.get("conflicts", "[]"),
+            themes=row.get("themes", "[]"),
+            key_events=row.get("key_events", "[]"),
+            narrative_arc=row.get("narrative_arc"),
+            conflicts=row.get("conflicts", "[]"),
 
-            pov_character_id=row_dict.get("pov_character_id"),
-            timeline_start=row_dict.get("timeline_start"),
-            timeline_end=row_dict.get("timeline_end"),
+            pov_character_id=row.get("pov_character_id"),
+            timeline_start=row.get("timeline_start"),
+            timeline_end=row.get("timeline_end"),
 
-            metadata=row_dict.get("metadata", "{}"),
+            metadata=row.get("metadata", "{}"),
 
-            created_at=datetime.fromisoformat(row_dict["created_at"]),
-            updated_at=datetime.fromisoformat(row_dict["updated_at"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"]),
         )
 
     async def update_chapter_ranges(self, novel_id: str) -> None:
         """根据子节点的 chapter_start/chapter_end 更新父节点的章节范围"""
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT id, parent_id, chapter_start, chapter_end, node_type
-                FROM story_nodes WHERE novel_id = %s
-                ORDER BY order_index
-            """, (novel_id,))
-            rows = cursor.fetchall()
+        with self._db.transaction() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                    SELECT id, parent_id, chapter_start, chapter_end, node_type
+                    FROM story_nodes WHERE novel_id = %s
+                    ORDER BY order_index
+                """,
+                (novel_id,),
+            )
+            rows = cur.fetchall()
 
             nodes_by_parent = {}
             for row in rows:
@@ -494,19 +470,14 @@ class StoryNodeRepository:
                 if starts and ends:
                     new_start = min(starts)
                     new_end = max(ends)
-                    cursor.execute("""
-                        UPDATE story_nodes
-                        SET chapter_start = %s, chapter_end = %s, updated_at = %s
-                        WHERE id = %s
-                    """, (new_start, new_end, datetime.now().isoformat(), parent_id))
-
-            conn.commit()
-        except Exception as e:
-            conn.rollback()
-            raise e
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+                    cur.execute(
+                        """
+                            UPDATE story_nodes
+                            SET chapter_start = %s, chapter_end = %s, updated_at = %s
+                            WHERE id = %s
+                        """,
+                        (new_start, new_end, datetime.now().isoformat(), parent_id),
+                    )
 
     def bulk_replace_text_sync(
         self,
@@ -517,18 +488,15 @@ class StoryNodeRepository:
         """将 story_nodes 中 title / description / outline 字段里的 old_name 替换为 new_name。
 
         用于 Bible 改名后同步刷新结构大纲文本，避免大纲里遗留旧名导致正文生成使用旧名。
-        通过 SQLite replace() 函数原地替换，不加载到 Python 层，效率高。
+        通过 PostgreSQL replace() 函数原地替换，不加载到 Python 层，效率高。
 
         Returns:
             受影响的行数。
         """
         if not old_name or old_name == new_name:
             return 0
-        conn = self._get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
+        cur = self._db.execute(
+            """
                 UPDATE story_nodes
                 SET
                     title       = replace(title,       %s, %s),
@@ -536,24 +504,17 @@ class StoryNodeRepository:
                     outline     = replace(outline,     %s, %s)
                 WHERE novel_id = %s
                   AND (
-                      instr(title,       %s) > 0
-                   OR instr(description, %s) > 0
-                   OR instr(outline,     %s) > 0
+                      position(%s in title) > 0
+                   OR position(%s in description) > 0
+                   OR position(%s in outline) > 0
                   )
-                """,
-                (
-                    old_name, new_name,
-                    old_name, new_name,
-                    old_name, new_name,
-                    novel_id,
-                    old_name, old_name, old_name,
-                ),
-            )
-            affected = cursor.rowcount
-            conn.commit()
-            return affected
-        except Exception as e:
-            raise e
-        finally:
-            if self._should_close_after_use():
-                conn.close()
+            """,
+            (
+                old_name, new_name,
+                old_name, new_name,
+                old_name, new_name,
+                novel_id,
+                old_name, old_name, old_name,
+            ),
+        )
+        return int(getattr(cur, "rowcount", 0) or 0)
