@@ -99,7 +99,7 @@ const handleCommand = async (command: string) => {
 <style lang="scss" scoped>
 .admin-layout {
   min-height: 100vh;
-  background: linear-gradient(180deg, #050510 0%, #0C0C1D 50%, #12122A 100%);
+  background: transparent;
 }
 
 // ========================================

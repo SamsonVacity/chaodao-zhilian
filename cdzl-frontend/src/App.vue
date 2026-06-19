@@ -3,6 +3,7 @@
   路由出口 + 全局初始化（主题、登录态）+ 页面过渡动画
 -->
 <template>
+  <GlobalStarfieldBg />
   <router-view v-slot="{ Component }">
     <Transition name="page-fade" mode="out-in">
       <component :is="Component" />
@@ -16,6 +17,7 @@ import { onMounted } from 'vue'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
+import GlobalStarfieldBg from './components/GlobalStarfieldBg.vue'
 import MobileTabBar from './components/MobileTabBar.vue'
 import { applyPerformanceDowngrade } from './utils/performance'
 
@@ -34,6 +36,8 @@ onMounted(() => {
 <style>
 #app {
   min-height: 100vh;
+  background: #050510;
+  position: relative;
 }
 
 /* ========================================
