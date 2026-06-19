@@ -749,7 +749,8 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
-  formData.userId = row.userId || null
+  // 从 linkedUserId 恢复用户选择
+  formData.userId = row.linkedUserId || row.userId || null
   // models 可能是逗号分隔字符串或数组
   const modelsVal = row.models
   if (typeof modelsVal === 'string') {
@@ -784,10 +785,13 @@ const handleSubmit = async () => {
     submitting.value = true
     try {
       if (dialogType.value === 'add') {
+        // 查找选中的用户信息
+        const selectedUser = formData.userId ? usersList.value.find((u: any) => u.id === formData.userId) : null
         // 映射前端字段到 CreateTokenDto 格式
         const dto: any = {
           name: formData.name,
-          userId: formData.userId || undefined,
+          linkedUserId: selectedUser?.id || undefined,
+          linkedUserRole: selectedUser?.role || undefined,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
           subnet: formData.subnet || undefined,
           rpmLimit: formData.rpmLimit || 0,
@@ -819,8 +823,11 @@ const handleSubmit = async () => {
         fetchTokens()
       } else {
         // 编辑也做同样映射
+        const selectedUser = formData.userId ? usersList.value.find((u: any) => u.id === formData.userId) : null
         const dto: any = {
           name: formData.name,
+          linkedUserId: selectedUser?.id || null,
+          linkedUserRole: selectedUser?.role || null,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
           subnet: formData.subnet || undefined,
           rpmLimit: formData.rpmLimit || 0,

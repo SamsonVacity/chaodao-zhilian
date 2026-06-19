@@ -46,6 +46,8 @@ export class TokensService {
       name: dto.name,
       key,
       userId: dto.userId,
+      linkedUserId: dto.linkedUserId || null,
+      linkedUserRole: dto.linkedUserRole || null,
       unlimitedQuota: dto.unlimitedQuota ?? true,
       remainQuota: dto.remainQuota ?? 0,
       expiredTime: dto.expiredTime ?? -1,
