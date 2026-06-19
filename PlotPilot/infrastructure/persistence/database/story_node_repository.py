@@ -236,7 +236,7 @@ class StoryNodeRepository:
 
     @staticmethod
     def _novel_exists(cursor: sqlite3.Cursor, novel_id: str) -> bool:
-        cursor.execute("SELECT 1 FROM novels WHERE id = ?", (novel_id,))
+        cursor.execute("SELECT 1 FROM novels WHERE id = %s", (novel_id,))
         return cursor.fetchone() is not None
 
     async def get_by_id(self, node_id: str) -> Optional[StoryNode]:
@@ -244,7 +244,7 @@ class StoryNodeRepository:
         conn = self._get_connection()
         try:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM story_nodes WHERE id = ?", (node_id,))
+            cursor.execute("SELECT * FROM story_nodes WHERE id = %s", (node_id,))
             row = cursor.fetchone()
             return self._row_to_entity(row) if row else None
         finally:
@@ -320,7 +320,7 @@ class StoryNodeRepository:
         conn = self._get_connection()
         try:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM story_nodes WHERE id = ?", (node_id,))
+            cursor.execute("DELETE FROM story_nodes WHERE id = %s", (node_id,))
             conn.commit()
             return cursor.rowcount > 0
         finally:
@@ -332,7 +332,7 @@ class StoryNodeRepository:
         conn = self._get_connection()
         try:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM story_nodes WHERE novel_id = ?", (novel_id,))
+            cursor.execute("DELETE FROM story_nodes WHERE novel_id = %s", (novel_id,))
             conn.commit()
             return cursor.rowcount
         finally:

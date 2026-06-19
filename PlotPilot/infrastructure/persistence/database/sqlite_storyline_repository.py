@@ -211,8 +211,8 @@ class SqliteStorylineRepository(StorylineRepository):
     def delete(self, storyline_id: str) -> None:
         conn = self._conn()
         try:
-            conn.execute("DELETE FROM storyline_milestones WHERE storyline_id = ?", (storyline_id,))
-            conn.execute("DELETE FROM storylines WHERE id = ?", (storyline_id,))
+            conn.execute("DELETE FROM storyline_milestones WHERE storyline_id = %s", (storyline_id,))
+            conn.execute("DELETE FROM storylines WHERE id = %s", (storyline_id,))
             conn.commit()
         except Exception:
             conn.rollback()

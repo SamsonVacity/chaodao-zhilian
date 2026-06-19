@@ -110,7 +110,7 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
         return cur.rowcount
 
     def delete(self, debt_id: str) -> bool:
-        cur = self.db.execute("DELETE FROM narrative_debts WHERE id = ?", (debt_id,))
+        cur = self.db.execute("DELETE FROM narrative_debts WHERE id = %s", (debt_id,))
         self.db.get_connection().commit()
         return cur.rowcount > 0
 

@@ -109,7 +109,7 @@ class SqliteGovernanceRepository:
         conn.commit()
 
     def get_contract(self, novel_id: str) -> NarrativeContract | None:
-        row = self.db.fetch_one("SELECT * FROM narrative_contracts WHERE novel_id = ?", (novel_id,))
+        row = self.db.fetch_one("SELECT * FROM narrative_contracts WHERE novel_id = %s", (novel_id,))
         if not row:
             return None
         return NarrativeContract(

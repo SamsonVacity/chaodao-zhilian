@@ -180,5 +180,5 @@ class WorldbuildingRepository:
         from infrastructure.persistence.database.connection import get_database
 
         db = get_database(self.db_path)
-        db.execute("DELETE FROM worldbuilding WHERE novel_id = ?", (novel_id,))
+        db.execute("DELETE FROM worldbuilding WHERE novel_id = %s", (novel_id,))
         db.commit()

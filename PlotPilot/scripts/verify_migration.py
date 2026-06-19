@@ -44,7 +44,7 @@ class MigrationVerifier:
     def connect(self):
         """连接数据库"""
         self.conn = sqlite3.connect(str(self.db_path))
-        self.conn.row_factory = sqlite3.Row
+        self.# PG: conn.row_factory = sqlite3.Row
         logger.info(f"已连接数据库: {self.db_path}")
 
     def close(self):

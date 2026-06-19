@@ -126,8 +126,8 @@ class SqlitePlotArcRepository(PlotArcRepository):
             return
         conn = self._conn()
         try:
-            conn.execute("DELETE FROM plot_points WHERE plot_arc_id = ?", (row["id"],))
-            conn.execute("DELETE FROM plot_arcs WHERE id = ?", (row["id"],))
+            conn.execute("DELETE FROM plot_points WHERE plot_arc_id = %s", (row["id"],))
+            conn.execute("DELETE FROM plot_arcs WHERE id = %s", (row["id"],))
             conn.commit()
         except Exception:
             conn.rollback()

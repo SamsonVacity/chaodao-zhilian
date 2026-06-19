@@ -135,7 +135,7 @@ class TripleRepository:
         self._kr.save_triple(novel_id, _triple_to_fact_dict(triple))
 
     def delete_triple_sync(self, triple_id: str) -> bool:
-        cur = self._db.execute("DELETE FROM triples WHERE id = ?", (triple_id,))
+        cur = self._db.execute("DELETE FROM triples WHERE id = %s", (triple_id,))
         self._db.get_connection().commit()
         return cur.rowcount > 0
 
@@ -394,7 +394,7 @@ class TripleRepository:
         return triples
 
     async def get_by_id(self, triple_id: str) -> Optional[Triple]:
-        row = self._db.fetch_one("SELECT * FROM triples WHERE id = ?", (triple_id,))
+        row = self._db.fetch_one("SELECT * FROM triples WHERE id = %s", (triple_id,))
         if not row:
             return None
         novel_id = row["novel_id"]
@@ -530,11 +530,11 @@ class TripleRepository:
         return out
 
     async def delete(self, triple_id: str) -> bool:
-        cur = self._db.execute("DELETE FROM triples WHERE id = ?", (triple_id,))
+        cur = self._db.execute("DELETE FROM triples WHERE id = %s", (triple_id,))
         self._db.get_connection().commit()
         return cur.rowcount > 0
 
     async def delete_by_novel(self, novel_id: str) -> int:
-        cur = self._db.execute("DELETE FROM triples WHERE novel_id = ?", (novel_id,))
+        cur = self._db.execute("DELETE FROM triples WHERE novel_id = %s", (novel_id,))
         self._db.get_connection().commit()
         return cur.rowcount

@@ -109,7 +109,7 @@ class ManuscriptEntityRepository:
         self.db.get_connection().commit()
 
     def delete_prop(self, novel_id: str, prop_id: str) -> None:
-        self.db.execute("DELETE FROM bible_props WHERE novel_id = ? AND id = ?", (novel_id, prop_id))
+        self.db.execute("DELETE FROM bible_props WHERE novel_id = %s AND id = %s", (novel_id, prop_id))
         self.db.get_connection().commit()
 
     def replace_chapter_mentions(

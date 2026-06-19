@@ -377,7 +377,7 @@ class SqliteInvocationSessionRepository:
             )
 
     def get(self, session_id: str) -> InvocationSession | None:
-        row = self._db.fetch_one("SELECT * FROM ai_invocation_sessions WHERE id = ?", (session_id,))
+        row = self._db.fetch_one("SELECT * FROM ai_invocation_sessions WHERE id = %s", (session_id,))
         if row is None:
             return None
         return InvocationSession(
@@ -431,7 +431,7 @@ class SqliteInvocationAttemptRepository:
             )
 
     def get(self, attempt_id: str) -> InvocationAttempt | None:
-        row = self._db.fetch_one("SELECT * FROM ai_invocation_attempts WHERE id = ?", (attempt_id,))
+        row = self._db.fetch_one("SELECT * FROM ai_invocation_attempts WHERE id = %s", (attempt_id,))
         if row is None:
             return None
         snapshot = prompt_snapshot_from_dict(_json_loads(row["prompt_snapshot_json"], {}))
@@ -551,7 +551,7 @@ class SqliteAdoptionRepository:
             )
 
     def get_decision(self, decision_id: str) -> AdoptionDecision | None:
-        row = self._db.fetch_one("SELECT * FROM ai_adoption_decisions WHERE id = ?", (decision_id,))
+        row = self._db.fetch_one("SELECT * FROM ai_adoption_decisions WHERE id = %s", (decision_id,))
         if row is None:
             return None
         return AdoptionDecision(

@@ -133,13 +133,9 @@ class SqliteChapterRepository(ChapterRepository):
         now = datetime.utcnow().isoformat()
 
         with self.db.transaction() as conn:
-            conn.execute("PRAGMA foreign_keys = OFF")
-            try:
-                self._delete_chapter_transaction_body(
-                    conn, novel_id, deleted_number, cid, now
-                )
-            finally:
-                conn.execute("PRAGMA foreign_keys = ON")
+            self._delete_chapter_transaction_body(
+                conn, novel_id, deleted_number, cid, now
+            )
 
         logger.info(
             "Deleted chapter %s novel=%s deleted_number=%s (renumber cascade applied)",
@@ -239,7 +235,7 @@ class SqliteChapterRepository(ChapterRepository):
             (novel_id, d),
         )
 
-        conn.execute("DELETE FROM chapters WHERE id = ?", (chapter_row_id,))
+        conn.execute("DELETE FROM chapters WHERE id = %s", (chapter_row_id,))
 
         cur = conn.execute(
             """

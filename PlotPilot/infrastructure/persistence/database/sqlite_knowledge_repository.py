@@ -165,7 +165,7 @@ class SqliteKnowledgeRepository:
     ) -> None:
         if not rows:
             return
-        exe.execute("DELETE FROM triple_provenance WHERE triple_id = ?", (rows[0]["triple_id"],))
+        exe.execute("DELETE FROM triple_provenance WHERE triple_id = %s", (rows[0]["triple_id"],))
         for r in _dedupe_provenance_rows(rows):
             exe.execute(
                 """
@@ -262,7 +262,7 @@ class SqliteKnowledgeRepository:
         triples_rows = self.db.fetch_all(triples_sql, (novel_id_str,))
         facts = self._build_facts_from_triple_rows(novel_id_str, triples_rows)
 
-        knowledge = self.db.fetch_one("SELECT * FROM knowledge WHERE novel_id = ?", (novel_id_str,))
+        knowledge = self.db.fetch_one("SELECT * FROM knowledge WHERE novel_id = %s", (novel_id_str,))
         if not knowledge:
             # 尚无 knowledge 行但已有 triples（如仅 Bible 地点同步写入）时仍返回事实，供 GET/可视化编辑
             if not facts:
@@ -375,9 +375,9 @@ class SqliteKnowledgeRepository:
 
     @staticmethod
     def _clear_triple_children(exe: _SqlExec, triple_id: str) -> None:
-        exe.execute("DELETE FROM triple_more_chapters WHERE triple_id = ?", (triple_id,))
-        exe.execute("DELETE FROM triple_tags WHERE triple_id = ?", (triple_id,))
-        exe.execute("DELETE FROM triple_attr WHERE triple_id = ?", (triple_id,))
+        exe.execute("DELETE FROM triple_more_chapters WHERE triple_id = %s", (triple_id,))
+        exe.execute("DELETE FROM triple_tags WHERE triple_id = %s", (triple_id,))
+        exe.execute("DELETE FROM triple_attr WHERE triple_id = %s", (triple_id,))
 
     def _insert_triple_row(
         self,
@@ -553,7 +553,7 @@ class SqliteKnowledgeRepository:
         out: List[Dict[str, Any]] = []
         for r in id_rows:
             tid = r["id"]
-            t = self.db.fetch_one("SELECT * FROM triples WHERE id = ?", (tid,))
+            t = self.db.fetch_one("SELECT * FROM triples WHERE id = %s", (tid,))
             if not t:
                 continue
             prov = self.db.fetch_all(
@@ -666,11 +666,11 @@ class SqliteKnowledgeRepository:
         if row["source_type"] != "chapter_inferred":
             return "not_inferred"
         with self.db.transaction() as exe:
-            exe.execute("DELETE FROM triples WHERE id = ?", (triple_id,))
+            exe.execute("DELETE FROM triples WHERE id = %s", (triple_id,))
         return "deleted"
 
     def delete_triple(self, triple_id: str) -> None:
-        self.db.execute("DELETE FROM triples WHERE id = ?", (triple_id,))
+        self.db.execute("DELETE FROM triples WHERE id = %s", (triple_id,))
 
     def list_triples_by_subject(self, novel_id: str, subject: str) -> List[dict]:
         sql = """
@@ -757,7 +757,7 @@ class SqliteKnowledgeRepository:
                 self._insert_triple_row(conn, novel_id, d, now)
 
             import json as _json
-            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = ?", (knowledge_id,))
+            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
             for chapter in knowledge.chapters:
                 cn = chapter.chapter_id
                 summary_id = f"{knowledge_id}-ch{cn}"
@@ -824,7 +824,7 @@ class SqliteKnowledgeRepository:
                     conn, novel_id, self._sanitize_fact_dict_for_write(triple), now
                 )
 
-            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = ?", (knowledge_id,))
+            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
             for chapter in data.get("chapters", []):
                 chapter_number = chapter.get("number") or chapter.get("chapter_id")
                 summary_id = f"{knowledge_id}-ch{chapter_number}"

@@ -230,7 +230,7 @@ def build_key_props_slot_content(novel_id: str, db_path_provider: Any = None) ->
         conn = sqlite3.connect(str(db_path_provider()), timeout=timeout)
         try:
             apply_standard_pragmas(conn)
-            conn.row_factory = sqlite3.Row
+            # PG: conn.row_factory = sqlite3.Row
             cursor = conn.execute(
                 "SELECT name, description, attributes_json FROM unified_props "
                 "WHERE novel_id = ? LIMIT 64",

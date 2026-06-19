@@ -1,7 +1,8 @@
--- SQLite — 业务数据均为关系列/子表，不在库内存 JSON 文本列（Bible 等文件存储另议）
+-- PostgreSQL — 业务数据均为关系列/子表，不在库内存 JSON 文本列（Bible 等文件存储另议）
 
 CREATE TABLE IF NOT EXISTS novels (
     id TEXT PRIMARY KEY,
+    user_id TEXT,
     title TEXT NOT NULL,
     slug TEXT UNIQUE NOT NULL,
     author TEXT DEFAULT '未知作者',
@@ -182,7 +183,7 @@ ON triple_provenance (triple_id, rule_id, story_node_id, chapter_element_id)
 WHERE chapter_element_id IS NOT NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_triple_provenance_null_element
-ON triple_provenance (triple_id, rule_id, IFNULL(story_node_id, ''))
+ON triple_provenance (triple_id, rule_id, COALESCE(story_node_id, ''))
 WHERE chapter_element_id IS NULL;
 
 -- 故事结构（知识图谱推断依赖；不设 characters/locations 外键以免缺表）
@@ -333,8 +334,8 @@ CREATE TABLE IF NOT EXISTS unified_characters (
     emotional_arc_json    TEXT NOT NULL DEFAULT '[]',
     current_state_summary TEXT NOT NULL DEFAULT '',
     last_updated_chapter  INTEGER NOT NULL DEFAULT 0,
-    created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at            TEXT NOT NULL DEFAULT (NOW()),
+    updated_at            TEXT NOT NULL DEFAULT (NOW()),
     FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_unified_characters_novel ON unified_characters(novel_id);
@@ -544,8 +545,8 @@ CREATE TABLE IF NOT EXISTS foreshadows (
     status           TEXT NOT NULL DEFAULT 'planted',
     importance       INTEGER NOT NULL DEFAULT 2,
     subtext_type     TEXT,
-    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at       TEXT NOT NULL DEFAULT (NOW()),
+    updated_at       TEXT NOT NULL DEFAULT (NOW()),
     FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_foreshadows_novel_status ON foreshadows(novel_id, status);
@@ -619,7 +620,7 @@ CREATE TABLE IF NOT EXISTS novel_checkpoints (
     bible_state        TEXT NOT NULL DEFAULT '{}',
     foreshadow_state   TEXT NOT NULL DEFAULT '{}',
     is_active          INTEGER NOT NULL DEFAULT 1,
-    created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at         TEXT NOT NULL DEFAULT (NOW()),
     FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_novel_checkpoints_novel_id ON novel_checkpoints(novel_id, created_at DESC);
@@ -632,7 +633,7 @@ CREATE TABLE IF NOT EXISTS novel_branches (
     head_id      TEXT NOT NULL,
     is_default   INTEGER NOT NULL DEFAULT 0,
     storyline_id TEXT,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at   TEXT NOT NULL DEFAULT (NOW()),
     UNIQUE(novel_id, name),
     FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
 );
@@ -899,8 +900,8 @@ CREATE TABLE IF NOT EXISTS dag_versions (
 
     -- 元数据
     fingerprint TEXT NOT NULL,  -- SHA256 hash (16 chars)
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
+    created_at TEXT DEFAULT (NOW()),
+    updated_at TEXT DEFAULT (NOW()),
 
     FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE,
     UNIQUE(novel_id, version)  -- 确保同一 novel 下版本号唯一

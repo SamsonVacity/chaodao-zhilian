@@ -124,7 +124,7 @@ class ChapterSceneRepository:
 
     async def get_by_id(self, scene_id: str) -> Optional[ChapterScene]:
         """根据 ID 获取场景"""
-        row = self._db().fetch_one("SELECT * FROM chapter_scenes WHERE id = ?", (scene_id,))
+        row = self._db().fetch_one("SELECT * FROM chapter_scenes WHERE id = %s", (scene_id,))
         return self._row_to_entity(row) if row else None
 
     async def get_by_chapter(self, chapter_id: str) -> List[ChapterScene]:
@@ -142,14 +142,14 @@ class ChapterSceneRepository:
     async def delete(self, scene_id: str) -> bool:
         """删除场景"""
         db = self._db()
-        cur = db.execute("DELETE FROM chapter_scenes WHERE id = ?", (scene_id,))
+        cur = db.execute("DELETE FROM chapter_scenes WHERE id = %s", (scene_id,))
         db.commit()
         return getattr(cur, "rowcount", 0) > 0
 
     async def delete_by_chapter(self, chapter_id: str) -> int:
         """删除章节的所有场景"""
         db = self._db()
-        cur = db.execute("DELETE FROM chapter_scenes WHERE chapter_id = ?", (chapter_id,))
+        cur = db.execute("DELETE FROM chapter_scenes WHERE chapter_id = %s", (chapter_id,))
         db.commit()
         return int(getattr(cur, "rowcount", 0) or 0)
 

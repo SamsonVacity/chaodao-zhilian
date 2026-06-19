@@ -150,14 +150,14 @@ class ChapterElementRepository:
     async def delete(self, element_id: str) -> bool:
         """删除章节元素关联"""
         db = self._db()
-        cur = db.execute("DELETE FROM chapter_elements WHERE id = ?", (element_id,))
+        cur = db.execute("DELETE FROM chapter_elements WHERE id = %s", (element_id,))
         db.commit()
         return getattr(cur, "rowcount", 0) > 0
 
     async def delete_by_chapter(self, chapter_id: str) -> int:
         """删除章节的所有元素关联"""
         db = self._db()
-        cur = db.execute("DELETE FROM chapter_elements WHERE chapter_id = ?", (chapter_id,))
+        cur = db.execute("DELETE FROM chapter_elements WHERE chapter_id = %s", (chapter_id,))
         db.commit()
         return int(getattr(cur, "rowcount", 0) or 0)
 

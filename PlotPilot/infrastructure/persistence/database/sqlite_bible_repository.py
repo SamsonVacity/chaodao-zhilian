@@ -34,11 +34,11 @@ class SqliteBibleRepository(BibleRepository):
         return datetime.utcnow().isoformat()
 
     def _clear_children(self, conn, novel_id: str) -> None:
-        conn.execute("DELETE FROM bible_style_notes WHERE novel_id = ?", (novel_id,))
-        conn.execute("DELETE FROM bible_timeline_notes WHERE novel_id = ?", (novel_id,))
-        conn.execute("DELETE FROM bible_locations WHERE novel_id = ?", (novel_id,))
-        conn.execute("DELETE FROM bible_world_settings WHERE novel_id = ?", (novel_id,))
-        conn.execute("DELETE FROM unified_characters WHERE novel_id = ?", (novel_id,))
+        conn.execute("DELETE FROM bible_style_notes WHERE novel_id = %s", (novel_id,))
+        conn.execute("DELETE FROM bible_timeline_notes WHERE novel_id = %s", (novel_id,))
+        conn.execute("DELETE FROM bible_locations WHERE novel_id = %s", (novel_id,))
+        conn.execute("DELETE FROM bible_world_settings WHERE novel_id = %s", (novel_id,))
+        conn.execute("DELETE FROM unified_characters WHERE novel_id = %s", (novel_id,))
 
     def save(self, bible: Bible) -> None:
         novel_id = bible.novel_id.value
@@ -342,13 +342,13 @@ class SqliteBibleRepository(BibleRepository):
         return [{"id": r["id"], "category": r["category"], "content": r["content"] or ""} for r in rows]
 
     def get_by_id(self, bible_id: str) -> Optional[Bible]:
-        row = self.db.fetch_one("SELECT * FROM bibles WHERE id = ?", (bible_id,))
+        row = self.db.fetch_one("SELECT * FROM bibles WHERE id = %s", (bible_id,))
         if not row:
             return None
         return self._from_row(row)
 
     def get_by_novel_id(self, novel_id: NovelId) -> Optional[Bible]:
-        row = self.db.fetch_one("SELECT * FROM bibles WHERE novel_id = ?", (novel_id.value,))
+        row = self.db.fetch_one("SELECT * FROM bibles WHERE novel_id = %s", (novel_id.value,))
         if not row:
             return None
         return self._from_row(row)
@@ -362,20 +362,20 @@ class SqliteBibleRepository(BibleRepository):
             return None
 
     def delete(self, bible_id: str) -> None:
-        row = self.db.fetch_one("SELECT novel_id FROM bibles WHERE id = ?", (bible_id,))
+        row = self.db.fetch_one("SELECT novel_id FROM bibles WHERE id = %s", (bible_id,))
         if not row:
             return
         conn = self._conn()
         try:
             self._clear_children(conn, row["novel_id"])
-            conn.execute("DELETE FROM bibles WHERE id = ?", (bible_id,))
+            conn.execute("DELETE FROM bibles WHERE id = %s", (bible_id,))
             conn.commit()
         except Exception:
             conn.rollback()
             raise
 
     def exists(self, bible_id: str) -> bool:
-        return self.db.fetch_one("SELECT 1 AS o FROM bibles WHERE id = ?", (bible_id,)) is not None
+        return self.db.fetch_one("SELECT 1 AS o FROM bibles WHERE id = %s", (bible_id,)) is not None
 
     def update_character_anchors(
         self,

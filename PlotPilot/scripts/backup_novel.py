@@ -838,7 +838,7 @@ def backup_novel(
 ) -> bool:
     """执行小说备份"""
     conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
+    # PG: conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = OFF")
     conn.execute("PRAGMA journal_mode = WAL")
 

@@ -409,7 +409,7 @@ class ComprehensiveEvaluator:
                     self._db_path = path
                 def get_connection(self):
                     conn = sqlite3.connect(self._db_path)
-                    conn.row_factory = sqlite3.Row
+                    # PG: conn.row_factory = sqlite3.Row
                     return conn
 
             db_pool = SimpleDBPool(db_path)

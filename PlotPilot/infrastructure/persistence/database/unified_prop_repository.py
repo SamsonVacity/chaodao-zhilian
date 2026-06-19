@@ -96,5 +96,5 @@ class SqliteUnifiedPropRepository(PropRepository):
         self._db.get_connection().commit()
 
     def delete(self, prop_id: PropId) -> None:
-        self._db.execute("DELETE FROM unified_props WHERE id = ?", (prop_id.value,))
+        self._db.execute("DELETE FROM unified_props WHERE id = %s", (prop_id.value,))
         self._db.get_connection().commit()

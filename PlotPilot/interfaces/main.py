@@ -217,9 +217,13 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
     )
 
     from interfaces.api.middleware.error_handler import add_error_handlers
+    from interfaces.api.middleware.jwt_auth import jwt_auth_middleware
 
     add_error_handlers(created)
     register_api_routes(created)
+
+    # JWT 认证中间件（注册在路由之后，确保健康检查等免认证路由先生效）
+    created.middleware("http")(jwt_auth_middleware)
 
     @created.middleware("http")
     async def fix_redirect_host(request, call_next):
@@ -274,6 +278,11 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
                 "pid": daemon_status.pid,
             },
         }
+
+    # 兼容 nginx /plotpilot/health 路径
+    @created.get("/plotpilot/health")
+    async def health_check_plotpilot():
+        return await health_check()
 
     frontend_dir = app_settings.frontend_dir
     index_html = frontend_dir / "index.html"

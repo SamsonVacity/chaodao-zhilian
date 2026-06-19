@@ -30,7 +30,7 @@ def main() -> None:
     print(f"Database: {db_path}\n")
 
     conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
+    # PG: conn.row_factory = sqlite3.Row
     cur = conn.cursor()
 
     novels = cur.execute("SELECT id, title FROM novels ORDER BY updated_at DESC LIMIT 50").fetchall()

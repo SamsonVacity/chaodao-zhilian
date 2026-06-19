@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import multiprocessing
 import os
-import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,23 +233,8 @@ class BackendLifecycle:
             )
 
     def checkpoint_sqlite_wal_safe(self) -> None:
-        """Best-effort WAL checkpoint during desktop graceful shutdown."""
-        try:
-            from application.paths import get_db_path
-            from infrastructure.persistence.database.sqlite_pragmas import (
-                apply_standard_pragmas,
-                get_sqlite_pragma_settings,
-            )
-
-            settings = get_sqlite_pragma_settings()
-            conn = sqlite3.connect(get_db_path(), timeout=max(1.0, settings.busy_timeout_ms / 1000))
-            try:
-                apply_standard_pragmas(conn)
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            finally:
-                conn.close()
-        except Exception as exc:
-            self._logger.warning("Shutdown: WAL checkpoint failed: %s", exc)
+        """PostgreSQL 无需 WAL checkpoint（由数据库自行管理）。"""
+        self._logger.debug("PostgreSQL: WAL checkpoint skipped (managed by DB)")
 
     def close_database(self, *, skip_checkpoint: bool) -> None:
         try:
@@ -312,7 +296,7 @@ class BackendLifecycle:
                 db = get_database(db_path_str)
 
                 chk = db.fetch_one(
-                    "SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='novels' LIMIT 1"
+                    "SELECT 1 AS ok FROM information_schema.tables WHERE table_name = 'novels' LIMIT 1"
                 )
                 if chk is None:
                     self._logger.info("Startup: novels table is not present; skipping running-novel reset")
@@ -337,12 +321,12 @@ class BackendLifecycle:
                     self._logger.info("Startup: no running novels need reset")
 
                 try:
-                    db.get_connection().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    pass  # PostgreSQL 自动管理，无需 WAL checkpoint
                 except Exception:
                     pass
                 return
 
-            except sqlite3.OperationalError as exc:
+            except Exception as exc:
                 if "disk I/O error" in str(exc) and attempt < max_retries:
                     self._logger.warning(
                         "Startup: running-novel reset hit disk I/O error on attempt %s/%s; "

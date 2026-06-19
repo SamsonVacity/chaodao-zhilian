@@ -121,9 +121,8 @@ class CheckpointStore:
         """加载Checkpoint"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
                 row = conn.execute(
-                    "SELECT * FROM checkpoints WHERE id = ? AND is_active = 1",
+                    "SELECT * FROM checkpoints WHERE id = %s AND is_active = 1",
                     (checkpoint_id.value,)
                 ).fetchone()
 
@@ -256,6 +255,3 @@ class CheckpointStore:
             created_at=row.get("created_at", ""),
         )
 
-
-# 需要导入sqlite3
-import sqlite3

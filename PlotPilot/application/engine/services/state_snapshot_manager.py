@@ -84,7 +84,7 @@ class AtomicStateTransaction:
         # 独立物理连接（非 DatabaseConnection）：commit/rollback 会 close，避免与普通线程本地连接混用后被误关。
         timeout_seconds = max(1.0, get_sqlite_pragma_settings().busy_timeout_ms / 1000)
         self._conn = sqlite3.connect(self._db_path, timeout=timeout_seconds)
-        self._conn.row_factory = sqlite3.Row
+        self._# PG: conn.row_factory = sqlite3.Row
         apply_standard_pragmas(self._conn)
         # BEGIN IMMEDIATE 立即获取写锁，避免死锁
         self._conn.execute("BEGIN IMMEDIATE")

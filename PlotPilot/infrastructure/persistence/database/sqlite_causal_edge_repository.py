@@ -101,7 +101,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
         return [self._row_to_edge(row) for row in rows]
 
     def delete(self, edge_id: str) -> bool:
-        cur = self.db.execute("DELETE FROM causal_edges WHERE id = ?", (edge_id,))
+        cur = self.db.execute("DELETE FROM causal_edges WHERE id = %s", (edge_id,))
         self.db.get_connection().commit()
         return cur.rowcount > 0
 

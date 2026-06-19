@@ -37,7 +37,7 @@ def run_migrations():
     try:
         # 连接数据库并应用迁移
         conn = sqlite3.connect(str(db_path))
-        conn.row_factory = sqlite3.Row
+        # PG: conn.row_factory = sqlite3.Row
         
         print("\n应用迁移文件...")
         _apply_migration_files(conn)

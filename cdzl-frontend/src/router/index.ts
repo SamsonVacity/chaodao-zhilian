@@ -99,6 +99,20 @@ const routes: RouteRecordRaw[] = [
     path: '/star/:starId',
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
+  },
+  // ── 墨枢 PlotPilot ──
+  {
+    path: '/plotpilot',
+    component: () => import('@/views/plotpilot/PlotPilotLayout.vue'),
+    meta: { requiresAuth: true },
+    children: [
+      { path: '', name: 'PlotPilotHome', component: () => import('@/views/plotpilot/Home.vue') },
+      { path: 'book/:slug/workbench', name: 'PlotPilotWorkbench', component: () => import('@/views/plotpilot/Workbench.vue') },
+      { path: 'book/:slug/chapter/:id', name: 'PlotPilotChapter', component: () => import('@/views/plotpilot/Chapter.vue') },
+      { path: 'book/:slug/cast', name: 'PlotPilotCast', component: () => import('@/views/plotpilot/Cast.vue') },
+      { path: 'book/:slug/character-graph', name: 'PlotPilotCharacterGraph', component: () => import('@/views/plotpilot/CharacterGraph.vue') },
+      { path: 'book/:slug/location-graph', name: 'PlotPilotLocationGraph', component: () => import('@/views/plotpilot/LocationGraph.vue') },
+    ]
   }
 ]
 

@@ -15,9 +15,9 @@ from infrastructure.ai.vector_store_environment import VectorStoreEnvironmentSet
 
 APP_RELEASE_VERSION = "1.0.2"
 BACKEND_BUILD_ID = "build-20260209-1200-c4d2"
-API_V1_PREFIX = "/api/v1"
+API_V1_PREFIX = "/plotpilot"
 NOVELS_API_PREFIX = f"{API_V1_PREFIX}/novels"
-STATS_API_PREFIX = "/api/stats"
+STATS_API_PREFIX = f"{API_V1_PREFIX}/stats"
 
 
 def configure_process_environment() -> None:
@@ -101,7 +101,7 @@ class BackendSettings:
     novels_api_prefix: str = NOVELS_API_PREFIX
     stats_api_prefix: str = STATS_API_PREFIX
     log_level: str = "INFO"
-    log_file: str = "logs/plotpilot.log"
+    log_file: str = ""
     cors_origins: tuple[str, ...] = ("*",)
     disable_auto_daemon: bool = False
     frontend_dir: Path = Path("frontend/dist")
@@ -120,7 +120,7 @@ class BackendSettings:
         )
         return cls(
             log_level=os.getenv("LOG_LEVEL", "INFO"),
-            log_file=os.getenv("LOG_FILE", "logs/plotpilot.log"),
+            log_file=os.getenv("LOG_FILE", ""),
             cors_origins=cors_origins,
             disable_auto_daemon=disable_auto_daemon,
             frontend_dir=project_root / "frontend" / "dist",

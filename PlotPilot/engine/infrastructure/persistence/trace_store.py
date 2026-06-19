@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
@@ -75,7 +74,7 @@ class SqliteTraceStore(TracePort):
                 """)
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS ai_trace_spans (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id SERIAL PRIMARY KEY,
                         trace_id TEXT NOT NULL,
                         span_id TEXT NOT NULL,
                         parent_span_id TEXT,
@@ -195,7 +194,7 @@ class SqliteTraceStore(TracePort):
     ) -> list[TraceRecord]:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
+                conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 conditions = ["novel_id = ?"]
                 params: list[Any] = [novel_id]
 
@@ -321,7 +320,7 @@ class SqliteTraceStore(TracePort):
     def list_ai_traces(self, novel_id: str, limit: int = 100) -> list[dict[str, Any]]:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
+                conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 rows = conn.execute(
                     """
                     SELECT
@@ -348,7 +347,7 @@ class SqliteTraceStore(TracePort):
     def get_ai_timeline(self, trace_id: str, novel_id: str | None = None) -> list[dict[str, Any]]:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
+                conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 conditions = ["trace_id = ?"]
                 params: list[Any] = [trace_id]
                 if novel_id:
@@ -390,7 +389,7 @@ class SqliteTraceStore(TracePort):
         """按 stage 前缀筛选 span（支持 "pipeline.*" 等 LIKE 查询）。"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
+                conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 like_val = stage if stage.endswith("*") else stage
                 like_val = like_val.rstrip("*") + "%"
                 rows = conn.execute(
@@ -411,7 +410,7 @@ class SqliteTraceStore(TracePort):
         """返回该 novel 出现过的所有 stage 及计数。"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.row_factory = sqlite3.Row
+                conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 rows = conn.execute(
                     """
                     SELECT stage, stage_label, COUNT(*) AS cnt
