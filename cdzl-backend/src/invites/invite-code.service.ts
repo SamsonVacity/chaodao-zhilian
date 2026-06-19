@@ -54,7 +54,7 @@ export class InviteCodeService {
       maxUses: dto.maxUses ?? 1,
       expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
       remark: dto.remark || null,
-    });
+    } as InviteCode);
     const saved = await this.repo.save(invite);
     this.logger.log(`创建邀请码: ${code} (创建者: ${createdBy || 'system'})`);
     return saved;
@@ -65,7 +65,7 @@ export class InviteCodeService {
     if (!invite) throw new NotFoundException(`邀请码 #${id} 不存在`);
     if (dto.isActive !== undefined) invite.isActive = dto.isActive;
     if (dto.maxUses !== undefined) invite.maxUses = dto.maxUses;
-    if (dto.expiresAt !== undefined) invite.expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (dto.expiresAt !== undefined) invite.expiresAt = (dto.expiresAt ? new Date(dto.expiresAt) : null) as any;
     if (dto.remark !== undefined) invite.remark = dto.remark;
     return this.repo.save(invite);
   }

@@ -83,6 +83,13 @@ deploy_metrics() {
     log "metrics 已重启"
 }
 
+deploy_plotpilot() {
+    log "构建并重启 plotpilot..."
+    cd "$PROJECT_DIR"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker-compose build cdzl-plotpilot && docker-compose up -d cdzl-plotpilot'
+    log "plotpilot 已重启"
+}
+
 
 
 # ===== 验证 =====
@@ -271,6 +278,10 @@ case "$SERVICE" in
         ;;
     metrics)
         deploy_metrics
+        verify
+        ;;
+    plotpilot)
+        deploy_plotpilot
         verify
         ;;
 
