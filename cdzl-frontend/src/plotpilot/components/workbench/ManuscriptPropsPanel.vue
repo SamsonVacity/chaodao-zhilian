@@ -158,6 +158,7 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/plotpilot/compat/naive-el'
+import { NButton, NTooltip, type DataTableColumns } from 'naive-ui'
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { manuscriptApi, type ChapterEntityMention } from '@plotpilot/api/manuscript'
 import {

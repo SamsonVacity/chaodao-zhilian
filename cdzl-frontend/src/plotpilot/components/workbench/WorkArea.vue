@@ -833,6 +833,7 @@ import { useChapterDeskLayout } from '../../composables/useChapterDeskLayout'
 import { useDebouncedTask } from '../../composables/useDebouncedTask'
 import { useWorkbenchRefreshStore } from '../../stores/workbenchRefreshStore'
 import { useAIInvocationStore } from '../../stores/aiInvocationStore'
+import { AppsOutline } from '@vicons/ionicons5'
 import { featureFlags } from '../../config/features'
 import { runtimePerformance } from '../../config/performance'
 import {

@@ -62,6 +62,7 @@
 </template>
 
 <script setup lang="ts">
+import { NSpin } from "naive-ui"
 import { ref, onMounted, onUnmounted, watch, defineAsyncComponent, h, nextTick } from 'vue'
 import { promptPlazaApi, type PromptStats } from '../../api/llmControl'
 import { usePromptPlazaBridge } from '../../stores/promptPlazaBridge'

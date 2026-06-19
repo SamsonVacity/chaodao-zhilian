@@ -52,13 +52,13 @@ function startStream() {
   beatIndex.value = 0
 
   abortCtrl = chapterApi.subscribeStream(props.novelId, {
-    onChapterStart: (num) => {
+    onChapterStart: (num: number) => {
       chapterNumber.value = num
       displayContent.value = ''
       beatIndex.value = 0
     },
     // 🔥 流式增量文字：直接追加显示
-    onChapterChunk: (payload) => {
+    onChapterChunk: (payload: { isSnapshot?: boolean; content?: string; chunk?: string; beatIndex: number }) => {
       if (payload.isSnapshot && payload.content != null) {
         displayContent.value = payload.content
       } else if (payload.chunk) {
@@ -73,7 +73,7 @@ function startStream() {
         }
       })
     },
-    onChapterContent: (data) => {
+    onChapterContent: (data: { chapterNumber: number; content?: string; beatIndex: number }) => {
       chapterNumber.value = data.chapterNumber
       // 兜底：如果增量漏了，用完整内容覆盖
       if (data.content && data.content.length > displayContent.value.length) {
@@ -91,7 +91,7 @@ function startStream() {
     onAutopilotStopped: () => {
       // 停止时清理
     },
-    onError: (err) => {
+    onError: (err: unknown) => {
       console.error('Chapter stream error:', err)
     }
   })

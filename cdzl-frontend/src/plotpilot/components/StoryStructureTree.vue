@@ -125,6 +125,7 @@
 </template>
 
 <script setup lang="ts">
+import { NTag } from "naive-ui"
 import { useDialog, useMessage } from '@/plotpilot/compat/naive-el'
 import { ref, computed, h, onMounted, onUnmounted, watch } from 'vue'
 import { structureApi, type StoryNode } from '@plotpilot/api/structure'

@@ -120,6 +120,7 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/plotpilot/compat/naive-el'
+import { NSpin } from "naive-ui"
 import { ref, onMounted, defineAsyncComponent, h } from 'vue'
 import { promptPlazaApi, type PromptStats } from '../../api/llmControl'
 import { formatApiError } from '../../utils/apiError'
