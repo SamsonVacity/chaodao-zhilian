@@ -69,8 +69,8 @@ def build_daemon():
 
     novel_repo = SqliteNovelRepository(db)
     chapter_repo = SqliteChapterRepository(db)
-    story_node_repo = StoryNodeRepository(db_path)
-    chapter_element_repo = ChapterElementRepository(db_path)
+    story_node_repo = StoryNodeRepository(db)
+    chapter_element_repo = ChapterElementRepository(db)
     foreshadow_repo = SqliteForeshadowingRepository(db)
 
     llm_service = get_llm_service()

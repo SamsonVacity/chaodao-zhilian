@@ -12,17 +12,11 @@
 import json
 import logging
 import os
-import sqlite3
 import threading
 import time
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-
-from infrastructure.persistence.database.sqlite_pragmas import (
-    apply_standard_pragmas,
-    get_sqlite_pragma_settings,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -61,33 +55,31 @@ class NovelStateSnapshot:
 
 
 class AtomicStateTransaction:
-    """原子状态事务
+    """原子状态事务（PostgreSQL）
 
     保证章节内容和节拍索引在同一个事务中写入，
     避免崩溃后数据不一致。
 
     使用方式：
-        with AtomicStateTransaction(db_path, novel_id) as txn:
+        with AtomicStateTransaction(novel_id) as txn:
             txn.save_chapter_content(chapter_num, content, "draft", beat_index)
             txn.commit()  # 原子写入
     """
 
-    def __init__(self, db_path: str, novel_id: str):
-        self._db_path = db_path
+    def __init__(self, novel_id: str):
         self._novel_id = novel_id
-        self._conn: Optional[sqlite3.Connection] = None
+        self._conn = None
         self._changes: List[Tuple[str, Dict]] = []
         self._committed = False
         self._rolled_back = False
 
     def __enter__(self):
-        # 独立物理连接（非 DatabaseConnection）：commit/rollback 会 close，避免与普通线程本地连接混用后被误关。
-        timeout_seconds = max(1.0, get_sqlite_pragma_settings().busy_timeout_ms / 1000)
-        self._conn = sqlite3.connect(self._db_path, timeout=timeout_seconds)
-        self._# PG: conn.row_factory = sqlite3.Row
-        apply_standard_pragmas(self._conn)
-        # BEGIN IMMEDIATE 立即获取写锁，避免死锁
-        self._conn.execute("BEGIN IMMEDIATE")
+        from infrastructure.persistence.database.connection import get_database
+
+        db = get_database()
+        self._conn = db.get_connection()
+        # 开始事务
+        self._conn.autocommit = False
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -95,6 +87,7 @@ class AtomicStateTransaction:
             self.rollback()
         elif not self._committed:
             self.rollback()
+        self._close_connection()
         return False  # 不抑制异常
 
     def save_chapter_content(
@@ -135,13 +128,14 @@ class AtomicStateTransaction:
             return False
 
         try:
-            for change_type, data in self._changes:
-                if change_type == "chapter":
-                    self._write_chapter(data)
-                elif change_type == "beat_index":
-                    self._write_beat_index(data)
-                elif change_type == "stage":
-                    self._write_stage(data)
+            with self._conn.cursor() as cur:
+                for change_type, data in self._changes:
+                    if change_type == "chapter":
+                        self._write_chapter(cur, data)
+                    elif change_type == "beat_index":
+                        self._write_beat_index(cur, data)
+                    elif change_type == "stage":
+                        self._write_stage(cur, data)
 
             self._conn.commit()
             self._committed = True
@@ -177,20 +171,26 @@ class AtomicStateTransaction:
     def _close_connection(self) -> None:
         if self._conn:
             try:
-                self._conn.close()
+                from infrastructure.persistence.database.connection import get_database
+
+                self._conn.autocommit = True
+                get_database()._put_connection(self._conn)
             except Exception:
-                pass
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
             self._conn = None
 
-    def _write_chapter(self, data: Dict) -> None:
+    def _write_chapter(self, cur, data: Dict) -> None:
         """写入章节"""
-        self._conn.execute("""
+        cur.execute("""
             INSERT INTO chapters (novel_id, number, content, status, word_count, updated_at)
-            VALUES (?, ?, ?, ?, LENGTH(?), CURRENT_TIMESTAMP)
-            ON CONFLICT(novel_id, number) DO UPDATE SET
-                content = excluded.content,
-                status = excluded.status,
-                word_count = excluded.word_count,
+            VALUES (%s, %s, %s, %s, LENGTH(%s), CURRENT_TIMESTAMP)
+            ON CONFLICT (novel_id, number) DO UPDATE SET
+                content = EXCLUDED.content,
+                status = EXCLUDED.status,
+                word_count = EXCLUDED.word_count,
                 updated_at = CURRENT_TIMESTAMP
         """, (
             self._novel_id,
@@ -200,23 +200,23 @@ class AtomicStateTransaction:
             data["content"],
         ))
 
-    def _write_beat_index(self, data: Dict) -> None:
+    def _write_beat_index(self, cur, data: Dict) -> None:
         """写入节拍索引"""
-        self._conn.execute("""
-            UPDATE novels SET current_beat_index = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+        cur.execute("""
+            UPDATE novels SET current_beat_index = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
         """, (data["beat_index"], self._novel_id))
 
-    def _write_stage(self, data: Dict) -> None:
+    def _write_stage(self, cur, data: Dict) -> None:
         """写入阶段"""
-        self._conn.execute("""
-            UPDATE novels SET current_stage = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+        cur.execute("""
+            UPDATE novels SET current_stage = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
         """, (data["stage"], self._novel_id))
 
 
 class StateSnapshotManager:
-    """状态快照管理器
+    """状态快照管理器（PostgreSQL）
 
     功能：
     1. 定期快照共享状态到磁盘
@@ -224,15 +224,14 @@ class StateSnapshotManager:
     3. 崩溃恢复支持
     """
 
-    def __init__(self, db_path: str, snapshot_dir: str = None):
-        self._db_path = db_path
+    def __init__(self, snapshot_dir: str = None):
         self._snapshot_dir = Path(snapshot_dir or "data/snapshots")
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
     def begin_transaction(self, novel_id: str) -> AtomicStateTransaction:
         """开始原子事务"""
-        return AtomicStateTransaction(self._db_path, novel_id)
+        return AtomicStateTransaction(novel_id)
 
     def save_snapshot(self, novel_id: str) -> bool:
         """保存完整快照到磁盘"""
@@ -321,9 +320,9 @@ class StateSnapshotManager:
         try:
             from infrastructure.persistence.database.connection import get_database
 
-            db = get_database(self._db_path)
+            db = get_database()
 
-            novel_row = db.fetch_one("SELECT * FROM novels WHERE id = ?", (novel_id,))
+            novel_row = db.fetch_one("SELECT * FROM novels WHERE id = %s", (novel_id,))
 
             if not novel_row:
                 return None
@@ -332,7 +331,7 @@ class StateSnapshotManager:
             chapter_rows = db.fetch_all(
                 """SELECT number, status, word_count, current_beat_index
                    FROM chapters
-                   WHERE novel_id = ? AND number >= ?
+                   WHERE novel_id = %s AND number >= %s
                    ORDER BY number""",
                 (novel_id, max(0, current_chapter - 5)),
             )
@@ -396,8 +395,7 @@ class ChapterAftermathRecovery:
     处理崩溃后的数据恢复，确保续写衔接。
     """
 
-    def __init__(self, db_path: str, snapshot_manager: StateSnapshotManager):
-        self._db_path = db_path
+    def __init__(self, snapshot_manager: StateSnapshotManager):
         self._snapshot_manager = snapshot_manager
 
     def recover_incomplete_chapters(self, novel_id: str) -> List[Dict]:
@@ -417,11 +415,11 @@ class ChapterAftermathRecovery:
             if not snapshot:
                 return recovered
 
-            db = get_database(self._db_path)
+            db = get_database()
             draft_rows = db.fetch_all(
                 """SELECT id, number, content, status, word_count
                    FROM chapters
-                   WHERE novel_id = ? AND status = 'draft'
+                   WHERE novel_id = %s AND status = 'draft'
                    ORDER BY number""",
                 (novel_id,),
             )
@@ -478,8 +476,8 @@ class ChapterAftermathRecovery:
         try:
             from infrastructure.persistence.database.connection import get_database
 
-            row = get_database(self._db_path).fetch_one(
-                "SELECT content FROM chapters WHERE novel_id = ? AND number = ?",
+            row = get_database().fetch_one(
+                "SELECT content FROM chapters WHERE novel_id = %s AND number = %s",
                 (novel_id, chapter_number),
             )
 
