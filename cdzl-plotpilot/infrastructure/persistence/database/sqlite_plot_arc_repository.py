@@ -29,11 +29,11 @@ class SqlitePlotArcRepository(PlotArcRepository):
         slug = plot_arc.slug or DEFAULT_SLUG
         conn = self._conn()
         try:
-            conn.execute(
+            conn.cursor().execute(
                 "DELETE FROM plot_arcs WHERE novel_id = %s AND slug = %s",
                 (plot_arc.novel_id.value, slug),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO plot_arcs (
                     id, novel_id, slug, display_name, extensions, created_at, updated_at
@@ -51,7 +51,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
             )
             for i, point in enumerate(sorted(plot_arc.key_points, key=lambda p: p.chapter_number)):
                 pid = f"{plot_arc.id}-p-{point.chapter_number}"
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO plot_points
                     (id, plot_arc_id, sort_order, chapter_number, point_type, description, tension)
@@ -126,8 +126,8 @@ class SqlitePlotArcRepository(PlotArcRepository):
             return
         conn = self._conn()
         try:
-            conn.execute("DELETE FROM plot_points WHERE plot_arc_id = %s", (row["id"],))
-            conn.execute("DELETE FROM plot_arcs WHERE id = %s", (row["id"],))
+            conn.cursor().execute("DELETE FROM plot_points WHERE plot_arc_id = %s", (row["id"],))
+            conn.cursor().execute("DELETE FROM plot_arcs WHERE id = %s", (row["id"],))
             conn.commit()
         except Exception:
             conn.rollback()

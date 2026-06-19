@@ -17,7 +17,7 @@ class ChapterGuardrailSnapshotRepository:
     def _ensure_table(self) -> None:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     CREATE TABLE IF NOT EXISTS chapter_guardrail_snapshots (
                         novel_id TEXT NOT NULL,
@@ -36,7 +36,7 @@ class ChapterGuardrailSnapshotRepository:
         payload = json.dumps(report, ensure_ascii=False)
         ts = datetime.now(timezone.utc).isoformat()
         with self._db_pool.get_connection() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO chapter_guardrail_snapshots
                     (novel_id, chapter_number, report_json, updated_at)
@@ -51,7 +51,7 @@ class ChapterGuardrailSnapshotRepository:
 
     def get(self, novel_id: str, chapter_number: int) -> Optional[Dict[str, Any]]:
         with self._db_pool.get_connection() as conn:
-            row = conn.execute(
+            row = conn.cursor().execute(
                 """
                 SELECT report_json FROM chapter_guardrail_snapshots
                 WHERE novel_id = %s AND chapter_number = %s

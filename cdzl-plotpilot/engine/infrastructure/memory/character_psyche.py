@@ -56,7 +56,7 @@ class CharacterPsycheEngine:
         try:
             with self._db_pool.get_connection() as conn:
                 # 加载基础层
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT * FROM characters WHERE id = ?",
                     (character_id,)
                 ).fetchone()
@@ -80,7 +80,7 @@ class CharacterPsycheEngine:
                 )
 
                 # 加载Patch历史
-                patches = conn.execute(
+                patches = conn.cursor().execute(
                     """SELECT * FROM character_patches
                        WHERE character_id = ?
                        ORDER BY trigger_chapter ASC""",
@@ -137,7 +137,7 @@ class CharacterPsycheEngine:
                     "hidden_profile": character.hidden_profile,
                 }
 
-                conn.execute(
+                conn.cursor().execute(
                     """INSERT OR REPLACE INTO characters
                        (id, name, base_layer)
                        VALUES (?, ?, ?)""",
@@ -150,7 +150,7 @@ class CharacterPsycheEngine:
 
                 # 保存新Patch
                 for patch in character.evolution_patches:
-                    conn.execute(
+                    conn.cursor().execute(
                         """INSERT OR IGNORE INTO character_patches
                            (character_id, trigger_chapter, trigger_event, changes, created_at)
                            VALUES (?, ?, ?, ?, ?)""",

@@ -139,7 +139,7 @@ def project_chapter_prose_to_chapters(db, projection: dict[str, Any]) -> dict[st
     with db.transaction() as conn:
         if existing is None:
             chapter_id = f"chapter_{uuid.uuid4().hex}"
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO chapters (id, novel_id, number, title, content, status, word_count, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -149,7 +149,7 @@ def project_chapter_prose_to_chapters(db, projection: dict[str, Any]) -> dict[st
             action = "inserted"
         else:
             chapter_id = existing["id"]
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapters
                 SET content = ?, status = 'draft', word_count = ?, updated_at = CURRENT_TIMESTAMP

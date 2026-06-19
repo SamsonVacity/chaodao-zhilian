@@ -32,12 +32,12 @@ class SqliteGovernanceRepository:
 
     def _execute_write(self, sql: str, params: tuple = ()) -> None:
         conn = self.db.get_connection()
-        conn.execute(sql, params)
+        conn.cursor().execute(sql, params)
         conn.commit()
 
     def ensure_schema(self) -> None:
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             """
             CREATE TABLE IF NOT EXISTS narrative_contracts (
                 novel_id TEXT PRIMARY KEY,
@@ -50,7 +50,7 @@ class SqliteGovernanceRepository:
             )
             """
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             CREATE TABLE IF NOT EXISTS canonical_storylines (
                 canonical_id TEXT PRIMARY KEY,
@@ -69,7 +69,7 @@ class SqliteGovernanceRepository:
             )
             """
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             CREATE TABLE IF NOT EXISTS governance_reports (
                 report_id TEXT PRIMARY KEY,
@@ -85,7 +85,7 @@ class SqliteGovernanceRepository:
             )
             """
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             CREATE TABLE IF NOT EXISTS governance_events (
                 event_id TEXT PRIMARY KEY,
@@ -97,13 +97,13 @@ class SqliteGovernanceRepository:
             )
             """
         )
-        conn.execute(
+        conn.cursor().execute(
             "CREATE INDEX IF NOT EXISTS idx_canonical_storylines_novel ON canonical_storylines(novel_id)"
         )
-        conn.execute(
+        conn.cursor().execute(
             "CREATE INDEX IF NOT EXISTS idx_governance_reports_novel_chapter ON governance_reports(novel_id, chapter_number)"
         )
-        conn.execute(
+        conn.cursor().execute(
             "CREATE INDEX IF NOT EXISTS idx_governance_events_novel ON governance_events(novel_id, created_at)"
         )
         conn.commit()

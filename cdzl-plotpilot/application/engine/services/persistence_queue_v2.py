@@ -161,7 +161,7 @@ class PersistentQueueV2:
         """确保队列表存在（含updated_at心跳列）"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS persistence_queue (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         command_type TEXT NOT NULL,
@@ -177,17 +177,17 @@ class PersistentQueueV2:
                         error_message TEXT
                     )
                 """)
-                conn.execute(
+                conn.cursor().execute(
                     "CREATE INDEX IF NOT EXISTS idx_persistence_queue_status_created "
                     "ON persistence_queue(status, created_at)"
                 )
                 # 僵尸任务恢复索引
-                conn.execute(
+                conn.cursor().execute(
                     "CREATE INDEX IF NOT EXISTS idx_persistence_queue_status_updated "
                     "ON persistence_queue(status, updated_at)"
                 )
                 # updated_at自动更新触发器
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TRIGGER IF NOT EXISTS update_queue_timestamp
                     AFTER UPDATE ON persistence_queue
                     FOR EACH ROW
@@ -224,7 +224,7 @@ class PersistentQueueV2:
         resolved_max_retries = self._settings.max_retries if max_retries is None else max_retries
         try:
             with self._db_pool.get_connection() as conn:
-                cursor = conn.execute(
+                cursor = conn.cursor().execute(
                     """INSERT INTO persistence_queue
                        (command_type, payload, priority, max_retries)
                        VALUES (?, ?, ?, ?)""",
@@ -258,7 +258,7 @@ class PersistentQueueV2:
             command_ids = []
             with self._db_pool.get_connection() as conn:
                 for command_type, payload in commands:
-                    cursor = conn.execute(
+                    cursor = conn.cursor().execute(
                         """INSERT INTO persistence_queue
                            (command_type, payload, max_retries)
                            VALUES (?, ?, ?)""",
@@ -292,7 +292,7 @@ class PersistentQueueV2:
         try:
             with self._db_pool.get_connection() as conn:
                 # 原子操作：拉取PENDING + 超时的僵尸任务
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     """UPDATE persistence_queue
                        SET status = 'processing', started_at = CURRENT_TIMESTAMP
                        WHERE id IN (
@@ -329,7 +329,7 @@ class PersistentQueueV2:
         """确认处理成功"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """UPDATE persistence_queue
                        SET status = 'completed', completed_at = CURRENT_TIMESTAMP
                        WHERE id = ?""",
@@ -352,7 +352,7 @@ class PersistentQueueV2:
         try:
             with self._db_pool.get_connection() as conn:
                 # 查询当前重试次数
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT retry_count, max_retries FROM persistence_queue WHERE id = ?",
                     (command_id,)
                 ).fetchone()
@@ -366,7 +366,7 @@ class PersistentQueueV2:
 
                 if retry and retry_count < max_retries:
                     # 重试
-                    conn.execute(
+                    conn.cursor().execute(
                         """UPDATE persistence_queue
                            SET status = 'pending',
                                retry_count = retry_count + 1,
@@ -381,7 +381,7 @@ class PersistentQueueV2:
                     )
                 else:
                     # 标记失败
-                    conn.execute(
+                    conn.cursor().execute(
                         """UPDATE persistence_queue
                            SET status = 'failed',
                                completed_at = CURRENT_TIMESTAMP,
@@ -481,7 +481,7 @@ class PersistentQueueV2:
         """启动时恢复僵尸任务（processing超时的任务重置为pending）"""
         try:
             with self._db_pool.get_connection() as conn:
-                result = conn.execute(
+                result = conn.cursor().execute(
                     """UPDATE persistence_queue
                        SET status = 'pending',
                            retry_count = retry_count + 1,
@@ -504,13 +504,13 @@ class PersistentQueueV2:
         """清理旧任务并检查队列膨胀。"""
         try:
             with self._db_pool.get_connection() as conn:
-                total_row = conn.execute(
+                total_row = conn.cursor().execute(
                     "SELECT COUNT(*) as total FROM persistence_queue"
                 ).fetchone()
                 total = int(total_row["total"] if total_row else 0)
 
                 if total > self._settings.cleanup_threshold:
-                    result = conn.execute(
+                    result = conn.cursor().execute(
                         """DELETE FROM persistence_queue
                            WHERE status IN ('completed', 'failed')
                            AND completed_at < datetime('now', ?)""",
@@ -534,7 +534,7 @@ class PersistentQueueV2:
         """获取统计信息（含僵尸任务计数）"""
         try:
             with self._db_pool.get_connection() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     """SELECT
                         COUNT(*) as total,
                         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,

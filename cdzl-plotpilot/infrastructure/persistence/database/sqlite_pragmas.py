@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from typing import Any
 
 from application.core.config.config_loader import get_config
-
 
 @dataclass(frozen=True)
 class SQLitePragmaSettings:
@@ -18,7 +16,6 @@ class SQLitePragmaSettings:
     mmap_size: int = 268435456
     cache_size: int = -32768
 
-
 def _section_value(section: Any, key: str, default: Any) -> Any:
     if section is None:
         return default
@@ -28,18 +25,15 @@ def _section_value(section: Any, key: str, default: Any) -> Any:
         return default
     return default if value is None else value
 
-
 def _as_int(value: Any, default: int) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
         return default
 
-
 def _as_sqlite_keyword(value: Any, default: str) -> str:
     raw = str(value or default).strip().upper()
     return raw if raw.replace("_", "").isalnum() else default
-
 
 def get_sqlite_pragma_settings() -> SQLitePragmaSettings:
     """Resolve SQLite PRAGMA settings from config/performance.yaml with safe defaults."""
@@ -76,19 +70,17 @@ def get_sqlite_pragma_settings() -> SQLitePragmaSettings:
         ),
     )
 
-
 # Compatibility for older imports; runtime values are resolved from configuration.
 BUSY_TIMEOUT_MS = get_sqlite_pragma_settings().busy_timeout_ms
 
-
-def apply_standard_pragmas(conn: sqlite3.Connection) -> None:
+def apply_standard_pragmas(conn: Any) -> None:
     """Apply standard PRAGMAs immediately after sqlite3.connect."""
     settings = get_sqlite_pragma_settings()
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(f"PRAGMA busy_timeout={settings.busy_timeout_ms}")
-    conn.execute(f"PRAGMA wal_autocheckpoint={settings.wal_autocheckpoint}")
-    conn.execute(f"PRAGMA synchronous={settings.synchronous}")
-    conn.execute(f"PRAGMA temp_store={settings.temp_store}")
-    conn.execute(f"PRAGMA mmap_size={settings.mmap_size}")
-    conn.execute(f"PRAGMA cache_size={settings.cache_size}")
+    conn.cursor().execute("PRAGMA foreign_keys = ON")
+    conn.cursor().execute("PRAGMA journal_mode=WAL")
+    conn.cursor().execute(f"PRAGMA busy_timeout={settings.busy_timeout_ms}")
+    conn.cursor().execute(f"PRAGMA wal_autocheckpoint={settings.wal_autocheckpoint}")
+    conn.cursor().execute(f"PRAGMA synchronous={settings.synchronous}")
+    conn.cursor().execute(f"PRAGMA temp_store={settings.temp_store}")
+    conn.cursor().execute(f"PRAGMA mmap_size={settings.mmap_size}")
+    conn.cursor().execute(f"PRAGMA cache_size={settings.cache_size}")

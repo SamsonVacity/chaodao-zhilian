@@ -43,7 +43,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
 
         conn = self.db.get_connection()
         payload = json.dumps(data)
-        conn.execute(
+        conn.cursor().execute(
             """
             INSERT INTO beat_sheets (id, chapter_id, data)
             VALUES (%s, %s, %s)
@@ -96,7 +96,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
     async def delete_by_chapter_id(self, chapter_id: str) -> None:
         """删除章节的节拍表"""
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             """
             DELETE FROM beat_sheets
             WHERE chapter_id = %s

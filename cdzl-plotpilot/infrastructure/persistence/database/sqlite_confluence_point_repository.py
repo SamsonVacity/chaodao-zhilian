@@ -40,7 +40,7 @@ class SqliteConfluencePointRepository(ConfluencePointRepository):
 
     def _ensure_table(self):
         conn = self._conn()
-        conn.execute(_CREATE_TABLE_SQL)
+        conn.cursor().execute(_CREATE_TABLE_SQL)
         conn.commit()
 
     def _now(self) -> str:
@@ -50,7 +50,7 @@ class SqliteConfluencePointRepository(ConfluencePointRepository):
         now = self._now()
         conn = self._conn()
         try:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO confluence_points (
                     id, novel_id, source_storyline_id, target_storyline_id,
@@ -113,7 +113,7 @@ class SqliteConfluencePointRepository(ConfluencePointRepository):
     def delete(self, cp_id: str) -> None:
         conn = self._conn()
         try:
-            conn.execute("DELETE FROM confluence_points WHERE id = %s", (cp_id,))
+            conn.cursor().execute("DELETE FROM confluence_points WHERE id = %s", (cp_id,))
             conn.commit()
         except Exception:
             conn.rollback()
