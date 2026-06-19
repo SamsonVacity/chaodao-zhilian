@@ -108,7 +108,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
   cdzl-plotpilot:
     build:
-      context: ./PlotPilot
+      context: ./cdzl-plotpilot
       dockerfile: Dockerfile
     image: cdzl-plotpilot:latest
     container_name: cdzl-plotpilot

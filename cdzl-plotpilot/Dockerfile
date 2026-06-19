@@ -17,4 +17,4 @@ EXPOSE 18005
 HEALTHCHECK --interval=30s --timeout=3s \
   CMD curl -f http://localhost:18005/plotpilot/health || exit 1
 
-CMD ["python", "-m", "PlotPilot", "serve", "--host", "0.0.0.0", "--port", "18005"]
+CMD ["python", "run.py", "serve", "--host", "0.0.0.0", "--port", "18005"]
