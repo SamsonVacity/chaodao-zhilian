@@ -12,7 +12,7 @@ export class CreateAnnouncements1781400000000 implements MigrationInterface {
         await queryRunner.createTable(new Table({
             name: 'announcements',
             columns: [
-                { name: 'id', type: 'int', isPrimary: true, generationStrategy: 'increment' },
+                { name: 'id', type: 'int', isPrimary: true, isGenerated: true, generationStrategy: 'increment' },
                 { name: 'title', type: 'varchar', length: '200' },
                 { name: 'content', type: 'text' },
                 { name: 'version', type: 'varchar', length: '20', isNullable: true },

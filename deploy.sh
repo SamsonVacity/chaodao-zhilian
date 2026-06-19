@@ -146,8 +146,8 @@ publish_announcement() {
     
     log "检测到 $commit_count 条新提交"
     
-    # 从 package.json 读取版本号
-    local version=$(node -e "try{console.log(require('./cdzl-backend/package.json').version||'latest')}catch{console.log('latest')}" 2>/dev/null || echo "latest")
+    # 从 git tag 读取版本号（优先，配合 GitHub Release 联动）
+    local version=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
     
     # 生成正式文案
     local title="系统更新公告"

@@ -1,0 +1,68 @@
+name: Auto Release & Announce
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.new_version }}
+      skip: ${{ steps.version.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version bump
+        id: version
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          echo "Last tag: $LAST_TAG"
+
+          COMMITS=$(git log ${LAST_TAG}..HEAD --pretty=format:"%s" --no-merges 2>/dev/null)
+
+          if [ -z "$COMMITS" ]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "No new commits, skipping"
+            exit 0
+          fi
+
+          echo "skip=false" >> $GITHUB_OUTPUT
+
+          MAJOR=0; MINOR=0; PATCH=0
+          while IFS= read -r line; do
+            if echo "$line" | grep -qE "BREAKING CHANGE|breaking change"; then
+              MAJOR=$((MAJOR + 1))
+            elif echo "$line" | grep -qE "^feat[:(]"; then
+              MINOR=$((MINOR + 1))
+            elif echo "$line" | grep -qE "^fix[:(]"; then
+              PATCH=$((PATCH + 1))
+            fi
+          done <<< "$COMMITS"
+
+          V=$(echo $LAST_TAG | sed 's/^v//')
+          IFS='.' read -r v_major v_minor v_patch <<< "$V"
+          if [ $MAJOR -gt 0 ]; then
+            v_major=$((v_major + 1)); v_minor=0; v_patch=0
+          elif [ $MINOR -gt 0 ]; then
+            v_minor=$((v_minor + 1)); v_patch=0
+          elif [ $PATCH -gt 0 ]; then
+            v_patch=$((v_patch + 1))
+          else
+            v_patch=$((v_patch + 1))
+          fi
+          NEW_VERSION="v${v_major}.${v_minor}.${v_patch}"
+          echo "New version: $NEW_VERSION (major=$MAJOR, minor=$MINOR, patch=$PATCH)"
+          echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
+
+      - name: Create Tag & Release
+        if: steps.version.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.new_version }}
+          name: ${{ steps.version.outputs.new_version }}
+          generate_release_notes: true
