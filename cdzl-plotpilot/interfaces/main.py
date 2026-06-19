@@ -68,7 +68,8 @@ STARTUP_TIME = time.time()
 
 log_level = parse_log_level(settings.log_level)
 log_file = settings.log_file
-    log_startup_banner(
+
+log_startup_banner(
     logger,
     title="CDZL-PlotPilot service is starting",
     fields={

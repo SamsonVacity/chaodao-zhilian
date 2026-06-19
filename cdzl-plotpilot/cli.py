@@ -21,7 +21,7 @@ def main(args=None):
 
     if parsed_args.command == 'serve':
         import uvicorn
-        from .interfaces.main import app
+        from interfaces.main import app
 
         _port = parsed_args.port
         _host = parsed_args.host

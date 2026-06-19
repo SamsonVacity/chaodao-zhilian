@@ -13,12 +13,14 @@ RUN pip install --no-cache-dir psycopg2-binary && \
 # 复制项目代码到 /app
 COPY . /app/
 
-# 从 / 启动，PlotPilot 通过 python -m app 方式运行
-WORKDIR /
+WORKDIR /app
+
+# 设置 PYTHONPATH 确保能导入 infrastructure 等模块
+ENV PYTHONPATH=/app
 
 EXPOSE 18005
 
 HEALTHCHECK --interval=30s --timeout=3s \
   CMD curl -f http://localhost:18005/plotpilot/health || exit 1
 
-CMD ["python", "-m", "app", "serve", "--host", "0.0.0.0", "--port", "18005"]
+CMD ["python", "run.py", "serve", "--host", "0.0.0.0", "--port", "18005"]
