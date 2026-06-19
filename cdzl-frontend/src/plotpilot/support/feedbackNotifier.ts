@@ -31,7 +31,7 @@ const { notification } = createDiscreteApi(['notification'], {
   notificationProviderProps: {
     placement: 'bottom-right',
   },
-})
+}) as { notification: { create: (opts: Record<string, unknown>) => void; success: (opts: Record<string, unknown>) => void } }
 
 function pushRing(inc: FeedbackIncidentPayload) {
   const cap = Math.max(0, Math.floor(runtimePerformance.feedback.incidentRingCap))
