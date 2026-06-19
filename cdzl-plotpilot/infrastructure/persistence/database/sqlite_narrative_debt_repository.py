@@ -18,7 +18,7 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
     def save(self, debt: NarrativeDebt) -> None:
         """保存叙事债务"""
         self.db.execute("""
-            INSERT OR REPLACE INTO narrative_debts
+            INSERT INTO narrative_debts
             (id, novel_id, debt_type, description, planted_chapter, due_chapter,
              importance, is_overdue, resolved_chapter, involved_entities, context,
              created_at, updated_at)

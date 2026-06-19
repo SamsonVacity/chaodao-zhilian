@@ -13,7 +13,6 @@
 """
 import json
 import logging
-import sqlite3
 import threading
 import time
 from dataclasses import dataclass, asdict
@@ -25,7 +24,6 @@ from application.engine.services.persistence_queue_settings import (
     PersistentQueueSettings,
     get_persistent_queue_settings,
 )
-from infrastructure.persistence.database.sqlite_pragmas import apply_standard_pragmas
 
 logger = logging.getLogger(__name__)
 
@@ -148,14 +146,8 @@ class PersistentQueueV2:
         self._recover_zombie_tasks()
 
     def _configure_wal_mode(self):
-        """配置SQLite WAL模式（性能提升2-3倍）"""
-        try:
-            with self._db_pool.get_connection() as conn:
-                apply_standard_pragmas(conn)
-                conn.commit()
-                logger.debug("SQLite WAL模式已配置")
-        except Exception as e:
-            logger.warning(f"WAL模式配置失败（非致命）: {e}")
+        """PostgreSQL 无需 WAL PRAGMA（默认已启用 WAL）"""
+        logger.debug("PostgreSQL WAL 已默认启用")
 
     def _ensure_table_exists(self):
         """确保队列表存在（含updated_at心跳列）"""
@@ -163,7 +155,7 @@ class PersistentQueueV2:
             with self._db_pool.get_connection() as conn:
                 conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS persistence_queue (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id SERIAL PRIMARY KEY,
                         command_type TEXT NOT NULL,
                         payload TEXT NOT NULL,
                         status TEXT NOT NULL DEFAULT 'pending',

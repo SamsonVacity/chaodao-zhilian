@@ -52,7 +52,7 @@ class SqliteTimelineRepository(TimelineRepository):
 
         conn = self.db.get_connection()
         conn.cursor().execute(
-            "INSERT OR REPLACE INTO timeline_registries (novel_id, data, updated_at) VALUES (%s, json(%s), CURRENT_TIMESTAMP)",
+            "INSERT INTO timeline_registries (novel_id, data, updated_at) VALUES (%s, json(%s), CURRENT_TIMESTAMP)",
             (registry.novel_id.value, json.dumps(data))
         )
         conn.commit()

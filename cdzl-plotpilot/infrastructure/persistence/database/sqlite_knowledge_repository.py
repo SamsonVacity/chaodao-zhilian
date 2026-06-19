@@ -169,7 +169,7 @@ class SqliteKnowledgeRepository:
         for r in _dedupe_provenance_rows(rows):
             exe.execute(
                 """
-                INSERT OR IGNORE INTO triple_provenance (
+                INSERT INTO triple_provenance (
                     id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
@@ -190,7 +190,7 @@ class SqliteKnowledgeRepository:
         for r in _dedupe_provenance_rows(rows):
             exe.execute(
                 """
-                INSERT OR IGNORE INTO triple_provenance (
+                INSERT INTO triple_provenance (
                     id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
@@ -348,7 +348,7 @@ class SqliteKnowledgeRepository:
             seen.add(n)
             exe.execute(
                 """
-                INSERT OR IGNORE INTO triple_more_chapters (triple_id, novel_id, chapter_number)
+                INSERT INTO triple_more_chapters (triple_id, novel_id, chapter_number)
                 VALUES (%s, %s, %s)
                 """,
                 (triple_id, novel_id, n),
@@ -358,7 +358,7 @@ class SqliteKnowledgeRepository:
             if not tag:
                 continue
             exe.execute(
-                "INSERT OR IGNORE INTO triple_tags (triple_id, tag) VALUES (%s, %s)",
+                "INSERT INTO triple_tags (triple_id, tag) VALUES (%s, %s)",
                 (triple_id, str(tag)),
             )
 
@@ -509,7 +509,7 @@ class SqliteKnowledgeRepository:
             for r in _dedupe_provenance_rows(normalized):
                 exe.execute(
                     """
-                    INSERT OR IGNORE INTO triple_provenance (
+                    INSERT INTO triple_provenance (
                         id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
@@ -638,7 +638,7 @@ class SqliteKnowledgeRepository:
         if allow_direct_sqlite_writes() or is_sqlite_writer_thread():
             conn = self.db.get_connection()
             try:
-                conn.cursor().execute("BEGIN IMMEDIATE")
+                conn.autocommit = False
                 for sql, params in ops:
                     conn.cursor().execute(sql, params)
                 conn.commit()

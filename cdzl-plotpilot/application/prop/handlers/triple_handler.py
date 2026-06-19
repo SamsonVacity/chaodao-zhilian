@@ -129,7 +129,7 @@ class TriplePropEventHandler:
 
         self._db.execute(
             """
-            INSERT OR IGNORE INTO triples (
+            INSERT INTO triples (
                 id, novel_id, subject, predicate, object, chapter_number,
                 entity_type, description, source_type, subject_entity_id,
                 object_entity_id, confidence, created_at

@@ -90,7 +90,7 @@ class CheckpointStore:
         try:
             with self._db_pool.get_connection() as conn:
                 conn.cursor().execute(
-                    """INSERT OR REPLACE INTO checkpoints
+                    """INSERT INTO checkpoints
                        (id, story_id, parent_id, trigger_type, trigger_reason,
                         story_state, character_masks, emotion_ledger,
                         active_foreshadows, outline, recent_chapters_summary, is_active)
@@ -187,7 +187,7 @@ class CheckpointStore:
         try:
             with self._db_pool.get_connection() as conn:
                 conn.cursor().execute(
-                    """INSERT OR REPLACE INTO checkpoint_heads
+                    """INSERT INTO checkpoint_heads
                        (story_id, checkpoint_id, updated_at)
                        VALUES (?, ?, CURRENT_TIMESTAMP)""",
                     (story_id, checkpoint_id.value)
@@ -230,7 +230,7 @@ class CheckpointStore:
         try:
             with self._db_pool.get_connection() as conn:
                 conn.cursor().execute(
-                    "UPDATE checkpoints SET is_active = 0 WHERE id = ?",
+                    "UPDATE checkpoints SET is_active = 0 WHERE id = %s",
                     (checkpoint_id.value,)
                 )
                 conn.commit()

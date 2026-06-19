@@ -314,7 +314,7 @@ class VariableRegistry:
         now = datetime.now().isoformat()
 
         conn.cursor().execute("""
-            INSERT OR REPLACE INTO variable_registry
+            INSERT INTO variable_registry
             (name, display_name, type, scope, is_required, default_value,
              description, source, enum_values, examples, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

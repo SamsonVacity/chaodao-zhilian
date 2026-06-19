@@ -14,7 +14,6 @@ import json
 import logging
 import multiprocessing as mp
 import queue
-import sqlite3
 import threading
 import time
 from dataclasses import dataclass, asdict
@@ -254,7 +253,7 @@ class PersistenceQueue:
             try:
                 handler(payload)
                 return  # 成功，直接返回
-            except sqlite3.OperationalError as e:
+            except Exception as e:
                 if "locked" in str(e).lower() or "busy" in str(e).lower():
                     if attempt < max_retries - 1:
                         wait = min(
@@ -272,7 +271,7 @@ class PersistenceQueue:
                             "DB 被锁，重试耗尽，放弃命令（将向上抛以便观测）: %s",
                             command_type,
                         )
-                        raise sqlite3.OperationalError(
+                        raise Exception(
                             f"persistence retries exhausted for {command_type}: {e}"
                         ) from e
                 else:
@@ -408,7 +407,7 @@ def register_persistence_handlers() -> None:
             db.execute(sql, params)
             db.get_connection().commit()
             logger.debug("[PersistenceQueue] EXECUTE_SQL 已执行: %s", sql[:120])
-        except sqlite3.OperationalError:
+        except Exception:
             # 必须向上抛：外层 _process_single_command 才对 database locked / busy 退避重试
             raise
         except Exception as e:
@@ -429,7 +428,7 @@ def register_persistence_handlers() -> None:
         db = get_database()
         conn = db.get_connection()
         try:
-            conn.cursor().execute("BEGIN IMMEDIATE")
+            conn.autocommit = False
             for op in operations:
                 conn.cursor().execute(op.get("sql", ""), op.get("params", []))
             conn.commit()
@@ -480,7 +479,7 @@ def register_persistence_handlers() -> None:
             # 使用轻量 SQL 更新
             db.execute(
                 """INSERT INTO chapters (id, novel_id, number, title, outline, content, status, word_count, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 ON CONFLICT(novel_id, number) DO UPDATE SET
                     title = COALESCE(NULLIF(excluded.title, ''), chapters.title),
                     outline = COALESCE(NULLIF(excluded.outline, ''), chapters.outline),
@@ -493,7 +492,7 @@ def register_persistence_handlers() -> None:
             db.get_connection().commit()
             logger.debug(f"[PersistenceQueue] 章节已持久化: novel={novel_id} ch={chapter_number}")
 
-        except sqlite3.OperationalError:
+        except Exception:
             raise
         except Exception as e:
             logger.error(f"[PersistenceQueue] 章节持久化失败: {e}")
@@ -605,7 +604,7 @@ def register_persistence_handlers() -> None:
             db.get_connection().commit()
             logger.debug(f"[PersistenceQueue] 章节状态已持久化: novel={novel_id} ch={chapter_number}")
 
-        except sqlite3.OperationalError:
+        except Exception:
             raise
         except Exception as e:
             logger.error(f"[PersistenceQueue] 章节状态持久化失败: {e}")
@@ -648,7 +647,7 @@ def register_persistence_handlers() -> None:
 
             db.execute(
                 """INSERT INTO novel_foreshadow_registry (novel_id, payload, updated_at)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(novel_id) DO UPDATE SET
                     payload = excluded.payload,
                     updated_at = excluded.updated_at""",
