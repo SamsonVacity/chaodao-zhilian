@@ -363,3 +363,28 @@ export const updateInviteCode = (id: number, data: { isActive?: boolean; maxUses
 
 export const deleteInviteCode = (id: number) =>
   del(`/admin/invites/${id}`)
+
+// === 公告管理 ===
+
+export interface Announcement {
+  id: number
+  title: string
+  content: string
+  version?: string
+  type: string
+  isPublished: boolean
+  isPinned: boolean
+  commitRange?: string
+  readBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export const getAnnouncements = (params?: { page?: number; pageSize?: number; isPublished?: boolean }) =>
+  get<{ data: Announcement[]; total: number; page: number; pageSize: number }>('/announcements/admin', params)
+
+export const createAnnouncement = (data: { title: string; content: string; version?: string; type?: string; isPublished?: boolean; isPinned?: boolean }) =>
+  post<Announcement>('/announcements/admin', data)
+
+export const deleteAnnouncement = (id: number) =>
+  del(`/announcements/admin/${id}`)

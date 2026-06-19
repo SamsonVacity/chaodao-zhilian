@@ -125,6 +125,104 @@ verify() {
     fi
 }
 
+# ===== 自动生成并发布系统公告 =====
+publish_announcement() {
+    log "正在生成系统公告..."
+    
+    cd "$PROJECT_DIR"
+    
+    # 获取最近的 tag
+    local last_tag=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+    local range="${last_tag:+$last_tag..}HEAD"
+    
+    # 读取 git commit
+    local commits=$(git log $range --pretty=format:"%s" --no-merges 2>/dev/null)
+    local commit_count=$(echo "$commits" | grep -c . 2>/dev/null || echo "0")
+    
+    if [ "$commit_count" -eq 0 ]; then
+        log "没有新的提交，跳过公告生成"
+        return
+    fi
+    
+    log "检测到 $commit_count 条新提交"
+    
+    # 从 package.json 读取版本号
+    local version=$(node -e "try{console.log(require('./cdzl-backend/package.json').version||'latest')}catch{console.log('latest')}" 2>/dev/null || echo "latest")
+    
+    # 生成正式文案
+    local title="系统更新公告"
+    local content="亲爱的用户，超导智联已完成最新升级：\n\n"
+    
+    # 分类提交
+    local has_feat=false
+    local has_fix=false
+    local has_refactor=false
+    local feat_list=""
+    local fix_list=""
+    local refactor_list=""
+    
+    while IFS= read -r line; do
+        if echo "$line" | grep -qE "^feat[:(]"; then
+            has_feat=true
+            local desc=$(echo "$line" | sed 's/^feat[:( ]*//' | sed 's/`[^`]*`//g' | sed 's/#[0-9]*//g' | sed 's/(.*)//g' | xargs)
+            feat_list="$feat_list\n✦ $desc"
+        elif echo "$line" | grep -qE "^fix[:(]"; then
+            has_fix=true
+            local desc=$(echo "$line" | sed 's/^fix[:( ]*//' | sed 's/`[^`]*`//g' | sed 's/#[0-9]*//g' | sed 's/(.*)//g' | xargs)
+            fix_list="$fix_list\n✦ $desc"
+        elif echo "$line" | grep -qE "^refactor[:(]"; then
+            has_refactor=true
+            local desc=$(echo "$line" | sed 's/^refactor[:( ]*//' | sed 's/`[^`]*`//g' | sed 's/#[0-9]*//g' | sed 's/(.*)//g' | xargs)
+            refactor_list="$refactor_list\n✦ $desc"
+        fi
+    done <<< "$commits"
+    
+    if [ "$has_feat" = true ]; then
+        content="${content}**【新功能】**\n${feat_list}\n\n"
+    fi
+    if [ "$has_fix" = true ]; then
+        content="${content}**【问题修复】**\n${fix_list}\n\n"
+    fi
+    if [ "$has_refactor" = true ]; then
+        content="${content}**【优化改进】**\n${refactor_list}\n\n"
+    fi
+    
+    content="${content}感谢您的使用与支持！"
+    
+    # 获取管理员 token（使用已知的管理员账号登录）
+    local login_resp=$(curl -s -X POST http://127.0.0.1:18002/api/v1/auth/login \
+        -H "Content-Type: application/json" \
+        -d '{"username":"samson","password":"***REDACTED***"}' 2>/dev/null)
+    local token=$(echo "$login_resp" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);console.log(j.data?.accessToken||j.accessToken||'')}catch{console.log('')}})" 2>/dev/null)
+    
+    if [ -z "$token" ]; then
+        warn "无法获取管理员 token，跳过自动发布公告"
+        return
+    fi
+    
+    # 调用 API 创建公告
+    local payload=$(node -e "
+        console.log(JSON.stringify({
+            title: '$title',
+            content: $(echo -e "$content" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.stringify(d)))"),
+            version: '$version',
+            type: 'update',
+            commitRange: '$range'
+        }))
+    " 2>/dev/null)
+    
+    local api_resp=$(curl -s -X POST http://127.0.0.1:18002/api/v1/announcements/admin \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $token" \
+        -d "$payload" 2>/dev/null)
+    
+    if echo "$api_resp" | grep -q '"id"'; then
+        log "系统公告已自动发布 ✅"
+    else
+        warn "公告发布可能失败: $api_resp"
+    fi
+}
+
 # ===== Git 推送 =====
 git_push() {
     cd "$PROJECT_DIR"
@@ -155,11 +253,13 @@ case "$SERVICE" in
         deploy_models
         deploy_metrics
         verify
+        publish_announcement
         sync_cloud_nginx
         ;;
     backend)
         deploy_backend
         verify
+        publish_announcement
         ;;
     frontend)
         deploy_frontend
