@@ -58,7 +58,7 @@ export class AnnouncementService {
       isPinned: dto.isPinned ?? false,
       commitRange: dto.commitRange || null,
       readBy: '[]',
-    });
+    } as Announcement);
     const saved = await this.repo.save(item);
     this.logger.log(`创建公告: ${saved.title}`);
     return saved;
