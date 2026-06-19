@@ -106,7 +106,7 @@ services:
       - DB_DATABASE=${DB_DATABASE:-superlink}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-  plotpilot:
+  cdzl-plotpilot:
     build:
       context: ./PlotPilot
       dockerfile: Dockerfile
@@ -133,4 +133,4 @@ services:
       - QDRANT_PORT=6333
       - LOG_FILE=
     volumes:
-      - /home/samson/Project Development/超导智联/PlotPilot/data:/app/data
+      - /home/samson/Project Development/超导智联/cdzl-plotpilot/data:/app/data

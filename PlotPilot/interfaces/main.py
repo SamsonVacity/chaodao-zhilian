@@ -68,9 +68,9 @@ STARTUP_TIME = time.time()
 
 log_level = parse_log_level(settings.log_level)
 log_file = settings.log_file
-log_startup_banner(
+    log_startup_banner(
     logger,
-    title="PlotPilot service is starting",
+    title="CDZL-PlotPilot service is starting",
     fields={
         "Release": APP_RELEASE_VERSION,
         "Build": BACKEND_BUILD_ID,
@@ -184,9 +184,9 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
             _get_lifecycle().shutdown()
 
     created = FastAPI(
-        title="PlotPilot API",
+        title="CDZL-PlotPilot API",
         version=app_settings.release_version,
-        description="PlotPilot（墨枢）AI 小说创作平台 API",
+        description="CDZL-PlotPilot（墨枢）AI 小说创作平台 API",
         redirect_slashes=True,
         lifespan=lifespan,
     )
@@ -262,7 +262,7 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
         index_html = globals().get("_INDEX_HTML", frontend_dir / "index.html")
         if frontend_dir.exists() and index_html.exists():
             return FileResponse(str(index_html), media_type="text/html")
-        return {"message": "PlotPilot API", "release": APP_RELEASE_VERSION}
+        return {"message": "CDZL-PlotPilot API", "release": APP_RELEASE_VERSION}
 
     @created.get("/health")
     async def health_check():
