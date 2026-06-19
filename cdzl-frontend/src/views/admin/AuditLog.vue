@@ -1,6 +1,6 @@
 <!--
   管理后台 — 操作审计
-  包含：审计日志列表（增强筛选）、统计看板（图表化）
+  审计日志列表（增强筛选）
 -->
 <template>
   <div class="audit-log">
@@ -19,7 +19,6 @@
     </div>
 
     <el-tabs v-model="activeTab" class="page-tabs">
-      <!-- Tab 1: 审计日志 -->
       <el-tab-pane label="审计日志" name="logs">
         <!-- 增强筛选栏 -->
         <div class="filter-bar">
@@ -160,84 +159,6 @@
           />
         </div>
       </el-tab-pane>
-
-      <!-- Tab 2: 统计看板 -->
-      <el-tab-pane label="统计看板" name="stats">
-        <!-- 日期范围选择 -->
-        <div class="stats-filter">
-          <el-date-picker
-            v-model="statsDateRange"
-            type="daterange"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            class="filter-date"
-            @change="fetchStats"
-          />
-        </div>
-
-        <!-- 概览卡片 -->
-        <div class="overview-cards">
-          <div class="overview-card">
-            <div class="overview-value">{{ statsData?.total || 0 }}</div>
-            <div class="overview-label">总操作数</div>
-          </div>
-          <div class="overview-card">
-            <div class="overview-value">{{ statsData?.byUser?.length || 0 }}</div>
-            <div class="overview-label">活跃用户</div>
-          </div>
-          <div class="overview-card">
-            <div class="overview-value">{{ statsData?.byDate?.length || 0 }}</div>
-            <div class="overview-label">活跃天数</div>
-          </div>
-          <div class="overview-card">
-            <div class="overview-value">{{ todayCount }}</div>
-            <div class="overview-label">今日操作</div>
-          </div>
-        </div>
-
-        <!-- 图表区域 -->
-        <div class="charts-grid">
-          <!-- 趋势图 -->
-          <div class="chart-card">
-            <h3>操作趋势</h3>
-            <div ref="trendChartRef" class="chart-container"></div>
-          </div>
-
-          <!-- 操作类型分布 -->
-          <div class="chart-card">
-            <h3>操作类型分布</h3>
-            <div ref="actionChartRef" class="chart-container"></div>
-          </div>
-
-          <!-- 资源类型分布 -->
-          <div class="chart-card">
-            <h3>资源类型分布</h3>
-            <div ref="resourceChartRef" class="chart-container"></div>
-          </div>
-
-          <!-- 来源分布 -->
-          <div class="chart-card">
-            <h3>来源分布</h3>
-            <div ref="sourceChartRef" class="chart-container"></div>
-          </div>
-
-          <!-- 活跃用户排行 -->
-          <div class="chart-card user-ranking">
-            <h3>活跃用户 Top 10</h3>
-            <div class="ranking-list">
-              <div v-for="(item, index) in statsData?.byUser || []" :key="item.username" class="ranking-item">
-                <span class="ranking-index" :class="{ 'top-3': index < 3 }">{{ index + 1 }}</span>
-                <span class="ranking-name">{{ item.username }}</span>
-                <span class="ranking-count">{{ item.count }} 次</span>
-              </div>
-              <div v-if="!statsData?.byUser?.length" class="no-data-text">暂无数据</div>
-            </div>
-          </div>
-        </div>
-      </el-tab-pane>
     </el-tabs>
 
     <!-- 详情弹窗 -->
@@ -285,10 +206,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { Refresh, User as UserIcon, Search, View, Document } from '@element-plus/icons-vue'
-import { getAuditLogs, getAuditStats, type AuditLog, type AuditStats } from '@/api/admin'
-import * as echarts from 'echarts'
+import { getAuditLogs, type AuditLog } from '@/api/admin'
 
 const activeTab = ref('logs')
 const loading = ref(false)
@@ -304,27 +224,8 @@ const filters = reactive({
   limit: 20,
 })
 
-const statsDateRange = ref<[string, string] | null>(null)
-const statsData = ref<AuditStats | null>(null)
-
 const detailsVisible = ref(false)
 const detailsLog = ref<AuditLog | null>(null)
-
-// Chart refs
-const trendChartRef = ref<HTMLElement>()
-const actionChartRef = ref<HTMLElement>()
-const resourceChartRef = ref<HTMLElement>()
-const sourceChartRef = ref<HTMLElement>()
-
-let trendChart: echarts.ECharts | null = null
-let actionChart: echarts.ECharts | null = null
-let resourceChart: echarts.ECharts | null = null
-let sourceChart: echarts.ECharts | null = null
-
-const todayCount = computed(() => {
-  const today = new Date().toISOString().slice(0, 10)
-  return statsData.value?.byDate?.find(d => d.date === today)?.count || 0
-})
 
 const formatTime = (dateStr: string | undefined) => {
   if (!dateStr) return ''
@@ -375,21 +276,6 @@ const fetchLogs = async () => {
   }
 }
 
-const fetchStats = async () => {
-  try {
-    const params: any = {}
-    if (statsDateRange.value) {
-      params.startDate = statsDateRange.value[0]
-      params.endDate = statsDateRange.value[1]
-    }
-    statsData.value = await getAuditStats(params) as any
-    await nextTick()
-    renderCharts()
-  } catch (err) {
-    console.error('获取统计数据失败', err)
-  }
-}
-
 const handleSearch = () => {
   filters.page = 1
   fetchLogs()
@@ -405,7 +291,6 @@ const resetFilters = () => {
 
 const refreshAll = () => {
   fetchLogs()
-  fetchStats()
 }
 
 const showDetails = (log: AuditLog) => {
@@ -413,123 +298,13 @@ const showDetails = (log: AuditLog) => {
   detailsVisible.value = true
 }
 
-const renderCharts = () => {
-  if (!statsData.value) return
-
-  // 趋势图
-  if (trendChartRef.value) {
-    if (!trendChart) {
-      trendChart = echarts.init(trendChartRef.value)
-    }
-    const dates = statsData.value.byDate.map(d => d.date)
-    const counts = statsData.value.byDate.map(d => d.count)
-    trendChart.setOption({
-      tooltip: { trigger: 'axis' },
-      grid: { top: 20, right: 20, bottom: 30, left: 50 },
-      xAxis: { type: 'category', data: dates, axisLabel: { rotate: 45, fontSize: 10 } },
-      yAxis: { type: 'value', minInterval: 1 },
-      series: [{
-        type: 'line',
-        data: counts,
-        smooth: true,
-        areaStyle: { color: 'rgba(99, 102, 241, 0.15)' },
-        lineStyle: { color: '#6366F1', width: 2 },
-        itemStyle: { color: '#6366F1' },
-      }],
-    })
-  }
-
-  // 操作类型饼图
-  if (actionChartRef.value) {
-    if (!actionChart) {
-      actionChart = echarts.init(actionChartRef.value)
-    }
-    const colors: Record<string, string> = { create: '#10B981', update: '#F59E0B', delete: '#EF4444', login: '#6366F1', logout: '#6B7280' }
-    actionChart.setOption({
-      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: '#1a1a2e', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11 },
-        data: statsData.value.byAction.map(item => ({
-          name: actionLabel(item.action),
-          value: item.count,
-          itemStyle: { color: colors[item.action as string] || '#6B7280' },
-        })),
-      }],
-    })
-  }
-
-  // 资源类型饼图
-  if (resourceChartRef.value) {
-    if (!resourceChart) {
-      resourceChart = echarts.init(resourceChartRef.value)
-    }
-    resourceChart.setOption({
-      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: '#1a1a2e', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11 },
-        data: statsData.value.byResource.map(item => ({
-          name: resourceLabel(item.resource),
-          value: item.count,
-        })),
-      }],
-    })
-  }
-
-  // 来源饼图
-  if (sourceChartRef.value) {
-    if (!sourceChart) {
-      sourceChart = echarts.init(sourceChartRef.value)
-    }
-    sourceChart.setOption({
-      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: '#1a1a2e', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11 },
-        data: statsData.value.bySource.map(item => ({
-          name: sourceLabel(item.source),
-          value: item.count,
-        })),
-      }],
-    })
-  }
-}
-
-const handleResize = () => {
-  trendChart?.resize()
-  actionChart?.resize()
-  resourceChart?.resize()
-  sourceChart?.resize()
-}
-
-watch(activeTab, (val) => {
-  if (val === 'stats') {
-    fetchStats()
-  }
-})
+const handleResize = () => {}
 
 onMounted(() => {
   fetchLogs()
-  window.addEventListener('resize', handleResize)
 })
 
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
-  trendChart?.dispose()
-  actionChart?.dispose()
-  resourceChart?.dispose()
-  sourceChart?.dispose()
-})
+onBeforeUnmount(() => {})
 </script>
 
 <style lang="scss" scoped>
@@ -701,123 +476,6 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
 }
 
-// 统计看板样式
-.stats-filter {
-  margin-bottom: 20px;
-
-  .filter-date {
-    width: 280px;
-  }
-}
-
-.overview-cards {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.overview-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
-  padding: 20px;
-  text-align: center;
-  backdrop-filter: blur(12px);
-
-  .overview-value {
-    font-size: 28px;
-    font-weight: 700;
-    color: #A5B4FC;
-    line-height: 1.2;
-  }
-
-  .overview-label {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.55);
-    margin-top: 8px;
-  }
-}
-
-.charts-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-}
-
-.chart-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
-  padding: 20px;
-  backdrop-filter: blur(12px);
-
-  h3 {
-    font-size: 14px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.85);
-    margin: 0 0 16px 0;
-  }
-
-  .chart-container {
-    height: 240px;
-  }
-}
-
-.user-ranking {
-  grid-column: span 2;
-
-  .ranking-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .ranking-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.03);
-    border-radius: 8px;
-
-    .ranking-index {
-      width: 24px;
-      height: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.55);
-      background: rgba(255, 255, 255, 0.06);
-
-      &.top-3 {
-        background: rgba(99, 102, 241, 0.2);
-        color: #A5B4FC;
-      }
-    }
-
-    .ranking-name {
-      flex: 1;
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.82);
-    }
-
-    .ranking-count {
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.55);
-    }
-  }
-
-  .no-data-text {
-    text-align: center;
-    color: rgba(255, 255, 255, 0.45);
-    padding: 20px;
-  }
-}
-
 // 详情弹窗样式
 :deep(.el-dialog) {
   background: rgba(20, 20, 40, 0.95);
@@ -917,18 +575,6 @@ onBeforeUnmount(() => {
 
   .pagination-bar {
     justify-content: center;
-  }
-
-  .overview-cards {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .charts-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .user-ranking {
-    grid-column: span 1;
   }
 }
 </style>

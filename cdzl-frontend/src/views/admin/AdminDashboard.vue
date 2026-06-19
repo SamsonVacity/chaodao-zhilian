@@ -1,6 +1,6 @@
 <!--
   管理后台仪表盘 v2
-  布局：页面头 + KPI 卡片 + 用户角色分布 + 服务健康 + 最近操作
+  布局：页面头 + KPI 卡片 + 用户角色分布 + 服务健康 + 操作审计统计
 -->
 <template>
   <div class="admin-dashboard">
@@ -80,14 +80,81 @@
           </div>
         </div>
       </GlowCard>
+
+      <!-- 操作趋势 -->
+      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 480ms">
+        <div class="chart-card-header">
+          <h3 class="chart-title">操作趋势</h3>
+        </div>
+        <div class="chart-body-wrap">
+          <div ref="trendChartRef" class="chart-body"></div>
+          <div v-if="loading" class="chart-skeleton">
+            <div class="skeleton-circle"></div>
+          </div>
+        </div>
+      </GlowCard>
+
+      <!-- 操作类型分布 -->
+      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 520ms">
+        <div class="chart-card-header">
+          <h3 class="chart-title">操作类型分布</h3>
+        </div>
+        <div class="chart-body-wrap">
+          <div ref="actionChartRef" class="chart-body"></div>
+          <div v-if="loading" class="chart-skeleton">
+            <div class="skeleton-circle"></div>
+          </div>
+        </div>
+      </GlowCard>
+
+      <!-- 资源类型分布 -->
+      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 560ms">
+        <div class="chart-card-header">
+          <h3 class="chart-title">资源类型分布</h3>
+        </div>
+        <div class="chart-body-wrap">
+          <div ref="resourceChartRef" class="chart-body"></div>
+          <div v-if="loading" class="chart-skeleton">
+            <div class="skeleton-circle"></div>
+          </div>
+        </div>
+      </GlowCard>
+
+      <!-- 来源分布 -->
+      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 600ms">
+        <div class="chart-card-header">
+          <h3 class="chart-title">来源分布</h3>
+        </div>
+        <div class="chart-body-wrap">
+          <div ref="sourceChartRef" class="chart-body"></div>
+          <div v-if="loading" class="chart-skeleton">
+            <div class="skeleton-circle"></div>
+          </div>
+        </div>
+      </GlowCard>
+
+      <!-- 活跃用户排行 -->
+      <GlowCard glow-color="violet" padding="0" class="chart-glow-card user-ranking-card" style="animation-delay: 640ms">
+        <div class="chart-card-header">
+          <h3 class="chart-title">活跃用户 Top 10</h3>
+        </div>
+        <div class="ranking-list">
+          <div v-for="(item, index) in auditStats?.byUser?.slice(0, 10) || []" :key="item.username" class="ranking-item">
+            <span class="ranking-index" :class="{ 'top-3': index < 3 }">{{ index + 1 }}</span>
+            <span class="ranking-name">{{ item.username }}</span>
+            <span class="ranking-count">{{ item.count }} 次</span>
+          </div>
+          <div v-if="!loading && !auditStats?.byUser?.length" class="empty-text">暂无数据</div>
+        </div>
+      </GlowCard>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick, onUnmounted } from 'vue'
-import { Refresh, User, UserFilled, Monitor, CircleCheck } from '@element-plus/icons-vue'
-import { getAdminServices, getAuditLogs, type AdminService, type AuditLog } from '@/api/admin'
+import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
+import { Refresh, User, UserFilled, Monitor, CircleCheck, Document } from '@element-plus/icons-vue'
+import { getAdminServices, getAuditStats, type AdminService, type AuditStats } from '@/api/admin'
 import adminRequest from '@/api/admin'
 import GlowCard from '@/components/GlowCard.vue'
 
@@ -113,6 +180,10 @@ const kpiCards = ref([
   { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(6,182,212,0.1)', iconColor: '#22D3EE' },
   { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.1)', iconColor: '#FBBF24' },
   { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(16,185,129,0.1)', iconColor: '#34D399' },
+  { label: '总操作数', icon: Document, value: '-', bgColor: 'rgba(99,102,241,0.1)', iconColor: '#818CF8' },
+  { label: '活跃用户', icon: User, value: '-', bgColor: 'rgba(236,72,153,0.1)', iconColor: '#F472B6' },
+  { label: '活跃天数', icon: CircleCheck, value: '-', bgColor: 'rgba(14,165,233,0.1)', iconColor: '#38BDF8' },
+  { label: '今日操作', icon: Document, value: '-', bgColor: 'rgba(251,146,60,0.1)', iconColor: '#FB923C' },
 ])
 
 // 角色饼图
@@ -122,6 +193,13 @@ const roleData = ref<{ name: string; value: number }[]>([])
 // 服务列表
 const services = ref<AdminService[]>([])
 const healthyCount = ref(0)
+
+// 审计统计
+const auditStats = ref<AuditStats | null>(null)
+const todayCount = computed(() => {
+  const today = new Date().toISOString().slice(0, 10)
+  return auditStats.value?.byDate?.find(d => d.date === today)?.count || 0
+})
 
 const statusLabel = (s: string) => {
   const map: Record<string, string> = { active: '在线', inactive: '离线', error: '异常', maintenance: '维护中' }
@@ -135,9 +213,10 @@ const roleLabels: Record<string, string> = {
 const fetchData = async () => {
   loading.value = true
   try {
-    const [usersRes, servicesRes] = await Promise.allSettled([
+    const [usersRes, servicesRes, auditRes] = await Promise.allSettled([
       adminRequest.get('/admin/users/stats'),
       getAdminServices(),
+      getAuditStats(),
     ])
 
     // 用户统计
@@ -162,12 +241,22 @@ const fetchData = async () => {
       kpiCards.value[3].value = String(healthyCount.value)
     }
 
-    // 最近操作
+    // 审计统计
+    if (auditRes.status === 'fulfilled') {
+      const raw = auditRes.value as any
+      auditStats.value = raw?.data ?? raw
+      kpiCards.value[4].value = String(auditStats.value?.total ?? '-')
+      kpiCards.value[5].value = String(auditStats.value?.byUser?.length ?? '-')
+      kpiCards.value[6].value = String(auditStats.value?.byDate?.length ?? '-')
+      kpiCards.value[7].value = String(todayCount.value)
+    }
+
     lastUpdated.value = new Date()
     updateLastUpdatedText()
 
     await nextTick()
     renderRolePie()
+    renderAuditCharts()
   } finally {
     loading.value = false
   }
@@ -175,6 +264,16 @@ const fetchData = async () => {
 
 let resizeHandler: (() => void) | null = null
 let chartInstance: any = null
+
+// 审计图表
+const trendChartRef = ref<HTMLDivElement | null>(null)
+const actionChartRef = ref<HTMLDivElement | null>(null)
+const resourceChartRef = ref<HTMLDivElement | null>(null)
+const sourceChartRef = ref<HTMLDivElement | null>(null)
+let trendChart: any = null
+let actionChart: any = null
+let resourceChart: any = null
+let sourceChart: any = null
 
 const renderRolePie = async () => {
   if (!rolePieRef.value || roleData.value.length === 0) return
@@ -264,8 +363,116 @@ const renderRolePie = async () => {
   if (resizeHandler) {
     window.removeEventListener('resize', resizeHandler)
   }
-  resizeHandler = () => chartInstance?.resize()
+  resizeHandler = () => {
+    chartInstance?.resize()
+    trendChart?.resize()
+    actionChart?.resize()
+    resourceChart?.resize()
+    sourceChart?.resize()
+  }
   window.addEventListener('resize', resizeHandler)
+}
+
+const actionLabels: Record<string, string> = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
+const resourceLabels: Record<string, string> = { user: '用户', role: '角色', service: '服务', permission: '权限', auth: '认证', channel: '渠道', token: '令牌', model: '模型' }
+const sourceLabels: Record<string, string> = { web: 'Web', feishu: '飞书', api: 'API' }
+
+const renderAuditCharts = async () => {
+  if (!auditStats.value) return
+  const echarts = await import('echarts/core')
+  const { LineChart, PieChart } = await import('echarts/charts')
+  const { TooltipComponent, GridComponent, LegendComponent } = await import('echarts/components')
+  const { CanvasRenderer } = await import('echarts/renderers')
+  echarts.use([LineChart, PieChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer])
+
+  const tooltipBase = {
+    backgroundColor: 'rgba(8, 8, 20, 0.94)',
+    borderColor: 'rgba(99, 102, 241, 0.25)',
+    borderWidth: 1,
+    textStyle: { color: '#fff', fontSize: 13 },
+  }
+
+  // 趋势图
+  if (trendChartRef.value && auditStats.value.byDate?.length) {
+    if (trendChart) trendChart.dispose()
+    trendChart = echarts.init(trendChartRef.value)
+    trendChart.setOption({
+      tooltip: { ...tooltipBase, trigger: 'axis' },
+      grid: { top: 20, right: 20, bottom: 30, left: 50 },
+      xAxis: { type: 'category', data: auditStats.value.byDate.map(d => d.date), axisLabel: { rotate: 45, fontSize: 10, color: 'rgba(255,255,255,0.4)' }, axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } } },
+      yAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)' }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
+      series: [{
+        type: 'line',
+        data: auditStats.value.byDate.map(d => d.count),
+        smooth: true,
+        areaStyle: { color: 'rgba(99, 102, 241, 0.15)' },
+        lineStyle: { color: '#6366F1', width: 2 },
+        itemStyle: { color: '#6366F1' },
+      }],
+    })
+  }
+
+  // 操作类型饼图
+  if (actionChartRef.value && auditStats.value.byAction?.length) {
+    if (actionChart) actionChart.dispose()
+    actionChart = echarts.init(actionChartRef.value)
+    const colors: Record<string, string> = { create: '#10B981', update: '#F59E0B', delete: '#EF4444', login: '#6366F1', logout: '#6B7280' }
+    actionChart.setOption({
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      series: [{
+        type: 'pie',
+        radius: ['40%', '70%'],
+        avoidLabelOverlap: false,
+        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
+        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
+        data: auditStats.value.byAction.map(item => ({
+          name: actionLabels[item.action] || item.action,
+          value: item.count,
+          itemStyle: { color: colors[item.action as string] || '#6B7280' },
+        })),
+      }],
+    })
+  }
+
+  // 资源类型饼图
+  if (resourceChartRef.value && auditStats.value.byResource?.length) {
+    if (resourceChart) resourceChart.dispose()
+    resourceChart = echarts.init(resourceChartRef.value)
+    resourceChart.setOption({
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      series: [{
+        type: 'pie',
+        radius: ['40%', '70%'],
+        avoidLabelOverlap: false,
+        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
+        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
+        data: auditStats.value.byResource.map(item => ({
+          name: resourceLabels[item.resource] || item.resource,
+          value: item.count,
+        })),
+      }],
+    })
+  }
+
+  // 来源饼图
+  if (sourceChartRef.value && auditStats.value.bySource?.length) {
+    if (sourceChart) sourceChart.dispose()
+    sourceChart = echarts.init(sourceChartRef.value)
+    sourceChart.setOption({
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      series: [{
+        type: 'pie',
+        radius: ['40%', '70%'],
+        avoidLabelOverlap: false,
+        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
+        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
+        data: auditStats.value.bySource.map(item => ({
+          name: sourceLabels[item.source] || item.source,
+          value: item.count,
+        })),
+      }],
+    })
+  }
 }
 
 onMounted(async () => {
@@ -284,6 +491,10 @@ onUnmounted(() => {
   if (textUpdateTimer) clearInterval(textUpdateTimer)
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
   if (chartInstance) chartInstance.dispose()
+  if (trendChart) trendChart.dispose()
+  if (actionChart) actionChart.dispose()
+  if (resourceChart) resourceChart.dispose()
+  if (sourceChart) sourceChart.dispose()
 })
 </script>
 
@@ -338,6 +549,12 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
+}
+
+@media (min-width: 1201px) {
+  .kpi-row {
+    grid-template-columns: repeat(8, 1fr);
+  }
 }
 
 .kpi-card {
@@ -629,6 +846,62 @@ onUnmounted(() => {
   padding: 24px 20px;
 }
 
+// 用户排行
+.user-ranking-card {
+  grid-column: span 2;
+}
+
+.ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ranking-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .ranking-index {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+
+    &.top-3 {
+      background: rgba(99, 102, 241, 0.2);
+      color: #A5B4FC;
+    }
+  }
+
+  .ranking-name {
+    flex: 1;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  .ranking-count {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+    flex-shrink: 0;
+  }
+}
+
 // ========================================
 // 骨架屏
 // ========================================
@@ -703,7 +976,7 @@ onUnmounted(() => {
 // ========================================
 @media (max-width: 1200px) {
   .kpi-row {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 
@@ -733,6 +1006,10 @@ onUnmounted(() => {
 
   .chart-body {
     height: 220px;
+  }
+
+  .user-ranking-card {
+    grid-column: span 1;
   }
 
   .audit-row {
