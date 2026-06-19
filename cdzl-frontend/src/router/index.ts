@@ -100,18 +100,19 @@ const routes: RouteRecordRaw[] = [
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
   },
-  // ── 墨枢 PlotPilot ──
+  // ── 墨枢 CDZL-PlotPilot ──
   {
     path: '/plotpilot',
     component: () => import('@/views/plotpilot/PlotPilotLayout.vue'),
     meta: { requiresAuth: true },
     children: [
-      { path: '', name: 'PlotPilotHome', component: () => import('@/views/plotpilot/Home.vue') },
-      { path: 'book/:slug/workbench', name: 'PlotPilotWorkbench', component: () => import('@/views/plotpilot/Workbench.vue') },
-      { path: 'book/:slug/chapter/:id', name: 'PlotPilotChapter', component: () => import('@/views/plotpilot/Chapter.vue') },
-      { path: 'book/:slug/cast', name: 'PlotPilotCast', component: () => import('@/views/plotpilot/Cast.vue') },
-      { path: 'book/:slug/character-graph', name: 'PlotPilotCharacterGraph', component: () => import('@/views/plotpilot/CharacterGraph.vue') },
-      { path: 'book/:slug/location-graph', name: 'PlotPilotLocationGraph', component: () => import('@/views/plotpilot/LocationGraph.vue') },
+      { path: '', name: 'PlotPilotHome', component: () => import('@/plotpilot/views/Home.vue') },
+      { path: 'book/:slug/workbench', name: 'PlotPilotWorkbench', component: () => import('@/plotpilot/views/Workbench.vue') },
+      { path: 'book/:slug/chapter/:id', name: 'PlotPilotChapter', component: () => import('@/plotpilot/views/Chapter.vue') },
+      { path: 'book/:slug/cast', name: 'PlotPilotCast', component: () => import('@/plotpilot/views/Cast.vue') },
+      { path: 'book/:slug/character-graph', name: 'PlotPilotCharacterGraph', component: () => import('@/plotpilot/views/CharacterGraph.vue') },
+      { path: 'book/:slug/location-graph', name: 'PlotPilotLocationGraph', component: () => import('@/plotpilot/views/LocationGraph.vue') },
+      { path: 'debug/scheduler', name: 'PlotPilotScheduler', component: () => import('@/plotpilot/components/debug/CharacterSchedulerSimulator.vue') },
     ]
   }
 ]
