@@ -14,7 +14,7 @@ from typing import Optional
 import jwt
 import paramiko
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException, UploadFile, File, Form, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
 from app.config import JWT_SECRET, JWT_ALGORITHM
@@ -576,8 +576,8 @@ async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(get_cur
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# 最大可预览文件大小 (1MB)
-MAX_PREVIEW_SIZE = 1 * 1024 * 1024
+# 最大可预览文件大小 (10MB，支持图片/视频/音频预览)
+MAX_PREVIEW_SIZE = 10 * 1024 * 1024
 
 # 文本文件扩展名
 TEXT_EXTENSIONS = {
@@ -590,6 +590,77 @@ TEXT_EXTENSIONS = {
     '.prettierrc', '.eslintrc', '.babelrc', 'Makefile', 'Dockerfile', 'Vagrantfile',
     'Gemfile', 'Rakefile', 'CMakeLists.txt', 'LICENSE', 'README', 'CHANGELOG',
 }
+
+# 图片文件扩展名
+IMAGE_EXTENSIONS = {
+    '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.ico', '.tiff', '.tif', '.svg',
+}
+
+# PDF 文件扩展名
+PDF_EXTENSIONS = {'.pdf'}
+
+# 视频文件扩展名
+VIDEO_EXTENSIONS = {
+    '.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv', '.flv', '.wmv', '.m4v',
+}
+
+# 音频文件扩展名
+AUDIO_EXTENSIONS = {
+    '.mp3', '.wav', '.ogg', '.flac', '.aac', '.wma', '.m4a', '.opus',
+}
+
+# MIME 类型映射
+MIME_TYPES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.bmp': 'image/bmp',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.tiff': 'image/tiff',
+    '.tif': 'image/tiff',
+    '.svg': 'image/svg+xml',
+    '.pdf': 'application/pdf',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.ogg': 'video/ogg',
+    '.mov': 'video/quicktime',
+    '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska',
+    '.flv': 'video/x-flv',
+    '.wmv': 'video/x-ms-wmv',
+    '.m4v': 'video/x-m4v',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.flac': 'audio/flac',
+    '.aac': 'audio/aac',
+    '.wma': 'audio/x-ms-wma',
+    '.m4a': 'audio/mp4',
+    '.opus': 'audio/opus',
+}
+
+def _get_file_category(filename: str) -> str:
+    """获取文件类别: text, image, pdf, video, audio, binary"""
+    import os
+    _, ext = os.path.splitext(filename.lower())
+    if ext in IMAGE_EXTENSIONS:
+        return 'image'
+    if ext in PDF_EXTENSIONS:
+        return 'pdf'
+    if ext in VIDEO_EXTENSIONS:
+        return 'video'
+    if ext in AUDIO_EXTENSIONS:
+        return 'audio'
+    if _is_text_file(filename):
+        return 'text'
+    return 'binary'
+
+def _get_mime_type(filename: str) -> str:
+    """获取文件 MIME 类型"""
+    import os
+    _, ext = os.path.splitext(filename.lower())
+    return MIME_TYPES.get(ext, 'application/octet-stream')
 
 def _is_text_file(filename: str) -> bool:
     """判断是否为文本文件"""
@@ -605,7 +676,7 @@ def _is_text_file(filename: str) -> bool:
 
 @router.get("/api/sftp/{host_id}/read")
 async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
-    """读取文件内容（仅文本文件，限制 1MB）"""
+    """读取文件内容（文本文件返回内容，二进制文件返回元数据供前端预览）"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
     try:
@@ -617,29 +688,45 @@ async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(g
                 if stat.st_size > MAX_PREVIEW_SIZE:
                     return {"error": "file_too_large", "size": stat.st_size, "max_size": MAX_PREVIEW_SIZE}
 
-                # 判断是否为文本文件
-                if not _is_text_file(path):
-                    return {"error": "binary_file", "size": stat.st_size}
+                category = _get_file_category(path)
+                mime_type = _get_mime_type(path)
 
-                # 读取文件内容
-                f = sftp.open(path, "rb")
-                data = f.read()
-                f.close()
-
-                # 尝试解码为文本
-                try:
-                    content = data.decode("utf-8")
-                except UnicodeDecodeError:
+                # 文本文件：返回内容
+                if category == 'text':
+                    f = sftp.open(path, "rb")
+                    data = f.read()
+                    f.close()
                     try:
-                        content = data.decode("latin-1")
-                    except:
-                        return {"error": "decode_error", "size": stat.st_size}
+                        content = data.decode("utf-8")
+                    except UnicodeDecodeError:
+                        try:
+                            content = data.decode("latin-1")
+                        except:
+                            return {"error": "decode_error", "size": stat.st_size}
+                    return {
+                        "content": content,
+                        "size": stat.st_size,
+                        "encoding": "utf-8" if "utf-8" in content.__class__.__name__ else "latin-1",
+                        "category": "text",
+                    }
 
-                return {
-                    "content": content,
-                    "size": stat.st_size,
-                    "encoding": "utf-8" if "utf-8" in content.__class__.__name__ else "latin-1",
-                }
+                # 二进制文件（图片/PDF/视频/音频）：返回 base64 数据供前端预览
+                if category in ('image', 'pdf', 'video', 'audio'):
+                    f = sftp.open(path, "rb")
+                    data = f.read()
+                    f.close()
+                    import base64
+                    b64_data = base64.b64encode(data).decode("ascii")
+                    return {
+                        "content": b64_data,
+                        "size": stat.st_size,
+                        "category": category,
+                        "mime_type": mime_type,
+                        "encoding": "base64",
+                    }
+
+                # 其他二进制文件
+                return {"error": "binary_file", "size": stat.st_size, "category": "binary"}
             finally:
                 sftp.close()
                 ssh_client.close()

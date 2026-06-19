@@ -193,13 +193,39 @@
           <el-icon :size="48"><Document /></el-icon>
           <p>{{ previewError }}</p>
         </div>
+        <!-- 文本编辑器 -->
         <textarea
           v-else-if="isEditing"
           v-model="editContent"
           class="preview-editor"
           spellcheck="false"
         ></textarea>
-        <pre v-else-if="previewContent" class="preview-code">{{ previewContent }}</pre>
+        <!-- 文本预览 -->
+        <pre v-else-if="previewCategory === 'text' && previewContent" class="preview-code">{{ previewContent }}</pre>
+        <!-- 图片预览 -->
+        <div v-else-if="previewCategory === 'image' && previewContent" class="preview-media-wrap">
+          <img :src="previewContent" :alt="previewFileName" class="preview-image" />
+        </div>
+        <!-- PDF 预览 -->
+        <div v-else-if="previewCategory === 'pdf' && previewContent" class="preview-media-wrap">
+          <iframe :src="previewContent" class="preview-pdf" frameborder="0"></iframe>
+        </div>
+        <!-- 视频预览 -->
+        <div v-else-if="previewCategory === 'video' && previewContent" class="preview-media-wrap">
+          <video :src="previewContent" controls class="preview-video">
+            您的浏览器不支持视频播放
+          </video>
+        </div>
+        <!-- 音频预览 -->
+        <div v-else-if="previewCategory === 'audio' && previewContent" class="preview-media-wrap">
+          <div class="preview-audio-info">
+            <el-icon :size="48" color="#A5B4FC"><Document /></el-icon>
+            <p>{{ previewFileName }}</p>
+          </div>
+          <audio :src="previewContent" controls class="preview-audio">
+            您的浏览器不支持音频播放
+          </audio>
+        </div>
         <div v-else-if="!previewLoading" class="preview-empty">
           <p>文件内容为空</p>
         </div>
@@ -207,7 +233,7 @@
       <template #footer>
         <div class="preview-footer">
           <div class="preview-footer-left">
-            <el-button v-if="!previewError && !isEditing" type="primary" @click="startEdit">
+            <el-button v-if="!previewError && !isEditing && previewCategory === 'text'" type="primary" @click="startEdit">
               <el-icon><Edit /></el-icon> 编辑
             </el-button>
           </div>
@@ -271,6 +297,8 @@ const previewError = ref('')
 const isEditing = ref(false)
 const editContent = ref('')
 const saving = ref(false)
+const previewCategory = ref<'text' | 'image' | 'pdf' | 'video' | 'audio' | 'binary'>('text')
+const previewMimeType = ref('')
 
 const pathSegments = computed(() => {
   const parts = currentPath.value.split('/').filter(Boolean)
@@ -425,21 +453,36 @@ const viewFile = async (item: SftpEntry) => {
   isEditing.value = false
   editContent.value = ''
   previewLoading.value = true
+  previewCategory.value = 'text'
+  previewMimeType.value = ''
   showPreviewDialog.value = true
 
   try {
     const result = await sftpRead(props.hostId, fullPath)
     if (result.error === 'file_too_large') {
-      const sizeKB = Math.round((result.size || 0) / 1024)
-      previewError.value = `文件过大（${sizeKB} KB），无法预览。最大支持 1MB。`
+      const sizeMB = Math.round((result.size || 0) / (1024 * 1024))
+      previewError.value = `文件过大（${sizeMB} MB），无法预览。最大支持 10MB。`
     } else if (result.error === 'binary_file') {
       const sizeKB = Math.round((result.size || 0) / 1024)
       previewError.value = `二进制文件（${sizeKB} KB），无法预览。`
     } else if (result.error === 'decode_error') {
       previewError.value = '文件编码无法识别，无法预览。'
     } else if (result.content !== undefined) {
-      previewContent.value = result.content
-      editContent.value = result.content
+      previewCategory.value = result.category || 'text'
+      previewMimeType.value = result.mime_type || ''
+
+      if (result.category === 'text') {
+        previewContent.value = result.content
+        editContent.value = result.content
+      } else if (result.category === 'image') {
+        previewContent.value = `data:${result.mime_type};base64,${result.content}`
+      } else if (result.category === 'pdf') {
+        previewContent.value = `data:application/pdf;base64,${result.content}`
+      } else if (result.category === 'video') {
+        previewContent.value = `data:${result.mime_type};base64,${result.content}`
+      } else if (result.category === 'audio') {
+        previewContent.value = `data:${result.mime_type};base64,${result.content}`
+      }
     } else {
       previewError.value = '读取文件失败。'
     }
@@ -823,6 +866,53 @@ onMounted(() => {
   padding: 40px;
   color: rgba(255, 255, 255, 0.35);
   font-size: 14px;
+}
+
+.preview-media-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.preview-image {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.preview-pdf {
+  width: 100%;
+  height: 60vh;
+  border-radius: 8px;
+}
+
+.preview-video {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 8px;
+}
+
+.preview-audio {
+  width: 100%;
+  max-width: 400px;
+}
+
+.preview-audio-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+
+  p {
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 14px;
+    margin: 0;
+  }
 }
 
 .preview-editor {

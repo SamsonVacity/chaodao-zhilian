@@ -179,6 +179,8 @@ export interface SftpReadResult {
   size?: number
   encoding?: string
   error?: 'file_too_large' | 'binary_file' | 'decode_error'
+  category?: 'text' | 'image' | 'pdf' | 'video' | 'audio' | 'binary'
+  mime_type?: string
 }
 
 export const sftpRead = (hostId: string, path: string) =>
