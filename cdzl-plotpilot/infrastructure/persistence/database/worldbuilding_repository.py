@@ -60,7 +60,8 @@ class WorldbuildingRepository:
 
     def _ensure_v2_columns(self, db) -> None:
         """PostgreSQL: 用 information_schema 检查列是否存在"""
-        cur = db.execute("""
+        cur = db.cursor()
+        cur.execute("""
             SELECT column_name FROM information_schema.columns
             WHERE table_name = 'worldbuilding'
         """)

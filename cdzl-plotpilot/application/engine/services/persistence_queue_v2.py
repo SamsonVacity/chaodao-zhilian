@@ -178,16 +178,29 @@ class PersistentQueueV2:
                     "CREATE INDEX IF NOT EXISTS idx_persistence_queue_status_updated "
                     "ON persistence_queue(status, updated_at)"
                 )
-                # updated_at自动更新触发器
+                # updated_at自动更新触发器（PostgreSQL 语法）
                 conn.cursor().execute("""
-                    CREATE TRIGGER IF NOT EXISTS update_queue_timestamp
-                    AFTER UPDATE ON persistence_queue
-                    FOR EACH ROW
+                    CREATE OR REPLACE FUNCTION update_queue_timestamp()
+                    RETURNS TRIGGER AS $$
                     BEGIN
-                        UPDATE persistence_queue
-                        SET updated_at = CURRENT_TIMESTAMP
-                        WHERE id = NEW.id;
-                    END
+                        NEW.updated_at = CURRENT_TIMESTAMP;
+                        RETURN NEW;
+                    END;
+                    $$ LANGUAGE plpgsql;
+                """)
+                conn.cursor().execute("""
+                    DO $$
+                    BEGIN
+                        IF NOT EXISTS (
+                            SELECT 1 FROM pg_trigger WHERE tgname = 'update_queue_timestamp'
+                        ) THEN
+                            CREATE TRIGGER update_queue_timestamp
+                            BEFORE UPDATE ON persistence_queue
+                            FOR EACH ROW
+                            EXECUTE FUNCTION update_queue_timestamp();
+                        END IF;
+                    END;
+                    $$
                 """)
                 conn.commit()
                 logger.debug("持久化队列表已确保存在（含updated_at）")
@@ -291,7 +304,7 @@ class PersistentQueueV2:
                            SELECT id FROM persistence_queue
                            WHERE status = 'pending'
                               OR (status = 'processing'
-                                  AND updated_at < datetime('now', ?))
+                                  AND updated_at < (NOW() + (%s || ' seconds')::interval))
                            ORDER BY
                                CASE WHEN status = 'pending' THEN 0 ELSE 1 END,
                                priority DESC, created_at
@@ -479,7 +492,7 @@ class PersistentQueueV2:
                            retry_count = retry_count + 1,
                            error_message = 'zombie_task_recovered'
                        WHERE status = 'processing'
-                         AND updated_at < datetime('now', ?)
+                         AND updated_at < (NOW() + (%s || ' seconds')::interval)
                          AND retry_count < max_retries""",
                     (f'-{self._settings.zombie_timeout_minutes} minutes',)
                 )
@@ -505,7 +518,7 @@ class PersistentQueueV2:
                     result = conn.cursor().execute(
                         """DELETE FROM persistence_queue
                            WHERE status IN ('completed', 'failed')
-                           AND completed_at < datetime('now', ?)""",
+                           AND completed_at < (NOW() + (%s || ' seconds')::interval)""",
                         (f'-{self._settings.cleanup_days} days',)
                     )
                     conn.commit()
@@ -533,7 +546,7 @@ class PersistentQueueV2:
                         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing,
                         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
                         SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-                        SUM(CASE WHEN status = 'processing' AND updated_at < datetime('now', ?) THEN 1 ELSE 0 END) as zombie
+                        AND updated_at < (NOW() + (%s || ' seconds')::interval))
                     FROM persistence_queue""",
                     (f'-{self._settings.zombie_timeout_minutes} minutes',),
                 ).fetchone()

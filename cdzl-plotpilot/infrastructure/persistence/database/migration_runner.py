@@ -51,7 +51,8 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
 
     applied = set()
     try:
-        cursor = conn.cursor().execute("SELECT migration_file FROM migrations_applied")
+        cursor = conn.cursor()
+        cursor.execute("SELECT migration_file FROM migrations_applied")
         applied = {row[0] for row in cursor.fetchall()}
     except Exception:
         pass

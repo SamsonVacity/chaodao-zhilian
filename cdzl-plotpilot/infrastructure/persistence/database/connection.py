@@ -34,7 +34,7 @@ class DatabaseConnection:
     接口兼容原 SQLite DatabaseConnection：execute / fetch_one / fetch_all / transaction
     """
 
-    DEFAULT_POOL_SIZE = 5
+    DEFAULT_POOL_SIZE = 20
 
     def __init__(self, dsn: str, pool_size: int = None):
         self.dsn = dsn
@@ -54,16 +54,26 @@ class DatabaseConnection:
                     schema_sql = f.read()
                 # PostgreSQL 不支持 executescript，逐条执行
                 # 按 ; 分割，跳过空语句
-                statements = [s.strip() for s in schema_sql.split(';') if s.strip()]
+                # 过滤掉空语句和纯注释行
+                statements = [
+                    s.strip() for s in schema_sql.split(';')
+                    if s.strip() and not s.strip().startswith('--')
+                ]
+                if not statements:
+                    logger.warning("Schema file is empty, skipping")
+                    return
                 with conn.cursor() as cur:
                     for stmt in statements:
                         try:
                             cur.execute(stmt)
+                            conn.commit()
                         except Exception as e:
-                            # 表和索引已存在是正常的（IF NOT EXISTS）
-                            if 'already exists' not in str(e).lower():
-                                logger.debug("Schema statement skipped: %s", e)
-                conn.commit()
+                            conn.rollback()
+                            err = str(e).lower()
+                            if 'already exists' in err or 'duplicate' in err:
+                                pass
+                            else:
+                                logger.warning("Schema statement failed: %s", e)
                 logger.info("Database schema initialized (PostgreSQL)")
             else:
                 logger.warning("Schema file not found: %s", schema_path)
@@ -123,6 +133,12 @@ class DatabaseConnection:
             raise
         finally:
             self._pool.putconn(conn)
+
+    def cursor(self):
+        """返回普通 Cursor（用于需要索引访问的代码）。"""
+        self._init_pool()
+        conn = self._pool.getconn()
+        return conn.cursor()
 
     def execute_many(self, sql: str, params_list: list) -> None:
         """批量执行 SQL。"""

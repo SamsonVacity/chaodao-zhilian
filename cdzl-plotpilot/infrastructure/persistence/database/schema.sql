@@ -1,4 +1,15 @@
--- PostgreSQL — 业务数据均为关系列/子表，不在库内存 JSON 文本列（Bible 等文件存储另议）
+CREATE TABLE IF NOT EXISTS embedding_config (
+    id TEXT PRIMARY KEY DEFAULT 'default',
+    mode TEXT DEFAULT 'openai',
+    api_key TEXT DEFAULT '',
+    base_url TEXT DEFAULT '',
+    model TEXT DEFAULT 'BAAI/bge-small-zh-v1.5',
+    model_path TEXT DEFAULT '',
+    use_gpu INTEGER DEFAULT 1,
+    dimension INTEGER DEFAULT 512,
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS novels (
     id TEXT PRIMARY KEY,
@@ -7,6 +18,7 @@ CREATE TABLE IF NOT EXISTS novels (
     slug TEXT UNIQUE NOT NULL,
     author TEXT DEFAULT '未知作者',
     target_chapters INTEGER NOT NULL DEFAULT 0,
+    target_words_per_chapter INTEGER DEFAULT 3000,
     premise TEXT DEFAULT '',
     autopilot_status TEXT DEFAULT 'stopped',
     auto_approve_mode INTEGER NOT NULL DEFAULT 0,
