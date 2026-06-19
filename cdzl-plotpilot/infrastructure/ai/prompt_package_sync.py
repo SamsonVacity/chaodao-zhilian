@@ -28,19 +28,19 @@ def force_sync_builtin_prompt_node(db, *, node_key: str, change_summary: str) ->
     now = datetime.now().isoformat()
     conn = db.get_connection()
 
-    node_row = conn.execute(
+    node_row = conn.cursor().execute(
         "SELECT id, template_id, active_version_id FROM prompt_nodes WHERE node_key = ?",
         (node_key,),
     ).fetchone()
     if node_row is None:
-        template_row = conn.execute(
+        template_row = conn.cursor().execute(
             "SELECT id FROM prompt_templates WHERE is_builtin = 1 LIMIT 1"
         ).fetchone()
         if template_row is None:
             raise RuntimeError("builtin prompt template package not found")
         node_id = _uid()
         version_id = _uid()
-        conn.execute(
+        conn.cursor().execute(
             """
             INSERT INTO prompt_nodes (
                 id, template_id, node_key, name, description, category, source,
@@ -68,7 +68,7 @@ def force_sync_builtin_prompt_node(db, *, node_key: str, change_summary: str) ->
                 now,
             ),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             INSERT INTO prompt_versions (
                 id, node_id, version_number, system_prompt, user_template,
@@ -88,7 +88,7 @@ def force_sync_builtin_prompt_node(db, *, node_key: str, change_summary: str) ->
         get_prompt_registry().invalidate_cache(node_key)
         return True
 
-    current_row = conn.execute(
+    current_row = conn.cursor().execute(
         """
         SELECT v.system_prompt, v.user_template, v.created_by, n.variables, n.name, n.description,
                n.category, n.source, n.output_format, n.sort_order
@@ -129,13 +129,13 @@ def force_sync_builtin_prompt_node(db, *, node_key: str, change_summary: str) ->
         get_prompt_registry().invalidate_cache(node_key)
         return False
 
-    version_row = conn.execute(
+    version_row = conn.cursor().execute(
         "SELECT COALESCE(MAX(version_number), 0) AS max_version FROM prompt_versions WHERE node_id = ?",
         (node_row["id"],),
     ).fetchone()
     next_version = int((version_row["max_version"] if version_row else 0) or 0) + 1
     version_id = _uid()
-    conn.execute(
+    conn.cursor().execute(
         """
         INSERT INTO prompt_versions (
             id, node_id, version_number, system_prompt, user_template,
@@ -152,7 +152,7 @@ def force_sync_builtin_prompt_node(db, *, node_key: str, change_summary: str) ->
             now,
         ),
     )
-    conn.execute(
+    conn.cursor().execute(
         """
         UPDATE prompt_nodes
         SET active_version_id = ?, name = ?, description = ?, category = ?, source = ?,

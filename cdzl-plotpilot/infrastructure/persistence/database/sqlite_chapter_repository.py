@@ -1,7 +1,7 @@
 """SQLite Chapter Repository 实现"""
 import logging
-import sqlite3
-from typing import Optional, List
+
+from typing import Any, Optional, List
 from datetime import datetime
 from domain.novel.entities.chapter import Chapter
 from domain.novel.value_objects.chapter_id import ChapterId
@@ -10,7 +10,6 @@ from domain.novel.repositories.chapter_repository import ChapterRepository
 from infrastructure.persistence.database.connection import DatabaseConnection
 
 logger = logging.getLogger(__name__)
-
 
 class SqliteChapterRepository(ChapterRepository):
     """SQLite Chapter Repository 实现"""
@@ -146,7 +145,7 @@ class SqliteChapterRepository(ChapterRepository):
 
     def _delete_chapter_transaction_body(
         self,
-        conn: sqlite3.Connection,
+        conn: Any,
         novel_id: str,
         deleted_number: int,
         chapter_row_id: str,
@@ -155,7 +154,7 @@ class SqliteChapterRepository(ChapterRepository):
         d = deleted_number
         off = self._RENUMBER_OFFSET
 
-        conn.execute(
+        conn.cursor().execute(
             """
             UPDATE triples
             SET chapter_number = NULL, updated_at = %s
@@ -163,48 +162,48 @@ class SqliteChapterRepository(ChapterRepository):
             """,
             (now_iso, novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM triple_more_chapters WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
 
         try:
-            conn.execute(
+            conn.cursor().execute(
                 "DELETE FROM beat_sheets WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
-        except sqlite3.OperationalError:
+        except Exception:
             pass
 
         try:
-            conn.execute(
+            conn.cursor().execute(
                 "DELETE FROM chapter_scenes WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
-        except sqlite3.OperationalError:
+        except Exception:
             pass
 
         try:
-            conn.execute(
+            conn.cursor().execute(
                 "DELETE FROM chapter_elements WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
-        except sqlite3.OperationalError:
+        except Exception:
             pass
 
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM chapter_style_scores WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM narrative_events WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM voice_vault WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             DELETE FROM chapter_summaries
             WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = %s)
@@ -212,7 +211,7 @@ class SqliteChapterRepository(ChapterRepository):
             """,
             (novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             DELETE FROM plot_points
             WHERE chapter_number = %s
@@ -220,14 +219,14 @@ class SqliteChapterRepository(ChapterRepository):
             """,
             (d, novel_id),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             DELETE FROM chapter_reviews
             WHERE novel_id = %s AND chapter_number = %s
             """,
             (novel_id, d),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             DELETE FROM story_nodes
             WHERE novel_id = %s AND node_type = 'chapter' AND number = %s
@@ -235,9 +234,9 @@ class SqliteChapterRepository(ChapterRepository):
             (novel_id, d),
         )
 
-        conn.execute("DELETE FROM chapters WHERE id = %s", (chapter_row_id,))
+        conn.cursor().execute("DELETE FROM chapters WHERE id = %s", (chapter_row_id,))
 
-        cur = conn.execute(
+        cur = conn.cursor().execute(
             """
             SELECT 1 FROM chapters
             WHERE novel_id = %s AND number > %s
@@ -252,7 +251,7 @@ class SqliteChapterRepository(ChapterRepository):
             sub = off + 1
             threshold_after_bump = off + d
 
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapters
                 SET number = number + %s, updated_at = %s
@@ -260,7 +259,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, now_iso, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE triples
                 SET chapter_number = chapter_number + %s, updated_at = %s
@@ -268,7 +267,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, now_iso, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE triple_more_chapters
                 SET chapter_number = chapter_number + %s
@@ -276,7 +275,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_reviews
                 SET chapter_number = chapter_number + %s, updated_at = %s
@@ -284,7 +283,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, now_iso, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_style_scores
                 SET chapter_number = chapter_number + %s
@@ -292,7 +291,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE narrative_events
                 SET chapter_number = chapter_number + %s
@@ -300,7 +299,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE voice_vault
                 SET chapter_number = chapter_number + %s
@@ -308,7 +307,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_summaries
                 SET chapter_number = chapter_number + %s, updated_at = %s
@@ -317,7 +316,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, now_iso, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE plot_points
                 SET chapter_number = chapter_number + %s
@@ -326,7 +325,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (bump, novel_id, d),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE story_nodes
                 SET number = number + %s, updated_at = %s
@@ -335,7 +334,7 @@ class SqliteChapterRepository(ChapterRepository):
                 (bump, now_iso, novel_id, d),
             )
 
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapters
                 SET number = number - %s, updated_at = %s
@@ -343,7 +342,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE triples
                 SET chapter_number = chapter_number - %s, updated_at = %s
@@ -351,7 +350,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE triple_more_chapters
                 SET chapter_number = chapter_number - %s
@@ -359,7 +358,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_reviews
                 SET chapter_number = chapter_number - %s, updated_at = %s
@@ -367,7 +366,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_style_scores
                 SET chapter_number = chapter_number - %s
@@ -375,7 +374,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE narrative_events
                 SET chapter_number = chapter_number - %s
@@ -383,7 +382,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE voice_vault
                 SET chapter_number = chapter_number - %s
@@ -391,7 +390,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_summaries
                 SET chapter_number = chapter_number - %s, updated_at = %s
@@ -400,7 +399,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE plot_points
                 SET chapter_number = chapter_number - %s
@@ -409,7 +408,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE story_nodes
                 SET number = number - %s, updated_at = %s
@@ -418,7 +417,7 @@ class SqliteChapterRepository(ChapterRepository):
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
 
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE chapter_summaries
                 SET id = knowledge_id || '-ch' || CAST(chapter_number AS TEXT), updated_at = %s
@@ -426,7 +425,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (now_iso, novel_id),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE plot_points
                 SET id = plot_arc_id || '-p-' || CAST(chapter_number AS TEXT)
@@ -435,7 +434,7 @@ class SqliteChapterRepository(ChapterRepository):
                 (novel_id,),
             )
 
-        conn.execute(
+        conn.cursor().execute(
             """
             UPDATE triples
             SET first_appearance = CASE
@@ -451,7 +450,7 @@ class SqliteChapterRepository(ChapterRepository):
         self._adjust_planning_bounds_after_delete(conn, novel_id, d, now_iso)
 
         try:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE memory_engine_state
                 SET last_updated_chapter = CASE
@@ -463,19 +462,19 @@ class SqliteChapterRepository(ChapterRepository):
                 """,
                 (d, d, d, now_iso, novel_id),
             )
-        except sqlite3.OperationalError:
+        except Exception:
             pass
 
         self._recompute_act_chapter_bounds(conn, novel_id, now_iso)
 
     def _adjust_planning_bounds_after_delete(
         self,
-        conn: sqlite3.Connection,
+        conn: Any,
         novel_id: str,
         d: int,
         now_iso: str,
     ) -> None:
-        conn.execute(
+        conn.cursor().execute(
             """
             UPDATE storylines
             SET estimated_chapter_start = CASE
@@ -491,7 +490,7 @@ class SqliteChapterRepository(ChapterRepository):
             """,
             (d, d, d, d, d, d, now_iso, novel_id),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             UPDATE storyline_milestones
             SET target_chapter_start = CASE
@@ -506,7 +505,7 @@ class SqliteChapterRepository(ChapterRepository):
             """,
             (d, d, d, d, d, d, novel_id),
         )
-        conn.execute(
+        conn.cursor().execute(
             """
             UPDATE novels
             SET last_audit_chapter_number = CASE
@@ -529,11 +528,11 @@ class SqliteChapterRepository(ChapterRepository):
 
     def _recompute_act_chapter_bounds(
         self,
-        conn: sqlite3.Connection,
+        conn: Any,
         novel_id: str,
         now_iso: str,
     ) -> None:
-        act_rows = conn.execute(
+        act_rows = conn.cursor().execute(
             """
             SELECT id FROM story_nodes
             WHERE novel_id = %s AND node_type = 'act'
@@ -542,7 +541,7 @@ class SqliteChapterRepository(ChapterRepository):
         ).fetchall()
         for act_row in act_rows:
             act_id = act_row["id"]
-            nums = conn.execute(
+            nums = conn.cursor().execute(
                 """
                 SELECT number FROM story_nodes
                 WHERE parent_id = %s AND node_type = 'chapter'
@@ -551,7 +550,7 @@ class SqliteChapterRepository(ChapterRepository):
                 (act_id,),
             ).fetchall()
             if not nums:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     UPDATE story_nodes
                     SET chapter_start = NULL, chapter_end = NULL, chapter_count = 0,
@@ -562,7 +561,7 @@ class SqliteChapterRepository(ChapterRepository):
                 )
                 continue
             nlist = [int(r["number"]) for r in nums]
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE story_nodes
                 SET chapter_start = %s, chapter_end = %s, chapter_count = %s,

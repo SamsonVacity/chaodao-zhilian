@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from typing import Any
 
 from application.core.config.config_loader import get_config
-
 
 @dataclass(frozen=True)
 class SQLiteRetrySettings:
@@ -16,7 +14,6 @@ class SQLiteRetrySettings:
     lock_backoff_max_seconds: float = 2.5
     migration_max_retries: int = 3
     migration_backoff_base_seconds: float = 0.5
-
 
 def _section_value(section: Any, key: str, default: Any) -> Any:
     if section is None:
@@ -27,7 +24,6 @@ def _section_value(section: Any, key: str, default: Any) -> Any:
         return default
     return default if value is None else value
 
-
 def _as_int(value: Any, default: int) -> int:
     try:
         parsed = int(value)
@@ -35,14 +31,12 @@ def _as_int(value: Any, default: int) -> int:
         return default
     return parsed if parsed > 0 else default
 
-
 def _as_float(value: Any, default: float) -> float:
     try:
         parsed = float(value)
     except (TypeError, ValueError):
         return default
     return parsed if parsed > 0 else default
-
 
 def get_sqlite_retry_settings() -> SQLiteRetrySettings:
     database = getattr(get_config(), "database", None)
@@ -83,11 +77,9 @@ def get_sqlite_retry_settings() -> SQLiteRetrySettings:
         ),
     )
 
-
-def is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
+def is_sqlite_lock_error(exc: Exception) -> bool:
     message = str(exc).lower()
     return "locked" in message or "busy" in message
-
 
 def lock_retry_delay(attempt: int, settings: SQLiteRetrySettings | None = None) -> float:
     resolved = settings or get_sqlite_retry_settings()
@@ -95,7 +87,6 @@ def lock_retry_delay(attempt: int, settings: SQLiteRetrySettings | None = None) 
         resolved.lock_backoff_base_seconds * (2**attempt),
         resolved.lock_backoff_max_seconds,
     )
-
 
 def migration_retry_delay(attempt: int, settings: SQLiteRetrySettings | None = None) -> float:
     resolved = settings or get_sqlite_retry_settings()

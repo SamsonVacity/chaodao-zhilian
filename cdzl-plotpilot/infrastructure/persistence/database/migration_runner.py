@@ -21,7 +21,7 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
     max_retries = retry_settings.migration_max_retries
     for attempt in range(max_retries):
         try:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 CREATE TABLE IF NOT EXISTS migrations_applied (
                     migration_file TEXT PRIMARY KEY,
@@ -51,7 +51,7 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
 
     applied = set()
     try:
-        cursor = conn.execute("SELECT migration_file FROM migrations_applied")
+        cursor = conn.cursor().execute("SELECT migration_file FROM migrations_applied")
         applied = {row[0] for row in cursor.fetchall()}
     except Exception:
         pass
@@ -72,7 +72,7 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
         try:
             migration_sql = migration_path.read_text(encoding="utf-8")
             conn.executescript(migration_sql)
-            conn.execute(
+            conn.cursor().execute(
                 "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
                 (migration_file,),
             )
@@ -131,7 +131,7 @@ def apply_migration_files_legacy(
 
 def _mark_applied(conn: sqlite3.Connection, migration_file: str) -> None:
     try:
-        conn.execute(
+        conn.cursor().execute(
             "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
             (migration_file,),
         )

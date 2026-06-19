@@ -226,7 +226,7 @@ class SnapshotService:
 
         with sqlite_writes_bypass_queue():
             with self.db.transaction() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     """
                     SELECT id, novel_id, parent_snapshot_id, name
                     FROM novel_snapshots
@@ -242,7 +242,7 @@ class SnapshotService:
                     raise ValueError("快照不属于该作品")
 
                 parent_snapshot_id = snapshot.get("parent_snapshot_id")
-                conn.execute(
+                conn.cursor().execute(
                     """
                     UPDATE novel_snapshots
                     SET parent_snapshot_id = ?
@@ -250,7 +250,7 @@ class SnapshotService:
                     """,
                     (parent_snapshot_id, snapshot_id),
                 )
-                cursor = conn.execute(
+                cursor = conn.cursor().execute(
                     "DELETE FROM novel_snapshots WHERE id = ?",
                     (snapshot_id,),
                 )

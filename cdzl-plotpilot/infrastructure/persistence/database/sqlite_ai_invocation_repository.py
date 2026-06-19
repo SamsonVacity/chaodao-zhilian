@@ -265,7 +265,7 @@ class SqliteInvocationSpecRepository:
     def upsert(self, spec: InvocationSpec, *, spec_id: str | None = None, spec_version: int = 1, status: str = "published") -> str:
         row_id = spec_id or _new_id("spec")
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO invocation_specs (
                     id, operation, node_key, spec_version, prompt_node_version_id,
@@ -343,7 +343,7 @@ class SqliteInvocationSessionRepository:
 
     def save(self, session: InvocationSession) -> None:
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_invocation_sessions (
                     id, operation, node_key, policy, status, context_json,
@@ -404,7 +404,7 @@ class SqliteInvocationAttemptRepository:
     def save(self, attempt: InvocationAttempt) -> None:
         status = _status_value(attempt.status)
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_invocation_attempts (
                     id, session_id, status, prompt_snapshot_json, content,
@@ -486,7 +486,7 @@ class SqliteAdoptionRepository:
         options = dict(options or {})
         decision_id = _new_id("decision")
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_adoption_decisions (
                     id, session_id, attempt_id, decision, accept_content,
@@ -518,7 +518,7 @@ class SqliteAdoptionRepository:
 
     def save_decision(self, decision: AdoptionDecision) -> None:
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_adoption_decisions (
                     id, session_id, attempt_id, decision, accept_content,
@@ -638,7 +638,7 @@ class SqliteAdoptionRepository:
             )
         commit_id = _new_id("commit")
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_adoption_commits (
                     id, session_id, decision_id, status, idempotency_key
@@ -665,7 +665,7 @@ class SqliteAdoptionRepository:
     ) -> None:
         step_idempotency_key = f"{commit_id}:{step_name}"
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_adoption_commit_steps (
                     id, commit_id, step_name, status, step_idempotency_key,
@@ -692,7 +692,7 @@ class SqliteAdoptionRepository:
 
     def save_commit(self, commit: AdoptionCommit) -> None:
         with self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO ai_adoption_commits (
                     id, session_id, decision_id, status, idempotency_key,
@@ -766,7 +766,7 @@ class SqliteVariableHubRepository:
 
     @staticmethod
     def _next_binding_set_identity(conn, binding_set_id: str, node_key: str, direction: str) -> tuple[int, int]:
-        existing = conn.execute(
+        existing = conn.cursor().execute(
             """
             SELECT version_number, is_active
             FROM cpms_variable_binding_sets
@@ -777,7 +777,7 @@ class SqliteVariableHubRepository:
         if existing is not None:
             return int(existing["version_number"] or 1), int(existing["is_active"] or 0)
 
-        rows = conn.execute(
+        rows = conn.cursor().execute(
             """
             SELECT version_number, is_active
             FROM cpms_variable_binding_sets
@@ -821,7 +821,7 @@ class SqliteVariableHubRepository:
             aliases = {binding.alias for binding in bindings}
             if aliases:
                 placeholders = ",".join("%s" for _ in aliases)
-                conn.execute(
+                conn.cursor().execute(
                     f"""
                     DELETE FROM cpms_variable_bindings
                     WHERE binding_set_id = %s AND node_key = %s AND direction = %s AND alias NOT IN ({placeholders})
@@ -829,14 +829,14 @@ class SqliteVariableHubRepository:
                     (binding_set_id, node_key, direction, *sorted(aliases)),
                 )
             else:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     DELETE FROM cpms_variable_bindings
                     WHERE binding_set_id = %s AND node_key = %s AND direction = %s
                     """,
                     (binding_set_id, node_key, direction),
                 )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO cpms_variable_binding_sets (
                     id, node_key, direction, version_number, status, is_active, created_by
@@ -848,7 +848,7 @@ class SqliteVariableHubRepository:
                 (binding_set_id, node_key, direction, version_number, is_active),
             )
             for binding in bindings:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO cpms_variable_bindings (
                         id, binding_set_id, node_key, direction, alias, variable_key, required,
@@ -1070,7 +1070,7 @@ class SqliteVariableHubRepository:
         version = int(existing["version_number"] or 0) + 1 if existing else 1
         value_id = _new_id("var_value")
         with sqlite_writes_bypass_queue(), self._db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO variable_definitions (
                     id, variable_key, display_name, value_type, scope_level,
@@ -1094,7 +1094,7 @@ class SqliteVariableHubRepository:
                     _json_dumps({"stage": write.stage, "source": "ai_invocation"}),
                 ),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE variable_values
                 SET is_current = 0
@@ -1102,7 +1102,7 @@ class SqliteVariableHubRepository:
                 """,
                 (write.key, scope_level, scope_key),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO variable_values (
                     id, variable_key, scope_level, scope_key, value_json, value_hash,
@@ -1125,7 +1125,7 @@ class SqliteVariableHubRepository:
                     _json_dumps({"source_commit_id": write.source_commit_id, "stage": write.stage}),
                 ),
             )
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO variable_lineage (
                     id, variable_value_id, source_session_id, source_attempt_id,

@@ -65,7 +65,7 @@ class VariableRegistry:
         conn = db.get_connection()
 
         try:
-            rows = conn.execute(
+            rows = conn.cursor().execute(
                 "SELECT * FROM variable_registry ORDER BY scope, name"
             ).fetchall()
 
@@ -155,7 +155,7 @@ class VariableRegistry:
         del self._schemas[name]
         db = self._get_db()
         conn = db.get_connection()
-        conn.execute("DELETE FROM variable_registry WHERE name = ?", (name,))
+        conn.cursor().execute("DELETE FROM variable_registry WHERE name = ?", (name,))
         conn.commit()
         return True
 
@@ -313,7 +313,7 @@ class VariableRegistry:
         examples_json = json.dumps(schema.examples[:5], ensure_ascii=False) if schema.examples else "[]"
         now = datetime.now().isoformat()
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT OR REPLACE INTO variable_registry
             (name, display_name, type, scope, is_required, default_value,
              description, source, enum_values, examples, updated_at)

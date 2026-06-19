@@ -46,25 +46,25 @@ class SqliteStorylineRepository(StorylineRepository):
         conn = self._conn()
         try:
             # Check if we need to add new columns
-            cursor = conn.execute("PRAGMA table_info(storylines)")
+            cursor = conn.cursor().execute("PRAGMA table_info(storylines)")
             columns = {row[1] for row in cursor.fetchall()}
 
             if 'name' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN name TEXT DEFAULT ''")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN name TEXT DEFAULT ''")
             if 'description' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN description TEXT DEFAULT ''")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN description TEXT DEFAULT ''")
             if 'last_active_chapter' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN last_active_chapter INTEGER DEFAULT 0")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN last_active_chapter INTEGER DEFAULT 0")
             if 'progress_summary' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN progress_summary TEXT DEFAULT ''")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN progress_summary TEXT DEFAULT ''")
             if 'role' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN role TEXT DEFAULT 'main'")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN role TEXT DEFAULT 'main'")
             if 'parent_id' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN parent_id TEXT")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN parent_id TEXT")
             if 'chapter_weight' not in columns:
-                conn.execute("ALTER TABLE storylines ADD COLUMN chapter_weight REAL DEFAULT 1.0")
+                conn.cursor().execute("ALTER TABLE storylines ADD COLUMN chapter_weight REAL DEFAULT 1.0")
 
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO storylines (
                     id, novel_id, storyline_type, status,
@@ -110,13 +110,13 @@ class SqliteStorylineRepository(StorylineRepository):
                     now,
                 ),
             )
-            conn.execute(
+            conn.cursor().execute(
                 "DELETE FROM storyline_milestones WHERE storyline_id = %s",
                 (storyline.id,),
             )
             for m in storyline.milestones:
                 mid = f"{storyline.id}-m-{m.order}"
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO storyline_milestones (
                         id, storyline_id, milestone_order, title, description,
@@ -211,8 +211,8 @@ class SqliteStorylineRepository(StorylineRepository):
     def delete(self, storyline_id: str) -> None:
         conn = self._conn()
         try:
-            conn.execute("DELETE FROM storyline_milestones WHERE storyline_id = %s", (storyline_id,))
-            conn.execute("DELETE FROM storylines WHERE id = %s", (storyline_id,))
+            conn.cursor().execute("DELETE FROM storyline_milestones WHERE storyline_id = %s", (storyline_id,))
+            conn.cursor().execute("DELETE FROM storylines WHERE id = %s", (storyline_id,))
             conn.commit()
         except Exception:
             conn.rollback()

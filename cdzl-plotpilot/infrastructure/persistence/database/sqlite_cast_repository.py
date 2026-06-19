@@ -31,7 +31,7 @@ class SqliteCastRepository(CastRepository):
     def _ensure_table(self) -> None:
         """Ensure cast_snapshots table exists"""
         conn = self.db.get_connection()
-        conn.execute("""
+        conn.cursor().execute("""
             CREATE TABLE IF NOT EXISTS cast_snapshots (
                 novel_id TEXT PRIMARY KEY,
                 data TEXT NOT NULL,
@@ -53,7 +53,7 @@ class SqliteCastRepository(CastRepository):
         json_data = json.dumps(data, ensure_ascii=False, indent=2)
 
         conn = self.db.get_connection()
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO cast_snapshots (novel_id, data, updated_at)
             VALUES (%s, %s, CURRENT_TIMESTAMP)
             ON CONFLICT(novel_id) DO UPDATE SET
@@ -100,7 +100,7 @@ class SqliteCastRepository(CastRepository):
             novel_id: Novel ID
         """
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM cast_snapshots WHERE novel_id = %s",
             (novel_id.value,)
         )

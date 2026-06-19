@@ -120,13 +120,13 @@ class ManuscriptEntityRepository:
     ) -> None:
         """rows: (kind, entity_id, display_label, count)"""
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM chapter_entity_mentions WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, chapter_number),
         )
         now = self._now()
         for kind, eid, label, cnt in rows:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO chapter_entity_mentions (
                     novel_id, chapter_number, entity_kind, entity_id, display_label, mention_count, updated_at

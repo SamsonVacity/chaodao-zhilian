@@ -1,7 +1,7 @@
 """SQLite Novel Repository 实现"""
 import logging
 import json
-import sqlite3
+
 from typing import Optional, List
 from datetime import datetime
 from domain.novel.entities.novel import Novel, AutopilotStatus, NovelStage
@@ -12,7 +12,6 @@ from infrastructure.persistence.database.connection import DatabaseConnection
 from infrastructure.persistence.database.sqlite_corruption import is_sqlite_storage_corruption
 
 logger = logging.getLogger(__name__)
-
 
 class SqliteNovelRepository(NovelRepository):
     """SQLite Novel Repository 实现"""
@@ -206,7 +205,7 @@ class SqliteNovelRepository(NovelRepository):
         sql = "SELECT * FROM novels WHERE id = %s"
         try:
             row = self.db.fetch_one(sql, (novel_id.value,))
-        except sqlite3.DatabaseError as e:
+        except Exception as e:
             if is_sqlite_storage_corruption(e):
                 self._record_sqlite_corruption(e)
                 logger.error(
@@ -227,7 +226,7 @@ class SqliteNovelRepository(NovelRepository):
         sql = "SELECT * FROM novels WHERE slug = %s"
         try:
             row = self.db.fetch_one(sql, (slug,))
-        except sqlite3.DatabaseError as e:
+        except Exception as e:
             if is_sqlite_storage_corruption(e):
                 self._record_sqlite_corruption(e)
                 logger.error(
@@ -248,7 +247,7 @@ class SqliteNovelRepository(NovelRepository):
         sql = "SELECT * FROM novels ORDER BY created_at DESC"
         try:
             rows = self.db.fetch_all(sql)
-        except sqlite3.DatabaseError as e:
+        except Exception as e:
             if is_sqlite_storage_corruption(e):
                 self._record_sqlite_corruption(e)
                 logger.error(
@@ -290,7 +289,7 @@ class SqliteNovelRepository(NovelRepository):
             sql = "SELECT * FROM novels WHERE autopilot_status = %s ORDER BY updated_at DESC"
             try:
                 rows = self.db.fetch_all(sql, (status,))
-            except sqlite3.DatabaseError as e2:
+            except Exception as e2:
                 if is_sqlite_storage_corruption(e2):
                     self._record_sqlite_corruption(e2)
                     logger.error(

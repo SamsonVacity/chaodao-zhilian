@@ -86,7 +86,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
             if self._db_pool:
                 with self._db_pool.get_connection() as conn:
                     # 获取故事中的角色列表
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT character_id FROM story_characters
                            WHERE story_id = ?""",
                         (story_id,)
@@ -120,7 +120,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
         if not self._db_pool:
             return None
         with self._db_pool.get_connection() as conn:
-            row = conn.execute(
+            row = conn.cursor().execute(
                 """SELECT c.emotion_ledger
                    FROM checkpoint_heads h
                    JOIN checkpoints c ON c.id = h.checkpoint_id
@@ -130,7 +130,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
             if row and row["emotion_ledger"]:
                 return json.loads(row["emotion_ledger"])
 
-            row = conn.execute(
+            row = conn.cursor().execute(
                 """SELECT emotion_ledger FROM checkpoints
                    WHERE story_id = ? AND is_active = 1
                    ORDER BY created_at DESC LIMIT 1""",
@@ -145,7 +145,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
         try:
             if self._db_pool:
                 with self._db_pool.get_connection() as conn:
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT number, title, content
                            FROM chapters
                            WHERE novel_id = ? AND number < ?
@@ -177,7 +177,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
             if self._db_pool:
                 with self._db_pool.get_connection() as conn:
                     # 获取故事中的角色
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT character_id, character_name
                            FROM story_characters
                            WHERE story_id = ?""",
@@ -281,14 +281,14 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
         payload = json.dumps(ledger.to_dict(), ensure_ascii=False)
         try:
             with self._db_pool.get_connection() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT checkpoint_id FROM checkpoint_heads WHERE story_id = ?",
                     (story_id.value,),
                 ).fetchone()
                 checkpoint_id = row["checkpoint_id"] if row else None
 
                 if not checkpoint_id:
-                    row = conn.execute(
+                    row = conn.cursor().execute(
                         """SELECT id FROM checkpoints
                            WHERE story_id = ? AND is_active = 1
                            ORDER BY created_at DESC LIMIT 1""",
@@ -303,7 +303,7 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
                     )
                     return
 
-                conn.execute(
+                conn.cursor().execute(
                     "UPDATE checkpoints SET emotion_ledger = ? WHERE id = ?",
                     (payload, checkpoint_id),
                 )
@@ -334,13 +334,13 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
         try:
             payload = json.dumps(emotion_ledger, ensure_ascii=False)
             with self._db_pool.get_connection() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT checkpoint_id FROM checkpoint_heads WHERE story_id = ?",
                     (story_id.value,),
                 ).fetchone()
                 checkpoint_id = row["checkpoint_id"] if row else None
                 if checkpoint_id:
-                    conn.execute(
+                    conn.cursor().execute(
                         "UPDATE checkpoints SET emotion_ledger = ? WHERE id = ?",
                         (payload, checkpoint_id),
                     )
@@ -366,27 +366,27 @@ class MemoryOrchestratorImpl(MemoryOrchestrator):
                     # 新伏笔在Foreshadow实体创建时已处理
                     pass
                 elif action == "reference":
-                    conn.execute(
+                    conn.cursor().execute(
                         """UPDATE foreshadows
                            SET reference_count = reference_count + 1
                            WHERE id = ?""",
                         (foreshadow_id,)
                     )
                 elif action == "awaken":
-                    conn.execute(
+                    conn.cursor().execute(
                         """UPDATE foreshadows SET status = 'awakening'
                            WHERE id = ? AND status IN ('planted', 'referenced')""",
                         (foreshadow_id,)
                     )
                 elif action == "resolve":
-                    conn.execute(
+                    conn.cursor().execute(
                         """UPDATE foreshadows
                            SET status = 'resolved', resolved_in_chapter = ?
                            WHERE id = ?""",
                         (chapter_number, foreshadow_id)
                     )
                 elif action == "abandon":
-                    conn.execute(
+                    conn.cursor().execute(
                         "UPDATE foreshadows SET status = 'abandoned' WHERE id = ?",
                         (foreshadow_id,)
                     )

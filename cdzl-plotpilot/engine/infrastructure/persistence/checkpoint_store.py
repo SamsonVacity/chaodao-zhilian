@@ -42,7 +42,7 @@ class CheckpointStore:
         """确保表存在"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS checkpoints (
                         id TEXT PRIMARY KEY,
                         story_id TEXT NOT NULL,
@@ -59,15 +59,15 @@ class CheckpointStore:
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_checkpoints_story_id
                     ON checkpoints(story_id, created_at DESC)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_checkpoints_parent_id
                     ON checkpoints(parent_id)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS checkpoint_heads (
                         story_id TEXT PRIMARY KEY,
                         checkpoint_id TEXT NOT NULL,
@@ -89,7 +89,7 @@ class CheckpointStore:
         """
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """INSERT OR REPLACE INTO checkpoints
                        (id, story_id, parent_id, trigger_type, trigger_reason,
                         story_state, character_masks, emotion_ledger,
@@ -121,7 +121,7 @@ class CheckpointStore:
         """加载Checkpoint"""
         try:
             with self._db_pool.get_connection() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT * FROM checkpoints WHERE id = %s AND is_active = 1",
                     (checkpoint_id.value,)
                 ).fetchone()
@@ -145,14 +145,14 @@ class CheckpointStore:
         try:
             with self._db_pool.get_connection() as conn:
                 if trigger_type:
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT * FROM checkpoints
                            WHERE story_id = ? AND trigger_type = ? AND is_active = 1
                            ORDER BY created_at DESC LIMIT ?""",
                         (story_id, trigger_type.value, limit)
                     ).fetchall()
                 else:
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT * FROM checkpoints
                            WHERE story_id = ? AND is_active = 1
                            ORDER BY created_at DESC LIMIT ?""",
@@ -169,7 +169,7 @@ class CheckpointStore:
         """获取HEAD指针"""
         try:
             with self._db_pool.get_connection() as conn:
-                row = conn.execute(
+                row = conn.cursor().execute(
                     "SELECT checkpoint_id FROM checkpoint_heads WHERE story_id = ?",
                     (story_id,)
                 ).fetchone()
@@ -186,7 +186,7 @@ class CheckpointStore:
         """设置HEAD指针"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """INSERT OR REPLACE INTO checkpoint_heads
                        (story_id, checkpoint_id, updated_at)
                        VALUES (?, ?, CURRENT_TIMESTAMP)""",
@@ -212,7 +212,7 @@ class CheckpointStore:
         """获取子节点（平行宇宙分支）"""
         try:
             with self._db_pool.get_connection() as conn:
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     """SELECT * FROM checkpoints
                        WHERE parent_id = ? AND is_active = 1
                        ORDER BY created_at""",
@@ -229,7 +229,7 @@ class CheckpointStore:
         """软删除Checkpoint（保留策略执行）"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     "UPDATE checkpoints SET is_active = 0 WHERE id = ?",
                     (checkpoint_id.value,)
                 )

@@ -49,7 +49,7 @@ class SqliteTraceStore(TracePort):
     def _ensure_tables(self) -> None:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS engine_traces (
                         trace_id TEXT PRIMARY KEY,
                         novel_id TEXT NOT NULL,
@@ -64,15 +64,15 @@ class SqliteTraceStore(TracePort):
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_traces_novel_id
                     ON engine_traces(novel_id, created_at DESC)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_traces_node_type
                     ON engine_traces(novel_id, node_type)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS ai_trace_spans (
                         id SERIAL PRIMARY KEY,
                         trace_id TEXT NOT NULL,
@@ -106,19 +106,19 @@ class SqliteTraceStore(TracePort):
                         created_at TEXT NOT NULL
                     )
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_ai_trace_spans_novel
                     ON ai_trace_spans(novel_id, created_at DESC)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_ai_trace_spans_trace
                     ON ai_trace_spans(trace_id, created_at ASC)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_ai_trace_spans_contract
                     ON ai_trace_spans(contract_key, created_at DESC)
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE TABLE IF NOT EXISTS ai_trace_artifacts (
                         artifact_id TEXT PRIMARY KEY,
                         trace_id TEXT NOT NULL,
@@ -132,7 +132,7 @@ class SqliteTraceStore(TracePort):
                         created_at TEXT NOT NULL
                     )
                 """)
-                conn.execute("""
+                conn.cursor().execute("""
                     CREATE INDEX IF NOT EXISTS idx_ai_trace_artifacts_trace
                     ON ai_trace_artifacts(trace_id, span_id)
                 """)
@@ -145,7 +145,7 @@ class SqliteTraceStore(TracePort):
     def _ensure_ai_trace_span_columns(conn) -> None:
         existing = {
             row[1]
-            for row in conn.execute("PRAGMA table_info(ai_trace_spans)").fetchall()
+            for row in conn.cursor().execute("PRAGMA table_info(ai_trace_spans)").fetchall()
         }
         required_columns = {
             "stage": "ALTER TABLE ai_trace_spans ADD COLUMN stage TEXT NOT NULL DEFAULT ''",
@@ -157,12 +157,12 @@ class SqliteTraceStore(TracePort):
         }
         for name, ddl in required_columns.items():
             if name not in existing:
-                conn.execute(ddl)
+                conn.cursor().execute(ddl)
 
     async def record(self, trace: TraceRecord) -> None:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """INSERT INTO engine_traces
                        (trace_id, novel_id, node_type, operation,
                         input_summary, output_summary, score, violations,
@@ -208,7 +208,7 @@ class SqliteTraceStore(TracePort):
                 where = " AND ".join(conditions)
                 params.append(limit)
 
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     f"""SELECT * FROM engine_traces
                         WHERE {where}
                         ORDER BY created_at DESC LIMIT ?""",
@@ -241,7 +241,7 @@ class SqliteTraceStore(TracePort):
         """写入 AI Trace span。调用方传 dict，避免跨层类型耦合。"""
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO ai_trace_spans (
                         trace_id, span_id, parent_span_id, novel_id, operation, phase,
@@ -293,7 +293,7 @@ class SqliteTraceStore(TracePort):
     def record_ai_artifact(self, artifact: Mapping[str, Any]) -> None:
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO ai_trace_artifacts (
                         artifact_id, trace_id, span_id, novel_id, kind, content_hash,
@@ -321,7 +321,7 @@ class SqliteTraceStore(TracePort):
         try:
             with self._db_pool.get_connection() as conn:
                 conn.row_factory = None  # PostgreSQL 使用默认 cursor
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     """
                     SELECT
                         trace_id,
@@ -353,7 +353,7 @@ class SqliteTraceStore(TracePort):
                 if novel_id:
                     conditions.append("novel_id = ?")
                     params.append(novel_id)
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     f"""
                     SELECT * FROM ai_trace_spans
                     WHERE {' AND '.join(conditions)}
@@ -392,7 +392,7 @@ class SqliteTraceStore(TracePort):
                 conn.row_factory = None  # PostgreSQL 使用默认 cursor
                 like_val = stage if stage.endswith("*") else stage
                 like_val = like_val.rstrip("*") + "%"
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     """
                     SELECT * FROM ai_trace_spans
                     WHERE novel_id = ? AND stage LIKE ?
@@ -411,7 +411,7 @@ class SqliteTraceStore(TracePort):
         try:
             with self._db_pool.get_connection() as conn:
                 conn.row_factory = None  # PostgreSQL 使用默认 cursor
-                rows = conn.execute(
+                rows = conn.cursor().execute(
                     """
                     SELECT stage, stage_label, COUNT(*) AS cnt
                     FROM ai_trace_spans

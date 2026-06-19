@@ -162,7 +162,7 @@ class EmbeddingConfigService:
 
         sql = f"UPDATE embedding_config SET {', '.join(set_clauses)} WHERE id = ?"
         conn = db.get_connection()
-        conn.execute(sql, tuple(params))
+        conn.cursor().execute(sql, tuple(params))
         conn.commit()
 
         logger.info("EmbeddingConfigService: 配置已更新，字段: %s", list(kwargs.keys()))

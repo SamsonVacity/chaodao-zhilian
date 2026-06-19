@@ -429,9 +429,9 @@ def register_persistence_handlers() -> None:
         db = get_database()
         conn = db.get_connection()
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.cursor().execute("BEGIN IMMEDIATE")
             for op in operations:
-                conn.execute(op.get("sql", ""), op.get("params", []))
+                conn.cursor().execute(op.get("sql", ""), op.get("params", []))
             conn.commit()
         except Exception:
             try:

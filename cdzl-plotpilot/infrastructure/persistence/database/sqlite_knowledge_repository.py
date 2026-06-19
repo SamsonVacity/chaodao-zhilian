@@ -638,9 +638,9 @@ class SqliteKnowledgeRepository:
         if allow_direct_sqlite_writes() or is_sqlite_writer_thread():
             conn = self.db.get_connection()
             try:
-                conn.execute("BEGIN IMMEDIATE")
+                conn.cursor().execute("BEGIN IMMEDIATE")
                 for sql, params in ops:
-                    conn.execute(sql, params)
+                    conn.cursor().execute(sql, params)
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -720,7 +720,7 @@ class SqliteKnowledgeRepository:
         now = datetime.utcnow().isoformat()
 
         with self.db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO knowledge (id, novel_id, version, premise_lock, created_at, updated_at)
                 VALUES (%s, %s, %s, %s, %s, %s)
@@ -757,7 +757,7 @@ class SqliteKnowledgeRepository:
                 self._insert_triple_row(conn, novel_id, d, now)
 
             import json as _json
-            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
+            conn.cursor().execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
             for chapter in knowledge.chapters:
                 cn = chapter.chapter_id
                 summary_id = f"{knowledge_id}-ch{cn}"
@@ -767,7 +767,7 @@ class SqliteKnowledgeRepository:
                 micro_beats_json = _json.dumps(
                     list(getattr(chapter, "micro_beats", None) or []), ensure_ascii=False
                 )
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO chapter_summaries
                     (id, knowledge_id, chapter_number, summary, key_events, open_threads,
@@ -804,7 +804,7 @@ class SqliteKnowledgeRepository:
         now = datetime.utcnow().isoformat()
 
         with self.db.transaction() as conn:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO knowledge (id, novel_id, version, premise_lock, created_at, updated_at)
                 VALUES (%s, %s, %s, %s, %s, %s)
@@ -824,7 +824,7 @@ class SqliteKnowledgeRepository:
                     conn, novel_id, self._sanitize_fact_dict_for_write(triple), now
                 )
 
-            conn.execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
+            conn.cursor().execute("DELETE FROM chapter_summaries WHERE knowledge_id = %s", (knowledge_id,))
             for chapter in data.get("chapters", []):
                 chapter_number = chapter.get("number") or chapter.get("chapter_id")
                 summary_id = f"{knowledge_id}-ch{chapter_number}"
@@ -834,7 +834,7 @@ class SqliteKnowledgeRepository:
                 beat_sections_json = json.dumps(chapter.get("beat_sections", []), ensure_ascii=False)
                 micro_beats_json = json.dumps(chapter.get("micro_beats", []), ensure_ascii=False)
                 
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO chapter_summaries 
                     (id, knowledge_id, chapter_number, summary, key_events, open_threads, 

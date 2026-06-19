@@ -51,7 +51,7 @@ class SqliteTimelineRepository(TimelineRepository):
         }
 
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             "INSERT OR REPLACE INTO timeline_registries (novel_id, data, updated_at) VALUES (%s, json(%s), CURRENT_TIMESTAMP)",
             (registry.novel_id.value, json.dumps(data))
         )
@@ -89,7 +89,7 @@ class SqliteTimelineRepository(TimelineRepository):
     def delete(self, novel_id: NovelId) -> None:
         """删除时间线注册表"""
         conn = self.db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             "DELETE FROM timeline_registries WHERE novel_id = %s",
             (novel_id.value,)
         )

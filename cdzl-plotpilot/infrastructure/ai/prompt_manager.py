@@ -350,7 +350,7 @@ class PromptManager:
         prompts = seed_data.get("prompts", [])
 
         # 检查是否已有内置模板包
-        row = conn.execute(
+        row = conn.cursor().execute(
             "SELECT id, metadata FROM prompt_templates WHERE is_builtin=1 LIMIT 1"
         ).fetchone()
 
@@ -396,7 +396,7 @@ class PromptManager:
         repaired = 0
         now = datetime.now().isoformat()
         by_key = {str(p.get("id") or ""): p for p in prompts if p.get("id")}
-        rows = conn.execute("""
+        rows = conn.cursor().execute("""
             SELECT n.id AS node_id, n.node_key, v.id AS version_id,
                    v.system_prompt, v.user_template, v.created_by
             FROM prompt_nodes n
@@ -434,7 +434,7 @@ class PromptManager:
         pure version check would skip seeding and runtime contracts would fail
         with "CPMS node is not published".
         """
-        existing_rows = conn.execute(
+        existing_rows = conn.cursor().execute(
             "SELECT node_key FROM prompt_nodes WHERE template_id = ?",
             (template_id,),
         ).fetchall()
@@ -468,7 +468,7 @@ class PromptManager:
         now = datetime.now().isoformat()
 
         # 创建内置模板包
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_templates
             (id, name, description, category, version, author, icon, color, is_builtin, metadata, created_at, updated_at)
             VALUES (?, ?, ?, 'builtin', ?, ?, '🏗️', '#4f46e5', 1, ?, ?, ?)
@@ -503,7 +503,7 @@ class PromptManager:
         preserved_count = 0
 
         # 获取已存在的节点信息
-        existing_nodes = conn.execute(
+        existing_nodes = conn.cursor().execute(
             "SELECT id, node_key FROM prompt_nodes WHERE template_id = ?",
             (template_id,)
         ).fetchall()
@@ -525,7 +525,7 @@ class PromptManager:
                     preserved_count += 1
 
         # 更新模板包的版本信息
-        conn.execute("""
+        conn.cursor().execute("""
             UPDATE prompt_templates
             SET version = ?, metadata = ?, updated_at = ?
             WHERE id = ?
@@ -551,7 +551,7 @@ class PromptManager:
         tags_json = json.dumps(p.get("tags", []), ensure_ascii=False)
         vars_json = json.dumps(p.get("variables", []), ensure_ascii=False)
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_nodes
             (id, template_id, node_key, name, description, category, source,
              output_format, contract_module, contract_model, tags, variables,
@@ -573,7 +573,7 @@ class PromptManager:
             ver_id, now, now,
         ))
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_versions
             (id, node_id, version_number, system_prompt, user_template,
              change_summary, created_by, created_at)
@@ -592,7 +592,7 @@ class PromptManager:
         from infrastructure.ai.prompt_seed.normalize import normalize_prompt_record
 
         # 获取当前激活版本 + 节点 variables（扩展字段如 _directives 存于此）
-        row = conn.execute("""
+        row = conn.cursor().execute("""
             SELECT v.id, v.version_number, v.system_prompt, v.user_template, v.created_by,
                    n.variables AS node_variables_json
             FROM prompt_versions v
@@ -652,7 +652,7 @@ class PromptManager:
         new_system = new_data.get("system", "")
         new_user = new_data.get("user_template", "")
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_versions
             (id, node_id, version_number, system_prompt, user_template,
              change_summary, created_by, created_at)
@@ -660,7 +660,7 @@ class PromptManager:
         """, (new_ver_id, node_id, next_ver, new_system, new_user, now))
 
         # 更新节点的激活版本和元数据
-        conn.execute("""
+        conn.cursor().execute("""
             UPDATE prompt_nodes
             SET active_version_id = ?, updated_at = ?
             WHERE id = ?
@@ -677,7 +677,7 @@ class PromptManager:
         new_system = new_data.get("system", "")
         new_user = new_data.get("user_template", "")
 
-        conn.execute("""
+        conn.cursor().execute("""
             UPDATE prompt_versions
             SET system_prompt = ?, user_template = ?, created_at = ?
             WHERE id = ?
@@ -692,7 +692,7 @@ class PromptManager:
         tags_json = json.dumps(p.get("tags", []), ensure_ascii=False)
         vars_json = json.dumps(p.get("variables", []), ensure_ascii=False)
 
-        conn.execute("""
+        conn.cursor().execute("""
             UPDATE prompt_nodes
             SET name = ?, description = ?, category = ?, source = ?,
                 output_format = ?, tags = ?, variables = ?, updated_at = ?
@@ -742,7 +742,7 @@ class PromptManager:
         tid = _uid()
         now = datetime.now().isoformat()
         conn = db.get_connection()
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_templates
             (id, name, description, category, version, author, icon, color,
              is_builtin, metadata, created_at, updated_at)

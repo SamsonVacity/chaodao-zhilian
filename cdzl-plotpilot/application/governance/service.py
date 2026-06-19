@@ -446,7 +446,7 @@ class NarrativeGovernanceService:
             return
         try:
             conn = self.db.get_connection()
-            conn.execute(
+            conn.cursor().execute(
                 """
                 UPDATE novels
                 SET autopilot_status = 'stopped',

@@ -34,18 +34,18 @@ class SqliteBibleRepository(BibleRepository):
         return datetime.utcnow().isoformat()
 
     def _clear_children(self, conn, novel_id: str) -> None:
-        conn.execute("DELETE FROM bible_style_notes WHERE novel_id = %s", (novel_id,))
-        conn.execute("DELETE FROM bible_timeline_notes WHERE novel_id = %s", (novel_id,))
-        conn.execute("DELETE FROM bible_locations WHERE novel_id = %s", (novel_id,))
-        conn.execute("DELETE FROM bible_world_settings WHERE novel_id = %s", (novel_id,))
-        conn.execute("DELETE FROM unified_characters WHERE novel_id = %s", (novel_id,))
+        conn.cursor().execute("DELETE FROM bible_style_notes WHERE novel_id = %s", (novel_id,))
+        conn.cursor().execute("DELETE FROM bible_timeline_notes WHERE novel_id = %s", (novel_id,))
+        conn.cursor().execute("DELETE FROM bible_locations WHERE novel_id = %s", (novel_id,))
+        conn.cursor().execute("DELETE FROM bible_world_settings WHERE novel_id = %s", (novel_id,))
+        conn.cursor().execute("DELETE FROM unified_characters WHERE novel_id = %s", (novel_id,))
 
     def save(self, bible: Bible) -> None:
         novel_id = bible.novel_id.value
         now = self._now()
         conn = self._conn()
         try:
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO bibles (id, novel_id, schema_version, extensions, created_at, updated_at)
                 VALUES (%s, %s, 1, '{}', %s, %s)
@@ -61,7 +61,7 @@ class SqliteBibleRepository(BibleRepository):
                 self._save_unified_character(conn, novel_id, char, now)
 
             for ws in bible.world_settings:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO bible_world_settings
                     (id, novel_id, name, description, setting_type, created_at, updated_at)
@@ -71,7 +71,7 @@ class SqliteBibleRepository(BibleRepository):
                 )
 
             for loc in bible.locations:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT OR REPLACE INTO bible_locations
                     (id, novel_id, name, description, location_type, parent_id, created_at, updated_at)
@@ -90,7 +90,7 @@ class SqliteBibleRepository(BibleRepository):
                 )
 
             for order, note in enumerate(bible.timeline_notes):
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO bible_timeline_notes
                     (id, novel_id, event, time_point, description, sort_order, created_at, updated_at)
@@ -109,7 +109,7 @@ class SqliteBibleRepository(BibleRepository):
                 )
 
             for sn in bible.style_notes:
-                conn.execute(
+                conn.cursor().execute(
                     """
                     INSERT INTO bible_style_notes
                     (id, novel_id, category, content, created_at, updated_at)
@@ -126,7 +126,7 @@ class SqliteBibleRepository(BibleRepository):
     def _save_unified_character(self, conn, novel_id: str, char: Any, now: str) -> None:
         cid = char.character_id.value
         voice_profile = getattr(char, "voice_profile", None) or {}
-        conn.execute(
+        conn.cursor().execute(
             """
             INSERT OR REPLACE INTO unified_characters (
                 id, novel_id, name, description, public_profile, hidden_profile,
@@ -187,7 +187,7 @@ class SqliteBibleRepository(BibleRepository):
                 target_name = rel_dict.get("target", "") or ""
                 relation = rel_dict.get("relation", "") or ""
                 description = rel_dict.get("description", "") or ""
-            conn.execute(
+            conn.cursor().execute(
                 """
                 INSERT INTO unified_character_relationships
                 (id, character_id, target_name, relation, description)
@@ -368,7 +368,7 @@ class SqliteBibleRepository(BibleRepository):
         conn = self._conn()
         try:
             self._clear_children(conn, row["novel_id"])
-            conn.execute("DELETE FROM bibles WHERE id = %s", (bible_id,))
+            conn.cursor().execute("DELETE FROM bibles WHERE id = %s", (bible_id,))
             conn.commit()
         except Exception:
             conn.rollback()

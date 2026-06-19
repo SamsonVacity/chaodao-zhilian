@@ -66,7 +66,7 @@ class EchoRecall:
         if not results and self._db_pool:
             try:
                 with self._db_pool.get_connection() as conn:
-                    rows = conn.execute(
+                    rows = conn.cursor().execute(
                         """SELECT chapter_number, content, embedding
                            FROM character_voice_samples
                            WHERE character_id = ?
@@ -107,7 +107,7 @@ class EchoRecall:
 
         try:
             with self._db_pool.get_connection() as conn:
-                conn.execute(
+                conn.cursor().execute(
                     """INSERT OR IGNORE INTO character_voice_samples
                        (character_id, chapter_number, content)
                        VALUES (?, ?, ?)""",

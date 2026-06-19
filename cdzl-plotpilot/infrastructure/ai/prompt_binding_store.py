@@ -114,7 +114,7 @@ class PromptBindingStore:
         db = self._get_db()
         conn = db.get_connection()
 
-        wf_row = conn.execute(
+        wf_row = conn.cursor().execute(
             "SELECT * FROM prompt_workflows WHERE id = ?",
             (workflow_id,),
         ).fetchone()
@@ -122,7 +122,7 @@ class PromptBindingStore:
         if not wf_row:
             return None
 
-        bind_rows = conn.execute(
+        bind_rows = conn.cursor().execute(
             "SELECT * FROM prompt_bindings WHERE workflow_id = ? ORDER BY slot, priority",
             (workflow_id,),
         ).fetchall()
@@ -151,7 +151,7 @@ class PromptBindingStore:
         """列出所有工作流定义。"""
         db = self._get_db()
         conn = db.get_connection()
-        rows = conn.execute(
+        rows = conn.cursor().execute(
             "SELECT id FROM prompt_workflows ORDER BY sort_order, name"
         ).fetchall()
         return [self.get_workflow(r["id"]) for r in rows]
@@ -169,7 +169,7 @@ class PromptBindingStore:
         conn = db.get_connection()
         now = datetime.now().isoformat()
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_workflows
             (id, name, description, is_builtin, sort_order, created_at, updated_at)
             VALUES (?, ?, ?, 0, 0, ?, ?)
@@ -192,7 +192,7 @@ class PromptBindingStore:
         now = datetime.now().isoformat()
         bind_id = uuid.uuid4().hex[:12]
 
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT INTO prompt_bindings
             (id, workflow_id, node_key, slot, priority, is_required, enabled, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
@@ -214,7 +214,7 @@ class PromptBindingStore:
         """移除绑定。"""
         db = self._get_db()
         conn = db.get_connection()
-        cursor = conn.execute(
+        cursor = conn.cursor().execute(
             "DELETE FROM prompt_bindings WHERE id = ? AND is_required = 0",
             (binding_id,),
         )
@@ -225,7 +225,7 @@ class PromptBindingStore:
         """切换绑定启用状态（广场中切换）。"""
         db = self._get_db()
         conn = db.get_connection()
-        conn.execute(
+        conn.cursor().execute(
             "UPDATE prompt_bindings SET enabled = ?, updated_at = ? WHERE id = ?",
             (1 if enabled else 0, datetime.now().isoformat(), binding_id),
         )
@@ -274,7 +274,7 @@ class PromptBindingStore:
         db = self._get_db()
         conn = db.get_connection()
 
-        existing = conn.execute(
+        existing = conn.cursor().execute(
             "SELECT COUNT(*) AS c FROM prompt_workflows WHERE is_builtin = 1"
         ).fetchone()
 
@@ -311,7 +311,7 @@ class PromptBindingStore:
     @staticmethod
     def _insert_workflow(conn, wf_id: str, name: str, desc: str,
                          is_builtin: bool, sort_order: int, now: str) -> None:
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT OR IGNORE INTO prompt_workflows
             (id, name, description, is_builtin, sort_order, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -321,7 +321,7 @@ class PromptBindingStore:
     def _insert_binding(conn, wf_id: str, node_key: str, slot: str,
                         priority: int, is_required: bool, now: str) -> None:
         bind_id = uuid.uuid4().hex[:12]
-        conn.execute("""
+        conn.cursor().execute("""
             INSERT OR IGNORE INTO prompt_bindings
             (id, workflow_id, node_key, slot, priority, is_required, enabled, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
