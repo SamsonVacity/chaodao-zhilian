@@ -144,7 +144,7 @@ frontend/src-tauri/tools/
 scripts/build_installer.py
 scripts/build_backend_pyinstaller.py
 scripts/tauri_backend_launcher.py
-requirements-nsis.txt
+# requirements-nsis.txt — 由超导智联 repo 管理
 
 # ── 桌面分发物（勿拷进仓库根再提交） ──
 PlotPilot_*-setup.exe
@@ -174,4 +174,4 @@ data/
 !data/.gitkeep
 
 
-docs
+# docs — 由超导智联 repo 管理

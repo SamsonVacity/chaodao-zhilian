@@ -1,5 +1,5 @@
 import { h } from 'vue'
-import { NButton, NCollapse, NCollapseItem, NSpace, createDiscreteApi } from 'naive-ui'
+import { NButton, NCollapse, NCollapseItem, NSpace, createDiscreteApi } from '@/plotpilot/compat/naive-components'
 import type { AxiosError } from 'axios'
 import type { FeedbackIncidentPayload } from './feedbackIncident'
 import {

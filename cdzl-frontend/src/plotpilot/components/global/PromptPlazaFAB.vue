@@ -62,7 +62,6 @@
 </template>
 
 <script setup lang="ts">
-import { NSpin } from "naive-ui"
 import { ref, onMounted, onUnmounted, watch, defineAsyncComponent, h, nextTick } from 'vue'
 import { promptPlazaApi, type PromptStats } from '../../api/llmControl'
 import { usePromptPlazaBridge } from '../../stores/promptPlazaBridge'
@@ -76,8 +75,8 @@ const PromptPlaza = defineAsyncComponent({
       return () =>
         h(
           'div',
-          { style: 'display:flex;align-items:center;justify-content:center;min-height:240px' },
-          h(NSpin, { size: 'large', description: '加载提示词广场…' }),
+          { style: 'display:flex;align-items:center;justify-content:center;min-height:240px;flex-direction:column' },
+          [h('i', { class: 'el-icon el-icon-loading', style: 'font-size:32px' }), h('p', null, '加载提示词广场…')],
         )
     },
   },

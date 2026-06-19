@@ -120,7 +120,6 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/plotpilot/compat/naive-el'
-import { NSpin } from "naive-ui"
 import { ref, onMounted, defineAsyncComponent, h } from 'vue'
 import { promptPlazaApi, type PromptStats } from '../../api/llmControl'
 import { formatApiError } from '../../utils/apiError'
@@ -135,7 +134,10 @@ const PromptPlaza = defineAsyncComponent({
         h(
           'div',
           { class: 'plaza-chunk-loading' },
-          h(NSpin, { size: 'large', description: '加载提示词广场…' }),
+          h('div', { class: 'loading-spinner' }, [
+            h('i', { class: 'el-icon el-icon-loading', style: 'font-size:32px' }),
+            h('p', null, '加载提示词广场…'),
+          ]),
         )
     },
   },

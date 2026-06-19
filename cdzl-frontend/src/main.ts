@@ -10,7 +10,6 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
 import App from './App.vue'
 import router from './router'
-import installNaiveComponents from './plotpilot/plugins/naive'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import './assets/styles/main.scss'
@@ -25,9 +24,6 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 app.use(createPinia())
 app.use(router)
 app.use(ElementPlus)
-
-// 注册 Naive UI 全局组件（PlotPilot/墨枢 依赖）
-installNaiveComponents(app)
 
 // 初始化 stores — 恢复主题和登录态
 const appStore = useAppStore()
