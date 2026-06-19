@@ -47,8 +47,6 @@ logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from starlette.requests import Request
 import threading
 import signal
@@ -83,10 +81,6 @@ log_startup_banner(
     },
 )
 
-_FRONTEND_DIR = settings.frontend_dir
-_FRONTEND_ASSETS_DIR = _FRONTEND_DIR / "assets"
-_INDEX_HTML = _FRONTEND_DIR / "index.html"
-_FAVICON = _FRONTEND_DIR / "favicon.svg"
 _lifecycle: BackendLifecycle | None = None
 _daemon_manager: AutopilotDaemonManager | None = None
 
@@ -152,24 +146,6 @@ def _sync_daemon_compat_state() -> None:
     _daemon_stop_event = manager.stop_event
 
 
-def _register_spa_fallback(created: FastAPI) -> None:
-    @created.get("/{full_path:path}", include_in_schema=False)
-    @created.post("/{full_path:path}", include_in_schema=False)
-    @created.put("/{full_path:path}", include_in_schema=False)
-    @created.patch("/{full_path:path}", include_in_schema=False)
-    @created.delete("/{full_path:path}", include_in_schema=False)
-    async def spa_fallback(full_path: str, req: Request):
-        """SPA fallback — 所有未匹配的路径返回 index.html"""
-        if (full_path.startswith("api/") or full_path.startswith("stats/")
-                or full_path.startswith("assets/") or full_path.startswith("_")):
-            if not full_path.endswith('/'):
-                redirect_url = req.url.path + '/'
-                if req.url.query:
-                    redirect_url += '?' + req.url.query
-                return RedirectResponse(url=redirect_url, status_code=307)
-            return JSONResponse({"error": "Not Found"}, status_code=404)
-        index_html = globals().get("_INDEX_HTML", _FRONTEND_DIR / "index.html")
-        return FileResponse(str(index_html), media_type="text/html")
 
 
 def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
@@ -192,22 +168,6 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     created.state.backend_settings = app_settings
-
-    frontend_dir = app_settings.frontend_dir
-    frontend_assets_dir = frontend_dir / "assets"
-    favicon = frontend_dir / "favicon.svg"
-    if frontend_assets_dir.exists():
-        created.mount(
-            "/assets",
-            StaticFiles(directory=str(frontend_assets_dir)),
-            name="frontend-assets",
-        )
-    if favicon.exists():
-        created.get(
-            "/favicon.svg",
-            include_in_schema=False,
-            response_class=FileResponse,
-        )(lambda: FileResponse(str(favicon), media_type="image/svg+xml"))
 
     created.add_middleware(
         CORSMiddleware,
@@ -259,10 +219,6 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
 
     @created.get("/")
     async def root():
-        frontend_dir = globals().get("_FRONTEND_DIR", app_settings.frontend_dir)
-        index_html = globals().get("_INDEX_HTML", frontend_dir / "index.html")
-        if frontend_dir.exists() and index_html.exists():
-            return FileResponse(str(index_html), media_type="text/html")
         return {"message": "CDZL-PlotPilot API", "release": APP_RELEASE_VERSION}
 
     @created.get("/health")
@@ -285,10 +241,6 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
     async def health_check_plotpilot():
         return await health_check()
 
-    frontend_dir = app_settings.frontend_dir
-    index_html = frontend_dir / "index.html"
-    if frontend_dir.exists() and index_html.exists():
-        _register_spa_fallback(created)
 
     return created
 

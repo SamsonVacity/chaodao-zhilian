@@ -45,6 +45,8 @@ class DatabaseConnection:
 
     def _ensure_schema(self) -> None:
         """初始化数据库：执行 schema.sql 创建所有表（幂等，IF NOT EXISTS）"""
+        import re
+
         self._init_pool()
         conn = self._pool.getconn()
         try:
@@ -52,25 +54,29 @@ class DatabaseConnection:
             if schema_path.exists():
                 with open(schema_path, 'r', encoding='utf-8') as f:
                     schema_sql = f.read()
-                # PostgreSQL 不支持 executescript，逐条执行
-                # 按 ; 分割，跳过空语句
-                # 过滤掉空语句和纯注释行
-                statements = [
-                    s.strip() for s in schema_sql.split(';')
-                    if s.strip() and not s.strip().startswith('--')
-                ]
-                if not statements:
+
+                # 移除 SQL 注释（处理注释内的分号干扰）
+                clean_sql = re.sub(r'--[^\n]*', '', schema_sql)
+                clean_sql = re.sub(r'/\*[\s\S]*?\*/', '', clean_sql)
+
+                # 按 ; 分割，过滤空语句
+                raw_statements = [s.strip() for s in clean_sql.split(';') if s.strip()]
+                if not raw_statements:
                     logger.warning("Schema file is empty, skipping")
                     return
+
                 with conn.cursor() as cur:
-                    for stmt in statements:
+                    for stmt in raw_statements:
+                        # 跳过纯空 / 纯空白行
+                        if not stmt:
+                            continue
                         try:
                             cur.execute(stmt)
                             conn.commit()
                         except Exception as e:
                             conn.rollback()
                             err = str(e).lower()
-                            if 'already exists' in err or 'duplicate' in err:
+                            if any(kw in err for kw in ('already exists', 'duplicate', 'does not exist')):
                                 pass
                             else:
                                 logger.warning("Schema statement failed: %s", e)
