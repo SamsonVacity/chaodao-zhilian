@@ -4,19 +4,21 @@
  * 页面路由结构：
  *   /                  — 首页（星辰宇宙）
  *   /login             — 登录页
+ *   /register          — 注册页
  *   /profile           — 个人中心（需登录）
  *   /settings/users    — 用户管理（需管理员）
  *   /settings/permissions — 权限管理（需管理员）
  *   /admin/*           — 管理后台（需管理员）
+ *     /admin/center    — 管理首页
  *     /admin/users     — 用户管理
  *     /admin/roles     — 角色管理
- *     /admin/services  — 服务管理
- *     /admin/audit     — 操作审计
  *     /admin/models    — 模型管理
+ *     /admin/terminal  — 终端管理
+ *     /admin/invites   — 邀请码管理
+ *     /admin/audit     — 操作审计
+ *   /plotpilot/*       — 墨枢叙事引擎（需登录）
  *   /product/:id       — 产品详情
  *   /star/:starId      — 星辰详情
- *     /star/:starId/        — 星辰概览
- *     /star/:starId/lumenx  — LumenX 子项目
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
@@ -100,6 +102,21 @@ const routes: RouteRecordRaw[] = [
     path: '/star/:starId',
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
+  },
+  // ── 墨枢 CDZL-PlotPilot（需登录）──
+  {
+    path: '/plotpilot',
+    component: () => import('@/views/plotpilot/PlotPilotLayout.vue'),
+    meta: { requiresAuth: true },
+    children: [
+      { path: '', name: 'PlotPilotHome', component: () => import('@/plotpilot/views/Home.vue') },
+      { path: 'book/:slug/workbench', name: 'PlotPilotWorkbench', component: () => import('@/plotpilot/views/Workbench.vue') },
+      { path: 'book/:slug/chapter/:id', name: 'PlotPilotChapter', component: () => import('@/plotpilot/views/Chapter.vue') },
+      { path: 'book/:slug/cast', name: 'PlotPilotCast', component: () => import('@/plotpilot/views/Cast.vue') },
+      { path: 'book/:slug/character-graph', name: 'PlotPilotCharacterGraph', component: () => import('@/plotpilot/views/CharacterGraph.vue') },
+      { path: 'book/:slug/location-graph', name: 'PlotPilotLocationGraph', component: () => import('@/plotpilot/views/LocationGraph.vue') },
+      { path: 'debug/scheduler', name: 'PlotPilotScheduler', component: () => import('@/plotpilot/components/debug/CharacterSchedulerSimulator.vue') },
+    ]
   }
 ]
 
