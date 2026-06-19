@@ -17,30 +17,6 @@
       </div>
     </div>
 
-    <!-- 状态概览 -->
-    <div class="status-overview">
-      <div class="overview-item">
-        <span class="overview-count">{{ services.length }}</span>
-        <span class="overview-label">总服务数</span>
-      </div>
-      <div class="overview-item active">
-        <span class="overview-count">{{ statusCount('active') }}</span>
-        <span class="overview-label">在线</span>
-      </div>
-      <div class="overview-item inactive">
-        <span class="overview-count">{{ statusCount('inactive') }}</span>
-        <span class="overview-label">离线</span>
-      </div>
-      <div class="overview-item maintenance">
-        <span class="overview-count">{{ statusCount('maintenance') }}</span>
-        <span class="overview-label">维护中</span>
-      </div>
-      <div class="overview-item error">
-        <span class="overview-count">{{ statusCount('error') }}</span>
-        <span class="overview-label">异常</span>
-      </div>
-    </div>
-
     <!-- 服务卡片网格 -->
     <div v-loading="loading" class="services-grid">
       <div v-for="svc in services" :key="svc.id" class="service-card" :class="svc.status">
@@ -130,9 +106,6 @@
         <el-form-item label="内网地址">
           <el-input v-model="form.internalEndpoint" placeholder="http://10.0.0.1:8080（可选）" />
         </el-form-item>
-        <el-form-item label="健康检查">
-          <el-input v-model="form.healthCheckUrl" placeholder="/health（可选）" />
-        </el-form-item>
         <el-form-item label="排序权重">
           <el-input-number v-model="form.sortOrder" :min="0" :max="999" />
         </el-form-item>
@@ -164,17 +137,12 @@ const form = reactive({
   description: '',
   url: '',
   internalEndpoint: '',
-  healthCheckUrl: '',
   sortOrder: 0,
 })
 
 const rules = {
   name: [{ required: true, message: '请输入服务标识', trigger: 'blur' }],
   url: [{ required: true, message: '请输入访问地址', trigger: 'blur' }],
-}
-
-const statusCount = (status: string) => {
-  return services.value.filter(s => s.status === status).length
 }
 
 const statusLabel = (status: string) => {
@@ -197,7 +165,7 @@ const fetchServices = async () => {
 const openCreateDialog = () => {
   isEditing.value = false
   editingId.value = ''
-  Object.assign(form, { name: '', displayName: '', description: '', url: '', internalEndpoint: '', healthCheckUrl: '', sortOrder: 0 })
+  Object.assign(form, { name: '', displayName: '', description: '', url: '', internalEndpoint: '', sortOrder: 0 })
   dialogVisible.value = true
 }
 
@@ -210,7 +178,6 @@ const openEditDialog = (service: AdminService) => {
     description: service.description || '',
     url: service.url,
     internalEndpoint: service.internalEndpoint || '',
-    healthCheckUrl: service.healthCheckUrl || '',
     sortOrder: service.sortOrder,
   })
   dialogVisible.value = true
@@ -220,10 +187,10 @@ const handleSave = async () => {
   saving.value = true
   try {
     if (isEditing.value) {
-      await updateService(editingId.value, { displayName: form.displayName, description: form.description, url: form.url, internalEndpoint: form.internalEndpoint, healthCheckUrl: form.healthCheckUrl, sortOrder: form.sortOrder })
+      await updateService(editingId.value, { displayName: form.displayName, description: form.description, url: form.url, internalEndpoint: form.internalEndpoint, sortOrder: form.sortOrder })
       ElMessage.success('服务已更新')
     } else {
-      await createService({ name: form.name, displayName: form.displayName, description: form.description, url: form.url, internalEndpoint: form.internalEndpoint, healthCheckUrl: form.healthCheckUrl, sortOrder: form.sortOrder })
+      await createService({ name: form.name, displayName: form.displayName, description: form.description, url: form.url, internalEndpoint: form.internalEndpoint, sortOrder: form.sortOrder })
       ElMessage.success('服务已注册')
     }
     dialogVisible.value = false
@@ -289,43 +256,6 @@ onMounted(fetchServices)
   .header-actions {
     display: flex;
     gap: 8px;
-  }
-}
-
-.status-overview {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-
-  .overview-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 16px 24px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 12px;
-    backdrop-filter: blur(12px);
-    min-width: 100px;
-
-    .overview-count {
-      font-size: 28px;
-      font-weight: 700;
-      color: rgba(255, 255, 255, 0.85);
-      line-height: 1.2;
-    }
-
-    .overview-label {
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.55);
-      margin-top: 4px;
-    }
-
-    &.active .overview-count { color: #34D399; }
-    &.inactive .overview-count { color: #94A3B8; }
-    &.maintenance .overview-count { color: #FBBF24; }
-    &.error .overview-count { color: #F87171; }
   }
 }
 
@@ -553,18 +483,6 @@ onMounted(fetchServices)
       width: 100%;
 
       .el-button { flex: 1; }
-    }
-  }
-
-  .status-overview {
-    flex-wrap: wrap;
-
-    .overview-item {
-      flex: 1;
-      min-width: 80px;
-      padding: 12px 16px;
-
-      .overview-count { font-size: 22px; }
     }
   }
 
