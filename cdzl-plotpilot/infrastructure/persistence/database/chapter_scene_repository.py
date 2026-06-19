@@ -33,7 +33,7 @@ class ChapterSceneRepository:
                     location_id, timeline, summary, purpose,
                     content, word_count, characters,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 scene.id,
@@ -61,17 +61,17 @@ class ChapterSceneRepository:
         db.execute(
             """
                 UPDATE chapter_scenes SET
-                    scene_number = ?,
-                    order_index = ?,
-                    location_id = ?,
-                    timeline = ?,
-                    summary = ?,
-                    purpose = ?,
-                    content = ?,
-                    word_count = ?,
-                    characters = ?,
-                    updated_at = ?
-                WHERE id = ?
+                    scene_number = %s,
+                    order_index = %s,
+                    location_id = %s,
+                    timeline = %s,
+                    summary = %s,
+                    purpose = %s,
+                    content = %s,
+                    word_count = %s,
+                    characters = %s,
+                    updated_at = %s
+                WHERE id = %s
             """,
             (
                 scene.scene_number,
@@ -101,7 +101,7 @@ class ChapterSceneRepository:
                         location_id, timeline, summary, purpose,
                         content, word_count, characters,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     scene.id,
@@ -132,7 +132,7 @@ class ChapterSceneRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_scenes
-                WHERE chapter_id = ?
+                WHERE chapter_id = %s
                 ORDER BY order_index, scene_number
             """,
             (chapter_id,),

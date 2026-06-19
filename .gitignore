@@ -36,3 +36,6 @@ __pycache__/
 .agent/
 
 # 本地文档
+
+# WorkBuddy 工作区（不应提交到 git）
+.workbuddy/

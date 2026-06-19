@@ -72,7 +72,7 @@ class WorldbuildingRepository:
 
         db = get_database(self.db_path)
         row = db.fetch_one(
-            "SELECT * FROM worldbuilding WHERE novel_id = ?",
+            "SELECT * FROM worldbuilding WHERE novel_id = %s",
             (novel_id,),
         )
 
@@ -146,7 +146,7 @@ class WorldbuildingRepository:
                     food_clothing, language_slang, entertainment,
                     schema_version, dimensions,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 worldbuilding.id,

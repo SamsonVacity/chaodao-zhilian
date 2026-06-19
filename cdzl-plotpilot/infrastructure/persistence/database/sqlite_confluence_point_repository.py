@@ -58,7 +58,7 @@ class SqliteConfluencePointRepository(ConfluencePointRepository):
                     pre_reveal_hint, behavior_guards, resolved,
                     created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     source_storyline_id = excluded.source_storyline_id,
                     target_storyline_id = excluded.target_storyline_id,
@@ -92,20 +92,20 @@ class SqliteConfluencePointRepository(ConfluencePointRepository):
 
     def get_by_id(self, cp_id: str) -> Optional[ConfluencePoint]:
         row = self.db.fetch_one(
-            "SELECT * FROM confluence_points WHERE id = ?", (cp_id,)
+            "SELECT * FROM confluence_points WHERE id = %s", (cp_id,)
         )
         return self._row_to_entity(row) if row else None
 
     def get_by_novel_id(self, novel_id: str) -> List[ConfluencePoint]:
         rows = self.db.fetch_all(
-            "SELECT * FROM confluence_points WHERE novel_id = ? ORDER BY target_chapter",
+            "SELECT * FROM confluence_points WHERE novel_id = %s ORDER BY target_chapter",
             (novel_id,),
         )
         return [self._row_to_entity(r) for r in rows]
 
     def get_by_source_storyline(self, storyline_id: str) -> List[ConfluencePoint]:
         rows = self.db.fetch_all(
-            "SELECT * FROM confluence_points WHERE source_storyline_id = ? ORDER BY target_chapter",
+            "SELECT * FROM confluence_points WHERE source_storyline_id = %s ORDER BY target_chapter",
             (storyline_id,),
         )
         return [self._row_to_entity(r) for r in rows]

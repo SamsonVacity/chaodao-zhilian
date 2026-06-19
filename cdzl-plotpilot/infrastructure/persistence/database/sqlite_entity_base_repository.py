@@ -24,7 +24,7 @@ class SqliteEntityBaseRepository(EntityBaseRepository):
         Returns:
             实体字典，如果不存在返回 None
         """
-        sql = "SELECT * FROM entity_base WHERE id = ?"
+        sql = "SELECT * FROM entity_base WHERE id = %s"
         row = self.db.fetch_one(sql, (entity_id,))
 
         if not row:
@@ -58,7 +58,7 @@ class SqliteEntityBaseRepository(EntityBaseRepository):
 
         sql = """
             INSERT INTO entity_base (id, novel_id, entity_type, name, core_attributes)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s)
         """
         self.db.execute(sql, (entity_id, novel_id, entity_type, name, core_attributes_json))
         self.db.get_connection().commit()

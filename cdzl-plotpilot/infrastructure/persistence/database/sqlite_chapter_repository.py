@@ -27,7 +27,7 @@ class SqliteChapterRepository(ChapterRepository):
             INSERT INTO chapters (id, novel_id, number, title, content, outline, status,
                                   tension_score, plot_tension, emotional_tension, pacing_tension,
                                   generation_hint, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 content = excluded.content,
@@ -64,7 +64,7 @@ class SqliteChapterRepository(ChapterRepository):
 
     def get_by_id(self, chapter_id: ChapterId) -> Optional[Chapter]:
         """根据 ID 获取章节"""
-        sql = "SELECT * FROM chapters WHERE id = ?"
+        sql = "SELECT * FROM chapters WHERE id = %s"
         row = self.db.fetch_one(sql, (chapter_id.value,))
 
         if not row:
@@ -74,7 +74,7 @@ class SqliteChapterRepository(ChapterRepository):
 
     def get_by_novel_and_number(self, novel_id: NovelId, number: int) -> Optional[Chapter]:
         """根据小说 ID 和章节号获取章节"""
-        sql = "SELECT * FROM chapters WHERE novel_id = ? AND number = ?"
+        sql = "SELECT * FROM chapters WHERE novel_id = %s AND number = %s"
         row = self.db.fetch_one(sql, (novel_id.value, number))
 
         if not row:
@@ -84,7 +84,7 @@ class SqliteChapterRepository(ChapterRepository):
 
     def list_by_novel(self, novel_id: NovelId) -> List[Chapter]:
         """列出小说的所有章节"""
-        sql = "SELECT * FROM chapters WHERE novel_id = ? ORDER BY number ASC"
+        sql = "SELECT * FROM chapters WHERE novel_id = %s ORDER BY number ASC"
         rows = self.db.fetch_all(sql, (novel_id.value,))
 
         return [self._row_to_chapter(row) for row in rows]
@@ -158,19 +158,19 @@ class SqliteChapterRepository(ChapterRepository):
         conn.execute(
             """
             UPDATE triples
-            SET chapter_number = NULL, updated_at = ?
-            WHERE novel_id = ? AND chapter_number = ?
+            SET chapter_number = NULL, updated_at = %s
+            WHERE novel_id = %s AND chapter_number = %s
             """,
             (now_iso, novel_id, d),
         )
         conn.execute(
-            "DELETE FROM triple_more_chapters WHERE novel_id = ? AND chapter_number = ?",
+            "DELETE FROM triple_more_chapters WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
 
         try:
             conn.execute(
-                "DELETE FROM beat_sheets WHERE chapter_id = ?",
+                "DELETE FROM beat_sheets WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
         except sqlite3.OperationalError:
@@ -178,7 +178,7 @@ class SqliteChapterRepository(ChapterRepository):
 
         try:
             conn.execute(
-                "DELETE FROM chapter_scenes WHERE chapter_id = ?",
+                "DELETE FROM chapter_scenes WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
         except sqlite3.OperationalError:
@@ -186,51 +186,51 @@ class SqliteChapterRepository(ChapterRepository):
 
         try:
             conn.execute(
-                "DELETE FROM chapter_elements WHERE chapter_id = ?",
+                "DELETE FROM chapter_elements WHERE chapter_id = %s",
                 (chapter_row_id,),
             )
         except sqlite3.OperationalError:
             pass
 
         conn.execute(
-            "DELETE FROM chapter_style_scores WHERE novel_id = ? AND chapter_number = ?",
+            "DELETE FROM chapter_style_scores WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
         conn.execute(
-            "DELETE FROM narrative_events WHERE novel_id = ? AND chapter_number = ?",
+            "DELETE FROM narrative_events WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
         conn.execute(
-            "DELETE FROM voice_vault WHERE novel_id = ? AND chapter_number = ?",
+            "DELETE FROM voice_vault WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, d),
         )
         conn.execute(
             """
             DELETE FROM chapter_summaries
-            WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = ?)
-              AND chapter_number = ?
+            WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = %s)
+              AND chapter_number = %s
             """,
             (novel_id, d),
         )
         conn.execute(
             """
             DELETE FROM plot_points
-            WHERE chapter_number = ?
-              AND plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = ?)
+            WHERE chapter_number = %s
+              AND plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = %s)
             """,
             (d, novel_id),
         )
         conn.execute(
             """
             DELETE FROM chapter_reviews
-            WHERE novel_id = ? AND chapter_number = ?
+            WHERE novel_id = %s AND chapter_number = %s
             """,
             (novel_id, d),
         )
         conn.execute(
             """
             DELETE FROM story_nodes
-            WHERE novel_id = ? AND node_type = 'chapter' AND number = ?
+            WHERE novel_id = %s AND node_type = 'chapter' AND number = %s
             """,
             (novel_id, d),
         )
@@ -240,7 +240,7 @@ class SqliteChapterRepository(ChapterRepository):
         cur = conn.execute(
             """
             SELECT 1 FROM chapters
-            WHERE novel_id = ? AND number > ?
+            WHERE novel_id = %s AND number > %s
             LIMIT 1
             """,
             (novel_id, d),
@@ -255,82 +255,82 @@ class SqliteChapterRepository(ChapterRepository):
             conn.execute(
                 """
                 UPDATE chapters
-                SET number = number + ?, updated_at = ?
-                WHERE novel_id = ? AND number > ?
+                SET number = number + %s, updated_at = %s
+                WHERE novel_id = %s AND number > %s
                 """,
                 (bump, now_iso, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE triples
-                SET chapter_number = chapter_number + ?, updated_at = ?
-                WHERE novel_id = ? AND chapter_number IS NOT NULL AND chapter_number > ?
+                SET chapter_number = chapter_number + %s, updated_at = %s
+                WHERE novel_id = %s AND chapter_number IS NOT NULL AND chapter_number > %s
                 """,
                 (bump, now_iso, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE triple_more_chapters
-                SET chapter_number = chapter_number + ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number + %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (bump, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE chapter_reviews
-                SET chapter_number = chapter_number + ?, updated_at = ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number + %s, updated_at = %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (bump, now_iso, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE chapter_style_scores
-                SET chapter_number = chapter_number + ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number + %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (bump, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE narrative_events
-                SET chapter_number = chapter_number + ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number + %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (bump, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE voice_vault
-                SET chapter_number = chapter_number + ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number + %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (bump, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE chapter_summaries
-                SET chapter_number = chapter_number + ?, updated_at = ?
-                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = ?)
-                  AND chapter_number > ?
+                SET chapter_number = chapter_number + %s, updated_at = %s
+                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = %s)
+                  AND chapter_number > %s
                 """,
                 (bump, now_iso, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE plot_points
-                SET chapter_number = chapter_number + ?
-                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = ?)
-                  AND chapter_number > ?
+                SET chapter_number = chapter_number + %s
+                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = %s)
+                  AND chapter_number > %s
                 """,
                 (bump, novel_id, d),
             )
             conn.execute(
                 """
                 UPDATE story_nodes
-                SET number = number + ?, updated_at = ?
-                WHERE novel_id = ? AND node_type = 'chapter' AND number > ?
+                SET number = number + %s, updated_at = %s
+                WHERE novel_id = %s AND node_type = 'chapter' AND number > %s
                 """,
                 (bump, now_iso, novel_id, d),
             )
@@ -338,82 +338,82 @@ class SqliteChapterRepository(ChapterRepository):
             conn.execute(
                 """
                 UPDATE chapters
-                SET number = number - ?, updated_at = ?
-                WHERE novel_id = ? AND number > ?
+                SET number = number - %s, updated_at = %s
+                WHERE novel_id = %s AND number > %s
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE triples
-                SET chapter_number = chapter_number - ?, updated_at = ?
-                WHERE novel_id = ? AND chapter_number IS NOT NULL AND chapter_number > ?
+                SET chapter_number = chapter_number - %s, updated_at = %s
+                WHERE novel_id = %s AND chapter_number IS NOT NULL AND chapter_number > %s
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE triple_more_chapters
-                SET chapter_number = chapter_number - ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number - %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE chapter_reviews
-                SET chapter_number = chapter_number - ?, updated_at = ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number - %s, updated_at = %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE chapter_style_scores
-                SET chapter_number = chapter_number - ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number - %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE narrative_events
-                SET chapter_number = chapter_number - ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number - %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE voice_vault
-                SET chapter_number = chapter_number - ?
-                WHERE novel_id = ? AND chapter_number > ?
+                SET chapter_number = chapter_number - %s
+                WHERE novel_id = %s AND chapter_number > %s
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE chapter_summaries
-                SET chapter_number = chapter_number - ?, updated_at = ?
-                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = ?)
-                  AND chapter_number > ?
+                SET chapter_number = chapter_number - %s, updated_at = %s
+                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = %s)
+                  AND chapter_number > %s
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE plot_points
-                SET chapter_number = chapter_number - ?
-                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = ?)
-                  AND chapter_number > ?
+                SET chapter_number = chapter_number - %s
+                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = %s)
+                  AND chapter_number > %s
                 """,
                 (sub, novel_id, threshold_after_bump),
             )
             conn.execute(
                 """
                 UPDATE story_nodes
-                SET number = number - ?, updated_at = ?
-                WHERE novel_id = ? AND node_type = 'chapter' AND number > ?
+                SET number = number - %s, updated_at = %s
+                WHERE novel_id = %s AND node_type = 'chapter' AND number > %s
                 """,
                 (sub, now_iso, novel_id, threshold_after_bump),
             )
@@ -421,8 +421,8 @@ class SqliteChapterRepository(ChapterRepository):
             conn.execute(
                 """
                 UPDATE chapter_summaries
-                SET id = knowledge_id || '-ch' || CAST(chapter_number AS TEXT), updated_at = ?
-                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = ?)
+                SET id = knowledge_id || '-ch' || CAST(chapter_number AS TEXT), updated_at = %s
+                WHERE knowledge_id IN (SELECT id FROM knowledge WHERE novel_id = %s)
                 """,
                 (now_iso, novel_id),
             )
@@ -430,7 +430,7 @@ class SqliteChapterRepository(ChapterRepository):
                 """
                 UPDATE plot_points
                 SET id = plot_arc_id || '-p-' || CAST(chapter_number AS TEXT)
-                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = ?)
+                WHERE plot_arc_id IN (SELECT id FROM plot_arcs WHERE novel_id = %s)
                 """,
                 (novel_id,),
             )
@@ -439,11 +439,11 @@ class SqliteChapterRepository(ChapterRepository):
             """
             UPDATE triples
             SET first_appearance = CASE
-                WHEN first_appearance > ? THEN first_appearance - 1
-                WHEN first_appearance = ? THEN MAX(1, ? - 1)
+                WHEN first_appearance > %s THEN first_appearance - 1
+                WHEN first_appearance = %s THEN MAX(1, %s - 1)
                 ELSE first_appearance END,
-                updated_at = ?
-            WHERE novel_id = ? AND first_appearance IS NOT NULL
+                updated_at = %s
+            WHERE novel_id = %s AND first_appearance IS NOT NULL
             """,
             (d, d, d, now_iso, novel_id),
         )
@@ -455,11 +455,11 @@ class SqliteChapterRepository(ChapterRepository):
                 """
                 UPDATE memory_engine_state
                 SET last_updated_chapter = CASE
-                    WHEN last_updated_chapter > ? THEN last_updated_chapter - 1
-                    WHEN last_updated_chapter = ? THEN MAX(0, ? - 1)
+                    WHEN last_updated_chapter > %s THEN last_updated_chapter - 1
+                    WHEN last_updated_chapter = %s THEN MAX(0, %s - 1)
                     ELSE last_updated_chapter END,
-                    updated_at = ?
-                WHERE novel_id = ?
+                    updated_at = %s
+                WHERE novel_id = %s
                 """,
                 (d, d, d, now_iso, novel_id),
             )
@@ -479,15 +479,15 @@ class SqliteChapterRepository(ChapterRepository):
             """
             UPDATE storylines
             SET estimated_chapter_start = CASE
-                    WHEN estimated_chapter_start > ? THEN estimated_chapter_start - 1
-                    WHEN estimated_chapter_start = ? THEN MAX(1, ? - 1)
+                    WHEN estimated_chapter_start > %s THEN estimated_chapter_start - 1
+                    WHEN estimated_chapter_start = %s THEN MAX(1, %s - 1)
                     ELSE estimated_chapter_start END,
                 estimated_chapter_end = CASE
-                    WHEN estimated_chapter_end > ? THEN estimated_chapter_end - 1
-                    WHEN estimated_chapter_end = ? THEN MAX(1, ? - 1)
+                    WHEN estimated_chapter_end > %s THEN estimated_chapter_end - 1
+                    WHEN estimated_chapter_end = %s THEN MAX(1, %s - 1)
                     ELSE estimated_chapter_end END,
-                updated_at = ?
-            WHERE novel_id = ?
+                updated_at = %s
+            WHERE novel_id = %s
             """,
             (d, d, d, d, d, d, now_iso, novel_id),
         )
@@ -495,14 +495,14 @@ class SqliteChapterRepository(ChapterRepository):
             """
             UPDATE storyline_milestones
             SET target_chapter_start = CASE
-                    WHEN target_chapter_start > ? THEN target_chapter_start - 1
-                    WHEN target_chapter_start = ? THEN MAX(1, ? - 1)
+                    WHEN target_chapter_start > %s THEN target_chapter_start - 1
+                    WHEN target_chapter_start = %s THEN MAX(1, %s - 1)
                     ELSE target_chapter_start END,
                 target_chapter_end = CASE
-                    WHEN target_chapter_end > ? THEN target_chapter_end - 1
-                    WHEN target_chapter_end = ? THEN MAX(1, ? - 1)
+                    WHEN target_chapter_end > %s THEN target_chapter_end - 1
+                    WHEN target_chapter_end = %s THEN MAX(1, %s - 1)
                     ELSE target_chapter_end END
-            WHERE storyline_id IN (SELECT id FROM storylines WHERE novel_id = ?)
+            WHERE storyline_id IN (SELECT id FROM storylines WHERE novel_id = %s)
             """,
             (d, d, d, d, d, d, novel_id),
         )
@@ -511,18 +511,18 @@ class SqliteChapterRepository(ChapterRepository):
             UPDATE novels
             SET last_audit_chapter_number = CASE
                     WHEN last_audit_chapter_number IS NULL THEN NULL
-                    WHEN last_audit_chapter_number > ? THEN last_audit_chapter_number - 1
-                    WHEN last_audit_chapter_number = ? THEN MAX(1, ? - 1)
+                    WHEN last_audit_chapter_number > %s THEN last_audit_chapter_number - 1
+                    WHEN last_audit_chapter_number = %s THEN MAX(1, %s - 1)
                     ELSE last_audit_chapter_number END,
                 current_chapter_in_act = CASE
-                    WHEN current_chapter_in_act > ? THEN current_chapter_in_act - 1
-                    WHEN current_chapter_in_act = ? THEN MAX(1, ? - 1)
+                    WHEN current_chapter_in_act > %s THEN current_chapter_in_act - 1
+                    WHEN current_chapter_in_act = %s THEN MAX(1, %s - 1)
                     ELSE current_chapter_in_act END,
                 current_auto_chapters = CASE
                     WHEN current_auto_chapters > 0 THEN current_auto_chapters - 1
                     ELSE 0 END,
-                updated_at = ?
-            WHERE id = ?
+                updated_at = %s
+            WHERE id = %s
             """,
             (d, d, d, d, d, d, now_iso, novel_id),
         )
@@ -536,7 +536,7 @@ class SqliteChapterRepository(ChapterRepository):
         act_rows = conn.execute(
             """
             SELECT id FROM story_nodes
-            WHERE novel_id = ? AND node_type = 'act'
+            WHERE novel_id = %s AND node_type = 'act'
             """,
             (novel_id,),
         ).fetchall()
@@ -545,7 +545,7 @@ class SqliteChapterRepository(ChapterRepository):
             nums = conn.execute(
                 """
                 SELECT number FROM story_nodes
-                WHERE parent_id = ? AND node_type = 'chapter'
+                WHERE parent_id = %s AND node_type = 'chapter'
                 ORDER BY number ASC
                 """,
                 (act_id,),
@@ -555,8 +555,8 @@ class SqliteChapterRepository(ChapterRepository):
                     """
                     UPDATE story_nodes
                     SET chapter_start = NULL, chapter_end = NULL, chapter_count = 0,
-                        updated_at = ?
-                    WHERE id = ?
+                        updated_at = %s
+                    WHERE id = %s
                     """,
                     (now_iso, act_id),
                 )
@@ -565,16 +565,16 @@ class SqliteChapterRepository(ChapterRepository):
             conn.execute(
                 """
                 UPDATE story_nodes
-                SET chapter_start = ?, chapter_end = ?, chapter_count = ?,
-                    updated_at = ?
-                WHERE id = ?
+                SET chapter_start = %s, chapter_end = %s, chapter_count = %s,
+                    updated_at = %s
+                WHERE id = %s
                 """,
                 (min(nlist), max(nlist), len(nlist), now_iso, act_id),
             )
 
     def exists(self, chapter_id: ChapterId) -> bool:
         """检查章节是否存在"""
-        sql = "SELECT 1 FROM chapters WHERE id = ? LIMIT 1"
+        sql = "SELECT 1 FROM chapters WHERE id = %s LIMIT 1"
         row = self.db.fetch_one(sql, (chapter_id.value,))
         return row is not None
 
@@ -585,8 +585,8 @@ class SqliteChapterRepository(ChapterRepository):
 
         sql = """
             UPDATE chapters
-            SET tension_score = ?, updated_at = ?
-            WHERE novel_id = ? AND number = ?
+            SET tension_score = %s, updated_at = %s
+            WHERE novel_id = %s AND number = %s
         """
         now = datetime.utcnow().isoformat()
         self.db.execute(sql, (score, now, novel_id, chapter_number))

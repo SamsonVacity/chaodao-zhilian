@@ -77,7 +77,7 @@ class ReaderSimulationRepository:
                 avg_suspense_retention, avg_thrill_score,
                 avg_churn_risk, avg_emotional_resonance,
                 feedbacks_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 record_id,
                 novel_id,
@@ -103,7 +103,7 @@ class ReaderSimulationRepository:
         db = self._get_db()
         cursor = db.execute(
             """SELECT * FROM reader_simulations
-               WHERE novel_id = ? AND chapter_number = ?
+               WHERE novel_id = %s AND chapter_number = %s
                ORDER BY created_at DESC LIMIT 1""",
             (novel_id, chapter_number),
         )
@@ -120,7 +120,7 @@ class ReaderSimulationRepository:
                INNER JOIN (
                    SELECT novel_id, chapter_number, MAX(created_at) as max_created
                    FROM reader_simulations
-                   WHERE novel_id = ?
+                   WHERE novel_id = %s
                    GROUP BY novel_id, chapter_number
                ) latest ON rs.novel_id = latest.novel_id
                        AND rs.chapter_number = latest.chapter_number
@@ -137,7 +137,7 @@ class ReaderSimulationRepository:
         db = self._get_db()
         cursor = db.execute(
             """SELECT * FROM reader_simulations
-               WHERE novel_id = ? AND avg_churn_risk >= ?
+               WHERE novel_id = %s AND avg_churn_risk >= %s
                ORDER BY avg_churn_risk DESC""",
             (novel_id, threshold),
         )

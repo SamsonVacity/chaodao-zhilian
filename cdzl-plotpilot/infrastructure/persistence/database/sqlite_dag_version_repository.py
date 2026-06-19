@@ -22,7 +22,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
         """获取最新版本"""
         sql = """
             SELECT * FROM dag_versions
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY version DESC
             LIMIT 1
         """
@@ -33,7 +33,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
 
     def get_by_version(self, novel_id: str, version: int) -> Optional[DAGDefinition]:
         """获取指定版本"""
-        sql = "SELECT * FROM dag_versions WHERE novel_id = ? AND version = ?"
+        sql = "SELECT * FROM dag_versions WHERE novel_id = %s AND version = %s"
         row = self.db.fetch_one(sql, (novel_id, version))
         if not row:
             return None
@@ -59,7 +59,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
             INSERT INTO dag_versions (
                 id, novel_id, version, dag_id, name, description,
                 nodes_json, edges_json, fingerprint, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
 
         version_id = str(uuid.uuid4())
@@ -95,7 +95,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
                 updated_at,
                 fingerprint
             FROM dag_versions
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY version DESC
         """
         rows = self.db.fetch_all(sql, (novel_id,))
@@ -119,9 +119,9 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
         # 1. 查询需要删除的版本
         sql = """
             SELECT id FROM dag_versions
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY version DESC
-            LIMIT -1 OFFSET ?
+            LIMIT -1 OFFSET %s
         """
         rows = self.db.fetch_all(sql, (novel_id, keep_count))
 
@@ -130,7 +130,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
 
         # 2. 删除旧版本
         ids_to_delete = [row['id'] for row in rows]
-        placeholders = ','.join('?' * len(ids_to_delete))
+        placeholders = ','.join('%s' * len(ids_to_delete))
         delete_sql = f"DELETE FROM dag_versions WHERE id IN ({placeholders})"
         self.db.execute(delete_sql, tuple(ids_to_delete))
         self.db.commit()
@@ -140,7 +140,7 @@ class SqliteDAGVersionRepository(DAGVersionRepository):
 
     def get_version_count(self, novel_id: str) -> int:
         """获取版本总数"""
-        sql = "SELECT COUNT(*) as count FROM dag_versions WHERE novel_id = ?"
+        sql = "SELECT COUNT(*) as count FROM dag_versions WHERE novel_id = %s"
         row = self.db.fetch_one(sql, (novel_id,))
         return row['count'] if row else 0
 

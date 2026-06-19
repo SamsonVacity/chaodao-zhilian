@@ -45,7 +45,7 @@ class SqliteNovelRepository(NovelRepository):
                 target_words_per_chapter, audit_progress, generation_prefs_json,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 slug = excluded.slug,
@@ -193,17 +193,17 @@ class SqliteNovelRepository(NovelRepository):
         processed["updated_at"] = datetime.utcnow().isoformat()
 
         # 构建 UPDATE SQL
-        set_clauses = [f"{key} = ?" for key in processed.keys()]
+        set_clauses = [f"{key} = %s" for key in processed.keys()]
         values = list(processed.values())
         values.append(novel_id.value)
 
-        sql = f"UPDATE novels SET {', '.join(set_clauses)} WHERE id = ?"
+        sql = f"UPDATE novels SET {', '.join(set_clauses)} WHERE id = %s"
         self.db.execute(sql, tuple(values))
         self.db.get_connection().commit()
 
     def get_by_id(self, novel_id: NovelId) -> Optional[Novel]:
         """根据 ID 获取小说"""
-        sql = "SELECT * FROM novels WHERE id = ?"
+        sql = "SELECT * FROM novels WHERE id = %s"
         try:
             row = self.db.fetch_one(sql, (novel_id.value,))
         except sqlite3.DatabaseError as e:
@@ -224,7 +224,7 @@ class SqliteNovelRepository(NovelRepository):
 
     def get_by_slug(self, slug: str) -> Optional[Novel]:
         """根据 slug 获取小说"""
-        sql = "SELECT * FROM novels WHERE slug = ?"
+        sql = "SELECT * FROM novels WHERE slug = %s"
         try:
             row = self.db.fetch_one(sql, (slug,))
         except sqlite3.DatabaseError as e:
@@ -287,7 +287,7 @@ class SqliteNovelRepository(NovelRepository):
                 return []
             logger.warning(f"优化查询失败，降级到原查询: {e}")
             # 降级到原查询
-            sql = "SELECT * FROM novels WHERE autopilot_status = ? ORDER BY updated_at DESC"
+            sql = "SELECT * FROM novels WHERE autopilot_status = %s ORDER BY updated_at DESC"
             try:
                 rows = self.db.fetch_all(sql, (status,))
             except sqlite3.DatabaseError as e2:
@@ -365,13 +365,13 @@ class SqliteNovelRepository(NovelRepository):
 
     def delete(self, novel_id: NovelId) -> None:
         """删除小说（级联删除所有关联数据）"""
-        sql = "DELETE FROM novels WHERE id = ?"
+        sql = "DELETE FROM novels WHERE id = %s"
         self.db.execute(sql, (novel_id.value,))
         self.db.get_connection().commit()
         logger.info(f"Deleted novel: {novel_id.value}")
 
     def exists(self, novel_id: NovelId) -> bool:
         """检查小说是否存在"""
-        sql = "SELECT 1 FROM novels WHERE id = ? LIMIT 1"
+        sql = "SELECT 1 FROM novels WHERE id = %s LIMIT 1"
         row = self.db.fetch_one(sql, (novel_id.value,))
         return row is not None

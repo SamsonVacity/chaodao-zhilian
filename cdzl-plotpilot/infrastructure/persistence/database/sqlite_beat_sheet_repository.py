@@ -46,7 +46,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
         conn.execute(
             """
             INSERT INTO beat_sheets (id, chapter_id, data)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             ON CONFLICT(chapter_id) DO UPDATE SET
                 id = excluded.id,
                 data = excluded.data,
@@ -61,7 +61,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
         cursor = self.db.execute(
             """
             SELECT data FROM beat_sheets
-            WHERE chapter_id = ?
+            WHERE chapter_id = %s
             """,
             (chapter_id,)
         )
@@ -99,7 +99,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
         conn.execute(
             """
             DELETE FROM beat_sheets
-            WHERE chapter_id = ?
+            WHERE chapter_id = %s
             """,
             (chapter_id,)
         )
@@ -110,7 +110,7 @@ class SqliteBeatSheetRepository(BeatSheetRepository):
         cursor = self.db.execute(
             """
             SELECT 1 FROM beat_sheets
-            WHERE chapter_id = ?
+            WHERE chapter_id = %s
             """,
             (chapter_id,)
         )

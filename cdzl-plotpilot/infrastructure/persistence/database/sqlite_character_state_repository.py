@@ -21,7 +21,7 @@ class SqliteCharacterStateRepository(CharacterStateRepository):
             INSERT OR REPLACE INTO character_states
             (character_id, novel_id, base_traits, scars, motivations, emotional_arc,
              current_state_summary, last_updated_chapter, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, datetime('now'))
         """, (
             state.character_id,
             state.novel_id,
@@ -37,7 +37,7 @@ class SqliteCharacterStateRepository(CharacterStateRepository):
     def get(self, character_id: str, novel_id: str) -> Optional[CharacterState]:
         """获取指定角色在指定小说中的状态"""
         row = self.db.fetch_one(
-            "SELECT * FROM character_states WHERE character_id = ? AND novel_id = ?",
+            "SELECT * FROM character_states WHERE character_id = %s AND novel_id = %s",
             (character_id, novel_id),
         )
         if not row:
@@ -47,7 +47,7 @@ class SqliteCharacterStateRepository(CharacterStateRepository):
     def get_by_novel(self, novel_id: str) -> List[CharacterState]:
         """获取小说中所有角色状态"""
         rows = self.db.fetch_all(
-            "SELECT * FROM character_states WHERE novel_id = ? ORDER BY last_updated_chapter DESC",
+            "SELECT * FROM character_states WHERE novel_id = %s ORDER BY last_updated_chapter DESC",
             (novel_id,),
         )
         return [self._row_to_state(row) for row in rows]
@@ -59,7 +59,7 @@ class SqliteCharacterStateRepository(CharacterStateRepository):
 
     def delete(self, character_id: str, novel_id: str) -> bool:
         cur = self.db.execute(
-            "DELETE FROM character_states WHERE character_id = ? AND novel_id = ?",
+            "DELETE FROM character_states WHERE character_id = %s AND novel_id = %s",
             (character_id, novel_id),
         )
         self.db.get_connection().commit()

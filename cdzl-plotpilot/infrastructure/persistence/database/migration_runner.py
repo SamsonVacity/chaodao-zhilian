@@ -73,7 +73,7 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
             migration_sql = migration_path.read_text(encoding="utf-8")
             conn.executescript(migration_sql)
             conn.execute(
-                "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (?)",
+                "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
                 (migration_file,),
             )
             conn.commit()
@@ -132,7 +132,7 @@ def apply_migration_files_legacy(
 def _mark_applied(conn: sqlite3.Connection, migration_file: str) -> None:
     try:
         conn.execute(
-            "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (?)",
+            "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
             (migration_file,),
         )
         conn.commit()

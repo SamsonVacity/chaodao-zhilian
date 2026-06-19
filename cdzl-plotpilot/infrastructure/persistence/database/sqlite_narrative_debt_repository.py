@@ -22,8 +22,8 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
             (id, novel_id, debt_type, description, planted_chapter, due_chapter,
              importance, is_overdue, resolved_chapter, involved_entities, context,
              created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    COALESCE((SELECT created_at FROM narrative_debts WHERE id = ?), datetime('now')),
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    COALESCE((SELECT created_at FROM narrative_debts WHERE id = %s), datetime('now')),
                     datetime('now'))
         """, (
             debt.id, debt.novel_id,
@@ -45,21 +45,21 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
 
     def get_by_novel(self, novel_id: str) -> List[NarrativeDebt]:
         rows = self.db.fetch_all(
-            "SELECT * FROM narrative_debts WHERE novel_id = ? ORDER BY importance DESC, planted_chapter ASC",
+            "SELECT * FROM narrative_debts WHERE novel_id = %s ORDER BY importance DESC, planted_chapter ASC",
             (novel_id,),
         )
         return [self._row_to_debt(row) for row in rows]
 
     def get_unresolved(self, novel_id: str) -> List[NarrativeDebt]:
         rows = self.db.fetch_all(
-            "SELECT * FROM narrative_debts WHERE novel_id = ? AND resolved_chapter IS NULL ORDER BY importance DESC",
+            "SELECT * FROM narrative_debts WHERE novel_id = %s AND resolved_chapter IS NULL ORDER BY importance DESC",
             (novel_id,),
         )
         return [self._row_to_debt(row) for row in rows]
 
     def get_overdue(self, novel_id: str) -> List[NarrativeDebt]:
         rows = self.db.fetch_all(
-            "SELECT * FROM narrative_debts WHERE novel_id = ? AND is_overdue = 1 AND resolved_chapter IS NULL ORDER BY importance DESC",
+            "SELECT * FROM narrative_debts WHERE novel_id = %s AND is_overdue = 1 AND resolved_chapter IS NULL ORDER BY importance DESC",
             (novel_id,),
         )
         return [self._row_to_debt(row) for row in rows]
@@ -68,8 +68,8 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
         """获取即将到期的债务"""
         rows = self.db.fetch_all(
             """SELECT * FROM narrative_debts
-               WHERE novel_id = ? AND resolved_chapter IS NULL
-               AND due_chapter IS NOT NULL AND due_chapter <= ?
+               WHERE novel_id = %s AND resolved_chapter IS NULL
+               AND due_chapter IS NOT NULL AND due_chapter <= %s
                ORDER BY importance DESC""",
             (novel_id, current_chapter + window),
         )
@@ -77,7 +77,7 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
 
     def get_by_type(self, novel_id: str, debt_type: DebtType) -> List[NarrativeDebt]:
         rows = self.db.fetch_all(
-            "SELECT * FROM narrative_debts WHERE novel_id = ? AND debt_type = ? AND resolved_chapter IS NULL ORDER BY importance DESC",
+            "SELECT * FROM narrative_debts WHERE novel_id = %s AND debt_type = %s AND resolved_chapter IS NULL ORDER BY importance DESC",
             (novel_id, debt_type.value),
         )
         return [self._row_to_debt(row) for row in rows]
@@ -86,14 +86,14 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
         """获取涉及指定实体的债务"""
         pattern = f'%"{entity_name}"%'
         rows = self.db.fetch_all(
-            "SELECT * FROM narrative_debts WHERE novel_id = ? AND involved_entities LIKE ? AND resolved_chapter IS NULL",
+            "SELECT * FROM narrative_debts WHERE novel_id = %s AND involved_entities LIKE %s AND resolved_chapter IS NULL",
             (novel_id, pattern),
         )
         return [self._row_to_debt(row) for row in rows]
 
     def resolve(self, debt_id: str, chapter: int) -> None:
         self.db.execute(
-            "UPDATE narrative_debts SET resolved_chapter = ?, is_overdue = 0, updated_at = datetime('now') WHERE id = ?",
+            "UPDATE narrative_debts SET resolved_chapter = %s, is_overdue = 0, updated_at = datetime('now') WHERE id = %s",
             (chapter, debt_id),
         )
         self.db.get_connection().commit()
@@ -102,8 +102,8 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
         """批量标记逾期债务"""
         cur = self.db.execute(
             """UPDATE narrative_debts SET is_overdue = 1, updated_at = datetime('now')
-               WHERE novel_id = ? AND is_overdue = 0 AND resolved_chapter IS NULL
-               AND due_chapter IS NOT NULL AND due_chapter < ?""",
+               WHERE novel_id = %s AND is_overdue = 0 AND resolved_chapter IS NULL
+               AND due_chapter IS NOT NULL AND due_chapter < %s""",
             (novel_id, current_chapter),
         )
         self.db.get_connection().commit()

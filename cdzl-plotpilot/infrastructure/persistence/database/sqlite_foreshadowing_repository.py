@@ -27,14 +27,14 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
 
     def get_by_novel_id(self, novel_id: NovelId) -> Optional[ForeshadowingRegistry]:
         exists = self._db.fetch_one(
-            "SELECT 1 AS o FROM novels WHERE id = ?",
+            "SELECT 1 AS o FROM novels WHERE id = %s",
             (novel_id.value,),
         )
         if not exists:
             return None
 
         row = self._db.fetch_one(
-            "SELECT payload FROM novel_foreshadow_registry WHERE novel_id = ?",
+            "SELECT payload FROM novel_foreshadow_registry WHERE novel_id = %s",
             (novel_id.value,),
         )
         if not row:
@@ -59,7 +59,7 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
 
     def save(self, registry: ForeshadowingRegistry) -> None:
         novel_row = self._db.fetch_one(
-            "SELECT 1 AS o FROM novels WHERE id = ?",
+            "SELECT 1 AS o FROM novels WHERE id = %s",
             (registry.novel_id.value,),
         )
         if not novel_row:
@@ -72,7 +72,7 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
         now = datetime.utcnow().isoformat()
         sql = """
             INSERT INTO novel_foreshadow_registry (novel_id, payload, updated_at)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             ON CONFLICT(novel_id) DO UPDATE SET
                 payload = excluded.payload,
                 updated_at = excluded.updated_at
@@ -92,7 +92,7 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
                         id, novel_id, description,
                         planted_chapter, due_chapter, resolved_chapter,
                         status, importance, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT(id) DO UPDATE SET
                         description      = excluded.description,
                         planted_chapter  = excluded.planted_chapter,
@@ -123,7 +123,7 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
         """从 foreshadows 表查询所有 PLANTED 状态的伏笔（行字典列表）。"""
         try:
             rows = self._db.fetch_all(
-                "SELECT * FROM foreshadows WHERE novel_id = ? AND status = 'planted' ORDER BY planted_chapter",
+                "SELECT * FROM foreshadows WHERE novel_id = %s AND status = 'planted' ORDER BY planted_chapter",
                 (novel_id,),
             )
             return [dict(r) for r in rows]
@@ -137,10 +137,10 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
             rows = self._db.fetch_all(
                 """
                 SELECT * FROM foreshadows
-                WHERE novel_id = ?
+                WHERE novel_id = %s
                   AND status = 'planted'
                   AND due_chapter IS NOT NULL
-                  AND due_chapter <= ?
+                  AND due_chapter <= %s
                 ORDER BY importance DESC, due_chapter
                 """,
                 (novel_id, current_chapter),
@@ -152,11 +152,11 @@ class SqliteForeshadowingRepository(ForeshadowingRepository):
 
     def delete(self, novel_id: NovelId) -> None:
         self._db.execute(
-            "DELETE FROM novel_foreshadow_registry WHERE novel_id = ?",
+            "DELETE FROM novel_foreshadow_registry WHERE novel_id = %s",
             (novel_id.value,),
         )
         self._db.execute(
-            "DELETE FROM foreshadows WHERE novel_id = ?",
+            "DELETE FROM foreshadows WHERE novel_id = %s",
             (novel_id.value,),
         )
         self._db.get_connection().commit()

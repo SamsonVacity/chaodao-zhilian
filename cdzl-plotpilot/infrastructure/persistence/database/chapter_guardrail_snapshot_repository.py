@@ -40,7 +40,7 @@ class ChapterGuardrailSnapshotRepository:
                 """
                 INSERT INTO chapter_guardrail_snapshots
                     (novel_id, chapter_number, report_json, updated_at)
-                VALUES (?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s)
                 ON CONFLICT(novel_id, chapter_number) DO UPDATE SET
                     report_json = excluded.report_json,
                     updated_at = excluded.updated_at
@@ -54,7 +54,7 @@ class ChapterGuardrailSnapshotRepository:
             row = conn.execute(
                 """
                 SELECT report_json FROM chapter_guardrail_snapshots
-                WHERE novel_id = ? AND chapter_number = ?
+                WHERE novel_id = %s AND chapter_number = %s
                 """,
                 (novel_id, chapter_number),
             ).fetchone()

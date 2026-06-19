@@ -28,7 +28,7 @@ class SqliteNarrativeEventRepository(NarrativeEventRepository):
         sql = """
             SELECT event_id, novel_id, chapter_number, event_summary, mutations, tags, timestamp_ts
             FROM narrative_events
-            WHERE novel_id = ? AND chapter_number <= ?
+            WHERE novel_id = %s AND chapter_number <= %s
             ORDER BY chapter_number ASC
         """
         rows = self.db.fetch_all(sql, (novel_id, max_chapter_inclusive))
@@ -69,7 +69,7 @@ class SqliteNarrativeEventRepository(NarrativeEventRepository):
 
         sql = """
             INSERT INTO narrative_events (event_id, novel_id, chapter_number, event_summary, mutations, tags)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
         """
         self.db.execute(sql, (event_id, novel_id, chapter_number, event_summary, mutations_json, tags_json))
         self.db.get_connection().commit()
@@ -92,7 +92,7 @@ class SqliteNarrativeEventRepository(NarrativeEventRepository):
 
         sql = """
             INSERT INTO narrative_events (event_id, novel_id, chapter_number, event_summary, mutations, tags)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(event_id) DO UPDATE SET
                 novel_id = excluded.novel_id,
                 chapter_number = excluded.chapter_number,
@@ -119,7 +119,7 @@ class SqliteNarrativeEventRepository(NarrativeEventRepository):
         sql = """
             SELECT event_id, novel_id, chapter_number, event_summary, mutations, tags, timestamp_ts
             FROM narrative_events
-            WHERE novel_id = ? AND event_id = ?
+            WHERE novel_id = %s AND event_id = %s
         """
         row = self.db.fetch_one(sql, (novel_id, event_id))
 
@@ -150,8 +150,8 @@ class SqliteNarrativeEventRepository(NarrativeEventRepository):
 
         sql = """
             UPDATE narrative_events
-            SET event_summary = ?, tags = ?
-            WHERE novel_id = ? AND event_id = ?
+            SET event_summary = %s, tags = %s
+            WHERE novel_id = %s AND event_id = %s
         """
         self.db.execute(sql, (event_summary, tags_json, novel_id, event_id))
         self.db.get_connection().commit()

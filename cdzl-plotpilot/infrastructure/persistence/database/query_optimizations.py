@@ -19,8 +19,8 @@ def find_novels_with_chapters_optimized(db_pool, status: str) -> List[Novel]:
     """优化的小说查询 - 避免 N+1 问题
 
     原查询：
-    1. SELECT * FROM novels WHERE autopilot_status = ?  (10 rows)
-    2. SELECT * FROM chapters WHERE novel_id = ?  (×10)
+    1. SELECT * FROM novels WHERE autopilot_status = %s  (10 rows)
+    2. SELECT * FROM chapters WHERE novel_id = %s  (×10)
     总查询：11 次
 
     优化后：
@@ -68,7 +68,7 @@ def find_novels_with_chapters_optimized(db_pool, status: str) -> List[Novel]:
             c.tension_score as chapter_tension_score
         FROM novels n
         LEFT JOIN chapters c ON n.id = c.novel_id
-        WHERE n.autopilot_status = ?
+        WHERE n.autopilot_status = %s
         ORDER BY n.updated_at DESC, c.number ASC""",
         (status,)
     )
@@ -224,9 +224,9 @@ def benchmark_query_performance(db_pool, status: str = "running", iterations: in
     # 原查询（N+1）
     start = time.time()
     for _ in range(iterations):
-        rows = db_pool.fetch_all("SELECT * FROM novels WHERE autopilot_status = ?", (status,))
+        rows = db_pool.fetch_all("SELECT * FROM novels WHERE autopilot_status = %s", (status,))
         for row in rows:
-            db_pool.fetch_all("SELECT * FROM chapters WHERE novel_id = ?", (row['id'],))
+            db_pool.fetch_all("SELECT * FROM chapters WHERE novel_id = %s", (row['id'],))
     elapsed_old = time.time() - start
 
     # 优化查询（JOIN）

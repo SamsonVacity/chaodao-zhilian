@@ -25,7 +25,7 @@ class ManuscriptEntityRepository:
             SELECT id, novel_id, name, description, aliases_json, holder_character_id, first_chapter,
                    COALESCE(is_key, 0) AS is_key, created_at, updated_at
             FROM bible_props
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY name COLLATE NOCASE
             """,
             (novel_id,),
@@ -49,7 +49,7 @@ class ManuscriptEntityRepository:
             """
             INSERT INTO bible_props (
                 id, novel_id, name, description, aliases_json, holder_character_id, first_chapter, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 pid,
@@ -70,7 +70,7 @@ class ManuscriptEntityRepository:
         row = self.db.fetch_one(
             """SELECT id, novel_id, name, description, aliases_json, holder_character_id, first_chapter,
                       COALESCE(is_key, 0) AS is_key, created_at, updated_at
-               FROM bible_props WHERE novel_id = ? AND id = ?""",
+               FROM bible_props WHERE novel_id = %s AND id = %s""",
             (novel_id, prop_id),
         )
         return dict(row) if row else None
@@ -100,9 +100,9 @@ class ManuscriptEntityRepository:
         self.db.execute(
             """
             UPDATE bible_props
-            SET name = ?, description = ?, aliases_json = ?, holder_character_id = ?, first_chapter = ?,
-                is_key = ?, updated_at = ?
-            WHERE novel_id = ? AND id = ?
+            SET name = %s, description = %s, aliases_json = %s, holder_character_id = %s, first_chapter = %s,
+                is_key = %s, updated_at = %s
+            WHERE novel_id = %s AND id = %s
             """,
             (nm, desc, aj, hc, fc, ik, now, novel_id, prop_id),
         )
@@ -121,7 +121,7 @@ class ManuscriptEntityRepository:
         """rows: (kind, entity_id, display_label, count)"""
         conn = self.db.get_connection()
         conn.execute(
-            "DELETE FROM chapter_entity_mentions WHERE novel_id = ? AND chapter_number = ?",
+            "DELETE FROM chapter_entity_mentions WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, chapter_number),
         )
         now = self._now()
@@ -130,7 +130,7 @@ class ManuscriptEntityRepository:
                 """
                 INSERT INTO chapter_entity_mentions (
                     novel_id, chapter_number, entity_kind, entity_id, display_label, mention_count, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (novel_id, chapter_number, kind, eid, label or eid, max(1, int(cnt)), now),
             )
@@ -141,7 +141,7 @@ class ManuscriptEntityRepository:
             """
             SELECT entity_kind, entity_id, display_label, mention_count, updated_at
             FROM chapter_entity_mentions
-            WHERE novel_id = ? AND chapter_number = ?
+            WHERE novel_id = %s AND chapter_number = %s
             ORDER BY mention_count DESC, display_label COLLATE NOCASE
             """,
             (novel_id, chapter_number),

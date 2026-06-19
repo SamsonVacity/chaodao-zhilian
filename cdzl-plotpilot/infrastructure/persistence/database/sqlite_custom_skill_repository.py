@@ -66,7 +66,7 @@ class SqliteCustomSkillRepository:
                 compatible_genres, context_prompt, beat_prompt, beat_triggers,
                 audit_checks, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(id) DO UPDATE SET
                 skill_key = excluded.skill_key,
                 skill_name = excluded.skill_name,
@@ -99,19 +99,19 @@ class SqliteCustomSkillRepository:
 
     def list_by_novel(self, novel_id: str) -> List[Dict[str, Any]]:
         """列出小说的所有自定义技能"""
-        sql = "SELECT * FROM custom_theme_skills WHERE novel_id = ? ORDER BY created_at"
+        sql = "SELECT * FROM custom_theme_skills WHERE novel_id = %s ORDER BY created_at"
         rows = self.db.fetch_all(sql, (novel_id,))
         return [self._row_to_dict(row) for row in rows]
 
     def get_by_id(self, skill_id: str) -> Optional[Dict[str, Any]]:
         """按 ID 获取技能"""
-        sql = "SELECT * FROM custom_theme_skills WHERE id = ?"
+        sql = "SELECT * FROM custom_theme_skills WHERE id = %s"
         row = self.db.fetch_one(sql, (skill_id,))
         return self._row_to_dict(row) if row else None
 
     def delete(self, skill_id: str) -> bool:
         """删除技能"""
-        sql = "DELETE FROM custom_theme_skills WHERE id = ?"
+        sql = "DELETE FROM custom_theme_skills WHERE id = %s"
         self.db.execute(sql, (skill_id,))
         self.db.get_connection().commit()
         return True

@@ -23,7 +23,7 @@ class SqliteNarrativeMemoryRepository:
             """
             INSERT INTO narrative_entities
             (id, novel_id, entity_type, canonical_name, aliases_json, lifecycle_status, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, datetime('now'))
             ON CONFLICT(id) DO UPDATE SET
                 novel_id=excluded.novel_id,
                 entity_type=excluded.entity_type,
@@ -59,7 +59,7 @@ class SqliteNarrativeMemoryRepository:
             INSERT OR IGNORE INTO memory_atoms
             (id, novel_id, entity_id, entity_type, memory_type, scope, source, status,
              payload_json, chapter_number, text_span, confidence, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, datetime('now'))
             """,
             (
                 atom.id,
@@ -79,10 +79,10 @@ class SqliteNarrativeMemoryRepository:
         self.db.execute(
             """
             UPDATE memory_atoms
-            SET entity_type = ?, scope = ?, status = ?, payload_json = ?,
-                confidence = ?, updated_at = datetime('now')
-            WHERE novel_id = ? AND entity_id = ? AND memory_type = ? AND source = ?
-              AND IFNULL(chapter_number, -1) = IFNULL(?, -1) AND text_span = ?
+            SET entity_type = %s, scope = %s, status = %s, payload_json = %s,
+                confidence = %s, updated_at = datetime('now')
+            WHERE novel_id = %s AND entity_id = %s AND memory_type = %s AND source = %s
+              AND IFNULL(chapter_number, -1) = IFNULL(%s, -1) AND text_span = %s
             """,
             (
                 atom.entity_type,
@@ -97,8 +97,8 @@ class SqliteNarrativeMemoryRepository:
         existing = self.db.fetch_one(
             """
             SELECT id FROM memory_atoms
-            WHERE novel_id = ? AND entity_id = ? AND memory_type = ? AND source = ?
-              AND IFNULL(chapter_number, -1) = IFNULL(?, -1) AND text_span = ?
+            WHERE novel_id = %s AND entity_id = %s AND memory_type = %s AND source = %s
+              AND IFNULL(chapter_number, -1) = IFNULL(%s, -1) AND text_span = %s
             """,
             dedupe_params,
         )
@@ -116,12 +116,12 @@ class SqliteNarrativeMemoryRepository:
         params: List[Any] = [novel_id, entity_id]
         status_clause = ""
         if statuses:
-            status_clause = "AND status IN ({})".format(",".join("?" * len(statuses)))
+            status_clause = "AND status IN ({})".format(",".join("%s" * len(statuses)))
             params.extend(statuses)
         rows = self.db.fetch_all(
             f"""
             SELECT * FROM memory_atoms
-            WHERE novel_id = ? AND entity_id = ? {status_clause}
+            WHERE novel_id = %s AND entity_id = %s {status_clause}
             ORDER BY COALESCE(chapter_number, 0) DESC, updated_at DESC
             """,
             tuple(params),
@@ -132,7 +132,7 @@ class SqliteNarrativeMemoryRepository:
         rows = self.db.fetch_all(
             """
             SELECT * FROM memory_atoms
-            WHERE novel_id = ? AND chapter_number = ? AND status = 'candidate'
+            WHERE novel_id = %s AND chapter_number = %s AND status = 'candidate'
             ORDER BY confidence DESC, updated_at DESC
             """,
             (novel_id, chapter_number),
@@ -141,7 +141,7 @@ class SqliteNarrativeMemoryRepository:
 
     def get_atom(self, novel_id: str, atom_id: str) -> Optional[MemoryAtom]:
         row = self.db.fetch_one(
-            "SELECT * FROM memory_atoms WHERE novel_id = ? AND id = ?",
+            "SELECT * FROM memory_atoms WHERE novel_id = %s AND id = %s",
             (novel_id, atom_id),
         )
         return self._row_to_atom(row) if row else None
@@ -156,7 +156,7 @@ class SqliteNarrativeMemoryRepository:
         note: str = "",
     ) -> Optional[MemoryAtom]:
         self.db.execute(
-            "UPDATE memory_atoms SET status = ?, updated_at = datetime('now') WHERE novel_id = ? AND id = ?",
+            "UPDATE memory_atoms SET status = %s, updated_at = datetime('now') WHERE novel_id = %s AND id = %s",
             (status, novel_id, atom_id),
         )
         if action:
@@ -164,7 +164,7 @@ class SqliteNarrativeMemoryRepository:
             self.db.execute(
                 """
                 INSERT INTO memory_calibration_actions (id, novel_id, atom_id, action, note)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (act.id, act.novel_id, act.atom_id, act.action, act.note),
             )
@@ -176,7 +176,7 @@ class SqliteNarrativeMemoryRepository:
             """
             INSERT OR REPLACE INTO memory_projections
             (novel_id, entity_id, entity_type, projection_type, version, projection_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, datetime('now'))
             """,
             (
                 projection.novel_id,
@@ -199,7 +199,7 @@ class SqliteNarrativeMemoryRepository:
         row = self.db.fetch_one(
             """
             SELECT * FROM memory_projections
-            WHERE novel_id = ? AND entity_id = ? AND projection_type = ?
+            WHERE novel_id = %s AND entity_id = %s AND projection_type = %s
             """,
             (novel_id, entity_id, projection_type),
         )

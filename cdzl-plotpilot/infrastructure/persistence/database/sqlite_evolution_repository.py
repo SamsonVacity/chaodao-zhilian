@@ -28,7 +28,7 @@ class SqliteEvolutionRepository:
                 opening_state_json, delta_actions_json, machine_state_json,
                 override_patches_json, ending_state_json, source_refs_json, conflicts_json,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(snapshot_id) DO UPDATE SET
                 status=excluded.status,
                 opening_state_json=excluded.opening_state_json,
@@ -64,7 +64,7 @@ class SqliteEvolutionRepository:
                 INSERT OR IGNORE INTO chapter_evolution_action_log (
                     action_id, snapshot_id, novel_id, branch_id, chapter_number,
                     action_type, payload_json, source_ref_json, confidence, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     action.action_id,
@@ -92,19 +92,19 @@ class SqliteEvolutionRepository:
     ) -> List[ChapterEvolutionSnapshot]:
         sql = """
             SELECT * FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ?
+            WHERE novel_id = %s AND branch_id = %s
         """
         params: list[Any] = [novel_id, branch_id]
         if status:
-            sql += " AND status = ?"
+            sql += " AND status = %s"
             params.append(status)
-        sql += " ORDER BY chapter_number DESC LIMIT ?"
+        sql += " ORDER BY chapter_number DESC LIMIT %s"
         params.append(limit)
         return [self._row_to_snapshot(r) for r in self.db.fetch_all(sql, tuple(params))]
 
     def get_by_id(self, snapshot_id: str) -> Optional[ChapterEvolutionSnapshot]:
         row = self.db.fetch_one(
-            "SELECT * FROM chapter_evolution_snapshots WHERE snapshot_id = ?",
+            "SELECT * FROM chapter_evolution_snapshots WHERE snapshot_id = %s",
             (snapshot_id,),
         )
         return self._row_to_snapshot(row) if row else None
@@ -118,7 +118,7 @@ class SqliteEvolutionRepository:
         row = self.db.fetch_one(
             """
             SELECT * FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ? AND chapter_number = ? AND status != 'stale'
+            WHERE novel_id = %s AND branch_id = %s AND chapter_number = %s AND status != 'stale'
             ORDER BY updated_at DESC LIMIT 1
             """,
             (novel_id, branch_id, chapter_number),
@@ -134,7 +134,7 @@ class SqliteEvolutionRepository:
         row = self.db.fetch_one(
             """
             SELECT * FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ? AND chapter_number < ? AND status = 'active'
+            WHERE novel_id = %s AND branch_id = %s AND chapter_number < %s AND status = 'active'
             ORDER BY chapter_number DESC, updated_at DESC LIMIT 1
             """,
             (novel_id, branch_id, chapter_number),
@@ -145,7 +145,7 @@ class SqliteEvolutionRepository:
         row = self.db.fetch_one(
             """
             SELECT * FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ? AND status = 'active'
+            WHERE novel_id = %s AND branch_id = %s AND status = 'active'
             ORDER BY chapter_number DESC, updated_at DESC LIMIT 1
             """,
             (novel_id, branch_id),
@@ -156,15 +156,15 @@ class SqliteEvolutionRepository:
         rows = self.db.fetch_all(
             """
             SELECT snapshot_id FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ? AND chapter_number >= ? AND status != 'stale'
+            WHERE novel_id = %s AND branch_id = %s AND chapter_number >= %s AND status != 'stale'
             """,
             (novel_id, branch_id, chapter_number),
         )
         self.db.execute(
             """
             UPDATE chapter_evolution_snapshots
-            SET status = 'stale', updated_at = ?
-            WHERE novel_id = ? AND branch_id = ? AND chapter_number >= ? AND status != 'stale'
+            SET status = 'stale', updated_at = %s
+            WHERE novel_id = %s AND branch_id = %s AND chapter_number >= %s AND status != 'stale'
             """,
             (utcnow_iso(), novel_id, branch_id, chapter_number),
         )
@@ -177,8 +177,8 @@ class SqliteEvolutionRepository:
         self.db.execute(
             """
             UPDATE chapter_evolution_snapshots
-            SET status='blocked', conflicts_json=?, updated_at=?
-            WHERE snapshot_id=?
+            SET status='blocked', conflicts_json=%s, updated_at=%s
+            WHERE snapshot_id=%s
             """,
             (json.dumps(merged, ensure_ascii=False), utcnow_iso(), snapshot_id),
         )
@@ -196,8 +196,8 @@ class SqliteEvolutionRepository:
         self.db.execute(
             """
             UPDATE chapter_evolution_snapshots
-            SET status='active', override_patches_json=?, ending_state_json=?, updated_at=?
-            WHERE snapshot_id=?
+            SET status='active', override_patches_json=%s, ending_state_json=%s, updated_at=%s
+            WHERE snapshot_id=%s
             """,
             (
                 json.dumps(patches or [], ensure_ascii=False),
@@ -212,7 +212,7 @@ class SqliteEvolutionRepository:
         rows = self.db.fetch_all(
             """
             SELECT status, COUNT(*) AS c FROM chapter_evolution_snapshots
-            WHERE novel_id = ? AND branch_id = ?
+            WHERE novel_id = %s AND branch_id = %s
             GROUP BY status
             """,
             (novel_id, branch_id),
@@ -221,13 +221,13 @@ class SqliteEvolutionRepository:
 
     def update_conflict_resolution(self, conflict_id: str, resolution_status: str) -> bool:
         existing = self.db.fetch_one(
-            "SELECT conflict_id FROM chapter_evolution_conflicts WHERE conflict_id = ?",
+            "SELECT conflict_id FROM chapter_evolution_conflicts WHERE conflict_id = %s",
             (conflict_id,),
         )
         if not existing:
             return False
         self.db.execute(
-            "UPDATE chapter_evolution_conflicts SET resolution_status=?, resolved_at=? WHERE conflict_id=?",
+            "UPDATE chapter_evolution_conflicts SET resolution_status=%s, resolved_at=%s WHERE conflict_id=%s",
             (resolution_status, utcnow_iso(), conflict_id),
         )
         self.db.get_connection().commit()
@@ -242,7 +242,7 @@ class SqliteEvolutionRepository:
             INSERT OR IGNORE INTO chapter_evolution_conflicts (
                 conflict_id, snapshot_id, novel_id, branch_id, chapter_number,
                 conflict_type, level, message, payload_json, resolution_status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 conflict_id,

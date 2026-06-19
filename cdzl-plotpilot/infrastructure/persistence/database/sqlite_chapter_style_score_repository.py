@@ -23,12 +23,12 @@ class SqliteChapterStyleScoreRepository:
             self.db.execute(
                 """
                 UPDATE chapter_style_scores
-                SET adjective_density = ?,
-                    avg_sentence_length = ?,
-                    sentence_count = ?,
-                    similarity_score = ?,
+                SET adjective_density = %s,
+                    avg_sentence_length = %s,
+                    sentence_count = %s,
+                    similarity_score = %s,
                     computed_at = CURRENT_TIMESTAMP
-                WHERE novel_id = ? AND chapter_number = ?
+                WHERE novel_id = %s AND chapter_number = %s
                 """,
                 (
                     adjective_density,
@@ -47,7 +47,7 @@ class SqliteChapterStyleScoreRepository:
             INSERT INTO chapter_style_scores
             (score_id, novel_id, chapter_number, adjective_density,
              avg_sentence_length, sentence_count, similarity_score)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 score_id,
@@ -69,7 +69,7 @@ class SqliteChapterStyleScoreRepository:
             SELECT score_id, novel_id, chapter_number, adjective_density,
                    avg_sentence_length, sentence_count, similarity_score, computed_at
             FROM chapter_style_scores
-            WHERE novel_id = ? AND chapter_number = ?
+            WHERE novel_id = %s AND chapter_number = %s
             """,
             (novel_id, chapter_number),
         )
@@ -83,9 +83,9 @@ class SqliteChapterStyleScoreRepository:
             SELECT score_id, novel_id, chapter_number, adjective_density,
                    avg_sentence_length, sentence_count, similarity_score, computed_at
             FROM chapter_style_scores
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY chapter_number ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (novel_id, limit),
         )

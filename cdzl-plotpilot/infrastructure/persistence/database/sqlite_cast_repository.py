@@ -55,7 +55,7 @@ class SqliteCastRepository(CastRepository):
         conn = self.db.get_connection()
         conn.execute("""
             INSERT INTO cast_snapshots (novel_id, data, updated_at)
-            VALUES (?, ?, CURRENT_TIMESTAMP)
+            VALUES (%s, %s, CURRENT_TIMESTAMP)
             ON CONFLICT(novel_id) DO UPDATE SET
                 data = excluded.data,
                 version = version + 1,
@@ -75,7 +75,7 @@ class SqliteCastRepository(CastRepository):
             Cast graph if found, None otherwise
         """
         cursor = self.db.execute(
-            "SELECT data FROM cast_snapshots WHERE novel_id = ?",
+            "SELECT data FROM cast_snapshots WHERE novel_id = %s",
             (novel_id.value,)
         )
         row = cursor.fetchone()
@@ -101,7 +101,7 @@ class SqliteCastRepository(CastRepository):
         """
         conn = self.db.get_connection()
         conn.execute(
-            "DELETE FROM cast_snapshots WHERE novel_id = ?",
+            "DELETE FROM cast_snapshots WHERE novel_id = %s",
             (novel_id.value,)
         )
         conn.commit()
@@ -117,7 +117,7 @@ class SqliteCastRepository(CastRepository):
             True if exists, False otherwise
         """
         cursor = self.db.execute(
-            "SELECT 1 FROM cast_snapshots WHERE novel_id = ? LIMIT 1",
+            "SELECT 1 FROM cast_snapshots WHERE novel_id = %s LIMIT 1",
             (novel_id.value,)
         )
         return cursor.fetchone() is not None

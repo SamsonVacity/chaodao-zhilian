@@ -61,7 +61,7 @@ class StoryNodeRepository:
                     themes, key_events, narrative_arc, conflicts,
                     pov_character_id, timeline_start, timeline_end,
                     metadata, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (
                 node.id,
                 node.novel_id,
@@ -110,32 +110,32 @@ class StoryNodeRepository:
             cursor = conn.cursor()
             cursor.execute("""
                 UPDATE story_nodes SET
-                    parent_id = ?,
-                    node_type = ?,
-                    number = ?,
-                    title = ?,
-                    description = ?,
-                    order_index = ?,
-                    planning_status = ?,
-                    planning_source = ?,
-                    chapter_start = ?,
-                    chapter_end = ?,
-                    chapter_count = ?,
-                    suggested_chapter_count = ?,
-                    content = ?,
-                    outline = ?,
-                    word_count = ?,
-                    status = ?,
-                    themes = ?,
-                    key_events = ?,
-                    narrative_arc = ?,
-                    conflicts = ?,
-                    pov_character_id = ?,
-                    timeline_start = ?,
-                    timeline_end = ?,
-                    metadata = ?,
-                    updated_at = ?
-                WHERE id = ?
+                    parent_id = %s,
+                    node_type = %s,
+                    number = %s,
+                    title = %s,
+                    description = %s,
+                    order_index = %s,
+                    planning_status = %s,
+                    planning_source = %s,
+                    chapter_start = %s,
+                    chapter_end = %s,
+                    chapter_count = %s,
+                    suggested_chapter_count = %s,
+                    content = %s,
+                    outline = %s,
+                    word_count = %s,
+                    status = %s,
+                    themes = %s,
+                    key_events = %s,
+                    narrative_arc = %s,
+                    conflicts = %s,
+                    pov_character_id = %s,
+                    timeline_start = %s,
+                    timeline_end = %s,
+                    metadata = %s,
+                    updated_at = %s
+                WHERE id = %s
             """, (
                 node.parent_id,
                 node.node_type.value,
@@ -188,7 +188,7 @@ class StoryNodeRepository:
                             themes, key_events, narrative_arc, conflicts,
                             pov_character_id, timeline_start, timeline_end,
                             metadata, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """, (
                         node.id,
                         node.novel_id,
@@ -258,7 +258,7 @@ class StoryNodeRepository:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT * FROM story_nodes
-                WHERE novel_id = ?
+                WHERE novel_id = %s
                 ORDER BY order_index
             """, (novel_id,))
             rows = cursor.fetchall()
@@ -286,7 +286,7 @@ class StoryNodeRepository:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT * FROM story_nodes
-                WHERE parent_id = ?
+                WHERE parent_id = %s
                 ORDER BY order_index
             """, (parent_id,))
             rows = cursor.fetchall()
@@ -306,7 +306,7 @@ class StoryNodeRepository:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT * FROM story_nodes
-                WHERE novel_id = ? AND node_type = 'chapter'
+                WHERE novel_id = %s AND node_type = 'chapter'
                 ORDER BY order_index
             """, (novel_id,))
             rows = cursor.fetchall()
@@ -354,7 +354,7 @@ class StoryNodeRepository:
 
             # 1. 批量删除
             if deletes:
-                placeholders = ",".join(["?"] * len(deletes))
+                placeholders = ",".join(["%s"] * len(deletes))
                 cursor.execute(f"DELETE FROM story_nodes WHERE id IN ({placeholders})", deletes)
 
             # 2. 批量更新（只更新 title, description, order_index）
@@ -362,8 +362,8 @@ class StoryNodeRepository:
                 for u in updates:
                     cursor.execute("""
                         UPDATE story_nodes
-                        SET title=?, description=?, order_index=?, updated_at=?
-                        WHERE id=?
+                        SET title=%s, description=%s, order_index=%s, updated_at=%s
+                        WHERE id=%s
                     """, (
                         u['title'],
                         u.get('description', ''),
@@ -384,7 +384,7 @@ class StoryNodeRepository:
                             themes, key_events, narrative_arc, conflicts,
                             pov_character_id, timeline_start, timeline_end,
                             metadata, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """, (
                         c['id'],
                         c['novel_id'],
@@ -474,7 +474,7 @@ class StoryNodeRepository:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT id, parent_id, chapter_start, chapter_end, node_type
-                FROM story_nodes WHERE novel_id = ?
+                FROM story_nodes WHERE novel_id = %s
                 ORDER BY order_index
             """, (novel_id,))
             rows = cursor.fetchall()
@@ -496,8 +496,8 @@ class StoryNodeRepository:
                     new_end = max(ends)
                     cursor.execute("""
                         UPDATE story_nodes
-                        SET chapter_start = ?, chapter_end = ?, updated_at = ?
-                        WHERE id = ?
+                        SET chapter_start = %s, chapter_end = %s, updated_at = %s
+                        WHERE id = %s
                     """, (new_start, new_end, datetime.now().isoformat(), parent_id))
 
             conn.commit()
@@ -531,14 +531,14 @@ class StoryNodeRepository:
                 """
                 UPDATE story_nodes
                 SET
-                    title       = replace(title,       ?, ?),
-                    description = replace(description, ?, ?),
-                    outline     = replace(outline,     ?, ?)
-                WHERE novel_id = ?
+                    title       = replace(title,       %s, %s),
+                    description = replace(description, %s, %s),
+                    outline     = replace(outline,     %s, %s)
+                WHERE novel_id = %s
                   AND (
-                      instr(title,       ?) > 0
-                   OR instr(description, ?) > 0
-                   OR instr(outline,     ?) > 0
+                      instr(title,       %s) > 0
+                   OR instr(description, %s) > 0
+                   OR instr(outline,     %s) > 0
                   )
                 """,
                 (

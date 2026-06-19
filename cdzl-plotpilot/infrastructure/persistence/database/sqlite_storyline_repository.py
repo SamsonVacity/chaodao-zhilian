@@ -74,7 +74,7 @@ class SqliteStorylineRepository(StorylineRepository):
                     role, parent_id, chapter_weight,
                     extensions, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{}', %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     novel_id = excluded.novel_id,
                     storyline_type = excluded.storyline_type,
@@ -111,7 +111,7 @@ class SqliteStorylineRepository(StorylineRepository):
                 ),
             )
             conn.execute(
-                "DELETE FROM storyline_milestones WHERE storyline_id = ?",
+                "DELETE FROM storyline_milestones WHERE storyline_id = %s",
                 (storyline.id,),
             )
             for m in storyline.milestones:
@@ -123,7 +123,7 @@ class SqliteStorylineRepository(StorylineRepository):
                         target_chapter_start, target_chapter_end,
                         prerequisite_list, milestone_triggers
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         mid,
@@ -144,7 +144,7 @@ class SqliteStorylineRepository(StorylineRepository):
 
     def get_by_id(self, storyline_id: str) -> Optional[Storyline]:
         row = self.db.fetch_one(
-            "SELECT * FROM storylines WHERE id = ?", (storyline_id,)
+            "SELECT * FROM storylines WHERE id = %s", (storyline_id,)
         )
         if not row:
             return None
@@ -152,7 +152,7 @@ class SqliteStorylineRepository(StorylineRepository):
 
     def get_by_novel_id(self, novel_id: NovelId) -> List[Storyline]:
         rows = self.db.fetch_all(
-            "SELECT * FROM storylines WHERE novel_id = ? ORDER BY id",
+            "SELECT * FROM storylines WHERE novel_id = %s ORDER BY id",
             (novel_id.value,),
         )
         return [self._row_to_storyline(r) for r in rows]
@@ -161,7 +161,7 @@ class SqliteStorylineRepository(StorylineRepository):
         rows = self.db.fetch_all(
             """
             SELECT * FROM storyline_milestones
-            WHERE storyline_id = ?
+            WHERE storyline_id = %s
             ORDER BY milestone_order
             """,
             (storyline_id,),

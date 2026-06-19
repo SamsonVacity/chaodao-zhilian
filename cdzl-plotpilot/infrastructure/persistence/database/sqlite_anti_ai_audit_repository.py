@@ -52,13 +52,13 @@ class SqliteAntiAiAuditRepository:
             self.db.execute(
                 """
                 UPDATE anti_ai_audits
-                SET total_hits = ?, critical_hits = ?, warning_hits = ?, info_hits = ?,
-                    severity_score = ?, overall_assessment = ?,
-                    hit_density = ?, critical_density = ?,
-                    category_distribution = ?, top_patterns = ?,
-                    recommendations = ?, improvement_suggestions = ?,
-                    hits_detail = ?, created_at = datetime('now')
-                WHERE novel_id = ? AND chapter_number = ?
+                SET total_hits = %s, critical_hits = %s, warning_hits = %s, info_hits = %s,
+                    severity_score = %s, overall_assessment = %s,
+                    hit_density = %s, critical_density = %s,
+                    category_distribution = %s, top_patterns = %s,
+                    recommendations = %s, improvement_suggestions = %s,
+                    hits_detail = %s, created_at = datetime('now')
+                WHERE novel_id = %s AND chapter_number = %s
                 """,
                 (
                     total_hits, critical_hits, warning_hits, info_hits,
@@ -80,7 +80,7 @@ class SqliteAntiAiAuditRepository:
              info_hits, severity_score, overall_assessment, hit_density, critical_density,
              category_distribution, top_patterns, recommendations,
              improvement_suggestions, hits_detail)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 audit_id, novel_id, chapter_number, total_hits, critical_hits, warning_hits,
@@ -101,7 +101,7 @@ class SqliteAntiAiAuditRepository:
                    hit_density, critical_density, category_distribution, top_patterns,
                    recommendations, improvement_suggestions, hits_detail, created_at
             FROM anti_ai_audits
-            WHERE novel_id = ? AND chapter_number = ?
+            WHERE novel_id = %s AND chapter_number = %s
             """,
             (novel_id, chapter_number),
         )
@@ -129,9 +129,9 @@ class SqliteAntiAiAuditRepository:
                    hit_density, critical_density, category_distribution, top_patterns,
                    recommendations, improvement_suggestions, hits_detail, created_at
             FROM anti_ai_audits
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY chapter_number ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (novel_id, limit),
         )
@@ -157,9 +157,9 @@ class SqliteAntiAiAuditRepository:
             SELECT chapter_number, severity_score, hit_density, overall_assessment,
                    critical_hits, total_hits
             FROM anti_ai_audits
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY chapter_number ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (novel_id, last_n),
         )
@@ -168,7 +168,7 @@ class SqliteAntiAiAuditRepository:
     def delete_by_novel(self, novel_id: str) -> int:
         """删除小说的所有审计数据。"""
         self.db.execute(
-            "DELETE FROM anti_ai_audits WHERE novel_id = ?",
+            "DELETE FROM anti_ai_audits WHERE novel_id = %s",
             (novel_id,),
         )
         return 0

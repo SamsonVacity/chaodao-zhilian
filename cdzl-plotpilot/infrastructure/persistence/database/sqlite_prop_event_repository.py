@@ -17,7 +17,7 @@ class SqlitePropEventRepository(PropEventRepository):
                (id, novel_id, prop_id, chapter_number, event_type,
                 actor_character_id, from_holder_id, to_holder_id,
                 description, source, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 event.id, event.novel_id, event.prop_id, event.chapter_number,
                 event.event_type.value,
@@ -29,14 +29,14 @@ class SqlitePropEventRepository(PropEventRepository):
 
     def list_for_prop(self, prop_id: str) -> List[PropEvent]:
         rows = self._db.fetch_all(
-            "SELECT * FROM prop_events WHERE prop_id = ? ORDER BY chapter_number, created_at",
+            "SELECT * FROM prop_events WHERE prop_id = %s ORDER BY chapter_number, created_at",
             (prop_id,),
         )
         return [self._row_to_event(r) for r in rows]
 
     def list_for_chapter(self, novel_id: str, chapter: int) -> List[PropEvent]:
         rows = self._db.fetch_all(
-            "SELECT * FROM prop_events WHERE novel_id = ? AND chapter_number = ? ORDER BY created_at",
+            "SELECT * FROM prop_events WHERE novel_id = %s AND chapter_number = %s ORDER BY created_at",
             (novel_id, chapter),
         )
         return [self._row_to_event(r) for r in rows]

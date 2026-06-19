@@ -20,7 +20,7 @@ class SqliteChapterReviewRepository:
 
     def get(self, novel_id: str, chapter_number: int) -> Optional[ChapterReviewDTO]:
         row = self.db.fetch_one(
-            "SELECT status, memo, created_at, updated_at FROM chapter_reviews WHERE novel_id = ? AND chapter_number = ?",
+            "SELECT status, memo, created_at, updated_at FROM chapter_reviews WHERE novel_id = %s AND chapter_number = %s",
             (novel_id, int(chapter_number)),
         )
         if not row:
@@ -48,7 +48,7 @@ class SqliteChapterReviewRepository:
         self.db.execute(
             """
             INSERT INTO chapter_reviews (novel_id, chapter_number, status, memo, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(novel_id, chapter_number) DO UPDATE SET
                 status = excluded.status,
                 memo = excluded.memo,

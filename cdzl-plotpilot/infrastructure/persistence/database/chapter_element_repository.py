@@ -31,7 +31,7 @@ class ChapterElementRepository:
                     id, chapter_id, element_type, element_id,
                     relation_type, importance, appearance_order, notes,
                     created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 element.id,
@@ -58,7 +58,7 @@ class ChapterElementRepository:
                         id, chapter_id, element_type, element_id,
                         relation_type, importance, appearance_order, notes,
                         created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     element.id,
@@ -80,7 +80,7 @@ class ChapterElementRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_elements
-                WHERE chapter_id = ?
+                WHERE chapter_id = %s
                 ORDER BY appearance_order, created_at
             """,
             (chapter_id,),
@@ -92,7 +92,7 @@ class ChapterElementRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_elements
-                WHERE chapter_id = ?
+                WHERE chapter_id = %s
                 ORDER BY appearance_order, created_at
             """,
             (chapter_id,),
@@ -108,7 +108,7 @@ class ChapterElementRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_elements
-                WHERE chapter_id = ? AND element_type = ?
+                WHERE chapter_id = %s AND element_type = %s
                 ORDER BY appearance_order, created_at
             """,
             (chapter_id, element_type.value),
@@ -124,7 +124,7 @@ class ChapterElementRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_elements
-                WHERE element_type = ? AND element_id = ?
+                WHERE element_type = %s AND element_id = %s
                 ORDER BY created_at
             """,
             (element_type.value, element_id),
@@ -140,7 +140,7 @@ class ChapterElementRepository:
         rows = self._db().fetch_all(
             """
                 SELECT * FROM chapter_elements
-                WHERE chapter_id = ? AND element_type = ?
+                WHERE chapter_id = %s AND element_type = %s
                 ORDER BY appearance_order, created_at
             """,
             (chapter_id, element_type.value),
@@ -172,8 +172,8 @@ class ChapterElementRepository:
         row = self._db().fetch_one(
             """
                 SELECT COUNT(*) AS c FROM chapter_elements
-                WHERE chapter_id = ? AND element_type = ?
-                AND element_id = ? AND relation_type = ?
+                WHERE chapter_id = %s AND element_type = %s
+                AND element_id = %s AND relation_type = %s
             """,
             (chapter_id, element_type.value, element_id, relation_type.value),
         )
@@ -185,7 +185,7 @@ class ChapterElementRepository:
             """
             SELECT id, element_id, importance, relation_type, appearance_order, notes
             FROM chapter_elements
-            WHERE chapter_id = ? AND element_type = 'character'
+            WHERE chapter_id = %s AND element_type = 'character'
             ORDER BY
                 CASE importance WHEN 'major' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
                 appearance_order
@@ -219,7 +219,7 @@ class ChapterElementRepository:
         existing = db.fetch_one(
             """
             SELECT id FROM chapter_elements
-            WHERE chapter_id = ? AND element_type = 'character' AND element_id = ?
+            WHERE chapter_id = %s AND element_type = 'character' AND element_id = %s
             LIMIT 1
             """,
             (chapter_id, character_id),
@@ -230,8 +230,8 @@ class ChapterElementRepository:
             db.execute(
                 """
                 UPDATE chapter_elements
-                SET relation_type = ?, importance = ?, appearance_order = ?, notes = ?
-                WHERE id = ?
+                SET relation_type = %s, importance = %s, appearance_order = %s, notes = %s
+                WHERE id = %s
                 """,
                 (relation_type, importance, appearance_order, notes, elem_id),
             )
@@ -244,7 +244,7 @@ class ChapterElementRepository:
                 INSERT INTO chapter_elements (
                     id, chapter_id, element_type, element_id,
                     relation_type, importance, appearance_order, notes, created_at
-                ) VALUES (?, ?, 'character', ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, 'character', %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     elem_id,
@@ -281,10 +281,10 @@ class ChapterElementRepository:
                    MAX(sn.number) AS last_chapter
             FROM chapter_elements ce
             JOIN story_nodes sn ON sn.id = ce.chapter_id
-            WHERE sn.novel_id      = ?
+            WHERE sn.novel_id      = %s
               AND sn.node_type     = 'chapter'
-              AND sn.number        >= ?
-              AND sn.number        < ?
+              AND sn.number        >= %s
+              AND sn.number        < %s
               AND ce.element_type  = 'character'
             GROUP BY ce.element_id
             """,

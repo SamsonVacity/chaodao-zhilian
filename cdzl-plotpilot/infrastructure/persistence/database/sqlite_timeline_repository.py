@@ -52,7 +52,7 @@ class SqliteTimelineRepository(TimelineRepository):
 
         conn = self.db.get_connection()
         conn.execute(
-            "INSERT OR REPLACE INTO timeline_registries (novel_id, data, updated_at) VALUES (?, json(?), CURRENT_TIMESTAMP)",
+            "INSERT OR REPLACE INTO timeline_registries (novel_id, data, updated_at) VALUES (%s, json(%s), CURRENT_TIMESTAMP)",
             (registry.novel_id.value, json.dumps(data))
         )
         conn.commit()
@@ -61,7 +61,7 @@ class SqliteTimelineRepository(TimelineRepository):
     def get_by_novel_id(self, novel_id: NovelId) -> Optional[TimelineRegistry]:
         """根据小说ID获取时间线注册表"""
         cursor = self.db.execute(
-            "SELECT data FROM timeline_registries WHERE novel_id = ?",
+            "SELECT data FROM timeline_registries WHERE novel_id = %s",
             (novel_id.value,)
         )
         row = cursor.fetchone()
@@ -90,7 +90,7 @@ class SqliteTimelineRepository(TimelineRepository):
         """删除时间线注册表"""
         conn = self.db.get_connection()
         conn.execute(
-            "DELETE FROM timeline_registries WHERE novel_id = ?",
+            "DELETE FROM timeline_registries WHERE novel_id = %s",
             (novel_id.value,)
         )
         conn.commit()

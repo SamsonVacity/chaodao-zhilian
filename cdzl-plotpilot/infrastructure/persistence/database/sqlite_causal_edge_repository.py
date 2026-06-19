@@ -23,8 +23,8 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
              target_event_summary, target_chapter, strength, confidence,
              state_change, involved_characters, is_resolved, resolved_chapter,
              created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    COALESCE((SELECT created_at FROM causal_edges WHERE id = ?), datetime('now')),
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    COALESCE((SELECT created_at FROM causal_edges WHERE id = %s), datetime('now')),
                     datetime('now'))
         """, (
             edge.id, edge.novel_id,
@@ -47,7 +47,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def get_by_novel(self, novel_id: str) -> List[CausalEdge]:
         """获取小说的所有因果边"""
         rows = self.db.fetch_all(
-            "SELECT * FROM causal_edges WHERE novel_id = ? ORDER BY source_chapter ASC",
+            "SELECT * FROM causal_edges WHERE novel_id = %s ORDER BY source_chapter ASC",
             (novel_id,),
         )
         return [self._row_to_edge(row) for row in rows]
@@ -55,7 +55,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def get_unresolved(self, novel_id: str) -> List[CausalEdge]:
         """获取未闭环的因果边"""
         rows = self.db.fetch_all(
-            "SELECT * FROM causal_edges WHERE novel_id = ? AND is_resolved = 0 ORDER BY source_chapter ASC",
+            "SELECT * FROM causal_edges WHERE novel_id = %s AND is_resolved = 0 ORDER BY source_chapter ASC",
             (novel_id,),
         )
         return [self._row_to_edge(row) for row in rows]
@@ -63,7 +63,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def get_by_character(self, novel_id: str, character_id: str) -> List[CausalEdge]:
         """获取涉及指定角色的因果边"""
         rows = self.db.fetch_all(
-            "SELECT * FROM causal_edges WHERE novel_id = ? AND involved_characters LIKE ? ORDER BY source_chapter ASC",
+            "SELECT * FROM causal_edges WHERE novel_id = %s AND involved_characters LIKE %s ORDER BY source_chapter ASC",
             (novel_id, f'%"{character_id}"%'),
         )
         return [self._row_to_edge(row) for row in rows]
@@ -75,9 +75,9 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
         """
         pattern = f'%{entity_name}%'
         rows = self.db.fetch_all(
-            """SELECT * FROM causal_edges WHERE novel_id = ?
-               AND (source_event_summary LIKE ? OR target_event_summary LIKE ?
-                    OR involved_characters LIKE ?)
+            """SELECT * FROM causal_edges WHERE novel_id = %s
+               AND (source_event_summary LIKE %s OR target_event_summary LIKE %s
+                    OR involved_characters LIKE %s)
                ORDER BY source_chapter ASC""",
             (novel_id, pattern, pattern, pattern),
         )
@@ -86,8 +86,8 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def resolve(self, edge_id: str, chapter: int) -> None:
         """标记因果边已闭环"""
         self.db.execute(
-            """UPDATE causal_edges SET is_resolved = 1, resolved_chapter = ?, updated_at = datetime('now')
-               WHERE id = ?""",
+            """UPDATE causal_edges SET is_resolved = 1, resolved_chapter = %s, updated_at = datetime('now')
+               WHERE id = %s""",
             (chapter, edge_id),
         )
         self.db.get_connection().commit()
@@ -95,7 +95,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def get_high_strength_unresolved(self, novel_id: str, min_strength: float = 0.7) -> List[CausalEdge]:
         """获取高强度的未闭环因果边"""
         rows = self.db.fetch_all(
-            "SELECT * FROM causal_edges WHERE novel_id = ? AND is_resolved = 0 AND strength >= ? ORDER BY strength DESC",
+            "SELECT * FROM causal_edges WHERE novel_id = %s AND is_resolved = 0 AND strength >= %s ORDER BY strength DESC",
             (novel_id, min_strength),
         )
         return [self._row_to_edge(row) for row in rows]

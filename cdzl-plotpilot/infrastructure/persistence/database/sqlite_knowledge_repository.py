@@ -47,7 +47,7 @@ class SqliteKnowledgeRepository:
     def save_knowledge(self, novel_id: str, premise_lock: str = "") -> None:
         sql = """
             INSERT INTO knowledge (id, novel_id, version, premise_lock, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(novel_id) DO UPDATE SET
                 premise_lock = excluded.premise_lock,
                 updated_at = excluded.updated_at
@@ -64,7 +64,7 @@ class SqliteKnowledgeRepository:
             """
             SELECT tmc.triple_id, tmc.chapter_number
             FROM triple_more_chapters tmc
-            JOIN triples t ON t.id = tmc.triple_id AND t.novel_id = ?
+            JOIN triples t ON t.id = tmc.triple_id AND t.novel_id = %s
             ORDER BY tmc.chapter_number
             """,
             (novel_id,),
@@ -77,7 +77,7 @@ class SqliteKnowledgeRepository:
             """
             SELECT tt.triple_id, tt.tag
             FROM triple_tags tt
-            JOIN triples t ON t.id = tt.triple_id AND t.novel_id = ?
+            JOIN triples t ON t.id = tt.triple_id AND t.novel_id = %s
             ORDER BY tt.tag
             """,
             (novel_id,),
@@ -90,7 +90,7 @@ class SqliteKnowledgeRepository:
             """
             SELECT ta.triple_id, ta.attr_key, ta.attr_value
             FROM triple_attr ta
-            JOIN triples t ON t.id = ta.triple_id AND t.novel_id = ?
+            JOIN triples t ON t.id = ta.triple_id AND t.novel_id = %s
             """,
             (novel_id,),
         )
@@ -104,7 +104,7 @@ class SqliteKnowledgeRepository:
             """
             SELECT id, triple_id, story_node_id, chapter_element_id, rule_id, role
             FROM triple_provenance
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY created_at ASC
             """,
             (novel_id,),
@@ -132,11 +132,11 @@ class SqliteKnowledgeRepository:
     def _delete_triples_for_merge(exe: _SqlExec, novel_id: str, payload_ids: Set[str]) -> None:
         """删除「可被合并覆盖」且不在 payload 中的三元组；保留推断/Bible/AI 来源。"""
         if payload_ids:
-            placeholders = ",".join("?" * len(payload_ids))
+            placeholders = ",".join("%s" * len(payload_ids))
             exe.execute(
                 f"""
                 DELETE FROM triples
-                WHERE novel_id = ?
+                WHERE novel_id = %s
                   AND id NOT IN ({placeholders})
                   AND (
                     source_type IS NULL
@@ -150,7 +150,7 @@ class SqliteKnowledgeRepository:
             exe.execute(
                 """
                 DELETE FROM triples
-                WHERE novel_id = ?
+                WHERE novel_id = %s
                   AND (
                     source_type IS NULL
                     OR TRIM(source_type) = ''
@@ -171,7 +171,7 @@ class SqliteKnowledgeRepository:
                 """
                 INSERT OR IGNORE INTO triple_provenance (
                     id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     r["id"],
@@ -192,7 +192,7 @@ class SqliteKnowledgeRepository:
                 """
                 INSERT OR IGNORE INTO triple_provenance (
                     id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     r["id"],
@@ -256,7 +256,7 @@ class SqliteKnowledgeRepository:
                    confidence, source_type, subject_entity_id, object_entity_id,
                    COALESCE(is_starred, 0) AS is_starred
             FROM triples
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY created_at ASC
         """
         triples_rows = self.db.fetch_all(triples_sql, (novel_id_str,))
@@ -279,7 +279,7 @@ class SqliteKnowledgeRepository:
             SELECT chapter_number, summary, key_events, open_threads, 
                    consistency_note, beat_sections, micro_beats, sync_status
             FROM chapter_summaries
-            WHERE knowledge_id = ?
+            WHERE knowledge_id = %s
             ORDER BY chapter_number ASC
         """
         summaries_rows = self.db.fetch_all(summaries_sql, (knowledge["id"],))
@@ -349,7 +349,7 @@ class SqliteKnowledgeRepository:
             exe.execute(
                 """
                 INSERT OR IGNORE INTO triple_more_chapters (triple_id, novel_id, chapter_number)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 """,
                 (triple_id, novel_id, n),
             )
@@ -358,7 +358,7 @@ class SqliteKnowledgeRepository:
             if not tag:
                 continue
             exe.execute(
-                "INSERT OR IGNORE INTO triple_tags (triple_id, tag) VALUES (?, ?)",
+                "INSERT OR IGNORE INTO triple_tags (triple_id, tag) VALUES (%s, %s)",
                 (triple_id, str(tag)),
             )
 
@@ -366,7 +366,7 @@ class SqliteKnowledgeRepository:
             exe.execute(
                 """
                 INSERT INTO triple_attr (triple_id, attr_key, attr_value)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(triple_id, attr_key) DO UPDATE SET
                     attr_value = excluded.attr_value
                 """,
@@ -395,7 +395,7 @@ class SqliteKnowledgeRepository:
                 entity_type, importance, location_type, description, first_appearance,
                 confidence, source_type, subject_entity_id, object_entity_id,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(id) DO UPDATE SET
                 subject = excluded.subject,
                 predicate = excluded.predicate,
@@ -511,7 +511,7 @@ class SqliteKnowledgeRepository:
                     """
                     INSERT OR IGNORE INTO triple_provenance (
                         id, triple_id, novel_id, story_node_id, chapter_element_id, rule_id, role
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         r["id"],
@@ -530,7 +530,7 @@ class SqliteKnowledgeRepository:
         row = self.db.fetch_one(
             """
             SELECT id FROM story_nodes
-            WHERE novel_id = ? AND node_type = 'chapter' AND number = ?
+            WHERE novel_id = %s AND node_type = 'chapter' AND number = %s
             LIMIT 1
             """,
             (novel_id, chapter_number),
@@ -544,8 +544,8 @@ class SqliteKnowledgeRepository:
         id_rows = self.db.fetch_all(
             """
             SELECT DISTINCT t.id FROM triples t
-            INNER JOIN triple_provenance p ON p.triple_id = t.id AND p.story_node_id = ?
-            WHERE t.novel_id = ? AND t.source_type = 'chapter_inferred'
+            INNER JOIN triple_provenance p ON p.triple_id = t.id AND p.story_node_id = %s
+            WHERE t.novel_id = %s AND t.source_type = 'chapter_inferred'
             ORDER BY t.created_at ASC
             """,
             (story_node_id, novel_id),
@@ -560,7 +560,7 @@ class SqliteKnowledgeRepository:
                 """
                 SELECT id, chapter_element_id, rule_id, role
                 FROM triple_provenance
-                WHERE triple_id = ? AND story_node_id = ?
+                WHERE triple_id = %s AND story_node_id = %s
                 ORDER BY rule_id, role
                 """,
                 (tid, story_node_id),
@@ -597,7 +597,7 @@ class SqliteKnowledgeRepository:
         affected_rows = self.db.fetch_all(
             """
             SELECT DISTINCT triple_id FROM triple_provenance
-            WHERE story_node_id = ? AND novel_id = ?
+            WHERE story_node_id = %s AND novel_id = %s
             """,
             (story_node_id, novel_id),
         )
@@ -605,20 +605,20 @@ class SqliteKnowledgeRepository:
 
         ops: List[Tuple[str, tuple]] = [
             (
-                "DELETE FROM triple_provenance WHERE story_node_id = ? AND novel_id = ?",
+                "DELETE FROM triple_provenance WHERE story_node_id = %s AND novel_id = %s",
                 (story_node_id, novel_id),
             )
         ]
         deleted_triples = 0
         for tid in tids:
             cnt_all = self.db.fetch_one(
-                "SELECT COUNT(*) AS c FROM triple_provenance WHERE triple_id = ?",
+                "SELECT COUNT(*) AS c FROM triple_provenance WHERE triple_id = %s",
                 (tid,),
             )
             cnt_rm = self.db.fetch_one(
                 """
                 SELECT COUNT(*) AS c FROM triple_provenance
-                WHERE triple_id = ? AND story_node_id = ? AND novel_id = ?
+                WHERE triple_id = %s AND story_node_id = %s AND novel_id = %s
                 """,
                 (tid, story_node_id, novel_id),
             )
@@ -627,12 +627,12 @@ class SqliteKnowledgeRepository:
             if n_total - n_remove > 0:
                 continue
             src = self.db.fetch_one(
-                "SELECT source_type FROM triples WHERE id = ? AND novel_id = ?",
+                "SELECT source_type FROM triples WHERE id = %s AND novel_id = %s",
                 (tid, novel_id),
             )
             if not src or src.get("source_type") != "chapter_inferred":
                 continue
-            ops.append(("DELETE FROM triples WHERE id = ?", (tid,)))
+            ops.append(("DELETE FROM triples WHERE id = %s", (tid,)))
             deleted_triples += 1
 
         if allow_direct_sqlite_writes() or is_sqlite_writer_thread():
@@ -658,7 +658,7 @@ class SqliteKnowledgeRepository:
     def try_delete_chapter_inferred_triple(self, novel_id: str, triple_id: str) -> str:
         """删除 chapter_inferred 三元组。返回 deleted | not_found | not_inferred。"""
         row = self.db.fetch_one(
-            "SELECT id, source_type FROM triples WHERE id = ? AND novel_id = ?",
+            "SELECT id, source_type FROM triples WHERE id = %s AND novel_id = %s",
             (triple_id, novel_id),
         )
         if not row:
@@ -677,7 +677,7 @@ class SqliteKnowledgeRepository:
             SELECT id, subject, predicate, object, chapter_number AS chapter_id, note,
                    entity_type, importance, location_type
             FROM triples
-            WHERE novel_id = ? AND subject = ?
+            WHERE novel_id = %s AND subject = %s
             ORDER BY created_at ASC
         """
         return self.db.fetch_all(sql, (novel_id, subject))
@@ -687,7 +687,7 @@ class SqliteKnowledgeRepository:
             SELECT id, subject, predicate, object, chapter_number AS chapter_id, note,
                    entity_type, importance, location_type
             FROM triples
-            WHERE novel_id = ? AND predicate = ?
+            WHERE novel_id = %s AND predicate = %s
             ORDER BY created_at ASC
         """
         return self.db.fetch_all(sql, (novel_id, predicate))
@@ -697,7 +697,7 @@ class SqliteKnowledgeRepository:
             SELECT id, subject, predicate, object, chapter_number AS chapter_id, note,
                    entity_type, importance, location_type
             FROM triples
-            WHERE novel_id = ? AND entity_type = ?
+            WHERE novel_id = %s AND entity_type = %s
             ORDER BY created_at ASC
         """
         return self.db.fetch_all(sql, (novel_id, entity_type))
@@ -705,7 +705,7 @@ class SqliteKnowledgeRepository:
     def save_chapter_summary(self, knowledge_id: str, chapter_number: int, summary: str) -> None:
         sql = """
             INSERT INTO chapter_summaries (id, knowledge_id, chapter_number, summary, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(knowledge_id, chapter_number) DO UPDATE SET
                 summary = excluded.summary,
                 updated_at = excluded.updated_at
@@ -723,7 +723,7 @@ class SqliteKnowledgeRepository:
             conn.execute(
                 """
                 INSERT INTO knowledge (id, novel_id, version, premise_lock, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT(novel_id) DO UPDATE SET
                     premise_lock = excluded.premise_lock,
                     updated_at = excluded.updated_at
@@ -772,7 +772,7 @@ class SqliteKnowledgeRepository:
                     INSERT INTO chapter_summaries
                     (id, knowledge_id, chapter_number, summary, key_events, open_threads,
                      consistency_note, beat_sections, micro_beats, sync_status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT(knowledge_id, chapter_number) DO UPDATE SET
                         summary = excluded.summary,
                         key_events = excluded.key_events,
@@ -807,7 +807,7 @@ class SqliteKnowledgeRepository:
             conn.execute(
                 """
                 INSERT INTO knowledge (id, novel_id, version, premise_lock, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     premise_lock = excluded.premise_lock,
                     updated_at = excluded.updated_at
@@ -839,7 +839,7 @@ class SqliteKnowledgeRepository:
                     INSERT INTO chapter_summaries 
                     (id, knowledge_id, chapter_number, summary, key_events, open_threads, 
                      consistency_note, beat_sections, micro_beats, sync_status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT(knowledge_id, chapter_number) DO UPDATE SET
                         summary = excluded.summary,
                         key_events = excluded.key_events,

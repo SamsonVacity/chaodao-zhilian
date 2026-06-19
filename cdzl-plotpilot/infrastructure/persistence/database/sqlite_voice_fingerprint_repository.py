@@ -28,7 +28,7 @@ class SQLiteVoiceFingerprintRepository(VoiceFingerprintRepository):
                    adjective_density, avg_sentence_length, sentence_count,
                    sample_count, last_updated
             FROM voice_fingerprint
-            WHERE novel_id = ? AND (pov_character_id = ? OR (pov_character_id IS NULL AND ? IS NULL))
+            WHERE novel_id = %s AND (pov_character_id = %s OR (pov_character_id IS NULL AND %s IS NULL))
             """,
             (novel_id, pov_character_id, pov_character_id),
         )
@@ -65,12 +65,12 @@ class SQLiteVoiceFingerprintRepository(VoiceFingerprintRepository):
             self.db.execute(
                 """
                 UPDATE voice_fingerprint
-                SET adjective_density = ?,
-                    avg_sentence_length = ?,
-                    sentence_count = ?,
-                    sample_count = ?,
+                SET adjective_density = %s,
+                    avg_sentence_length = %s,
+                    sentence_count = %s,
+                    sample_count = %s,
                     last_updated = CURRENT_TIMESTAMP
-                WHERE fingerprint_id = ?
+                WHERE fingerprint_id = %s
                 """,
                 (
                     metrics["adjective_density"],
@@ -88,7 +88,7 @@ class SQLiteVoiceFingerprintRepository(VoiceFingerprintRepository):
                 INSERT INTO voice_fingerprint
                 (fingerprint_id, novel_id, pov_character_id, adjective_density,
                  avg_sentence_length, sentence_count, sample_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     fingerprint_id,

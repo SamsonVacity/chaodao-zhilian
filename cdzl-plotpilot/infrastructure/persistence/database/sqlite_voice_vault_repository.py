@@ -31,7 +31,7 @@ class SqliteVoiceVaultRepository(VoiceVaultRepository):
                 sample_id, novel_id, chapter_number, scene_type,
                 ai_original, author_refined, diff_analysis, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """
         now = datetime.utcnow().isoformat()
         self.db.execute(sql, (
@@ -54,7 +54,7 @@ class SqliteVoiceVaultRepository(VoiceVaultRepository):
             SELECT sample_id, novel_id, chapter_number, scene_type,
                    ai_original, author_refined, diff_analysis, created_at
             FROM voice_vault
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY created_at DESC
         """
         if limit is not None:
@@ -65,7 +65,7 @@ class SqliteVoiceVaultRepository(VoiceVaultRepository):
 
     def get_sample_count(self, novel_id: str) -> int:
         """获取小说的样本数量"""
-        sql = "SELECT COUNT(*) as count FROM voice_vault WHERE novel_id = ?"
+        sql = "SELECT COUNT(*) as count FROM voice_vault WHERE novel_id = %s"
         row = self.db.fetch_one(sql, (novel_id,))
         return row['count'] if row else 0
 
@@ -77,7 +77,7 @@ class SqliteVoiceVaultRepository(VoiceVaultRepository):
         sql = """
             SELECT author_refined as content
             FROM voice_vault
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY created_at ASC
         """
         rows = self.db.fetch_all(sql, (novel_id,))

@@ -30,7 +30,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
         conn = self._conn()
         try:
             conn.execute(
-                "DELETE FROM plot_arcs WHERE novel_id = ? AND slug = ?",
+                "DELETE FROM plot_arcs WHERE novel_id = %s AND slug = %s",
                 (plot_arc.novel_id.value, slug),
             )
             conn.execute(
@@ -38,7 +38,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
                 INSERT INTO plot_arcs (
                     id, novel_id, slug, display_name, extensions, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, '{}', ?, ?)
+                VALUES (%s, %s, %s, %s, '{}', %s, %s)
                 """,
                 (
                     plot_arc.id,
@@ -55,7 +55,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
                     """
                     INSERT INTO plot_points
                     (id, plot_arc_id, sort_order, chapter_number, point_type, description, tension)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         pid,
@@ -76,7 +76,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
         row = self.db.fetch_one(
             """
             SELECT * FROM plot_arcs
-            WHERE novel_id = ? AND slug = ?
+            WHERE novel_id = %s AND slug = %s
             """,
             (novel_id.value, DEFAULT_SLUG),
         )
@@ -90,7 +90,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
             """
             SELECT chapter_number, point_type, description, tension
             FROM plot_points
-            WHERE plot_arc_id = ?
+            WHERE plot_arc_id = %s
             ORDER BY sort_order, chapter_number
             """,
             (arc_id,),
@@ -118,7 +118,7 @@ class SqlitePlotArcRepository(PlotArcRepository):
         row = self.db.fetch_one(
             """
             SELECT id FROM plot_arcs
-            WHERE novel_id = ? AND slug = ?
+            WHERE novel_id = %s AND slug = %s
             """,
             (novel_id.value, DEFAULT_SLUG),
         )

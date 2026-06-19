@@ -24,7 +24,7 @@ class SqlitePropSnapshotRepository(PropSnapshotRepository):
             """INSERT INTO prop_chapter_snapshots
                (prop_id, chapter_number, holder_character_id, lifecycle_state,
                 attributes_snapshot_json, captured_at)
-               VALUES (?,?,?,?,?,?)
+               VALUES (%s,%s,%s,%s,%s,%s)
                ON CONFLICT(prop_id, chapter_number) DO UPDATE SET
                    holder_character_id=excluded.holder_character_id,
                    lifecycle_state=excluded.lifecycle_state,
@@ -39,7 +39,7 @@ class SqlitePropSnapshotRepository(PropSnapshotRepository):
 
     def get_snapshot(self, prop_id: str, chapter_number: int) -> Optional[Dict[str, Any]]:
         row = self._db.fetch_one(
-            "SELECT * FROM prop_chapter_snapshots WHERE prop_id = ? AND chapter_number = ?",
+            "SELECT * FROM prop_chapter_snapshots WHERE prop_id = %s AND chapter_number = %s",
             (prop_id, chapter_number),
         )
         if not row:

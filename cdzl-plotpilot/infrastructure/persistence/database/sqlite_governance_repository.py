@@ -129,7 +129,7 @@ class SqliteGovernanceRepository:
                 novel_id, title_promise, core_question, theme_anchors_json,
                 forbidden_early_payoffs_json, reveal_budget_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(novel_id) DO UPDATE SET
                 title_promise = excluded.title_promise,
                 core_question = excluded.core_question,
@@ -151,7 +151,7 @@ class SqliteGovernanceRepository:
 
     def list_storylines(self, novel_id: str) -> list[CanonicalStoryline]:
         rows = self.db.fetch_all(
-            "SELECT * FROM canonical_storylines WHERE novel_id = ? ORDER BY status, title",
+            "SELECT * FROM canonical_storylines WHERE novel_id = %s ORDER BY status, title",
             (novel_id,),
         )
         return [self._row_to_storyline(row) for row in rows]
@@ -164,7 +164,7 @@ class SqliteGovernanceRepository:
                 goal, conflict, span_json, promise_tags_json, status,
                 source_storyline_ids_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(canonical_id) DO UPDATE SET
                 canonical_key = excluded.canonical_key,
                 title = excluded.title,
@@ -195,13 +195,13 @@ class SqliteGovernanceRepository:
 
     def get_storyline(self, canonical_id: str) -> CanonicalStoryline | None:
         row = self.db.fetch_one(
-            "SELECT * FROM canonical_storylines WHERE canonical_id = ?",
+            "SELECT * FROM canonical_storylines WHERE canonical_id = %s",
             (canonical_id,),
         )
         return self._row_to_storyline(row) if row else None
 
     def delete_storyline(self, canonical_id: str) -> None:
-        self._execute_write("DELETE FROM canonical_storylines WHERE canonical_id = ?", (canonical_id,))
+        self._execute_write("DELETE FROM canonical_storylines WHERE canonical_id = %s", (canonical_id,))
 
     def save_report(self, report: GovernanceReport) -> None:
         self._execute_write(
@@ -211,7 +211,7 @@ class SqliteGovernanceRepository:
                 issues_json, budget_patch_json, should_pause_autopilot,
                 review_status, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(report_id) DO UPDATE SET
                 severity = excluded.severity,
                 promise_hit_rate = excluded.promise_hit_rate,
@@ -238,7 +238,7 @@ class SqliteGovernanceRepository:
         row = self.db.fetch_one(
             """
             SELECT * FROM governance_reports
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY chapter_number DESC, created_at DESC
             LIMIT 1
             """,
@@ -248,7 +248,7 @@ class SqliteGovernanceRepository:
 
     def update_report_status(self, novel_id: str, report_id: str, status: str) -> None:
         self._execute_write(
-            "UPDATE governance_reports SET review_status = ? WHERE novel_id = ? AND report_id = ?",
+            "UPDATE governance_reports SET review_status = %s WHERE novel_id = %s AND report_id = %s",
             (status, novel_id, report_id),
         )
 
@@ -263,7 +263,7 @@ class SqliteGovernanceRepository:
         self._execute_write(
             """
             INSERT INTO governance_events (event_id, novel_id, event_type, chapter_number, payload_json)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s)
             """,
             (event_id, novel_id, event_type, chapter_number, _json(payload)),
         )
@@ -273,9 +273,9 @@ class SqliteGovernanceRepository:
             rows = self.db.fetch_all(
                 """
                 SELECT * FROM narrative_debts
-                WHERE novel_id = ? AND COALESCE(status, 'open') NOT IN ('closed', 'resolved')
+                WHERE novel_id = %s AND COALESCE(status, 'open') NOT IN ('closed', 'resolved')
                 ORDER BY COALESCE(due_chapter, 999999), rowid DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (novel_id, limit),
             )

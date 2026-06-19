@@ -142,7 +142,7 @@ class TripleRepository:
     def get_starred_triple_ids_sync(self, novel_id: str) -> List[str]:
         """同步：返回用户标记星标的三元组 ID 列表。"""
         rows = self._db.fetch_all(
-            "SELECT id FROM triples WHERE novel_id = ? AND COALESCE(is_starred, 0) = 1",
+            "SELECT id FROM triples WHERE novel_id = %s AND COALESCE(is_starred, 0) = 1",
             (novel_id,),
         )
         return [r["id"] for r in rows]
@@ -150,7 +150,7 @@ class TripleRepository:
     def star_triple_sync(self, triple_id: str, starred: bool) -> bool:
         """同步：切换三元组星标状态，返回是否找到该条目。"""
         cur = self._db.execute(
-            "UPDATE triples SET is_starred = ? WHERE id = ?",
+            "UPDATE triples SET is_starred = %s WHERE id = %s",
             (1 if starred else 0, triple_id),
         )
         self._db.get_connection().commit()
@@ -160,7 +160,7 @@ class TripleRepository:
         """同步：获取小说所有三元组。"""
         more, tags, attrs = self._kr.get_triple_side_data_for_novel(novel_id)
         rows = self._db.fetch_all(
-            "SELECT * FROM triples WHERE novel_id = ? ORDER BY created_at DESC",
+            "SELECT * FROM triples WHERE novel_id = %s ORDER BY created_at DESC",
             (novel_id,),
         )
         return [self._row_to_triple(r, more, tags, attrs) for r in rows]
@@ -169,11 +169,11 @@ class TripleRepository:
         """同步：按实体名称列表召回关联三元组（subject 或 object 命中）。"""
         if not entity_ids:
             return []
-        placeholders = ",".join("?" * len(entity_ids))
+        placeholders = ",".join("%s" * len(entity_ids))
         rows = self._db.fetch_all(
             f"""
             SELECT * FROM triples
-            WHERE novel_id = ?
+            WHERE novel_id = %s
               AND (
                 COALESCE(subject_entity_id, subject) IN ({placeholders})
                 OR COALESCE(object_entity_id, object) IN ({placeholders})
@@ -195,22 +195,22 @@ class TripleRepository:
         """同步：按谓词列表（可选 subject 过滤）召回三元组。"""
         if not predicates:
             return []
-        pred_placeholders = ",".join("?" * len(predicates))
+        pred_placeholders = ",".join("%s" * len(predicates))
         params: list = [novel_id, *predicates]
         subj_clause = ""
         if subject_ids:
-            s_placeholders = ",".join("?" * len(subject_ids))
+            s_placeholders = ",".join("%s" * len(subject_ids))
             subj_clause = f"AND COALESCE(subject_entity_id, subject) IN ({s_placeholders})"
             params.extend(subject_ids)
         params.append(limit)
         rows = self._db.fetch_all(
             f"""
             SELECT * FROM triples
-            WHERE novel_id = ?
+            WHERE novel_id = %s
               AND predicate IN ({pred_placeholders})
               {subj_clause}
             ORDER BY confidence DESC, created_at DESC
-            LIMIT ?
+            LIMIT %s
             """,
             tuple(params),
         )
@@ -229,12 +229,12 @@ class TripleRepository:
         rows = self._db.fetch_all(
             """
             SELECT * FROM triples
-            WHERE novel_id = ?
+            WHERE novel_id = %s
               AND chapter_number IS NOT NULL
-              AND CAST(chapter_number AS INTEGER) >= ?
-              AND CAST(chapter_number AS INTEGER) <= ?
+              AND CAST(chapter_number AS INTEGER) >= %s
+              AND CAST(chapter_number AS INTEGER) <= %s
             ORDER BY chapter_number DESC, created_at DESC
-            LIMIT ?
+            LIMIT %s
             """,
             (novel_id, min_chapter, chapter_number, limit),
         )
@@ -248,8 +248,8 @@ class TripleRepository:
             """
             SELECT t.id, t.source_type
             FROM triples t
-            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = ?
-            WHERE t.novel_id = ? AND t.predicate = ? AND a.attr_value = ?
+            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = %s
+            WHERE t.novel_id = %s AND t.predicate = %s AND a.attr_value = %s
             LIMIT 1
             """,
             (BIBLE_LOCATION_ATTR_KEY, novel_id, CONTAINMENT_PREDICATE, bible_location_id),
@@ -263,8 +263,8 @@ class TripleRepository:
             """
             SELECT DISTINCT t.id, a.attr_value AS bible_location_id
             FROM triples t
-            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = ?
-            WHERE t.novel_id = ? AND t.predicate = ? AND t.source_type = 'bible_generated'
+            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = %s
+            WHERE t.novel_id = %s AND t.predicate = %s AND t.source_type = 'bible_generated'
             """,
             (BIBLE_LOCATION_ATTR_KEY, novel_id, CONTAINMENT_PREDICATE),
         )
@@ -277,8 +277,8 @@ class TripleRepository:
             """
             SELECT DISTINCT t.id, a.attr_value AS bible_location_id
             FROM triples t
-            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = ?
-            WHERE t.novel_id = ? AND t.predicate = ? AND t.source_type = 'bible_generated'
+            INNER JOIN triple_attr a ON a.triple_id = t.id AND a.attr_key = %s
+            WHERE t.novel_id = %s AND t.predicate = %s AND t.source_type = 'bible_generated'
             """,
             (BIBLE_LOCATION_ATTR_KEY, novel_id, BIBLE_ANCHOR_PREDICATE),
         )
@@ -404,7 +404,7 @@ class TripleRepository:
     async def get_by_novel(self, novel_id: str) -> List[Triple]:
         more, tags, attrs = self._kr.get_triple_side_data_for_novel(novel_id)
         rows = self._db.fetch_all(
-            "SELECT * FROM triples WHERE novel_id = ? ORDER BY created_at DESC",
+            "SELECT * FROM triples WHERE novel_id = %s ORDER BY created_at DESC",
             (novel_id,),
         )
         return [self._row_to_triple(r, more, tags, attrs) for r in rows]
@@ -421,10 +421,10 @@ class TripleRepository:
         row = self._db.fetch_one(
             """
             SELECT * FROM triples
-            WHERE novel_id = ?
-              AND predicate = ?
-              AND COALESCE(subject_entity_id, subject) = ?
-              AND COALESCE(object_entity_id, object) = ?
+            WHERE novel_id = %s
+              AND predicate = %s
+              AND COALESCE(subject_entity_id, subject) = %s
+              AND COALESCE(object_entity_id, object) = %s
             """,
             (novel_id, predicate, subject_id, object_id),
         )
@@ -446,9 +446,9 @@ class TripleRepository:
         rows = self._db.fetch_all(
             """
             SELECT * FROM triples
-            WHERE novel_id = ?
-              AND source_type = ?
-              AND COALESCE(confidence, 0) >= ?
+            WHERE novel_id = %s
+              AND source_type = %s
+              AND COALESCE(confidence, 0) >= %s
             ORDER BY confidence DESC, created_at DESC
             """,
             (novel_id, persisted, min_confidence),
@@ -462,8 +462,8 @@ class TripleRepository:
             SELECT DISTINCT t.* FROM triples t
             LEFT JOIN triple_attr a
               ON a.triple_id = t.id AND a.attr_key = 'source_story_node_id'
-            WHERE a.attr_value = ?
-               OR CAST(t.chapter_number AS TEXT) = ?
+            WHERE a.attr_value = %s
+               OR CAST(t.chapter_number AS TEXT) = %s
             ORDER BY t.created_at DESC
             """,
             (chapter_id, chapter_id),
@@ -488,8 +488,8 @@ class TripleRepository:
         rows = self._db.fetch_all(
             """
             SELECT * FROM triples
-            WHERE novel_id = ?
-              AND COALESCE(subject_entity_id, subject) = ?
+            WHERE novel_id = %s
+              AND COALESCE(subject_entity_id, subject) = %s
             ORDER BY created_at DESC
             """,
             (novel_id, subject_id),
@@ -513,8 +513,8 @@ class TripleRepository:
         rows = self._db.fetch_all(
             """
             SELECT * FROM triples
-            WHERE novel_id = ?
-              AND COALESCE(object_entity_id, object) = ?
+            WHERE novel_id = %s
+              AND COALESCE(object_entity_id, object) = %s
             ORDER BY created_at DESC
             """,
             (novel_id, object_id),

@@ -272,7 +272,7 @@ class SqliteInvocationSpecRepository:
                     asset_link_set_id, input_binding_set_id, output_binding_set_id,
                     default_policy, risk_level, supports_stream, continuation_handler_key,
                     commit_policy_key, status, metadata_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT(operation, node_key, spec_version) DO UPDATE SET
                     prompt_node_version_id=excluded.prompt_node_version_id,
                     asset_link_set_id=excluded.asset_link_set_id,
@@ -311,7 +311,7 @@ class SqliteInvocationSpecRepository:
         row = self._db.fetch_one(
             """
             SELECT * FROM invocation_specs
-            WHERE operation = ? AND node_key = ? AND status = 'published'
+            WHERE operation = %s AND node_key = %s AND status = 'published'
             ORDER BY spec_version DESC
             LIMIT 1
             """,
@@ -349,7 +349,7 @@ class SqliteInvocationSessionRepository:
                     id, operation, node_key, policy, status, context_json,
                     continuation_json, metadata_json, prompt_snapshot_json,
                     variables_snapshot_json, attempts_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT(id) DO UPDATE SET
                     policy=excluded.policy,
                     status=excluded.status,
@@ -409,7 +409,7 @@ class SqliteInvocationAttemptRepository:
                 INSERT INTO ai_invocation_attempts (
                     id, session_id, status, prompt_snapshot_json, content,
                     token_usage_json, error, finished_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IN ('succeeded', 'failed') THEN CURRENT_TIMESTAMP ELSE NULL END)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IN ('succeeded', 'failed') THEN CURRENT_TIMESTAMP ELSE NULL END)
                 ON CONFLICT(id) DO UPDATE SET
                     status=excluded.status,
                     prompt_snapshot_json=excluded.prompt_snapshot_json,
@@ -492,7 +492,7 @@ class SqliteAdoptionRepository:
                     id, session_id, attempt_id, decision, accept_content,
                     commit_prompt_version, commit_variable_outputs, commit_variable_bindings,
                     accepted_content, accepted_by, metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     decision_id,
@@ -524,7 +524,7 @@ class SqliteAdoptionRepository:
                     id, session_id, attempt_id, decision, accept_content,
                     commit_prompt_version, commit_variable_outputs, commit_variable_bindings,
                     accepted_content, accepted_by, metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     decision=excluded.decision,
                     accept_content=excluded.accept_content,
@@ -573,7 +573,7 @@ class SqliteAdoptionRepository:
             """
             SELECT *
             FROM ai_adoption_decisions
-            WHERE session_id = ?
+            WHERE session_id = %s
             ORDER BY accepted_at DESC
             LIMIT 1
             """,
@@ -600,7 +600,7 @@ class SqliteAdoptionRepository:
             """
             SELECT *
             FROM ai_adoption_decisions
-            WHERE session_id = ? AND attempt_id = ?
+            WHERE session_id = %s AND attempt_id = %s
             ORDER BY accepted_at DESC
             LIMIT 1
             """,
@@ -625,7 +625,7 @@ class SqliteAdoptionRepository:
     def create_commit(self, *, session_id: str, decision_id: str) -> AdoptionCommitRecord:
         idempotency_key = f"{session_id}:{decision_id}"
         existing = self._db.fetch_one(
-            "SELECT * FROM ai_adoption_commits WHERE idempotency_key = ?",
+            "SELECT * FROM ai_adoption_commits WHERE idempotency_key = %s",
             (idempotency_key,),
         )
         if existing is not None:
@@ -642,7 +642,7 @@ class SqliteAdoptionRepository:
                 """
                 INSERT INTO ai_adoption_commits (
                     id, session_id, decision_id, status, idempotency_key
-                ) VALUES (?, ?, ?, 'pending', ?)
+                ) VALUES (%s, %s, %s, 'pending', %s)
                 """,
                 (commit_id, session_id, decision_id, idempotency_key),
             )
@@ -670,8 +670,8 @@ class SqliteAdoptionRepository:
                 INSERT INTO ai_adoption_commit_steps (
                     id, commit_id, step_name, status, step_idempotency_key,
                     result_json, error, started_at, finished_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP,
-                    CASE WHEN ? IN ('succeeded', 'failed', 'blocked') THEN CURRENT_TIMESTAMP ELSE NULL END)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP,
+                    CASE WHEN %s IN ('succeeded', 'failed', 'blocked') THEN CURRENT_TIMESTAMP ELSE NULL END)
                 ON CONFLICT(commit_id, step_name) DO UPDATE SET
                     status=excluded.status,
                     result_json=excluded.result_json,
@@ -697,7 +697,7 @@ class SqliteAdoptionRepository:
                 INSERT INTO ai_adoption_commits (
                     id, session_id, decision_id, status, idempotency_key,
                     result_json, error, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT(id) DO UPDATE SET
                     status=excluded.status,
                     result_json=excluded.result_json,
@@ -725,7 +725,7 @@ class SqliteAdoptionRepository:
 
     def get_commit_for_decision(self, decision_id: str) -> AdoptionCommit | None:
         row = self._db.fetch_one(
-            "SELECT * FROM ai_adoption_commits WHERE decision_id = ? ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM ai_adoption_commits WHERE decision_id = %s ORDER BY created_at DESC LIMIT 1",
             (decision_id,),
         )
         if row is None:
@@ -734,7 +734,7 @@ class SqliteAdoptionRepository:
             """
             SELECT *
             FROM ai_adoption_commit_steps
-            WHERE commit_id = ?
+            WHERE commit_id = %s
             ORDER BY started_at ASC
             """,
             (row["id"],),
@@ -770,7 +770,7 @@ class SqliteVariableHubRepository:
             """
             SELECT version_number, is_active
             FROM cpms_variable_binding_sets
-            WHERE id = ?
+            WHERE id = %s
             """,
             (binding_set_id,),
         ).fetchone()
@@ -781,7 +781,7 @@ class SqliteVariableHubRepository:
             """
             SELECT version_number, is_active
             FROM cpms_variable_binding_sets
-            WHERE node_key = ? AND direction = ?
+            WHERE node_key = %s AND direction = %s
             """,
             (node_key, direction),
         ).fetchall()
@@ -820,11 +820,11 @@ class SqliteVariableHubRepository:
             )
             aliases = {binding.alias for binding in bindings}
             if aliases:
-                placeholders = ",".join("?" for _ in aliases)
+                placeholders = ",".join("%s" for _ in aliases)
                 conn.execute(
                     f"""
                     DELETE FROM cpms_variable_bindings
-                    WHERE binding_set_id = ? AND node_key = ? AND direction = ? AND alias NOT IN ({placeholders})
+                    WHERE binding_set_id = %s AND node_key = %s AND direction = %s AND alias NOT IN ({placeholders})
                     """,
                     (binding_set_id, node_key, direction, *sorted(aliases)),
                 )
@@ -832,7 +832,7 @@ class SqliteVariableHubRepository:
                 conn.execute(
                     """
                     DELETE FROM cpms_variable_bindings
-                    WHERE binding_set_id = ? AND node_key = ? AND direction = ?
+                    WHERE binding_set_id = %s AND node_key = %s AND direction = %s
                     """,
                     (binding_set_id, node_key, direction),
                 )
@@ -840,7 +840,7 @@ class SqliteVariableHubRepository:
                 """
                 INSERT INTO cpms_variable_binding_sets (
                     id, node_key, direction, version_number, status, is_active, created_by
-                ) VALUES (?, ?, ?, ?, 'published', ?, 'system')
+                ) VALUES (%s, %s, %s, %s, 'published', %s, 'system')
                 ON CONFLICT(id) DO UPDATE SET
                     status='published',
                     is_active=excluded.is_active
@@ -853,7 +853,7 @@ class SqliteVariableHubRepository:
                     INSERT INTO cpms_variable_bindings (
                         id, binding_set_id, node_key, direction, alias, variable_key, required,
                         default_value_json, source, enabled, metadata_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT(binding_set_id, direction, alias) DO UPDATE SET
                         variable_key=excluded.variable_key,
                         required=excluded.required,
@@ -895,7 +895,7 @@ class SqliteVariableHubRepository:
             """
             SELECT *
             FROM cpms_variable_bindings
-            WHERE binding_set_id = ? AND node_key = ? AND direction = ?
+            WHERE binding_set_id = %s AND node_key = %s AND direction = %s
             ORDER BY alias
             """,
             (binding_set_id, node_key, direction),
@@ -924,12 +924,12 @@ class SqliteVariableHubRepository:
         scope_keys = expand_context_keys(context_key)
         for scope_key in scope_keys:
             candidates = variable_key_candidates(variable_key)
-            placeholders = ",".join("?" for _ in candidates)
+            placeholders = ",".join("%s" for _ in candidates)
             row = self._db.fetch_one(
                 f"""
                 SELECT *
                 FROM variable_values
-                WHERE variable_key IN ({placeholders}) AND scope_key = ? AND is_current = 1
+                WHERE variable_key IN ({placeholders}) AND scope_key = %s AND is_current = 1
                 ORDER BY datetime(created_at) DESC, rowid DESC, version_number DESC
                 LIMIT 1
                 """,
@@ -954,7 +954,7 @@ class SqliteVariableHubRepository:
                             """
                             SELECT *
                             FROM variable_values
-                            WHERE variable_key = ? AND scope_key = ? AND is_current = 1
+                            WHERE variable_key = %s AND scope_key = %s AND is_current = 1
                             ORDER BY version_number DESC
                             LIMIT 1
                             """,
@@ -993,7 +993,7 @@ class SqliteVariableHubRepository:
                        vd.metadata_json AS definition_metadata_json
                 FROM variable_values vv
                 LEFT JOIN variable_definitions vd ON vd.variable_key = vv.variable_key
-                WHERE vv.scope_key = ? AND vv.is_current = 1
+                WHERE vv.scope_key = %s AND vv.is_current = 1
                 ORDER BY vv.variable_key
                 """,
                 (scope_key,),
@@ -1026,7 +1026,7 @@ class SqliteVariableHubRepository:
 
     def get_definition(self, variable_key: str) -> VariableDefinition | None:
         row = self._db.fetch_one(
-            "SELECT * FROM variable_definitions WHERE variable_key = ? AND status = 'active'",
+            "SELECT * FROM variable_definitions WHERE variable_key = %s AND status = 'active'",
             (variable_key,),
         )
         if row is None:
@@ -1061,7 +1061,7 @@ class SqliteVariableHubRepository:
             """
             SELECT version_number
             FROM variable_values
-            WHERE variable_key = ? AND scope_level = ? AND scope_key = ?
+            WHERE variable_key = %s AND scope_level = %s AND scope_key = %s
             ORDER BY version_number DESC
             LIMIT 1
             """,
@@ -1075,7 +1075,7 @@ class SqliteVariableHubRepository:
                 INSERT INTO variable_definitions (
                     id, variable_key, display_name, value_type, scope_level,
                     required, default_value_json, description, status, metadata_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 0, NULL, '', 'active', ?, CURRENT_TIMESTAMP)
+                ) VALUES (%s, %s, %s, %s, %s, 0, NULL, '', 'active', %s, CURRENT_TIMESTAMP)
                 ON CONFLICT(variable_key) DO UPDATE SET
                     display_name=CASE
                         WHEN excluded.display_name != '' THEN excluded.display_name
@@ -1098,7 +1098,7 @@ class SqliteVariableHubRepository:
                 """
                 UPDATE variable_values
                 SET is_current = 0
-                WHERE variable_key = ? AND scope_level = ? AND scope_key = ? AND is_current = 1
+                WHERE variable_key = %s AND scope_level = %s AND scope_key = %s AND is_current = 1
                 """,
                 (write.key, scope_level, scope_key),
             )
@@ -1108,7 +1108,7 @@ class SqliteVariableHubRepository:
                     id, variable_key, scope_level, scope_key, value_json, value_hash,
                     version_number, is_current, source_session_id, source_attempt_id,
                     source_trace_id, source_node_key, metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s)
                 """,
                 (
                     value_id,
@@ -1130,7 +1130,7 @@ class SqliteVariableHubRepository:
                 INSERT INTO variable_lineage (
                     id, variable_value_id, source_session_id, source_attempt_id,
                     source_trace_id, source_node_key, source_commit_id, lineage_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     _new_id("var_lineage"),

@@ -42,13 +42,13 @@ class SqliteUnifiedPropRepository(PropRepository):
 
     def get(self, prop_id: PropId) -> Optional[Prop]:
         row = self._db.fetch_one(
-            f"SELECT {_COLS} FROM unified_props WHERE id = ?", (prop_id.value,)
+            f"SELECT {_COLS} FROM unified_props WHERE id = %s", (prop_id.value,)
         )
         return _row_to_prop(row) if row else None
 
     def list_by_novel(self, novel_id: str) -> List[Prop]:
         rows = self._db.fetch_all(
-            f"SELECT {_COLS} FROM unified_props WHERE novel_id = ? ORDER BY created_at ASC",
+            f"SELECT {_COLS} FROM unified_props WHERE novel_id = %s ORDER BY created_at ASC",
             (novel_id,),
         )
         return [_row_to_prop(r) for r in rows]
@@ -56,10 +56,10 @@ class SqliteUnifiedPropRepository(PropRepository):
     def list_active(self, novel_id: str, chapter: int) -> List[Prop]:
         rows = self._db.fetch_all(
             f"""SELECT {_COLS} FROM unified_props
-                WHERE novel_id = ?
+                WHERE novel_id = %s
                   AND lifecycle_state NOT IN ('DORMANT','RESOLVED')
-                  AND (introduced_chapter IS NULL OR introduced_chapter <= ?)
-                  AND (resolved_chapter IS NULL OR resolved_chapter > ?)
+                  AND (introduced_chapter IS NULL OR introduced_chapter <= %s)
+                  AND (resolved_chapter IS NULL OR resolved_chapter > %s)
                 ORDER BY name""",
             (novel_id, chapter, chapter),
         )
@@ -72,7 +72,7 @@ class SqliteUnifiedPropRepository(PropRepository):
                 id, novel_id, name, description, aliases_json, prop_category,
                 lifecycle_state, introduced_chapter, resolved_chapter,
                 holder_character_id, attributes_json, created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name, description=excluded.description,
                 aliases_json=excluded.aliases_json,

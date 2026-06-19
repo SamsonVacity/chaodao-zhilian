@@ -48,7 +48,7 @@ class SqliteBibleRepository(BibleRepository):
             conn.execute(
                 """
                 INSERT INTO bibles (id, novel_id, schema_version, extensions, created_at, updated_at)
-                VALUES (?, ?, 1, '{}', ?, ?)
+                VALUES (%s, %s, 1, '{}', %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     novel_id = excluded.novel_id,
                     updated_at = excluded.updated_at
@@ -65,7 +65,7 @@ class SqliteBibleRepository(BibleRepository):
                     """
                     INSERT INTO bible_world_settings
                     (id, novel_id, name, description, setting_type, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
                     (ws.id, novel_id, ws.name, ws.description or "", ws.setting_type or "other", now, now),
                 )
@@ -75,7 +75,7 @@ class SqliteBibleRepository(BibleRepository):
                     """
                     INSERT OR REPLACE INTO bible_locations
                     (id, novel_id, name, description, location_type, parent_id, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         loc.id,
@@ -94,7 +94,7 @@ class SqliteBibleRepository(BibleRepository):
                     """
                     INSERT INTO bible_timeline_notes
                     (id, novel_id, event, time_point, description, sort_order, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         note.id,
@@ -113,7 +113,7 @@ class SqliteBibleRepository(BibleRepository):
                     """
                     INSERT INTO bible_style_notes
                     (id, novel_id, category, content, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     """,
                     (sn.id, novel_id, sn.category, sn.content or "", now, now),
                 )
@@ -136,7 +136,7 @@ class SqliteBibleRepository(BibleRepository):
                 active_wounds_json, mental_state, mental_state_reason,
                 emotional_arc_json, current_state_summary, last_updated_chapter,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 cid,
@@ -191,14 +191,14 @@ class SqliteBibleRepository(BibleRepository):
                 """
                 INSERT INTO unified_character_relationships
                 (id, character_id, target_name, relation, description)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (rid, cid, target_name, relation, description),
             )
 
     def _character_rows(self, novel_id: str) -> List[Dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT * FROM unified_characters WHERE novel_id = ? ORDER BY id",
+            "SELECT * FROM unified_characters WHERE novel_id = %s ORDER BY id",
             (novel_id,),
         )
         return [dict(r) for r in rows]
@@ -208,7 +208,7 @@ class SqliteBibleRepository(BibleRepository):
             """
             SELECT target_name, relation, description
             FROM unified_character_relationships
-            WHERE character_id = ?
+            WHERE character_id = %s
             ORDER BY id
             """,
             (character_id,),
@@ -282,7 +282,7 @@ class SqliteBibleRepository(BibleRepository):
 
     def _world_settings(self, novel_id: str) -> List[Dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT * FROM bible_world_settings WHERE novel_id = ? ORDER BY id",
+            "SELECT * FROM bible_world_settings WHERE novel_id = %s ORDER BY id",
             (novel_id,),
         )
         return [
@@ -297,7 +297,7 @@ class SqliteBibleRepository(BibleRepository):
 
     def _locations(self, novel_id: str) -> List[Dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT * FROM bible_locations WHERE novel_id = ? ORDER BY id",
+            "SELECT * FROM bible_locations WHERE novel_id = %s ORDER BY id",
             (novel_id,),
         )
         locations: List[Dict[str, Any]] = []
@@ -319,7 +319,7 @@ class SqliteBibleRepository(BibleRepository):
             """
             SELECT id, event, time_point, description
             FROM bible_timeline_notes
-            WHERE novel_id = ?
+            WHERE novel_id = %s
             ORDER BY sort_order, id
             """,
             (novel_id,),
@@ -336,7 +336,7 @@ class SqliteBibleRepository(BibleRepository):
 
     def _style_notes(self, novel_id: str) -> List[Dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT id, category, content FROM bible_style_notes WHERE novel_id = ? ORDER BY id",
+            "SELECT id, category, content FROM bible_style_notes WHERE novel_id = %s ORDER BY id",
             (novel_id,),
         )
         return [{"id": r["id"], "category": r["category"], "content": r["content"] or ""} for r in rows]
@@ -387,7 +387,7 @@ class SqliteBibleRepository(BibleRepository):
         idle_behavior: str,
     ) -> None:
         row = self.db.fetch_one(
-            "SELECT id FROM unified_characters WHERE novel_id = ? AND id = ?",
+            "SELECT id FROM unified_characters WHERE novel_id = %s AND id = %s",
             (novel_id, character_id),
         )
         if not row:
@@ -397,8 +397,8 @@ class SqliteBibleRepository(BibleRepository):
         self.db.execute(
             """
             UPDATE unified_characters
-            SET mental_state = ?, verbal_tic = ?, idle_behavior = ?, updated_at = ?
-            WHERE novel_id = ? AND id = ?
+            SET mental_state = %s, verbal_tic = %s, idle_behavior = %s, updated_at = %s
+            WHERE novel_id = %s AND id = %s
             """,
             (mental_state, verbal_tic, idle_behavior, self._now(), novel_id, character_id),
         )

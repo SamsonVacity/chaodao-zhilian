@@ -52,13 +52,13 @@ class SqliteUnifiedCharacterRepository(CharacterRepository):
 
     def get(self, character_id: CharacterId) -> Optional[Character]:
         row = self._db.fetch_one(
-            "SELECT * FROM unified_characters WHERE id = ?", (character_id.value,)
+            "SELECT * FROM unified_characters WHERE id = %s", (character_id.value,)
         )
         return _row_to_character(row) if row else None
 
     def list_by_novel(self, novel_id: str) -> List[Character]:
         rows = self._db.fetch_all(
-            "SELECT * FROM unified_characters WHERE novel_id = ? ORDER BY name",
+            "SELECT * FROM unified_characters WHERE novel_id = %s ORDER BY name",
             (novel_id,),
         )
         return [_row_to_character(r) for r in rows]
@@ -75,7 +75,7 @@ class SqliteUnifiedCharacterRepository(CharacterRepository):
                 mental_state, mental_state_reason,
                 emotional_arc_json, current_state_summary, last_updated_chapter,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name, description=excluded.description,
                 public_profile=excluded.public_profile, hidden_profile=excluded.hidden_profile,
@@ -119,6 +119,6 @@ class SqliteUnifiedCharacterRepository(CharacterRepository):
 
     def delete(self, character_id: CharacterId) -> None:
         self._db.execute(
-            "DELETE FROM unified_characters WHERE id = ?", (character_id.value,)
+            "DELETE FROM unified_characters WHERE id = %s", (character_id.value,)
         )
         self._db.get_connection().commit()
