@@ -32,6 +32,11 @@ export class RegisterDto {
   @MaxLength(100)
   nickname?: string;
 
+  @ApiProperty({ description: '邀请码', example: 'ABC12345' })
+  @IsString()
+  @MaxLength(32)
+  inviteCode: string;
+
   @ApiProperty({ description: '角色', required: false, enum: ['admin', 'user'] })
   @IsOptional()
   @IsString()

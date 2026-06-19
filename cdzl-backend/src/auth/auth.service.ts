@@ -7,6 +7,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 import { AuditService } from '../audit/audit.service';
+import { InviteCodeService } from '../invites/invite-code.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { verifyPassword, hashPassword, isBcryptHash } from './password-utils';
@@ -24,6 +25,7 @@ export class AuthService {
     private audit: AuditService,
     private rateLimiter: LoginRateLimiter,
     private blacklist: TokenBlacklist,
+    private inviteCodeService: InviteCodeService,
   ) {}
 
   async validateUser(username: string, password: string): Promise<any> {
@@ -38,6 +40,13 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    // 校验邀请码
+    if (!dto.inviteCode) {
+      throw new ConflictException('请输入邀请码');
+    }
+    const invite = await this.inviteCodeService.validate(dto.inviteCode);
+    await this.inviteCodeService.incrementUsage(invite.code);
+
     const existingUser = await this.usersService.findByUsernameWithPassword(dto.username);
     if (existingUser) throw new ConflictException('用户名已存在');
 

@@ -36,12 +36,12 @@ const routes: RouteRecordRaw[] = [
     name: 'Login',
     component: () => import('@/views/LoginView.vue')
   },
-  // 注册页（已隐藏，恢复时取消注释即可）
-  // {
-  //   path: '/register',
-  //   name: 'Register',
-  //   component: () => import('@/views/RegisterView.vue')
-  // },
+  // 注册页
+  {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/views/RegisterView.vue')
+  },
   // 个人中心 — 需要登录
   {
     path: '/profile',
@@ -78,7 +78,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'center', name: 'AdminCenter', component: () => import('@/views/admin/AdminCenter.vue') },
       { path: 'users/:id', name: 'AdminUserDetail', component: () => import('@/views/admin/AdminUserDetail.vue') },
       { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') },
-      { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') }
+      { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') },
+      { path: 'invites', name: 'AdminInvites', component: () => import('@/views/admin/InvitesView.vue') }
     ]
   },
   // AI 助手 — 全屏 iframe（独立于 AdminLayout）

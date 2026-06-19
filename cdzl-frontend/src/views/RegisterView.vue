@@ -44,6 +44,16 @@
           />
         </el-form-item>
         
+        <el-form-item prop="inviteCode">
+          <el-input
+            v-model="form.inviteCode"
+            placeholder="请输入邀请码"
+            size="large"
+            :prefix-icon="Ticket"
+            class="custom-input"
+          />
+        </el-form-item>
+        
         <el-form-item prop="password">
           <el-input
             v-model="form.password"
@@ -103,7 +113,7 @@
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { User, Lock, Message } from '@element-plus/icons-vue'
+import { User, Lock, Message, Ticket } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -141,6 +151,7 @@ const stardusts: Stardust[] = []
 const form = reactive({
   username: '',
   email: '',
+  inviteCode: '',
   password: '',
   confirmPassword: ''
 })
@@ -160,6 +171,10 @@ const rules: FormRules = {
   ],
   email: [
     { type: 'email', message: '请输入正确的邮箱格式', trigger: 'blur' }
+  ],
+  inviteCode: [
+    { required: true, message: '请输入邀请码', trigger: 'blur' },
+    { min: 4, max: 32, message: '邀请码格式不正确', trigger: 'blur' }
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
@@ -284,7 +299,7 @@ const handleRegister = async () => {
     if (valid) {
       loading.value = true
       try {
-        const success = await authStore.register(form.username, form.email, form.password)
+        const success = await authStore.register(form.username, form.email, form.password, form.inviteCode)
         if (success) {
           ElMessage.success('注册成功！请登录')
           router.push('/login')

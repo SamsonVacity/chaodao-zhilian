@@ -10,11 +10,13 @@ import { LoginRateLimiter } from './rate-limiter';
 import { TokenBlacklist } from './token-blacklist';
 import { UsersModule } from '../users/users.module';
 import { AuditModule } from '../audit/audit.module';
+import { InviteCodeModule } from '../invites/invite-code.module';
 
 @Module({
   imports: [
     UsersModule,
     AuditModule,
+    InviteCodeModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],

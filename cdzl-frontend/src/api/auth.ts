@@ -34,6 +34,7 @@ export interface RegisterParams {
   email?: string
   password: string
   nickname?: string
+  inviteCode: string
 }
 
 export const register = (data: RegisterParams) => {

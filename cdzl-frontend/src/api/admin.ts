@@ -335,3 +335,31 @@ export const upsertAdminPermission = (userId: string, serviceId: string, level: 
 export const batchUpsertAdminPermissions = (items: { userId: string; serviceId: string; level: string }[], grantedBy?: string) => post<AdminPermission[]>('/admin/permissions/batch', { items, grantedBy })
 export const deleteAdminPermission = (id: string) => del(`/admin/permissions/${id}`)
 export const revokeAdminPermission = (userId: string, serviceId: string) => del(`/admin/permissions/revoke/${userId}/${serviceId}`)
+
+// === 邀请码管理 ===
+
+export interface InviteCode {
+  id: number
+  code: string
+  createdBy?: string
+  maxUses: number
+  usedCount: number
+  isActive: boolean
+  remark?: string
+  expiresAt?: string
+  lastUsedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export const getInviteCodes = (params?: { page?: number; pageSize?: number; isActive?: boolean }) =>
+  get<{ data: InviteCode[]; total: number; page: number; pageSize: number }>('/admin/invites', params)
+
+export const createInviteCode = (data: { code?: string; maxUses?: number; expiresAt?: string; remark?: string }) =>
+  post<InviteCode>('/admin/invites', data)
+
+export const updateInviteCode = (id: number, data: { isActive?: boolean; maxUses?: number; expiresAt?: string; remark?: string }) =>
+  put<InviteCode>(`/admin/invites/${id}`, data)
+
+export const deleteInviteCode = (id: number) =>
+  del(`/admin/invites/${id}`)
