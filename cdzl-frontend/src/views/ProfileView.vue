@@ -30,9 +30,12 @@
             <el-descriptions-item label="用户名">{{ user?.username }}</el-descriptions-item>
             <el-descriptions-item label="邮箱">{{ user?.email || '未绑定' }}</el-descriptions-item>
             <el-descriptions-item label="昵称">{{ user?.nickname || '未设置' }}</el-descriptions-item>
+            <el-descriptions-item label="手机号">{{ user?.phone || '未设置' }}</el-descriptions-item>
+            <el-descriptions-item label="所在地">{{ user?.location || '未设置' }}</el-descriptions-item>
+            <el-descriptions-item label="个人网站">{{ user?.website || '未设置' }}</el-descriptions-item>
+            <el-descriptions-item label="个人简介" :span="2">{{ user?.bio || '暂无简介' }}</el-descriptions-item>
             <el-descriptions-item label="角色">{{ user?.role === 'admin' ? '管理员' : '用户' }}</el-descriptions-item>
             <el-descriptions-item label="注册时间">{{ formatTime(user?.createdAt) || '未知' }}</el-descriptions-item>
-            <el-descriptions-item label="最后登录">{{ formatTime(user?.lastLoginAt) || '首次登录' }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-tab-pane>
@@ -68,7 +71,7 @@
     </el-tabs>
 
     <!-- 编辑信息对话框 -->
-    <el-dialog v-model="editDialogVisible" title="编辑个人信息" width="480px">
+    <el-dialog v-model="editDialogVisible" title="编辑个人信息" width="560px">
       <el-form
         ref="editFormRef"
         :model="editForm"
@@ -81,11 +84,23 @@
         <el-form-item label="邮箱" prop="email">
           <el-input v-model="editForm.email" placeholder="请输入邮箱" maxlength="255" />
         </el-form-item>
+        <el-form-item label="手机号" prop="phone">
+          <el-input v-model="editForm.phone" placeholder="请输入手机号" maxlength="20" />
+        </el-form-item>
+        <el-form-item label="所在地" prop="location">
+          <el-input v-model="editForm.location" placeholder="如：北京" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="个人网站" prop="website">
+          <el-input v-model="editForm.website" placeholder="https://..." maxlength="500" />
+        </el-form-item>
         <el-form-item label="头像" prop="avatar">
           <el-input v-model="editForm.avatar" placeholder="请输入头像 URL" maxlength="500" />
           <div v-if="editForm.avatar" class="avatar-preview">
             <img :src="editForm.avatar" alt="头像预览" @error="avatarError = true" />
           </div>
+        </el-form-item>
+        <el-form-item label="简介" prop="bio">
+          <el-input v-model="editForm.bio" type="textarea" :rows="3" placeholder="介绍一下自己" maxlength="500" show-word-limit />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -120,7 +135,11 @@ const avatarError = ref(false)
 const editForm = reactive({
   nickname: '',
   email: '',
+  phone: '',
+  location: '',
+  website: '',
   avatar: '',
+  bio: '',
 })
 
 const editRules: FormRules = {
@@ -135,7 +154,11 @@ const editRules: FormRules = {
 const openEditDialog = () => {
   editForm.nickname = user.value?.nickname || ''
   editForm.email = user.value?.email || ''
+  editForm.phone = (user.value as any)?.phone || ''
+  editForm.location = (user.value as any)?.location || ''
+  editForm.website = (user.value as any)?.website || ''
   editForm.avatar = user.value?.avatar || ''
+  editForm.bio = (user.value as any)?.bio || ''
   avatarError.value = false
   editDialogVisible.value = true
 }
@@ -150,7 +173,11 @@ const handleSaveProfile = async () => {
       await request.put('/auth/profile', {
         nickname: editForm.nickname || undefined,
         email: editForm.email || undefined,
+        phone: editForm.phone || undefined,
+        location: editForm.location || undefined,
+        website: editForm.website || undefined,
         avatar: editForm.avatar || undefined,
+        bio: editForm.bio || undefined,
       })
       ElMessage.success('个人信息已更新')
       editDialogVisible.value = false
@@ -325,6 +352,13 @@ onMounted(async () => {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: none;
+    &:hover, &:focus { border-color: rgba(99, 102, 241, 0.4); }
+  }
+  .el-textarea__inner {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.85);
     &:hover, &:focus { border-color: rgba(99, 102, 241, 0.4); }
   }
 }

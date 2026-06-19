@@ -152,7 +152,7 @@ export class AuthService {
     return safeUser;
   }
 
-  async updateProfile(userId: string, dto: { nickname?: string; email?: string; avatar?: string }) {
+  async updateProfile(userId: string, dto: { nickname?: string; email?: string; avatar?: string; phone?: string; bio?: string; location?: string; website?: string }) {
     const user = await this.usersService.findById(userId);
     if (!user) throw new UnauthorizedException('用户不存在');
 
@@ -166,6 +166,10 @@ export class AuthService {
     if (dto.nickname !== undefined) updateData.nickname = dto.nickname;
     if (dto.email !== undefined) updateData.email = dto.email;
     if (dto.avatar !== undefined) updateData.avatar = dto.avatar;
+    if (dto.phone !== undefined) updateData.phone = dto.phone;
+    if (dto.bio !== undefined) updateData.bio = dto.bio;
+    if (dto.location !== undefined) updateData.location = dto.location;
+    if (dto.website !== undefined) updateData.website = dto.website;
 
     await this.usersService.update(userId, updateData);
     const updated = await this.usersService.findById(userId);

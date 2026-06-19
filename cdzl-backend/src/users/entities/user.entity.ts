@@ -49,6 +49,22 @@ export class User {
   @Column({ type: 'varchar', length: 500, nullable: true })
   avatar: string;
 
+  @ApiProperty({ description: '手机号' })
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone: string;
+
+  @ApiProperty({ description: '个人简介' })
+  @Column({ type: 'text', nullable: true })
+  bio: string;
+
+  @ApiProperty({ description: '所在地' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  location: string;
+
+  @ApiProperty({ description: '个人网站' })
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  website: string;
+
   /**
    * 角色名称（冗余字段，用于快速查询）
    * 实际权限从 roleRef.permissions 获取
