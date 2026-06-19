@@ -18,7 +18,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def save(self, edge: CausalEdge) -> None:
         """保存因果边"""
         self.db.execute("""
-            INSERT OR REPLACE INTO causal_edges
+            INSERT INTO causal_edges
             (id, novel_id, source_event_summary, source_chapter, causal_type,
              target_event_summary, target_chapter, strength, confidence,
              state_change, involved_characters, is_resolved, resolved_chapter,

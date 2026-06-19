@@ -56,7 +56,7 @@ class SqliteNarrativeMemoryRepository:
         payload_json = json.dumps(atom.payload, ensure_ascii=False)
         self.db.execute(
             """
-            INSERT OR IGNORE INTO memory_atoms
+            INSERT INTO memory_atoms
             (id, novel_id, entity_id, entity_type, memory_type, scope, source, status,
              payload_json, chapter_number, text_span, confidence, updated_at)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, datetime('now'))
@@ -174,7 +174,7 @@ class SqliteNarrativeMemoryRepository:
     def save_projection(self, projection: MemoryProjection) -> MemoryProjection:
         self.db.execute(
             """
-            INSERT OR REPLACE INTO memory_projections
+            INSERT INTO memory_projections
             (novel_id, entity_id, entity_type, projection_type, version, projection_json, updated_at)
             VALUES (%s, %s, %s, %s, %s, %s, datetime('now'))
             """,

@@ -61,7 +61,7 @@ class SqliteEvolutionRepository:
         for action in snapshot.delta_actions:
             self.db.execute(
                 """
-                INSERT OR IGNORE INTO chapter_evolution_action_log (
+                INSERT INTO chapter_evolution_action_log (
                     action_id, snapshot_id, novel_id, branch_id, chapter_number,
                     action_type, payload_json, source_ref_json, confidence, created_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
@@ -239,7 +239,7 @@ class SqliteEvolutionRepository:
         conflict_id = conflict.get("conflict_id") or str(uuid.uuid4())
         self.db.execute(
             """
-            INSERT OR IGNORE INTO chapter_evolution_conflicts (
+            INSERT INTO chapter_evolution_conflicts (
                 conflict_id, snapshot_id, novel_id, branch_id, chapter_number,
                 conflict_type, level, message, payload_json, resolution_status, created_at
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)

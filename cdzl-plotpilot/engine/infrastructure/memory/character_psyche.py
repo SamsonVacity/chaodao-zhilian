@@ -57,7 +57,7 @@ class CharacterPsycheEngine:
             with self._db_pool.get_connection() as conn:
                 # 加载基础层
                 row = conn.cursor().execute(
-                    "SELECT * FROM characters WHERE id = ?",
+                    "SELECT * FROM characters WHERE id = %s",
                     (character_id,)
                 ).fetchone()
 
@@ -138,7 +138,7 @@ class CharacterPsycheEngine:
                 }
 
                 conn.cursor().execute(
-                    """INSERT OR REPLACE INTO characters
+                    """INSERT INTO characters
                        (id, name, base_layer)
                        VALUES (?, ?, ?)""",
                     (
@@ -151,7 +151,7 @@ class CharacterPsycheEngine:
                 # 保存新Patch
                 for patch in character.evolution_patches:
                     conn.cursor().execute(
-                        """INSERT OR IGNORE INTO character_patches
+                        """INSERT INTO character_patches
                            (character_id, trigger_chapter, trigger_event, changes, created_at)
                            VALUES (?, ?, ?, ?, ?)""",
                         (

@@ -115,7 +115,7 @@ class PromptBindingStore:
         conn = db.get_connection()
 
         wf_row = conn.cursor().execute(
-            "SELECT * FROM prompt_workflows WHERE id = ?",
+            "SELECT * FROM prompt_workflows WHERE id = %s",
             (workflow_id,),
         ).fetchone()
 
@@ -215,7 +215,7 @@ class PromptBindingStore:
         db = self._get_db()
         conn = db.get_connection()
         cursor = conn.cursor().execute(
-            "DELETE FROM prompt_bindings WHERE id = ? AND is_required = 0",
+            "DELETE FROM prompt_bindings WHERE id = %s AND is_required = 0",
             (binding_id,),
         )
         conn.commit()
@@ -226,7 +226,7 @@ class PromptBindingStore:
         db = self._get_db()
         conn = db.get_connection()
         conn.cursor().execute(
-            "UPDATE prompt_bindings SET enabled = ?, updated_at = ? WHERE id = ?",
+            "UPDATE prompt_bindings SET enabled = ?, updated_at = ? WHERE id = %s",
             (1 if enabled else 0, datetime.now().isoformat(), binding_id),
         )
         conn.commit()
@@ -312,7 +312,7 @@ class PromptBindingStore:
     def _insert_workflow(conn, wf_id: str, name: str, desc: str,
                          is_builtin: bool, sort_order: int, now: str) -> None:
         conn.cursor().execute("""
-            INSERT OR IGNORE INTO prompt_workflows
+            INSERT INTO prompt_workflows
             (id, name, description, is_builtin, sort_order, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         """, (wf_id, name, desc, 1 if is_builtin else 0, sort_order, now, now))
@@ -322,7 +322,7 @@ class PromptBindingStore:
                         priority: int, is_required: bool, now: str) -> None:
         bind_id = uuid.uuid4().hex[:12]
         conn.cursor().execute("""
-            INSERT OR IGNORE INTO prompt_bindings
+            INSERT INTO prompt_bindings
             (id, workflow_id, node_key, slot, priority, is_required, enabled, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
         """, (bind_id, wf_id, node_key, slot, priority,

@@ -31,7 +31,7 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
             )
             conn.commit()
             break
-        except sqlite3.OperationalError as exc:
+        except Exception as exc:
             if is_sqlite_lock_error(exc) and attempt < max_retries - 1:
                 logger.warning(
                     "Database locked, retrying... (attempt %s/%s)",
@@ -73,13 +73,13 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
             migration_sql = migration_path.read_text(encoding="utf-8")
             conn.executescript(migration_sql)
             conn.cursor().execute(
-                "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
+                "INSERT INTO migrations_applied (migration_file) VALUES (%s)",
                 (migration_file,),
             )
             conn.commit()
             logger.info("Applied migration: %s", migration_file)
             new_migrations += 1
-        except sqlite3.OperationalError as exc:
+        except Exception as exc:
             err = str(exc)
             if "already exists" in err or "duplicate column" in err:
                 _mark_applied(conn, migration_file)
@@ -118,7 +118,7 @@ def apply_migration_files_legacy(
             conn.executescript(migration_sql)
             conn.commit()
             logger.info("Applied migration: %s", migration_file)
-        except sqlite3.OperationalError as exc:
+        except Exception as exc:
             if "already exists" in str(exc) or "duplicate column" in str(exc):
                 logger.debug("Migration %s already applied: %s", migration_file, exc)
             else:
@@ -132,7 +132,7 @@ def apply_migration_files_legacy(
 def _mark_applied(conn: sqlite3.Connection, migration_file: str) -> None:
     try:
         conn.cursor().execute(
-            "INSERT OR IGNORE INTO migrations_applied (migration_file) VALUES (%s)",
+            "INSERT INTO migrations_applied (migration_file) VALUES (%s)",
             (migration_file,),
         )
         conn.commit()

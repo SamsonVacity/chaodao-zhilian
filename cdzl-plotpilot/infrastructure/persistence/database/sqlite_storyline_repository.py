@@ -46,7 +46,7 @@ class SqliteStorylineRepository(StorylineRepository):
         conn = self._conn()
         try:
             # Check if we need to add new columns
-            cursor = conn.cursor().execute("PRAGMA table_info(storylines)")
+            cursor = conn.cursor().execute("SELECT column_name FROM information_schema.columns WHERE table_name = \'storylines\'")
             columns = {row[1] for row in cursor.fetchall()}
 
             if 'name' not in columns:

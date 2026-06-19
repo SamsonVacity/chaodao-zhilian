@@ -2759,7 +2759,7 @@ async def debug_db_lock():
         conn = None
         try:
             conn = _open_sqlite_diagnostic_connection(db_path_obj)
-            conn.execute("BEGIN IMMEDIATE")
+            conn.autocommit = False
             conn.commit()
             result["lock_test"] = "success"
         except sqlite3.OperationalError as e:

@@ -13,7 +13,7 @@ class SqlitePropEventRepository(PropEventRepository):
 
     def save(self, event: PropEvent) -> None:
         self._db.execute(
-            """INSERT OR IGNORE INTO prop_events
+            """INSERT INTO prop_events
                (id, novel_id, prop_id, chapter_number, event_type,
                 actor_character_id, from_holder_id, to_holder_id,
                 description, source, created_at)

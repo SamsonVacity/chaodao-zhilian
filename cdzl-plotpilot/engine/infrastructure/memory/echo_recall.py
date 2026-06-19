@@ -108,7 +108,7 @@ class EchoRecall:
         try:
             with self._db_pool.get_connection() as conn:
                 conn.cursor().execute(
-                    """INSERT OR IGNORE INTO character_voice_samples
+                    """INSERT INTO character_voice_samples
                        (character_id, chapter_number, content)
                        VALUES (?, ?, ?)""",
                     (character_id, chapter_number, content)

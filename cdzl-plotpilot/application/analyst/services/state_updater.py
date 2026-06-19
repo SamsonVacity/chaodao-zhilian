@@ -533,7 +533,7 @@ class StateUpdater:
                 try:
                     cursor.execute(
                         """
-                        INSERT OR IGNORE INTO chapter_elements (
+                        INSERT INTO chapter_elements (
                             id, chapter_id, element_type, element_id,
                             relation_type, importance, created_at
                         )

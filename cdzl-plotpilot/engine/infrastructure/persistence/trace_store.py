@@ -145,7 +145,7 @@ class SqliteTraceStore(TracePort):
     def _ensure_ai_trace_span_columns(conn) -> None:
         existing = {
             row[1]
-            for row in conn.cursor().execute("PRAGMA table_info(ai_trace_spans)").fetchall()
+            for row in conn.cursor().execute("SELECT column_name FROM information_schema.columns WHERE table_name = \'ai_trace_spans\'").fetchall()
         }
         required_columns = {
             "stage": "ALTER TABLE ai_trace_spans ADD COLUMN stage TEXT NOT NULL DEFAULT ''",

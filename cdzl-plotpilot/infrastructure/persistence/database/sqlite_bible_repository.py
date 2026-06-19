@@ -73,7 +73,7 @@ class SqliteBibleRepository(BibleRepository):
             for loc in bible.locations:
                 conn.cursor().execute(
                     """
-                    INSERT OR REPLACE INTO bible_locations
+                    INSERT INTO bible_locations
                     (id, novel_id, name, description, location_type, parent_id, created_at, updated_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
@@ -128,7 +128,7 @@ class SqliteBibleRepository(BibleRepository):
         voice_profile = getattr(char, "voice_profile", None) or {}
         conn.cursor().execute(
             """
-            INSERT OR REPLACE INTO unified_characters (
+            INSERT INTO unified_characters (
                 id, novel_id, name, description, public_profile, hidden_profile,
                 reveal_chapter, gender, age, appearance, personality, background,
                 core_motivation, inner_lack, verbal_tic, idle_behavior, voice_style,

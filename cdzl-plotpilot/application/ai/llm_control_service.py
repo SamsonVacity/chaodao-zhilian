@@ -137,13 +137,13 @@ class LLMControlService:
 
     def _get_meta(self, key: str, default: str = '') -> str:
         row = self._db().fetch_one(
-            "SELECT value FROM llm_config_meta WHERE key = ?", (key,)
+            "SELECT value FROM llm_config_meta WHERE key = %s", (key,)
         )
         return row['value'] if row else default
 
     def _set_meta(self, key: str, value: str) -> None:
         self._db().execute(
-            "INSERT OR REPLACE INTO llm_config_meta (key, value) VALUES (?, ?)",
+            "INSERT INTO llm_config_meta (key, value) VALUES (%s, %s)",
             (key, value),
         )
 
@@ -336,11 +336,11 @@ class LLMControlService:
 
         # 写入 meta
         db.execute(
-            "INSERT OR REPLACE INTO llm_config_meta (key, value) VALUES (?, ?)",
+            "INSERT INTO llm_config_meta (key, value) VALUES (%s, %s)",
             ('active_profile_id', sanitized.active_profile_id or ''),
         )
         db.execute(
-            "INSERT OR REPLACE INTO llm_config_meta (key, value) VALUES (?, ?)",
+            "INSERT INTO llm_config_meta (key, value) VALUES (%s, %s)",
             ('endpoint_mode', sanitized.endpoint_mode),
         )
 

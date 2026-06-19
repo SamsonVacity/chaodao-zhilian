@@ -89,18 +89,19 @@ class EmbeddingConfigService:
     def _ensure_row(self) -> None:
         """确保存在默认配置行（幂等）。"""
         db = self._get_db()
-        row = db.execute(
-            "SELECT id FROM embedding_config WHERE id = ? LIMIT 1",
+        row = db.fetch_one(
+            "SELECT id FROM embedding_config WHERE id = %s LIMIT 1",
             ("default",),
-        ).fetchone()
+        )
         if row:
             return
         now = datetime.now().isoformat()
         defaults = self._default_row_values()
         db.execute("""
-            INSERT OR IGNORE INTO embedding_config
+            INSERT INTO embedding_config
             (id, mode, api_key, base_url, model, use_gpu, model_path, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
         """, (
             defaults["id"],
             defaults["mode"],
@@ -112,21 +113,20 @@ class EmbeddingConfigService:
             now,
             now,
         ))
-        db.get_connection().commit()
         logger.info("EmbeddingConfigService: 已初始化默认嵌入配置")
 
     def get_config(self) -> EmbeddingConfigModel:
         """获取当前嵌入配置。"""
         self._ensure_row()
         db = self._get_db()
-        row = db.execute(
-            "SELECT * FROM embedding_config WHERE id = ? LIMIT 1",
+        row = db.fetch_one(
+            "SELECT * FROM embedding_config WHERE id = %s LIMIT 1",
             ("default",),
-        ).fetchone()
+        )
         if not row:
             # 兜底：返回默认模型
             return EmbeddingConfigModel()
-        return EmbeddingConfigModel.from_row(dict(row))
+        return EmbeddingConfigModel.from_row(row)
 
     def update_config(self, **kwargs) -> EmbeddingConfigModel:
         """更新嵌入配置。
@@ -149,18 +149,18 @@ class EmbeddingConfigService:
                 continue
             if key == "use_gpu":
                 value = 1 if value else 0
-            set_clauses.append(f"{key} = ?")
+            set_clauses.append(f"{key} = %s")
             params.append(value)
 
         if not set_clauses:
             return self.get_config()
 
         now = datetime.now().isoformat()
-        set_clauses.append("updated_at = ?")
+        set_clauses.append("updated_at = %s")
         params.append(now)
-        params.append("default")  # WHERE id = ?
+        params.append("default")  # WHERE id = %s
 
-        sql = f"UPDATE embedding_config SET {', '.join(set_clauses)} WHERE id = ?"
+        sql = f"UPDATE embedding_config SET {', '.join(set_clauses)} WHERE id = %s"
         conn = db.get_connection()
         conn.cursor().execute(sql, tuple(params))
         conn.commit()
