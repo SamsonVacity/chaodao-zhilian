@@ -102,7 +102,7 @@
         </el-table-column>
         <el-table-column prop="expiredTime" label="过期时间" width="180">
           <template #default="{ row }">
-            {{ row.expiredTime ? formatTime(new Date(row.expiredTime * 1000)) : '永不过期' }}
+            {{ row.expiredTime ? formatTime(new Date(row.expiredTime * 1000).toISOString()) : '永不过期' }}
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
