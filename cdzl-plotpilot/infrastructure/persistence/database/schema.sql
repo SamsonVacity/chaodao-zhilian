@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS novels (
     last_audit_triples_extracted BOOLEAN DEFAULT FALSE,
     last_audit_quality_scores TEXT DEFAULT NULL,
     last_audit_issues TEXT DEFAULT NULL,
+    audit_progress TEXT DEFAULT NULL,
+    generation_prefs_json TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
