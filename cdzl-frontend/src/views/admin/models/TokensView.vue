@@ -87,10 +87,10 @@
         <el-table-column prop="name" label="令牌名称" min-width="150" />
         <el-table-column label="关联用户" width="150">
           <template #default="{ row }">
-            <div v-if="row.userId" class="user-cell clickable" @click.stop="goToUser(row.userId)">
+            <div v-if="row.linkedUserId" class="user-cell clickable" @click.stop="goToUser(row.linkedUserId)">
               <el-tag size="small" type="primary" class="user-link-tag">
                 <el-icon style="margin-right:2px;"><User /></el-icon>
-                {{ getUserName(row.userId) }}
+                {{ getUserName(row.linkedUserId) }}
               </el-tag>
             </div>
             <span v-else class="no-user">
@@ -497,8 +497,8 @@ interface Token {
   id: number
   name: string
   key: string
-  userId?: number
   linkedUserId?: string
+  linkedUserRole?: string
   status: number
   unlimitedQuota: boolean
   remainQuota: number
@@ -521,7 +521,7 @@ interface Token {
 
 /** 用户数据类型 */
 interface UserOption {
-  id: number
+  id: string
   username: string
   nickname?: string
   email?: string
@@ -546,13 +546,13 @@ const fetchUsers = async () => {
 }
 
 // 用户名映射
-const getUserName = (userId: number) => {
+const getUserName = (userId: string) => {
   const user = usersList.value.find((u: any) => u.id === userId)
   return user ? (user.nickname || user.username) : `用户 #${userId}`
 }
 
 // 跳转用户详情
-const goToUser = (userId: number) => {
+const goToUser = (userId: string) => {
   router.push({ name: 'AdminUserDetail', params: { id: userId } })
 }
 
@@ -649,7 +649,7 @@ const createdTokenKey = ref('')
 const formData = reactive({
   id: null as number | null,
   name: '',
-  userId: null as number | null,
+  userId: null as string | null,
   models: [] as string[],
   quota: -1,
   rpmLimit: 0,
