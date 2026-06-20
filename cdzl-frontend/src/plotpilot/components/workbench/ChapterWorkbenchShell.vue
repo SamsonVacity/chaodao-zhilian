@@ -141,7 +141,7 @@ function emitRail(v: boolean) {
 }
 
 .cws-rail-inner--drawer {
-  max-height: calc(100vh - var(--plotpilot-rail-drawer-body-offset));
+  max-height: calc(100vh - var(--plotpilot-nav-h, 48px) - var(--plotpilot-rail-drawer-body-offset));
 }
 
 .cws-rail-collapsed {

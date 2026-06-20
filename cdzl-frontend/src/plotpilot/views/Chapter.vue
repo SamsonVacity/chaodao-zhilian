@@ -657,7 +657,7 @@ onUnmounted(() => {
 }
 
 .chapter-spin {
-  height: 100vh;
+  height: 100%;
   min-height: 0;
 }
 

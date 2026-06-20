@@ -278,9 +278,8 @@ watch(
 
 <style scoped>
 .workbench {
-  height: 100vh;
+  height: 100%;
   min-height: 0;
-  max-height: 100vh;
   overflow: hidden;
   background: var(--app-page-bg, #f0f2f8);
   display: flex;

@@ -45,7 +45,7 @@ const handleRefresh = () => {
 
 <style scoped>
 .character-graph-page {
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--app-page-bg);

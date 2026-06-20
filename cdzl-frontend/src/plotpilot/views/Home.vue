@@ -777,8 +777,7 @@ onMounted(() => {
 <style scoped>
 .home {
   display: flex;
-  min-height: 100vh;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
 }
 

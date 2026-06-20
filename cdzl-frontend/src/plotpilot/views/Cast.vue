@@ -451,7 +451,7 @@ onMounted(async () => {
 
 <style scoped>
 .cast-page {
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--app-page-bg, #f0f2f8);

@@ -173,7 +173,7 @@ const importanceTagType = (importance: string) => {
 
 <style scoped>
 .location-graph-page {
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--app-page-bg);
