@@ -478,6 +478,26 @@ class HostedWriteStreamRequest(BaseModel):
     )
 
 
+class ReviewResponse(BaseModel):
+    """章节审稿响应"""
+    chapter_number: int
+    suggestions: List[str]
+    score: int
+
+
+class ExtendOutlineRequest(BaseModel):
+    """续写大纲请求"""
+    count: int = Field(..., gt=0, description="续写章节数")
+    from_chapter: int = Field(..., gt=0, description="起始章号")
+
+
+class ExtendOutlineResponse(BaseModel):
+    """续写大纲响应"""
+    success: bool
+    chapters_added: int
+    outlines: List[str]
+
+
 # Endpoints
 @router.post(
     "/{novel_id}/generate-chapter-stream",

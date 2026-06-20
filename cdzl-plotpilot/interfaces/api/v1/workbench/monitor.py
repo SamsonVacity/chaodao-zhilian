@@ -7,7 +7,7 @@
 import asyncio
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from domain.novel.value_objects.novel_id import NovelId
 from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository, get_foreshadowing_repository, get_novel_service

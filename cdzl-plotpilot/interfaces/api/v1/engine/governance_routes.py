@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+
+from interfaces.api.dependencies import get_current_user_id, get_novel_service
 
 from application.governance.service import NarrativeGovernanceService
 from infrastructure.persistence.database.connection import get_database

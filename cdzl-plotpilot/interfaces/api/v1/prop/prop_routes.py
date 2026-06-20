@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from domain.shared.time_utils import utcnow_iso
-from interfaces.api.dependencies import get_current_user_id, get_novel_service, get_prop_lifecycle_syncer, get_unified_prop_repository, get_prop_event_repository, get_unified_prop_context_builder
+from interfaces.api.dependencies import get_current_user_id, get_novel_service, get_prop_lifecycle_syncer, get_unified_character_repository, get_unified_prop_repository, get_prop_event_repository, get_unified_prop_context_builder
 
 logger = logging.getLogger(__name__)
 from application.core.services.novel_service import NovelService
