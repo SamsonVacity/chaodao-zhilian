@@ -23,9 +23,11 @@ if not JWT_SECRET:
 JWT_ALGORITHM = "HS256"
 
 # 无需认证的路径（健康检查、系统路由）
-SKIP_PATHS = {
+SKIP_PATH_PREFIXES = {
     "/plotpilot/health",
     "/health",
+    "/api/v1/workbench/prompts",
+    "/api/v1/anti-ai/stats",
 }
 
 
@@ -39,7 +41,8 @@ def _unauthorized(detail: str) -> JSONResponse:
 
 async def jwt_auth_middleware(request: Request, call_next):
     # 跳过不需要认证的路径
-    if request.url.path in SKIP_PATHS:
+    path = request.url.path
+    if any(path.startswith(prefix) for prefix in SKIP_PATH_PREFIXES):
         return await call_next(request)
 
     token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
