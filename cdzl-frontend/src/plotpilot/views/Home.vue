@@ -9,15 +9,42 @@
       <div class="home-bg" aria-hidden="true" />
 
       <div class="container">
-        <!-- Header -->
-        <header class="header">
-          <div class="header-content">
-            <h1 class="title">墨枢 · 长篇叙事工作台</h1>
-            <p class="subtitle">
-              以梗概与类型开局，选定目标篇幅；宏观结构、幕次与节拍由后台自动编排，你专注把故事写下去即可。
-            </p>
+        <!-- ═══ 工具栏：替代原 Header + section-header ─── -->
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <h2 class="toolbar-title">我的书目</h2>
+            <span class="toolbar-count" v-if="!loading">{{ books.length }} 本</span>
           </div>
-        </header>
+          <div class="toolbar-right">
+            <el-input
+              v-model:value="searchQuery"
+              placeholder="搜索书名或类型…"
+              clearable
+              class="search-input"
+            >
+              <template #prefix>
+                <el-icon><IconSearch /></el-icon>
+              </template>
+            </el-input>
+            <el-button type="primary" @click="focusCreateInput">
+              <template #icon>
+                <el-icon><IconSpark /></el-icon>
+              </template>
+              新建书目
+            </el-button>
+            <el-button
+              v-if="selectedBooks.length > 0"
+              type="error"
+              secondary
+              @click="showBatchDeleteConfirm = true"
+            >
+              <template #icon>
+                <el-icon><IconTrash /></el-icon>
+              </template>
+              删除 ({{ selectedBooks.length }})
+            </el-button>
+          </div>
+        </div>
 
         <!-- Create Card -->
         <el-card class="create-card" :bordered="false">
@@ -125,163 +152,120 @@
           </el-space>
         </el-card>
 
-        <!-- Books Section -->
-        <section class="books-section">
-          <div class="section-header">
-            <div class="section-left">
-              <h2 class="section-title">我的书目</h2>
-              <span class="book-count" v-if="!loading">{{ filteredBooks.length }} 本</span>
-            </div>
-            <div class="section-right">
-              <el-input
-                v-model:value="searchQuery"
-                placeholder="搜索书名或类型…"
-                clearable
-                round
-                class="search-input"
-              >
-                <template #prefix>
-                  <el-icon><IconSearch /></el-icon>
-                </template>
-              </el-input>
-              <el-button
-                v-if="selectedBooks.length > 0"
-                type="error"
-                secondary
-                @click="showBatchDeleteConfirm = true"
-              >
-                <template #icon>
-                  <el-icon><IconTrash /></el-icon>
-                </template>
-                删除选中 ({{ selectedBooks.length }})
-              </el-button>
-            </div>
+        <!-- ═══ 书目网格 ─── -->
+        <div v-if="loading" class="loading-state">
+          <el-loading size="large" />
+          <p>加载中…</p>
+        </div>
+
+        <div v-else-if="books.length === 0" class="empty-state">
+          <div class="empty-illustration">
+            <span class="empty-icon">📚</span>
+          </div>
+          <h3 class="empty-title">还没有书目</h3>
+          <p class="empty-desc">在上方输入你的故事创意，开启创作之旅</p>
+          <el-button type="primary" size="large" round @click="focusCreateInput">
+            <template #icon>
+              <el-icon><IconSpark /></el-icon>
+            </template>
+            创建第一本书
+          </el-button>
+        </div>
+
+        <div v-else-if="filteredBooks.length === 0" class="no-results-state">
+          <span class="no-results-icon">🔍</span>
+          <p>未找到匹配「{{ searchQuery }}」的书目</p>
+          <el-button text type="primary" @click="searchQuery = ''">清除搜索</el-button>
+        </div>
+
+        <template v-else>
+          <!-- Selection Bar -->
+          <div class="selection-bar" v-if="searchQuery">
+            <el-checkbox
+              :checked="isAllSelected"
+              :indeterminate="isPartialSelected"
+              @update:checked="toggleSelectAll"
+            >
+              全选
+            </el-checkbox>
+            <span class="selection-hint" v-if="selectedBooks.length > 0">
+              已选择 {{ selectedBooks.length }} 本
+            </span>
           </div>
 
-          <!-- Loading State -->
-          <div v-if="loading" class="loading-state">
-            <el-loading size="large" />
-            <p>加载中…</p>
-          </div>
-
-          <!-- Empty State -->
-          <div v-else-if="books.length === 0" class="empty-state">
-            <div class="empty-illustration">
-              <span class="empty-icon">📚</span>
-            </div>
-            <h3 class="empty-title">还没有书目</h3>
-            <p class="empty-desc">在上方输入你的故事创意，开启创作之旅</p>
-            <el-button type="primary" size="large" round @click="focusCreateInput">
-              <template #icon>
-                <el-icon><IconSpark /></el-icon>
-              </template>
-              创建第一本书
-            </el-button>
-          </div>
-
-          <!-- No Results State -->
-          <div v-else-if="filteredBooks.length === 0" class="no-results-state">
-            <span class="no-results-icon">🔍</span>
-            <p>未找到匹配「{{ searchQuery }}」的书目</p>
-            <el-button text type="primary" @click="searchQuery = ''">清除搜索</el-button>
-          </div>
-
-          <!-- Books Grid -->
-          <template v-else>
-            <!-- Selection Bar (仅搜索模式下显示) -->
-            <div class="selection-bar" v-if="filteredBooks.length > 0 && searchQuery">
-              <el-checkbox
-                :checked="isAllSelected"
-                :indeterminate="isPartialSelected"
-                @update:checked="toggleSelectAll"
-              >
-                全选
-              </el-checkbox>
-              <span class="selection-hint" v-if="selectedBooks.length > 0">
-                已选择 {{ selectedBooks.length }} 本
-              </span>
-            </div>
-
-            <!-- 书目卡片：单行横排，多于可视宽度时横向滚动 -->
-            <div class="books-list-wrap">
-              <div class="books-grid">
-                <div
-                  v-for="(book, idx) in displayBooks"
-                  :key="book.slug"
-                  class="book-card"
-                  :class="{ 'is-selected': selectedBooks.includes(book.slug) }"
-                  :style="{ animationDelay: `${idx * 0.04}s` }"
-                  @click="navigateToBook(book.slug)"
-                >
-                  <div class="card-top">
-                    <span class="book-dot" :class="`dot-${book.stage}`"></span>
-                    <span class="book-card-title">{{ book.title }}</span>
-                  </div>
-                  <div class="card-meta">
-                    <el-tag :type="getStageType(book.stage)" size="small" round borderable>
-                      {{ book.stage_label }}
-                    </el-tag>
-                    <span class="meta-genre">{{ book.genre || '未分类' }}</span>
-                  </div>
-                  <div class="card-stats" v-if="book.chapter_count || book.word_count">
-                    <template v-if="book.chapter_count">
-                      <span>{{ book.chapter_count }} 章</span>
-                    </template>
-                    <template v-if="book.word_count">
-                      <span>{{ formatWordCount(book.word_count) }}</span>
-                    </template>
-                  </div>
-                  <div class="card-actions" @click.stop>
-                    <el-checkbox
-                      :checked="selectedBooks.includes(book.slug)"
-                      @update:checked="(val: boolean) => toggleBookSelection(book.slug, val)"
-                    />
-                    <el-popconfirm
-                      positive-text="删除"
-                      negative-text="取消"
-                      @positive-click="() => handleDeleteBook(book.slug)"
-                    >
-                      <template #trigger>
-                        <el-button
-                          quaternary
-                          circle
-                          size="tiny"
-                          type="error"
-                          :loading="deletingSlug === book.slug"
-                          aria-label="删除书目"
-                        >
-                          <template #icon>
-                            <el-icon><IconTrash /></el-icon>
-                          </template>
-                        </el-button>
-                      </template>
-                      将删除「{{ book.title }}」及本地全部章节与设定，且不可恢复。确定删除吗？
-                    </el-popconfirm>
-                  </div>
+          <!-- ═══ 书目卡片网格（替代横排滚动）═══ -->
+          <div class="books-grid">
+            <div
+              v-for="(book, idx) in filteredBooks"
+              :key="book.slug"
+              class="book-card"
+              :class="{ 'is-selected': selectedBooks.includes(book.slug) }"
+              :data-genre="getGenreKey(book.genre)"
+              :style="{ animationDelay: `${idx * 0.03}s` }"
+              @click="navigateToBook(book.slug)"
+            >
+              <div class="card-body">
+                <h3 class="book-card-title">{{ book.title }}</h3>
+                <div class="card-meta">
+                  <el-tag :type="getStageType(book.stage)" size="small" round borderable>
+                    {{ book.stage_label }}
+                  </el-tag>
+                  <span class="meta-genre">{{ book.genre || '未分类' }}</span>
+                </div>
+                <div class="card-divider"></div>
+                <div class="card-stats">
+                  <span v-if="book.chapter_count">{{ book.chapter_count }} 章</span>
+                  <span v-if="book.word_count">{{ formatWordCount(book.word_count) }}</span>
+                  <span v-if="book.last_chapter_title" class="card-last-chapter" :title="book.last_chapter_title">
+                    最近：{{ book.last_chapter_title }}
+                  </span>
                 </div>
               </div>
-
-              <!-- 折叠提示 + 查看全部按钮 -->
-              <div v-if="hiddenCount > 0 && !searchQuery" class="books-fold-bar">
-                <span class="fold-hint">还有 {{ hiddenCount }} 本书未展示</span>
-                <el-button size="small" type="primary" secondary round @click="showAllModal = true">
-                  查看全部 {{ filteredBooks.length }} 本
-                </el-button>
+              <div class="card-actions" @click.stop>
+                <el-checkbox
+                  :checked="selectedBooks.includes(book.slug)"
+                  @update:checked="(val: boolean) => toggleBookSelection(book.slug, val)"
+                />
+                <el-popconfirm
+                  positive-text="删除"
+                  negative-text="取消"
+                  @positive-click="() => handleDeleteBook(book.slug)"
+                >
+                  <template #trigger>
+                    <el-button
+                      quaternary
+                      circle
+                      size="tiny"
+                      type="error"
+                      :loading="deletingSlug === book.slug"
+                      aria-label="删除书目"
+                    >
+                      <template #icon>
+                        <el-icon><IconTrash /></el-icon>
+                      </template>
+                    </el-button>
+                  </template>
+                  将删除「{{ book.title }}」及本地全部章节与设定，且不可恢复。确定删除吗？
+                </el-popconfirm>
               </div>
             </div>
-          </template>
-        </section>
+          </div>
+        </template>
 
-        <!-- 底部版权 -->
+        <!-- ═══ 底部版权（精简）═══ -->
         <footer class="home-footer">
-          <span class="footer-brand">PlotPilot</span>
-          <span class="footer-sep">·</span>
-          <span class="footer-sub">墨枢</span>
-          <span class="footer-text">由 PlotPilot（墨枢）团队倾力开发</span>
-          <a class="footer-link" href="https://www.douyin.com/user/MS4wLjABAAAA91472902104" target="_blank" rel="noopener noreferrer">
-            抖音：林亦 91472902104
-          </a>
-          <span class="footer-text">每晚 9 点随缘直播</span>
+          <div class="footer-line">
+            <span class="footer-brand">PlotPilot</span>
+            <span class="footer-sep">·</span>
+            <span class="footer-sub">墨枢</span>
+          </div>
+          <div class="footer-line footer-line-secondary">
+            <a class="footer-link" href="https://www.douyin.com/user/MS4wLjABAAAA91472902104" target="_blank" rel="noopener noreferrer">
+              抖音：林亦 91472902104
+            </a>
+            <span class="footer-sep">·</span>
+            <span class="footer-text">每晚 9 点随缘直播</span>
+          </div>
         </footer>
       </div>
     </div>
@@ -301,7 +285,7 @@
       </template>
     </el-dialog>
 
-    <!-- 新书向导：仅挂载一次且 show 恒为 true，避免「先关再开」的双过渡（原 newNovelId + showSetupGuide 分步更新导致） -->
+    <!-- 新书向导 -->
     <NovelSetupGuide
       v-if="setupWizard"
       :key="setupWizard.novelId"
@@ -352,23 +336,19 @@
             class="book-card"
             @click="navigateToBook(book.slug); showAllModal = false"
           >
-            <div class="card-top">
-              <span class="book-dot" :class="`dot-${book.stage}`"></span>
-              <span class="book-card-title">{{ book.title }}</span>
-            </div>
-            <div class="card-meta">
-              <el-tag :type="getStageType(book.stage)" size="small" round borderable>
-                {{ book.stage_label }}
-              </el-tag>
-              <span class="meta-genre">{{ book.genre || '未分类' }}</span>
-            </div>
-            <div class="card-stats" v-if="book.chapter_count || book.word_count">
-              <template v-if="book.chapter_count">
-                <span>{{ book.chapter_count }} 章</span>
-              </template>
-              <template v-if="book.word_count">
-                <span>{{ formatWordCount(book.word_count) }}</span>
-              </template>
+            <div class="card-body">
+              <h3 class="book-card-title">{{ book.title }}</h3>
+              <div class="card-meta">
+                <el-tag :type="getStageType(book.stage)" size="small" round borderable>
+                  {{ book.stage_label }}
+                </el-tag>
+                <span class="meta-genre">{{ book.genre || '未分类' }}</span>
+              </div>
+              <div class="card-divider"></div>
+              <div class="card-stats">
+                <span v-if="book.chapter_count">{{ book.chapter_count }} 章</span>
+                <span v-if="book.word_count">{{ formatWordCount(book.word_count) }}</span>
+              </div>
             </div>
             <div class="card-actions" @click.stop>
               <el-popconfirm
@@ -455,6 +435,36 @@ interface BookListItem {
   genre: string
   chapter_count?: number
   word_count?: number
+  last_chapter_title?: string
+}
+
+/** 类型 → 色带关键词映射 */
+const GENRE_COLOR_MAP: Record<string, string> = {
+  '都市': 'urban',
+  '现代': 'urban',
+  '玄幻': 'fantasy',
+  '奇幻': 'fantasy',
+  '科幻': 'scifi',
+  '末世': 'scifi',
+  '言情': 'romance',
+  '古言': 'romance',
+  '悬疑': 'mystery',
+  '恐怖': 'mystery',
+  '武侠': 'martial',
+  '仙侠': 'martial',
+  '历史': 'history',
+  '游戏': 'sports',
+  '竞技': 'sports',
+  '轻小说': 'light',
+  '二次元': 'light',
+}
+
+function getGenreKey(genre: string): string {
+  if (!genre) return 'default'
+  for (const [keyword, key] of Object.entries(GENRE_COLOR_MAP)) {
+    if (genre.includes(keyword)) return key
+  }
+  return 'default'
 }
 
 const router = useRouter()
@@ -495,7 +505,7 @@ const newBook = ref({
   pacingControl: '',
   writingStyle: '',
   specialRequirements: '',
-  chapters: 100,  // 默认 100 章
+  chapters: 100,
   words: 2500,
 })
 
@@ -513,21 +523,6 @@ const filteredBooks = computed(() => {
       book.title.toLowerCase().includes(query) ||
       (book.genre && book.genre.toLowerCase().includes(query))
   )
-})
-
-/** 页面主区域最多展示的书目数量 */
-const MAX_VISIBLE_BOOKS = 6
-
-/** 页面实际展示的书目（截断，不滚动） */
-const displayBooks = computed(() => {
-  if (searchQuery.value.trim()) return filteredBooks.value
-  return filteredBooks.value.slice(0, MAX_VISIBLE_BOOKS)
-})
-
-/** 被隐藏的数量 */
-const hiddenCount = computed(() => {
-  if (searchQuery.value.trim()) return 0
-  return Math.max(0, filteredBooks.value.length - MAX_VISIBLE_BOOKS)
 })
 
 /** 弹窗内的过滤 */
@@ -556,14 +551,19 @@ const fetchBooks = async () => {
     books.value = novels.map((novel: NovelDTO) => {
       const fromPrefix = parseGenreWorldFromPremise(novel.premise || '').genre
       const g = novel.locked_genre?.trim() || fromPrefix || ''
+      const chapters = novel.chapters || []
+      const lastChapter = chapters.length > 0 ? chapters[chapters.length - 1] : null
       return {
         slug: novel.id,
         title: novel.title,
         stage: novel.stage,
         stage_label: getNovelStageLabel(novel.stage),
         genre: g,
-        chapter_count: novel.chapters?.length || 0,
+        chapter_count: chapters.length,
         word_count: novel.total_word_count,
+        last_chapter_title: lastChapter
+          ? `第${lastChapter.number}章 ${lastChapter.title}`
+          : undefined,
       }
     })
   } catch {
@@ -654,13 +654,11 @@ const handleSetupSkip = () => {
 }
 
 const navigateToBook = (novelId: string) => {
-  // 未完成向导的书重新打开向导
   if (!isWizardCompleted(novelId)) {
-    // 查找该书的 target_chapters
     const novel = books.value.find(b => b.slug === novelId)
     setupWizard.value = {
       novelId,
-      targetChapters: 100, // 默认值，向导内部会从 API 获取真实值
+      targetChapters: 100,
     }
     return
   }
@@ -734,7 +732,6 @@ const focusCreateInput = () => {
   nextTick(() => {
     createInputRef.value?.focus()
   })
-  // Scroll to top
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
@@ -754,9 +751,8 @@ onMounted(() => {
 
 <style scoped>
 /* ═══════════════════════════════════════════════════════
-   超导智联宇宙科技风 v2 — Home 首页
-   深空宇宙 + 玻璃拟态 + 发光动效
-   三色系统：紫(Violet) + 青(Cyan) + 琥珀(Amber)
+   墨韵工作台 — 首页 P0 改造
+   纯净背景 + 克制的文学质感 + 响应式网格
    ═══════════════════════════════════════════════════════ */
 
 .home {
@@ -767,12 +763,12 @@ onMounted(() => {
   position: relative;
 }
 
-/* ── 宇宙深空背景层 ─────────────────────────────────── */
+/* ── 内容区 ─────────────────────────────────────────── */
 .home-content {
   flex: 1;
   min-height: 0;
-  margin-left: 300px;
-  padding: 32px;
+  margin-left: 240px;
+  padding: 28px 32px 0;
   position: relative;
   overflow-x: hidden;
   overflow-y: auto;
@@ -782,82 +778,16 @@ onMounted(() => {
 }
 
 .home-content.sidebar-collapsed {
-  margin-left: 52px;
+  margin-left: 48px;
 }
 
-/* ── 宇宙动态背景：多层径向渐变模拟星云 ─────────────── */
+/* ── 纯净背景层 ─────────────────────────────────────── */
 .home-bg {
   position: absolute;
-  inset: -20%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 15%, rgba(124, 58, 237, 0.08), transparent 55%),
-    radial-gradient(ellipse 60% 50% at 80% 5%, rgba(6, 182, 212, 0.06), transparent 50%),
-    radial-gradient(ellipse 50% 40% at 10% 85%, rgba(245, 158, 11, 0.05), transparent 50%),
-    linear-gradient(180deg, var(--app-page-bg) 0%, var(--app-surface-subtle) 100%);
-}
-
-[data-theme='dark'] .home-bg,
-.dark .home-bg {
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 15%, rgba(124, 58, 237, 0.15), transparent 55%),
-    radial-gradient(ellipse 60% 50% at 80% 5%, rgba(6, 182, 212, 0.12), transparent 50%),
-    radial-gradient(ellipse 50% 40% at 10% 85%, rgba(245, 158, 11, 0.09), transparent 50%),
-    linear-gradient(180deg, #0a0d1a 0%, #0f1328 40%, #0c0f20 100%);
-}
-
-/* ── 浮动光点装饰（纯 CSS 动画）─────────────────────── */
-.home-bg::before {
-  content: '';
-  position: absolute;
-  top: 12%;
-  left: 25%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(124, 58, 237, 0.6);
-  box-shadow:
-    0 0 6px rgba(124, 58, 237, 0.4),
-    160px -40px 0 rgba(6, 182, 212, 0.35),
-    -120px 80px 0 rgba(245, 158, 11, 0.3),
-    280px 120px 0 rgba(124, 58, 237, 0.25),
-    400px -80px 0 rgba(6, 182, 212, 0.2),
-    -200px 200px 0 rgba(245, 158, 11, 0.2),
-    500px 60px 0 rgba(124, 58, 237, 0.18),
-    600px 200px 0 rgba(6, 182, 212, 0.15);
-  animation: stardust-drift 20s ease-in-out infinite;
-}
-
-.home-bg::after {
-  content: '';
-  position: absolute;
-  top: 25%;
-  left: 65%;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(6, 182, 212, 0.5);
-  box-shadow:
-    0 0 5px rgba(6, 182, 212, 0.35),
-    -100px -60px 0 rgba(245, 158, 11, 0.3),
-    140px 90px 0 rgba(124, 58, 237, 0.25),
-    -250px 40px 0 rgba(6, 182, 212, 0.2),
-    320px -120px 0 rgba(245, 158, 11, 0.18),
-    -350px 180px 0 rgba(124, 58, 237, 0.15);
-  animation: stardust-drift 25s ease-in-out infinite reverse;
-}
-
-@keyframes stardust-drift {
-  0%, 100% { transform: translate(0, 0); opacity: 0.7; }
-  25%      { transform: translate(20px, -15px); opacity: 1; }
-  50%      { transform: translate(-10px, 10px); opacity: 0.5; }
-  75%      { transform: translate(15px, -5px); opacity: 0.85; }
-}
-
-[data-theme='light'] .home-bg::before,
-[data-theme='light'] .home-bg::after {
-  opacity: 0.3;
+  background: var(--app-page-bg);
 }
 
 /* ── 内容容器 ──────────────────────────────────────── */
@@ -869,100 +799,74 @@ onMounted(() => {
 }
 
 /* ═══════════════════════════════════════════════════════
-   Header — 标题区
+   工具栏 — 替代原 Header + section-header
    ═══════════════════════════════════════════════════════ */
-.header {
-  position: relative;
-  text-align: center;
-  margin-bottom: 48px;
-  animation: fade-up 0.55s ease both;
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  height: 44px;
+  flex-wrap: wrap;
 }
 
-.header-theme-btn {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  color: var(--app-text-secondary);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
-.header-theme-btn:hover {
-  color: #8B5CF6;
-  background: rgba(124, 58, 237, 0.1);
-  border-color: rgba(124, 58, 237, 0.25);
-  box-shadow: 0 0 16px rgba(124, 58, 237, 0.2);
-  transform: translateY(-1px);
-}
-
-.header-content {
-  padding: 0 44px;
-}
-
-.title {
-  font-size: clamp(2rem, 4vw, 2.5rem);
-  font-weight: 700;
-  margin: 0 0 14px;
-  letter-spacing: -0.03em;
-  color: var(--app-text-primary);
-  background: linear-gradient(135deg, #c4b5fd 0%, #67e8f9 50%, #fcd34d 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  filter: drop-shadow(0 0 12px rgba(124, 58, 237, 0.25));
-}
-
-[data-theme='light'] .title {
-  background: none;
-  -webkit-text-fill-color: var(--app-text-primary);
-  filter: none;
-}
-
-.subtitle {
-  font-size: 1.05rem;
-  color: var(--app-text-secondary);
+.toolbar-title {
   margin: 0;
-  font-weight: 400;
-  line-height: 1.6;
-  max-width: 600px;
-  margin-inline: auto;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+  letter-spacing: -0.01em;
+}
+
+.toolbar-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-muted);
+  background: var(--app-surface-subtle);
+  padding: 3px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.search-input {
+  width: 220px;
+  flex-shrink: 1;
 }
 
 /* ═══════════════════════════════════════════════════════
-   Create Card — 玻璃拟态卡片
+   Create Card — 保留但视觉降级
    ═══════════════════════════════════════════════════════ */
 .create-card {
-  margin-bottom: 36px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.15),
-    0 0 40px rgba(124, 58, 237, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  animation: fade-up 0.55s ease 0.08s both;
-  transition: border-color 0.35s ease, box-shadow 0.35s ease;
-}
-
-.create-card:hover {
-  border-color: rgba(124, 58, 237, 0.15);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.2),
-    0 0 60px rgba(124, 58, 237, 0.08);
-}
-
-[data-theme='light'] .create-card {
-  background: var(--app-surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  margin-bottom: 32px;
+  border-radius: 14px;
   border: 1px solid var(--app-border);
-  box-shadow: var(--app-shadow-md);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-sm, 0 1px 3px rgba(0,0,0,0.06));
+  animation: fade-up 0.4s ease both;
+}
+
+[data-theme='dark'] .create-card,
+.dark .create-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
 .create-header {
@@ -979,12 +883,11 @@ onMounted(() => {
 
 .create-icon {
   font-size: 20px;
-  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.3));
 }
 
 .create-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--app-text-primary);
 }
@@ -998,19 +901,15 @@ onMounted(() => {
 .taxonomy-block {
   margin-top: 4px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-border);
+}
+
+[data-theme='dark'] .taxonomy-block,
+.dark .taxonomy-block {
   background: rgba(124, 58, 237, 0.03);
   border: 1px solid rgba(124, 58, 237, 0.08);
-  transition: border-color 0.3s ease;
-}
-
-.taxonomy-block:hover {
-  border-color: rgba(124, 58, 237, 0.15);
-}
-
-[data-theme='light'] .taxonomy-block {
-  background: rgba(15, 23, 42, 0.02);
-  border: 1px solid var(--app-border);
 }
 
 .taxonomy-block-head {
@@ -1019,12 +918,13 @@ onMounted(() => {
   gap: 4px;
   margin-bottom: 12px;
 }
+
 .taxonomy-block-title {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--app-text-primary);
-  letter-spacing: 0.04em;
 }
+
 .taxonomy-block-sub {
   font-size: 12px;
   color: var(--app-text-muted);
@@ -1034,7 +934,6 @@ onMounted(() => {
 /* ── 篇幅选择 ──────────────────────────────────────── */
 .length-tier-block {
   margin-top: 8px;
-  padding: 4px 0 4px;
 }
 
 .length-tier-label {
@@ -1045,10 +944,6 @@ onMounted(() => {
 
 .length-tier-space {
   width: 100%;
-}
-
-.length-tier-group :deep(.n-radio) {
-  align-items: flex-start;
 }
 
 .length-tier-radio {
@@ -1078,14 +973,15 @@ onMounted(() => {
 /* ── 高级设置 ──────────────────────────────────────── */
 .advanced-settings {
   padding: 16px;
-  background: rgba(124, 58, 237, 0.04);
-  border-radius: 14px;
-  border: 1px solid rgba(124, 58, 237, 0.1);
-  transition: border-color 0.3s ease;
+  background: var(--app-surface-subtle);
+  border-radius: 12px;
+  border: 1px solid var(--app-border);
 }
 
-.advanced-settings:hover {
-  border-color: rgba(124, 58, 237, 0.2);
+[data-theme='dark'] .advanced-settings,
+.dark .advanced-settings {
+  background: rgba(124, 58, 237, 0.04);
+  border: 1px solid rgba(124, 58, 237, 0.1);
 }
 
 .w-full {
@@ -1093,97 +989,174 @@ onMounted(() => {
 }
 
 /* ═══════════════════════════════════════════════════════
-   Books Section — 书目区
+   书目网格 — CSS Grid 替代横排滚动
    ═══════════════════════════════════════════════════════ */
-.books-section {
-  position: relative;
-  border-radius: 20px;
-  padding: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.025);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.12),
-    0 0 30px rgba(6, 182, 212, 0.03);
-  animation: fade-up 0.55s ease 0.14s both;
-}
-
-[data-theme='light'] .books-section {
-  background: var(--app-surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: 1px solid var(--app-border);
-  box-shadow: var(--app-shadow-md);
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.books-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
-  margin-bottom: 20px;
+  padding-bottom: 8px;
+}
+
+/* ── 书目卡片 — 类型色带 + 纯净样式 ──────────────────── */
+.book-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 14px 18px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fade-up 0.3s ease both;
+  overflow: hidden;
+}
+
+[data-theme='dark'] .book-card,
+.dark .book-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ── 左侧色带 ──────────────────────────────────────── */
+.book-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--app-border);
+  transition: background 0.3s ease, opacity 0.3s ease;
+}
+
+/* 都市/现代 — 蓝 */
+.book-card[data-genre="urban"]::before { background: #378ADD; }
+/* 玄幻/奇幻 — 紫 */
+.book-card[data-genre="fantasy"]::before { background: #7F77DD; }
+/* 科幻/末世 — 青绿 */
+.book-card[data-genre="scifi"]::before { background: #1D9E75; }
+/* 言情/古言 — 粉 */
+.book-card[data-genre="romance"]::before { background: #D4537E; }
+/* 悬疑/恐怖 — 灰 */
+.book-card[data-genre="mystery"]::before { background: #78716C; }
+/* 武侠/仙侠 — 金 */
+.book-card[data-genre="martial"]::before { background: #B8860B; }
+/* 历史 — 琥珀 */
+.book-card[data-genre="history"]::before { background: #D97706; }
+/* 游戏/竞技 — 绿 */
+.book-card[data-genre="sports"]::before { background: #059669; }
+/* 轻小说/二次元 — 天蓝 */
+.book-card[data-genre="light"]::before { background: #5B9BD5; }
+/* 默认 — 中性灰 */
+.book-card[data-genre="default"]::before { opacity: 0.4; }
+
+.book-card:hover {
+  border-color: rgba(124, 58, 237, 0.2);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-2px);
+}
+
+[data-theme='dark'] .book-card:hover,
+.dark .book-card:hover {
+  border-color: rgba(124, 58, 237, 0.3);
+  box-shadow: 0 4px 20px rgba(124, 58, 237, 0.12);
+}
+
+.book-card.is-selected {
+  border-color: rgba(83, 74, 183, 0.4);
+  background: rgba(83, 74, 183, 0.04);
+  box-shadow: 0 0 0 1px rgba(83, 74, 183, 0.15);
+}
+
+[data-theme='dark'] .book-card.is-selected,
+.dark .book-card.is-selected {
+  border-color: rgba(124, 58, 237, 0.4);
+  background: rgba(124, 58, 237, 0.08);
+}
+
+/* ── 卡片内容 ──────────────────────────────────────── */
+.card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.book-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.section-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-
-.book-count {
-  font-size: 13px;
+.meta-genre {
+  font-size: 12px;
   color: var(--app-text-muted);
-  background: rgba(124, 58, 237, 0.08);
-  border: 1px solid rgba(124, 58, 237, 0.12);
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-weight: 600;
 }
 
-[data-theme='light'] .book-count {
-  background: var(--app-surface-subtle);
-  border: none;
-  font-weight: 400;
+.card-divider {
+  height: 1px;
+  background: var(--app-border);
+  margin: 2px 0;
 }
 
-.section-right {
+[data-theme='dark'] .card-divider,
+.dark .card-divider {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.card-stats {
   display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.search-input {
-  width: 240px;
-}
-
-.selection-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
-  background: rgba(124, 58, 237, 0.04);
-  border: 1px solid rgba(124, 58, 237, 0.07);
-  border-radius: 12px;
-  margin-bottom: 20px;
-}
-
-[data-theme='light'] .selection-bar {
-  background: var(--app-surface-subtle);
-  border: none;
-}
-
-.selection-hint {
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
   color: var(--app-text-muted);
+}
+
+.card-last-chapter {
+  width: 100%;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+[data-theme='dark'] .card-actions,
+.dark .card-actions {
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.book-card:hover .card-actions {
+  opacity: 1;
 }
 
 /* ── 状态页 ─────────────────────────────────────────── */
@@ -1194,7 +1167,7 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 72px 20px;
+  padding: 80px 20px;
   color: var(--app-text-muted);
 }
 
@@ -1208,28 +1181,23 @@ onMounted(() => {
 }
 
 .empty-illustration {
-  width: 100px;
-  height: 100px;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.15) 0%, rgba(6, 182, 212, 0.1) 100%);
-  border: 1px solid rgba(124, 58, 237, 0.15);
+  width: 88px;
+  height: 88px;
   border-radius: 50%;
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-border);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-[data-theme='light'] .empty-illustration {
-  background: linear-gradient(135deg, var(--app-surface-subtle) 0%, var(--app-border) 100%);
-  border: none;
-}
-
 .empty-icon {
-  font-size: 48px;
+  font-size: 40px;
 }
 
 .empty-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   color: var(--app-text-primary);
 }
@@ -1245,7 +1213,7 @@ onMounted(() => {
 }
 
 .no-results-icon {
-  font-size: 40px;
+  font-size: 36px;
 }
 
 .no-results-state p {
@@ -1253,285 +1221,104 @@ onMounted(() => {
   font-size: 14px;
 }
 
-/* ═══════════════════════════════════════════════════════
-   书目卡片：横排滚动 + 玻璃态 + 发光 hover
-   ═══════════════════════════════════════════════════════ */
-.books-list-wrap {
+/* ── 选择栏 ─────────────────────────────────────────── */
+.selection-bar {
   display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.books-grid {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
+  align-items: center;
   gap: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 6px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-}
-
-.book-card {
-  position: relative;
-  flex: 0 0 auto;
-  width: 260px;
-  max-width: min(260px, 82vw);
-  display: flex;
-  flex-direction: column;
-  padding: 20px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 16px;
-  cursor: pointer;
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  animation: fade-up 0.35s ease both;
-  overflow: hidden;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.book-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 60%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.3), transparent);
-  opacity: 0;
-  transition: opacity 0.35s ease, width 0.35s ease;
-}
-
-.book-card:hover {
-  border-color: rgba(124, 58, 237, 0.25);
-  box-shadow:
-    0 8px 30px rgba(0, 0, 0, 0.25),
-    0 0 40px rgba(124, 58, 237, 0.12);
-  transform: translateY(-3px);
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.book-card:hover::before {
-  opacity: 1;
-  width: 80%;
-}
-
-.book-card.is-selected {
-  border-color: rgba(124, 58, 237, 0.35);
-  background: rgba(124, 58, 237, 0.06);
-  box-shadow: 0 0 20px rgba(124, 58, 237, 0.1);
-}
-
-.book-card.is-selected::before {
-  opacity: 1;
-  width: 90%;
-  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.5), transparent);
-}
-
-[data-theme='light'] .book-card {
-  background: var(--app-surface);
+  padding: 10px 14px;
+  background: var(--app-surface-subtle);
   border: 1px solid var(--app-border);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-[data-theme='light'] .book-card:hover {
-  border-color: var(--color-brand, #4f46e5);
-  box-shadow: 0 4px 16px rgba(79, 70, 229, 0.1);
-}
-[data-theme='light'] .book-card.is-selected {
-  border-color: var(--color-brand, #4f46e5);
-  background: var(--color-brand-light, rgba(79, 70, 229, 0.04));
-}
-[data-theme='light'] .book-card::before {
-  display: none;
+  border-radius: 10px;
+  margin-bottom: 16px;
 }
 
-/* ── 阶段状态圆点 ───────────────────────────────── */
-.book-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  display: inline-block;
-}
-
-.book-dot.dot-planning { background: #60a5fa; box-shadow: 0 0 8px rgba(96, 165, 250, 0.5); }
-.book-dot.dot-writing { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.5); }
-.book-dot.dot-reviewing { background: #a78bfa; box-shadow: 0 0 8px rgba(167, 139, 250, 0.5); }
-.book-dot.dot-completed { background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.5); }
-
-/* ── 卡片内部布局 ───────────────────────────────── */
-.card-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.book-card-title {
-  font-size: 15px;
-  font-weight: 650;
-  color: var(--app-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.3;
-}
-
-.card-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-.meta-genre {
-  font-size: 12px;
-  color: var(--app-text-muted);
-}
-
-.card-stats {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--app-text-muted);
-  margin-bottom: 12px;
-  flex: 1;
-}
-
-.card-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  opacity: 0;
-  transition: opacity 0.25s ease;
-  padding-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.book-card:hover .card-actions {
-  opacity: 1;
-}
-
-.books-fold-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12px;
-  padding: 12px 16px;
-  background: rgba(124, 58, 237, 0.05);
-  border: 1px dashed rgba(124, 58, 237, 0.15);
-  border-radius: 12px;
-}
-
-[data-theme='light'] .books-fold-bar {
-  background: var(--color-brand-light, rgba(79, 70, 229, 0.05));
-  border-color: var(--color-brand-border, rgba(79, 70, 229, 0.2));
-}
-
-.fold-hint {
+.selection-hint {
   font-size: 13px;
-  color: var(--app-text-secondary);
+  color: var(--app-text-muted);
 }
 
 /* ═══════════════════════════════════════════════════════
    动画
    ═══════════════════════════════════════════════════════ */
 @keyframes fade-up {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
 /* ═══════════════════════════════════════════════════════
-   底部版权
+   底部版权 — 精简两行
    ═══════════════════════════════════════════════════════ */
 .home-footer {
   position: relative;
   z-index: 1;
   text-align: center;
-  padding: 28px 20px 32px;
-  margin-top: 40px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 32px 20px 36px;
+  margin-top: 48px;
+  border-top: 1px solid var(--app-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer-line {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--app-text-muted);
+  font-size: 13px;
   line-height: 1.6;
 }
 
-[data-theme='light'] .home-footer {
-  border-top: 1px solid var(--app-border);
+.footer-line-secondary {
+  font-size: 12px;
+  color: var(--app-text-muted);
 }
 
 .footer-brand {
   font-weight: 700;
-  color: #c4b5fd;
-  letter-spacing: 0.03em;
+  color: var(--app-text-primary);
 }
-
-[data-theme='light'] .footer-brand {
-  color: var(--color-gold);
-}
-
-.footer-sep { opacity: 0.4; }
 
 .footer-sub {
   font-weight: 600;
-  color: #67e8f9;
-  opacity: 0.8;
+  color: var(--app-text-secondary);
 }
 
-[data-theme='light'] .footer-sub {
-  color: var(--color-gold-light);
+.footer-sep {
+  opacity: 0.3;
+  color: var(--app-text-muted);
 }
 
-.footer-text { color: var(--app-text-muted); }
+.footer-text {
+  color: var(--app-text-muted);
+}
 
 .footer-link {
-  color: #a78bfa;
+  color: var(--app-text-secondary);
   text-decoration: none;
-  font-weight: 600;
-  border-bottom: 1px dashed rgba(167, 139, 250, 0.3);
-  transition: all 0.25s ease;
-  white-space: nowrap;
+  font-weight: 500;
+  transition: color 0.2s ease;
 }
 
 .footer-link:hover {
-  color: #c4b5fd;
-  border-bottom-style: solid;
-  box-shadow: 0 0 12px rgba(124, 58, 237, 0.3);
-}
-
-[data-theme='light'] .footer-link {
-  color: var(--color-gold);
-  border-bottom: 1px dashed var(--color-gold-border);
-}
-[data-theme='light'] .footer-link:hover {
-  color: var(--color-gold-light);
-  box-shadow: 0 0 8px var(--color-glow-gold);
+  color: var(--app-text-primary);
 }
 
 /* ═══════════════════════════════════════════════════════
    响应式
    ═══════════════════════════════════════════════════════ */
 @media (max-width: 1200px) {
-  .home-content { padding: 24px; }
+  .home-content { padding: 24px 24px 0; }
+  .books-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
 
 @media (max-width: 768px) {
-  .home-content { margin-left: 0; padding: 16px; }
-  .header-content { padding: 0 16px; }
-  .section-header { flex-direction: column; align-items: stretch; }
-  .section-right { flex-direction: column; }
+  .home-content { margin-left: 0 !important; padding: 16px 16px 0; }
+  .books-grid { grid-template-columns: 1fr; gap: 12px; }
+  .toolbar { height: auto; gap: 10px; }
+  .toolbar-right { flex-wrap: wrap; }
   .search-input { width: 100%; }
   .card-actions { opacity: 1; }
 }
