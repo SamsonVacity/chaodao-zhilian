@@ -1,7 +1,7 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 
 // ─── cdzl-frontend 适配：API 前缀 /plotpilot，JWT token ───
-const AUTH_TOKEN_KEY = 'cdzl_token'
+const AUTH_TOKEN_KEY = 'token'
 
 function getToken(): string | null {
   try {
