@@ -1,13 +1,17 @@
 FROM python:3.12-slim
 
+# 替换 Debian 源为腾讯云镜像（加速 apt-get）
+RUN sed -i 's|http://deb.debian.org|http://mirrors.cloud.tencent.com|g' /etc/apt/sources.list.d/debian.sources
+
 # 安装系统依赖（psycopg2 编译依赖 + curl 健康检查）
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc libpq-dev curl \
     && rm -rf /var/lib/apt/lists/*
 
-# 安装 Python 依赖
+# 复制 requirements.txt 并使用腾讯云 PyPI 镜像安装依赖
 COPY requirements.txt .
-RUN pip install --no-cache-dir psycopg2-binary && \
+RUN pip config set global.index-url https://mirrors.cloud.tencent.com/pypi/simple && \
+    pip install --no-cache-dir psycopg2-binary && \
     pip install --no-cache-dir -r requirements.txt
 
 # 复制项目代码到 /app
