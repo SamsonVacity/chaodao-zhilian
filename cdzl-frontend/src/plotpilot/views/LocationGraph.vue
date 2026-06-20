@@ -1,21 +1,16 @@
 <template>
   <div class="location-graph-page">
-    <el-page-header @back="handleBack" title="地点关系图">
-      <template #extra>
-        <el-space>
-          <el-button type="primary" @click="openTriplesDrawer()">三元组表格</el-button>
-          <el-button @click="handleRefresh" :loading="loading">
+    <div class="graph-body">
+      <div class="graph-main">
+        <div class="graph-toolbar">
+          <el-button size="small" type="primary" @click="openTriplesDrawer()">三元组表格</el-button>
+          <el-button size="small" @click="handleRefresh" :loading="loading">
             <template #icon>
               <el-icon><RefreshOutline /></el-icon>
             </template>
             刷新
           </el-button>
-        </el-space>
-      </template>
-    </el-page-header>
-
-    <div class="graph-body">
-      <div class="graph-main">
+        </div>
         <LocationRelationGraph
           v-if="novelId"
           ref="locGraphRef"
@@ -100,7 +95,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import LocationRelationGraph from '../components/graphs/LocationRelationGraph.vue'
 import KnowledgeTriplesTableEditor from '../components/knowledge/KnowledgeTriplesTableEditor.vue'
 import type { EChartsNode } from '../utils/visToEcharts'
@@ -112,7 +107,6 @@ import {
 } from '@plotpilot/domain/knowledge'
 
 const route = useRoute()
-const router = useRouter()
 const loading = ref(false)
 const activeTab = ref<'node'>('node')
 
@@ -134,10 +128,6 @@ interface LocationNode extends EChartsNode {
 const selectedNode = ref<LocationNode | null>(null)
 
 const novelId = computed(() => route.params.slug as string)
-
-const handleBack = () => {
-  router.push(`/book/${novelId.value}/workbench`)
-}
 
 const handleRefresh = () => {
   window.location.reload()
@@ -191,6 +181,16 @@ const importanceTagType = (importance: string) => {
   min-height: 0;
   padding: 16px;
   background: #f5f5f5;
+  position: relative;
+}
+
+.graph-toolbar {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  display: flex;
+  gap: 8px;
 }
 
 .graph-side {

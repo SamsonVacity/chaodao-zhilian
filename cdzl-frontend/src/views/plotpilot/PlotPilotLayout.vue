@@ -40,6 +40,7 @@ const breadcrumb = computed(() => {
       crumbs.push({ label: '工作台' })
       break
     case 'PlotPilotCast':
+      crumbs.push({ label: '工作台', path: `/plotpilot/book/${params.slug}/workbench` })
       crumbs.push({ label: '角色管理' })
       break
     case 'PlotPilotChapter':
@@ -47,9 +48,11 @@ const breadcrumb = computed(() => {
       crumbs.push({ label: `第${params.id}章` })
       break
     case 'PlotPilotCharacterGraph':
+      crumbs.push({ label: '工作台', path: `/plotpilot/book/${params.slug}/workbench` })
       crumbs.push({ label: '角色关系图' })
       break
     case 'PlotPilotLocationGraph':
+      crumbs.push({ label: '工作台', path: `/plotpilot/book/${params.slug}/workbench` })
       crumbs.push({ label: '场景关系图' })
       break
     case 'PlotPilotScheduler':
