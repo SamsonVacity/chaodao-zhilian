@@ -368,7 +368,7 @@
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="关联用户">
-            {{ currentToken.linkedUserId ? getUserName(Number(currentToken.linkedUserId)) : '未关联' }}
+            {{ currentToken.linkedUserId ? getUserName(String(currentToken.linkedUserId)) : '未关联' }}
           </el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatTime(currentToken.createdAt) }}</el-descriptions-item>
           <el-descriptions-item label="过期时间">

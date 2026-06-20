@@ -127,7 +127,7 @@ export class AdminUsersController {
     let tokens: any[] = [];
     let usage = { totalTokens: 0, totalCost: 0, todayTokens: 0, monthTokens: 0 };
     try {
-      const modelsUrl = this.config.get<string>('MODELS_SERVICE_URL', 'http://localhost:3001');
+      const modelsUrl = this.config.get<string>('MODELS_SERVICE_URL', 'http://localhost:18003');
       const tokenResp = await fetch(`${modelsUrl}/api/v1/models/tokens?linkedUserId=${id}&pageSize=100`);
       if (tokenResp.ok) {
         const tokenData = await tokenResp.json() as any;

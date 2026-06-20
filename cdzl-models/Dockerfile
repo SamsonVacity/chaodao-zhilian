@@ -15,5 +15,5 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 
-EXPOSE 3001
+EXPOSE 18003
 CMD ["node", "dist/main"]

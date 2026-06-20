@@ -7,7 +7,7 @@ RUN npm ci --only=development
 
 COPY . .
 
-EXPOSE 9000
+EXPOSE 18002
 
 CMD ["npm", "run", "start:dev"]
 
@@ -31,6 +31,6 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 
-EXPOSE 9000
+EXPOSE 18002
 
 CMD ["node", "dist/main"]
