@@ -4,9 +4,22 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from application.analyst.services.tension_analyzer import TensionAnalyzer
 from application.workbench.dtos.writer_block_dto import TensionSlingshotRequest, TensionDiagnosis
-from interfaces.api.dependencies import get_tension_analyzer
+from interfaces.api.dependencies import get_current_user_id, get_tension_analyzer
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["writer-block"])
 
@@ -15,8 +28,11 @@ router = APIRouter(prefix="/novels", tags=["writer-block"])
 async def tension_slingshot(
     novel_id: str,
     request: TensionSlingshotRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     analyzer: TensionAnalyzer = Depends(get_tension_analyzer)
 ) -> TensionDiagnosis:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     Analyze writer's block and generate breakthrough suggestions.
 

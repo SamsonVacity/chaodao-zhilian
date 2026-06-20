@@ -12,6 +12,19 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels", tags=["engine-trace"])
 
 
@@ -96,14 +109,14 @@ class AiTraceTimelineResponse(BaseModel):
 def _get_trace_store():
     """获取 TraceStore 实例。"""
     from engine.infrastructure.persistence.trace_store import SqliteTraceStore
-    from interfaces.api.dependencies import get_database
+    from interfaces.api.dependencies import get_current_user_id, get_database
 
     return SqliteTraceStore(get_database())
 
 
 def _novel_exists(novel_id: str) -> bool:
     try:
-        from interfaces.api.dependencies import get_novel_service
+        from interfaces.api.dependencies import get_current_user_id, get_novel_service
 
         novel = get_novel_service().get_novel(novel_id)
         return novel is not None
@@ -118,8 +131,11 @@ async def list_traces(
     node_type: Optional[str] = Query(None, description="DAG 节点、Guardrail 或 Checkpoint"),
     operation: Optional[str] = Query(None, description="check/save/load/execute"),
     limit: int = Query(100, ge=1, le=500),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """查询旧版引擎操作溯源记录。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 
@@ -154,8 +170,13 @@ async def list_traces(
 
 
 @router.get("/{novel_id}/traces/stats", response_model=TraceStatsDTO)
-async def trace_stats(novel_id: str):
+async def trace_stats(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取旧版引擎溯源统计。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 
@@ -193,8 +214,11 @@ async def trace_stats(novel_id: str):
 async def list_ai_traces(
     novel_id: str,
     limit: int = Query(100, ge=1, le=500),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """查询 AI Trace 列表，用于定位可展开的 trace_id。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 
@@ -205,8 +229,13 @@ async def list_ai_traces(
 
 
 @router.get("/{novel_id}/traces/{trace_id}/timeline", response_model=AiTraceTimelineResponse)
-async def ai_trace_timeline(novel_id: str, trace_id: str):
+async def ai_trace_timeline(
+    novel_id: str, trace_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """按 trace_id 查询 AI 调用 timeline。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 
@@ -252,8 +281,13 @@ async def ai_stage_taxonomy():
 
 
 @router.get("/{novel_id}/ai-traces/stages", response_model=AiStageListResponse)
-async def list_ai_stages(novel_id: str):
+async def list_ai_stages(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """返回该 novel 出现过的所有 stage 及计数。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 
@@ -268,8 +302,11 @@ async def list_ai_spans_by_stage(
     novel_id: str,
     stage: str,
     limit: int = Query(100, ge=1, le=500),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """按 stage 筛选 AI 调用 span。支持通配: pipeline.*, pipeline.chapter.*"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if not _novel_exists(novel_id):
         raise HTTPException(status_code=404, detail="Novel not found")
 

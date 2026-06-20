@@ -160,6 +160,7 @@ class NovelService:
         special_requirements: str = "",
         length_tier: Optional[str] = None,
         target_words_per_chapter: Optional[int] = None,
+        user_id: str = "",
     ) -> NovelDTO:
         """创建新小说
 
@@ -177,6 +178,7 @@ class NovelService:
             special_requirements: 特殊要求（前端按题材预设；不写入 premise）
             length_tier: V1 体量档 short|standard|epic；若指定则由服务端推导章数与每章字数
             target_words_per_chapter: 每章目标字数（可选；与体量档或自定义章数搭配）
+            user_id: 当前登录用户 ID（多用户隔离）
 
         Returns:
             NovelDTO
@@ -201,6 +203,7 @@ class NovelService:
             premise=user_block,
             stage=NovelStage.PLANNING,
             target_words_per_chapter=wpc,
+            user_id=user_id,
             generation_prefs=GenerationPreferences(
                 locked_genre=str(genre or "").strip(),
                 locked_world_preset=str(world_preset or "").strip(),
@@ -229,6 +232,18 @@ class NovelService:
 
         return dto
 
+    def check_novel_ownership(self, novel_id: str, user_id: str) -> bool:
+        """验证小说是否属于指定用户（多用户隔离安全校验）
+
+        Args:
+            novel_id: 小说 ID
+            user_id: 当前用户 ID
+
+        Returns:
+            True 如果小说属于该用户
+        """
+        return self.novel_repository.check_ownership(NovelId(novel_id), user_id)
+
     def _check_has_bible(self, novel_id: str) -> bool:
         storage = getattr(self.novel_repository, "storage", None)
         if storage is not None and hasattr(storage, "exists"):
@@ -256,13 +271,19 @@ class NovelService:
         except Exception:
             return False
 
-    def list_novels(self) -> List[NovelDTO]:
-        """列出所有小说
+    def list_novels(self, user_id: str = "") -> List[NovelDTO]:
+        """列出当前用户的所有小说（多用户隔离）
+
+        Args:
+            user_id: 当前登录用户 ID。为空时降级为 list_all（向后兼容）。
 
         Returns:
             NovelDTO 列表
         """
-        novels = self.novel_repository.list_all()
+        if user_id:
+            novels = self.novel_repository.list_by_user_id(user_id)
+        else:
+            novels = self.novel_repository.list_all()
         dtos = []
         for novel in novels:
             dto = NovelDTO.from_domain(self._hydrate_chapters(novel))

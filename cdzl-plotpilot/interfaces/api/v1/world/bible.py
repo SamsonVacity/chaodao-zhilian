@@ -25,7 +25,9 @@ from application.core.v1_length_tiers import strip_v1_structure_black_box_hint
 from interfaces.api.dependencies import (
     get_bible_service,
     get_auto_bible_generator,
-    get_auto_knowledge_generator
+    get_auto_knowledge_generator,
+    get_novel_service,
+    get_current_user_id
 )
 from interfaces.api.urls import bible_generation_status_url
 from domain.shared.exceptions import EntityNotFoundError
@@ -42,6 +44,16 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/bible", tags=["bible"])
 
+
+from application.core.services.novel_service import NovelService
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service: NovelService) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 def _sync_bible_variable_hub(novel_id: str, dto: BibleDTO) -> None:
     try:
@@ -283,7 +295,9 @@ async def generate_bible(
     background_tasks: BackgroundTasks,
     stage: str = "all",  # all / worldbuilding / characters / locations
     bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
-    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator)
+    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """手动触发 Bible 和 Knowledge 生成（异步）
 
@@ -306,6 +320,7 @@ async def generate_bible(
     Returns:
         202 Accepted，表示生成任务已启动；分阶段引导流会改为返回 AI Invocation 审阅会话
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if stage in _BIBLE_SETUP_NODE_BY_STAGE:
         return await _create_bible_setup_invocation_response(
             novel_id=novel_id,
@@ -1003,6 +1018,8 @@ async def generate_bible_stream(
     stage: str = "worldbuilding",
     bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
     knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """SSE 流式 Bible 生成接口。
 
@@ -1014,6 +1031,7 @@ async def generate_bible_stream(
     - data: style / worldbuilding_dimension / worldbuilding_field / character / location
     - done / error
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return StreamingResponse(
         _sse_bible_generator(novel_id, stage, bible_generator, knowledge_generator),
         media_type="text/event-stream",
@@ -1029,7 +1047,9 @@ async def generate_bible_stream(
 async def create_bible(
     novel_id: str,
     request: CreateBibleRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """为小说创建 Bible
 
@@ -1041,13 +1061,19 @@ async def create_bible(
     Returns:
         创建的 Bible DTO
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return service.create_bible(request.bible_id, novel_id)
 
 
 # 注意：必须先注册比 `/novels/{id}/bible` 更长的路径，避免与 `{novel_id}` 匹配歧义
 @router.get("/novels/{novel_id}/bible/generation-feedback")
-async def get_bible_generation_feedback(novel_id: str):
+async def get_bible_generation_feedback(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
+):
     """新书向导轮询用：最近一次 Bible 异步生成失败原因（成功或未失败时为 null）。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     state = get_bible_generation_state(novel_id)
     if not state:
         return {"novel_id": novel_id, "error": None, "stage": None, "at": None}
@@ -1062,7 +1088,9 @@ async def get_bible_generation_feedback(novel_id: str):
 @router.get("/novels/{novel_id}/bible/status")
 async def get_bible_status(
     novel_id: str,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """检查 Bible 生成状态
 
@@ -1073,6 +1101,7 @@ async def get_bible_status(
     Returns:
         状态信息：{ "exists": bool, "ready": bool }
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         bible = service.get_bible_by_novel(novel_id)
         exists = bible is not None
@@ -1092,7 +1121,9 @@ async def get_bible_status(
 @router.get("/novels/{novel_id}/bible", response_model=BibleDTO)
 async def get_bible_by_novel(
     novel_id: str,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """获取小说的 Bible（小说存在但尚无 Bible 时自动建空 Bible，避免工作台首屏 404）"""
     try:
@@ -1104,9 +1135,12 @@ async def get_bible_by_novel(
 @router.get("/novels/{novel_id}/bible/characters", response_model=list)
 async def list_characters(
     novel_id: str,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """列出 Bible 中的所有人物"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         bible = service.ensure_bible_for_novel(novel_id)
     except EntityNotFoundError as e:
@@ -1118,10 +1152,13 @@ async def list_characters(
 async def add_character(
     novel_id: str,
     request: AddCharacterRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """添加人物到 Bible
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     Args:
         novel_id: 小说 ID
         request: 添加人物请求
@@ -1133,6 +1170,7 @@ async def add_character(
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.add_character(
             novel_id=novel_id,
@@ -1148,7 +1186,9 @@ async def add_character(
 async def add_world_setting(
     novel_id: str,
     request: AddWorldSettingRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """添加世界设定到 Bible
 
@@ -1163,6 +1203,7 @@ async def add_world_setting(
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.add_world_setting(
             novel_id=novel_id,
@@ -1179,7 +1220,9 @@ async def add_world_setting(
 async def add_location(
     novel_id: str,
     request: AddLocationRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """添加地点到 Bible
 
@@ -1194,6 +1237,7 @@ async def add_location(
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.add_location(
             novel_id=novel_id,
@@ -1211,7 +1255,9 @@ async def add_location(
 async def add_timeline_note(
     novel_id: str,
     request: AddTimelineNoteRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """添加时间线笔记到 Bible
 
@@ -1226,6 +1272,7 @@ async def add_timeline_note(
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.add_timeline_note(
             novel_id=novel_id,
@@ -1242,7 +1289,9 @@ async def add_timeline_note(
 async def add_style_note(
     novel_id: str,
     request: AddStyleNoteRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """添加风格笔记到 Bible
 
@@ -1257,6 +1306,7 @@ async def add_style_note(
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.add_style_note(
             novel_id=novel_id,
@@ -1272,7 +1322,9 @@ async def add_style_note(
 async def bulk_update_bible(
     novel_id: str,
     request: BulkUpdateBibleRequest,
-    service: BibleService = Depends(get_bible_service)
+    service: BibleService = Depends(get_bible_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """批量更新 Bible 的所有数据
 
@@ -1287,6 +1339,7 @@ async def bulk_update_bible(
     Raises:
         HTTPException: 如果 Bible 不存在或参数无效
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         dto = service.update_bible(
             novel_id=novel_id,

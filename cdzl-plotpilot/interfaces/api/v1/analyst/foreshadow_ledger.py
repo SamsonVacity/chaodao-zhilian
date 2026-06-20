@@ -13,7 +13,20 @@ from domain.novel.repositories.foreshadowing_repository import ForeshadowingRepo
 from domain.novel.entities.subtext_ledger_entry import SubtextLedgerEntry
 from domain.novel.value_objects.novel_id import NovelId
 from domain.shared.exceptions import InvalidOperationError
-from interfaces.api.dependencies import get_foreshadowing_repository
+from interfaces.api.dependencies import get_current_user_id, get_foreshadowing_repository
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(tags=["foreshadow-ledger"])
@@ -105,8 +118,11 @@ async def create_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
     request: CreateSubtextEntryRequest = ...,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     def _sync_create():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))
@@ -136,8 +152,11 @@ async def list_subtext_entries(
     novel_id: str = Path(..., description="小说 ID"),
     status: Optional[str] = None,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池，
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     避免阻塞 FastAPI 事件循环导致 /status 等 API 也超时。
     """
     def _sync_list():
@@ -210,8 +229,11 @@ async def get_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
     entry_id: str = Path(..., description="条目 ID"),
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     def _sync_get():
         registry = repo.get_by_novel_id(NovelId(novel_id))
         if not registry:
@@ -232,8 +254,11 @@ async def update_subtext_entry(
     entry_id: str = Path(..., description="条目 ID"),
     request: UpdateSubtextEntryRequest = ...,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     def _sync_update():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))
@@ -281,8 +306,11 @@ async def delete_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
     entry_id: str = Path(..., description="条目 ID"),
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     def _sync_delete():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))

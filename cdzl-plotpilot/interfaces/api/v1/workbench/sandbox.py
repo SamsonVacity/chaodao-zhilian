@@ -7,9 +7,22 @@ from pydantic import BaseModel
 from domain.ai.services.llm_service import GenerationConfig
 from application.workbench.services.sandbox_dialogue_service import SandboxDialogueService
 from application.workbench.dtos.sandbox_dto import DialogueWhitelistResponse
-from interfaces.api.dependencies import get_sandbox_dialogue_service, get_bible_service, get_llm_service
+from interfaces.api.dependencies import get_current_user_id, get_sandbox_dialogue_service, get_bible_service, get_llm_service
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["sandbox"])
 
@@ -88,9 +101,12 @@ async def get_dialogue_whitelist(
 async def get_character_anchor(
     novel_id: str,
     character_id: str,
-    bible_service = Depends(get_bible_service)
+    bible_service = Depends(get_bible_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     获取角色心理锚点数据
 
     返回角色的心理状态、口头禅、待机动作等锚点信息
@@ -136,8 +152,11 @@ async def patch_character_anchor(
     character_id: str,
     request: UpdateCharacterAnchorRequest,
     bible_service=Depends(get_bible_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """将心理状态、口头禅、待机动作写入 bible_characters。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     from domain.shared.exceptions import EntityNotFoundError
 
     try:

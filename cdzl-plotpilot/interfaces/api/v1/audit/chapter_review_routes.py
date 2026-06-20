@@ -7,7 +7,20 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from application.audit.services.chapter_review_service import ChapterReviewService
-from interfaces.api.dependencies import get_chapter_review_service
+from interfaces.api.dependencies import get_current_user_id, get_chapter_review_service
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(prefix="/chapter-reviews", tags=["chapter-reviews"])
@@ -35,9 +48,12 @@ class ChapterReviewResponse(BaseModel):
 async def review_chapter(
     novel_id: str,
     chapter_number: int,
-    service: ChapterReviewService = Depends(get_chapter_review_service)
+    service: ChapterReviewService = Depends(get_chapter_review_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     审稿章节
 
     对指定章节进行一致性检查和质量审核，包括：

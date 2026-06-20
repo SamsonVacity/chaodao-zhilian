@@ -7,11 +7,21 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from application.snapshot.services.snapshot_service import SnapshotService
-from interfaces.api.dependencies import get_novel_service, get_snapshot_service
+from interfaces.api.dependencies import get_novel_service, get_snapshot_service, get_current_user_id
+from application.core.services.novel_service import NovelService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/novels", tags=["snapshots"])
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service: NovelService) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Novel not found: {novel_id}")
 
 
 # ─── Pydantic DTOs ────────────────────────────────────────────────
@@ -79,12 +89,12 @@ class SnapshotRollbackResponse(BaseModel):
 @router.get("/{novel_id}/snapshots", response_model=UnifiedSnapshotListResponse)
 async def list_snapshots(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     snapshot_service: SnapshotService = Depends(get_snapshot_service),
 ):
     """列出小说的所有快照"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     try:
         snapshots_raw = snapshot_service.list_snapshots(novel_id)
@@ -119,12 +129,12 @@ async def list_snapshots(
 async def get_snapshot(
     novel_id: str,
     snapshot_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     snapshot_service: SnapshotService = Depends(get_snapshot_service),
 ):
     """获取单个快照详情"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     snapshot = snapshot_service.get_snapshot(snapshot_id)
     if not snapshot:
@@ -158,12 +168,12 @@ async def get_snapshot(
 async def create_snapshot(
     novel_id: str,
     body: CreateSnapshotRequest,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     snapshot_service: SnapshotService = Depends(get_snapshot_service),
 ):
     """创建新快照"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     try:
         snapshot_id = snapshot_service.create_snapshot(
@@ -191,12 +201,12 @@ async def create_snapshot(
 async def rollback_to_snapshot(
     novel_id: str,
     snapshot_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     snapshot_service: SnapshotService = Depends(get_snapshot_service),
 ):
     """将作品章节集合恢复为快照中记录的章节指针（删除快照未包含的章节正文行）。"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     try:
         result = snapshot_service.rollback_to_snapshot(novel_id, snapshot_id)
@@ -214,12 +224,12 @@ async def rollback_to_snapshot(
 async def delete_snapshot(
     novel_id: str,
     snapshot_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     snapshot_service: SnapshotService = Depends(get_snapshot_service),
 ):
     """删除快照"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     try:
         deleted = snapshot_service.delete_snapshot(snapshot_id, novel_id=novel_id)

@@ -14,10 +14,22 @@ from interfaces.api.dependencies import (
     get_evolution_override_service,
     get_evolution_repository,
     get_evolution_snapshot_service,
+    get_novel_service,
+    get_current_user_id,
 )
+from application.core.services.novel_service import NovelService
 
 
 router = APIRouter(prefix="/novels/{novel_id}/evolution", tags=["evolution"])
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service: NovelService) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 class GateRequest(BaseModel):
@@ -46,8 +58,11 @@ async def list_snapshots(
     novel_id: str,
     branch_id: str = "main",
     status: Optional[str] = None,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     repo: SqliteEvolutionRepository = Depends(get_evolution_repository),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     snapshots = repo.list_snapshots(novel_id, branch_id=branch_id, status=status, limit=100)
     return {
         "novel_id": novel_id,
@@ -62,8 +77,11 @@ async def get_snapshot(
     novel_id: str,
     chapter_number: int,
     branch_id: str = "main",
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     repo: SqliteEvolutionRepository = Depends(get_evolution_repository),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     snapshot = repo.get_by_chapter(novel_id, branch_id, chapter_number)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="snapshot_not_found")
@@ -74,8 +92,11 @@ async def get_snapshot(
 async def gate(
     novel_id: str,
     req: GateRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: EvolutionGateService = Depends(get_evolution_gate_service),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     report = service.check(
         novel_id=novel_id,
         chapter_number=req.chapter_number,
@@ -132,8 +153,11 @@ async def apply_overrides(
     novel_id: str,
     chapter_number: int,
     req: OverrideRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: EvolutionOverrideService = Depends(get_evolution_override_service),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return service.apply_overrides(novel_id, chapter_number, req.patches, req.branch_id)
     except ValueError as exc:
@@ -147,8 +171,11 @@ async def replay_from(
     novel_id: str,
     chapter_number: int,
     req: ReplayRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: EvolutionSnapshotService = Depends(get_evolution_snapshot_service),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return service.replay_from(novel_id, chapter_number, branch_id=req.branch_id)
 
 
@@ -157,8 +184,11 @@ async def resolve_conflict(
     novel_id: str,
     conflict_id: str,
     req: ConflictResolutionRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     repo: SqliteEvolutionRepository = Depends(get_evolution_repository),
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     ok = repo.update_conflict_resolution(conflict_id, req.resolution_status)
     if not ok:
         raise HTTPException(status_code=404, detail="conflict_not_found")

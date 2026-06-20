@@ -9,14 +9,22 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from domain.shared.time_utils import utcnow_iso
-from interfaces.api.dependencies import (
-    get_novel_service,
-    get_prop_event_repository,
-    get_unified_character_repository,
-    get_unified_prop_repository,
-)
+from interfaces.api.dependencies import get_current_user_id, get_novel_service, get_prop_lifecycle_syncer, get_unified_prop_repository, get_prop_event_repository, get_unified_prop_context_builder
 
 logger = logging.getLogger(__name__)
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels", tags=["props"])
 
 
@@ -120,7 +128,9 @@ async def list_props(
     novel_id: str,
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     return [_prop_to_dto(p) for p in repo.list_by_novel(novel_id)]
 
@@ -132,7 +142,9 @@ async def create_prop(
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
     character_repo=Depends(get_unified_character_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     _check_holder(novel_id, body.holder_character_id, character_repo)
     from domain.prop.entities.prop import Prop
@@ -166,7 +178,9 @@ async def get_prop(
     prop_id: str,
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     from domain.prop.value_objects.prop_id import PropId
 
@@ -184,7 +198,9 @@ async def patch_prop(
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
     character_repo=Depends(get_unified_character_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     from domain.prop.value_objects.lifecycle_state import LifecycleState
     from domain.prop.value_objects.prop_category import PropCategory
@@ -224,7 +240,9 @@ async def delete_prop(
     prop_id: str,
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     from domain.prop.value_objects.prop_id import PropId
 
@@ -240,7 +258,9 @@ async def list_prop_events(
     prop_id: str,
     novel_service=Depends(get_novel_service),
     event_repo=Depends(get_prop_event_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     events = event_repo.list_for_prop(prop_id)
     return [
@@ -268,7 +288,9 @@ async def create_prop_event(
     novel_service=Depends(get_novel_service),
     repo=Depends(get_unified_prop_repository),
     event_repo=Depends(get_prop_event_repository),
+user_id: str = Depends(get_current_user_id),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _check_novel(novel_id, novel_service)
     from domain.prop.value_objects.prop_event import PropEvent, PropEventSource, PropEventType
     from domain.prop.value_objects.prop_id import PropId

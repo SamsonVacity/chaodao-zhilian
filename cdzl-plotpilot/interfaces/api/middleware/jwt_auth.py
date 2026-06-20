@@ -1,6 +1,7 @@
 """JWT 认证中间件 — 共享超导智联 JWT_SECRET"""
 import os
 import logging
+import contextvars
 
 import jwt
 from fastapi import Request
@@ -8,6 +9,12 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = logging.getLogger(__name__)
+
+# 上下文变量：供 _verify_novel_ownership 等下游函数跨调用链读取当前用户角色
+# 设置于中间件 dispatch() 入口，整个请求生命周期内可用
+current_user_role: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "current_user_role", default="user"
+)
 
 JWT_SECRET = os.getenv("JWT_SECRET", "")
 if not JWT_SECRET:
@@ -42,6 +49,10 @@ async def jwt_auth_middleware(request: Request, call_next):
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         request.state.user_id = payload.get("sub", "")
+        # 从超导智联 JWT 中提取用户角色（admin / user 等），供多用户隔离的权限校验使用
+        user_role = payload.get("role", "user") or "user"
+        request.state.user_role = user_role
+        current_user_role.set(user_role)
     except jwt.ExpiredSignatureError:
         return _unauthorized("Token 已过期")
     except jwt.InvalidTokenError:

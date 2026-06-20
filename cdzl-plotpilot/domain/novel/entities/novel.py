@@ -70,9 +70,12 @@ class Novel(BaseEntity):
         # 审计进度指示
         audit_progress: Optional[str] = None,
         generation_prefs: Optional[GenerationPreferences] = None,
+        # 多用户隔离
+        user_id: str = "",
     ):
         super().__init__(id.value)
         self.novel_id = id
+        self.user_id = user_id
         self.title = title
         self.author = author
         self.target_chapters = target_chapters

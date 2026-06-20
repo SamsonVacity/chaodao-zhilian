@@ -1,5 +1,5 @@
 """Novel API 路由"""
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Response
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Response, Request
 from typing import Any, Dict, List, Optional, Literal
 from pydantic import BaseModel, Field
 import logging
@@ -12,7 +12,8 @@ from application.core.chapter_target_limits import CHAPTER_TARGET_WORDS_MAX, CHA
 from interfaces.api.dependencies import (
     get_novel_service,
     get_auto_bible_generator,
-    get_auto_knowledge_generator
+    get_auto_knowledge_generator,
+    get_current_user_id,
 )
 from interfaces.api.urls import bible_generation_status_url
 from domain.shared.exceptions import EntityNotFoundError
@@ -117,9 +118,10 @@ async def _generate_bible_background(
 @router.post("/", response_model=NovelDTO, status_code=201)
 async def create_novel(
     request: CreateNovelRequest,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """创建新小说（不自动生成 Bible）
+    """创建新小说（绑定当前登录用户）
 
     创建小说后，前端应该：
     1. 调用 POST /bible/novels/{novel_id}/generate 触发 Bible 生成
@@ -130,11 +132,11 @@ async def create_novel(
     Args:
         request: 创建小说请求
         service: Novel 服务
+        user_id: 当前登录用户 ID（JWT 中间件注入）
 
     Returns:
         创建的小说 DTO
     """
-    # 只创建小说实体，不生成 Bible
     novel_dto = service.create_novel(
         novel_id=request.novel_id,
         title=request.title,
@@ -149,6 +151,7 @@ async def create_novel(
         special_requirements=request.special_requirements,
         length_tier=request.length_tier,
         target_words_per_chapter=request.target_words_per_chapter,
+        user_id=user_id,
     )
 
     return novel_dto
@@ -157,22 +160,26 @@ async def create_novel(
 @router.get("/{novel_id}", response_model=NovelDTO)
 async def get_novel(
     novel_id: str,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """获取小说详情
+    """获取小说详情（仅返回当前用户的小说）
 
     Args:
         novel_id: 小说 ID
         service: Novel 服务
+        user_id: 当前登录用户 ID
 
     Returns:
         小说 DTO
 
     Raises:
-        HTTPException: 如果小说不存在
+        HTTPException: 如果小说不存在或不属于当前用户
     """
     novel = service.get_novel(novel_id)
     if novel is None:
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+    if not service.check_novel_ownership(novel_id, user_id):
         raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     return novel
 
@@ -181,16 +188,18 @@ async def get_novel(
 async def list_novels(
     response: Response,
     service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """列出所有小说
+    """列出当前用户的所有小说（多用户隔离）
 
     Args:
         service: Novel 服务
+        user_id: 当前登录用户 ID
 
     Returns:
-        小说 DTO 列表
+        当前用户的小说 DTO 列表
     """
-    novels = service.list_novels()
+    novels = service.list_novels(user_id=user_id)
     repo = service.novel_repository
     consume = getattr(repo, "consume_sqlite_corruption_warning", None)
     if callable(consume) and consume():
@@ -202,7 +211,8 @@ async def list_novels(
 async def update_novel(
     novel_id: str,
     request: UpdateNovelRequest,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
     """更新小说基本信息
 
@@ -210,13 +220,16 @@ async def update_novel(
         novel_id: 小说 ID
         request: 更新小说请求
         service: Novel 服务
+        user_id: 当前登录用户 ID
 
     Returns:
         更新后的小说 DTO
 
     Raises:
-        HTTPException: 如果小说不存在
+        HTTPException: 如果小说不存在或不属于当前用户
     """
+    if not service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     try:
         return service.update_novel(
             novel_id,
@@ -235,21 +248,12 @@ async def update_novel(
 async def update_novel_stage(
     novel_id: str,
     request: UpdateStageRequest,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """更新小说阶段
-
-    Args:
-        novel_id: 小说 ID
-        request: 更新阶段请求
-        service: Novel 服务
-
-    Returns:
-        更新后的小说 DTO
-
-    Raises:
-        HTTPException: 如果小说不存在
-    """
+    """更新小说阶段"""
+    if not service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     try:
         return service.update_novel_stage(novel_id, request.stage)
     except EntityNotFoundError as e:
@@ -259,14 +263,12 @@ async def update_novel_stage(
 @router.delete("/{novel_id}", status_code=204)
 async def delete_novel(
     novel_id: str,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """删除小说
-
-    Args:
-        novel_id: 小说 ID
-        service: Novel 服务
-    """
+    """删除小说（仅限本人）"""
+    if not service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     service.delete_novel(novel_id)
 
 
@@ -278,18 +280,12 @@ async def generate_bible_alias(
     bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
     knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
     novel_service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """手动触发 Bible 生成（别名路由，与 POST /bible/novels/{novel_id}/generate 等价）
-
-    Args:
-        novel_id: 小说 ID
-        background_tasks: FastAPI 后台任务
-        stage: 生成阶段 (all / worldbuilding / characters / locations)
-
-    Returns:
-        202 Accepted
-    """
+    """手动触发 Bible 生成"""
     try:
+        if not novel_service.check_novel_ownership(novel_id, user_id):
+            raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
         import traceback
 
         novel = novel_service.get_novel(novel_id)
@@ -337,21 +333,12 @@ async def generate_bible_alias(
 async def update_auto_approve_mode(
     novel_id: str,
     request: UpdateAutoApproveRequest,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """更新全自动模式设置
-    
-    Args:
-        novel_id: 小说 ID
-        request: 更新全自动模式请求
-        service: Novel 服务
-        
-    Returns:
-        更新后的小说 DTO
-        
-    Raises:
-        HTTPException: 如果小说不存在
-    """
+    """更新全自动模式设置"""
+    if not service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     try:
         return service.update_auto_approve_mode(novel_id, request.auto_approve_mode)
     except EntityNotFoundError as e:
@@ -361,20 +348,12 @@ async def update_auto_approve_mode(
 @router.get("/{novel_id}/statistics")
 async def get_novel_statistics(
     novel_id: str,
-    service: NovelService = Depends(get_novel_service)
+    service: NovelService = Depends(get_novel_service),
+    user_id: str = Depends(get_current_user_id),
 ):
-    """获取小说统计信息
-
-    Args:
-        novel_id: 小说 ID
-        service: Novel 服务
-
-    Returns:
-        统计信息字典
-
-    Raises:
-        HTTPException: 如果小说不存在
-    """
+    """获取小说统计信息（仅限本人）"""
+    if not service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
     try:
         return service.get_novel_statistics(novel_id)
     except EntityNotFoundError as e:

@@ -33,7 +33,7 @@ class SqliteNovelRepository(NovelRepository):
         """保存小说"""
         sql = """
             INSERT INTO novels (
-                id, title, slug, author, target_chapters, premise,
+                id, user_id, title, slug, author, target_chapters, premise,
                 autopilot_status, auto_approve_mode, current_stage, current_act, current_chapter_in_act,
                 max_auto_chapters, current_auto_chapters, last_chapter_tension,
                 consecutive_error_count, current_beat_index, beats_completed,
@@ -44,8 +44,9 @@ class SqliteNovelRepository(NovelRepository):
                 target_words_per_chapter, audit_progress, generation_prefs_json,
                 created_at, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(id) DO UPDATE SET
+                user_id = excluded.user_id,
                 title = excluded.title,
                 slug = excluded.slug,
                 author = excluded.author,
@@ -80,6 +81,7 @@ class SqliteNovelRepository(NovelRepository):
         now = datetime.utcnow().isoformat()
         novel_id = novel.novel_id.value if hasattr(novel, 'novel_id') else novel.id
         slug = novel_id
+        user_id = getattr(novel, 'user_id', '') or ''
         premise = getattr(novel, 'premise', '')
         author = getattr(novel, 'author', '未知作者')
         _ap = getattr(novel, 'autopilot_status', 'stopped')
@@ -118,6 +120,7 @@ class SqliteNovelRepository(NovelRepository):
 
         self.db.execute(sql, (
             novel_id,
+            user_id,
             novel.title,
             slug,
             author,
@@ -243,7 +246,7 @@ class SqliteNovelRepository(NovelRepository):
         return self._row_to_novel(NovelId(row['id']), row)
 
     def list_all(self) -> List[Novel]:
-        """列出所有小说"""
+        """列出所有小说（已弃用，请用 list_by_user_id）"""
         sql = "SELECT * FROM novels ORDER BY created_at DESC"
         try:
             rows = self.db.fetch_all(sql)
@@ -258,6 +261,34 @@ class SqliteNovelRepository(NovelRepository):
                 return []
             raise
         return [self._row_to_novel(NovelId(row['id']), row) for row in rows]
+
+    def list_by_user_id(self, user_id: str) -> List[Novel]:
+        """列出指定用户的所有小说（多用户隔离）"""
+        sql = "SELECT * FROM novels WHERE user_id = %s ORDER BY created_at DESC"
+        try:
+            rows = self.db.fetch_all(sql, (user_id,))
+        except Exception as e:
+            if is_sqlite_storage_corruption(e):
+                self._record_sqlite_corruption(e)
+                logger.error(
+                    "SQLite storage corruption while listing novels for user %s; returning empty list. %s",
+                    user_id,
+                    e,
+                    exc_info=True,
+                )
+                return []
+            raise
+        return [self._row_to_novel(NovelId(row['id']), row) for row in rows]
+
+    def check_ownership(self, novel_id: NovelId, user_id: str) -> bool:
+        """检查小说是否属于指定用户。用于多用户隔离验证。
+
+        Returns:
+            True 如果小说存在且属于该用户，否则 False
+        """
+        sql = "SELECT 1 FROM novels WHERE id = %s AND user_id = %s LIMIT 1"
+        row = self.db.fetch_one(sql, (novel_id.value, user_id))
+        return row is not None
 
     def find_by_autopilot_status(self, status: str) -> List[Novel]:
         """根据自动驾驶状态查找小说列表（优化版本，避免 N+1）
@@ -329,6 +360,7 @@ class SqliteNovelRepository(NovelRepository):
         return Novel(
             id=novel_id,
             title=row['title'],
+            user_id=row.get('user_id', '') or '',
             author=row.get('author', '未知作者'),
             target_chapters=row.get('target_chapters', 0),
             premise=row.get('premise', ''),

@@ -7,6 +7,9 @@ from pathlib import Path
 from functools import lru_cache
 from typing import TYPE_CHECKING, Optional
 
+from fastapi import Request, Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
 from domain.ai.services.llm_service import LLMService
 
 if TYPE_CHECKING:
@@ -59,6 +62,34 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+async def get_current_user_id(request: Request) -> str:
+    """从 JWT 中间件已解析的 request.state 中提取当前用户 ID。
+
+    依赖 jwt_auth_middleware 已先行验证 token 并写入 request.state.user_id。
+    若 user_id 为空或缺失（不应发生，因为中间件已拦截），返回空字符串。
+    调用方应对空 user_id 做防御性处理。
+
+    Returns:
+        当前登录用户的唯一标识
+    """
+    user_id: str = getattr(request.state, "user_id", "") or ""
+    return user_id
+
+
+async def get_current_user_role(request: Request) -> str:
+    """从 JWT 中间件已解析的 request.state 中提取当前用户角色。
+
+    依赖 jwt_auth_middleware 已先行验证 token 并写入 request.state.user_role。
+    角色来自超导智联主后端的 Role 体系，典型值: "admin" / "user"。
+    默认值 "user" 保证最小权限原则。
+
+    Returns:
+        当前用户的角色字符串
+    """
+    return getattr(request.state, "user_role", "user") or "user"
+
 
 # 全局存储实例
 _storage = None

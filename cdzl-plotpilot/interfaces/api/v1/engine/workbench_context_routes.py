@@ -13,11 +13,29 @@ from application.engine.services.query_service import get_query_service
 
 logger = logging.getLogger(__name__)
 
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels", tags=["workbench-context"])
 
 
 @router.get("/{novel_id}/workbench-context")
-async def get_workbench_context(novel_id: str) -> Dict[str, Any]:
+async def get_workbench_context(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """单次拉取多域数据，与各子路由使用相同仓储逻辑；前端可替代多次并行 GET。
 
     🔥 核心架构优化：纯内存读取，纳秒级响应。

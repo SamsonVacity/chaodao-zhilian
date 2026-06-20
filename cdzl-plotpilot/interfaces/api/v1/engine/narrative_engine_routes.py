@@ -10,9 +10,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from application.engine.services.query_service import get_query_service
 from application.narrative_engine.api_catalog import build_surface_catalog_payload
 from application.narrative_engine.read_facade import NarrativeEngineReadFacade
-from interfaces.api.dependencies import get_narrative_engine_read_facade
+from interfaces.api.dependencies import get_current_user_id, get_narrative_engine_read_facade
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["narrative-engine"])
 
@@ -32,14 +45,15 @@ async def get_surface_catalog() -> Dict[str, Any]:
 @router.get("/{novel_id}/narrative-engine/story-evolution/", include_in_schema=False)
 async def get_story_evolution_read_model(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     facade: NarrativeEngineReadFacade = Depends(get_narrative_engine_read_facade),
 ) -> Dict[str, Any]:
     """一书一页：生命周期 × 故事线/弧光 × 编年史 × 章节 digest。
 
     与右栏「故事演进」三列数据源对齐；可替代多次并行 GET。
     """
-    if get_query_service().get_novel_status(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return facade.get_story_evolution_read_model(novel_id)
     except Exception as e:
@@ -51,11 +65,12 @@ async def get_story_evolution_read_model(
 async def get_persona_voice_read_model(
     novel_id: str,
     character_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     facade: NarrativeEngineReadFacade = Depends(get_narrative_engine_read_facade),
 ) -> Dict[str, Any]:
     """单角一线：声线锚点 + 对白语料统计（与「角色锚点」侧栏语义对齐）。"""
-    if get_query_service().get_novel_status(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return facade.get_persona_voice_read_model(novel_id, character_id)
     except ValueError as e:

@@ -53,6 +53,19 @@ from interfaces.api.v1.engine.dag.dag_runtime_settings import get_dag_runtime_se
 
 logger = logging.getLogger(__name__)
 
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/dag", tags=["DAG 工作流"])
 
 # ─── 全局单例 ───
@@ -176,8 +189,13 @@ async def get_dag_registry_linkage():
 
 
 @router.get("/events")
-async def dag_event_stream(novel_id: str = Query(..., description="小说 ID")):
+async def dag_event_stream(
+    novel_id: str = Query(..., description="小说 ID"),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """SSE 事件流 — 前端实时接收节点状态变更"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     runtime_settings = get_dag_runtime_settings()
     queue: asyncio.Queue = asyncio.Queue(maxsize=runtime_settings.sse_queue_size)
 
@@ -257,8 +275,13 @@ async def dag_event_stream(novel_id: str = Query(..., description="小说 ID")):
 
 
 @router.get("/{novel_id}")
-async def get_dag(novel_id: str):
+async def get_dag(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取当前 DAG 定义（只读展示）"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
     return dag.model_dump(mode="json")
 
@@ -267,8 +290,13 @@ async def get_dag(novel_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}")
-async def get_node(novel_id: str, node_id: str):
+async def get_node(
+    novel_id: str, node_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取节点详情（只读展示）"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
 
     node = dag.get_node(node_id)
@@ -290,8 +318,13 @@ async def get_node(novel_id: str, node_id: str):
 
 
 @router.post("/{novel_id}/nodes/{node_id}/toggle")
-async def toggle_node(novel_id: str, node_id: str):
+async def toggle_node(
+    novel_id: str, node_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """切换启用/禁用"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
     node = dag.get_node(node_id)
     if not node:
@@ -313,8 +346,13 @@ async def toggle_node(novel_id: str, node_id: str):
 
 
 @router.get("/{novel_id}/status")
-async def get_dag_status(novel_id: str):
+async def get_dag_status(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取运行状态（含所有节点状态）— 由全托管共享状态投影，与 DAG 定义节点 id 对齐。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     from interfaces.runtime_state import get_shared_novel_state
 
     dag = _get_dag_for_novel(novel_id)
@@ -335,8 +373,13 @@ async def get_dag_status(novel_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}/prompt-live")
-async def get_node_prompt_live(novel_id: str, node_id: str):
+async def get_node_prompt_live(
+    novel_id: str, node_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取节点当前的实时提示词"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
 
     node_def = next((n for n in dag.nodes if n.id == node_id), None)
@@ -385,8 +428,13 @@ async def get_node_prompt_live(novel_id: str, node_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}/prompt")
-async def get_rendered_prompt(novel_id: str, node_id: str):
+async def get_rendered_prompt(
+    novel_id: str, node_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取渲染后的 Prompt（预览）"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
 
     node = dag.get_node(node_id)
@@ -425,8 +473,13 @@ class UpdateNodeConfigRequest(BaseModel):
 
 
 @router.put("/{novel_id}/nodes/{node_id}")
-async def update_node_config(novel_id: str, node_id: str, request: UpdateNodeConfigRequest):
+async def update_node_config(
+    novel_id: str, node_id: str, request: UpdateNodeConfigRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """更新节点配置（运行参数）"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     dag = _get_dag_for_novel(novel_id)
     node = dag.get_node(node_id)
     if not node:
@@ -458,12 +511,22 @@ async def update_node_config(novel_id: str, node_id: str, request: UpdateNodeCon
 
 
 @router.post("/{novel_id}/run")
-async def run_dag(novel_id: str):
+async def run_dag(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """启动 DAG 运行"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return {"status": "started", "novel_id": novel_id}
 
 
 @router.post("/{novel_id}/stop")
-async def stop_dag(novel_id: str):
+async def stop_dag(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """停止 DAG 运行"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return {"status": "stopped", "novel_id": novel_id}

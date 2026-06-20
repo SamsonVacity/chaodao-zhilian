@@ -16,6 +16,19 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels", tags=["chronicles"])
 
 _CHAPTER_IN_TEXT = re.compile(r"第\s*(\d+)\s*章")
@@ -144,7 +157,12 @@ def _build_chronicles_rows(
 # ── API 端点 ────────────────────────────────────────────────
 
 @router.get("/{novel_id}/chronicles", response_model=ChroniclesResponse)
-async def get_chronicles(novel_id: str) -> ChroniclesResponse:
+async def get_chronicles(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> ChroniclesResponse:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """获取编年史数据。
 
     🔥 v2：实时从共享内存的 Bible timeline_notes + snapshots + chapters 聚合，

@@ -12,9 +12,22 @@ from application.engine.dtos.scene_director_dto import (
 )
 from application.engine.services.scene_director_service import SceneDirectorService
 from application.engine.services.context_builder import ContextBuilder
-from interfaces.api.dependencies import get_scene_director_service, get_context_builder
+from interfaces.api.dependencies import get_current_user_id, get_scene_director_service, get_context_builder
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["context-intelligence"])
 
@@ -24,10 +37,13 @@ async def analyze_scene(
     novel_id: str,
     body: SceneDirectorAnalyzeRequest,
     svc: SceneDirectorService = Depends(get_scene_director_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """分析章节大纲，提取场景信息
 
     Args:
+        _verify_novel_ownership(novel_id, user_id, novel_service)
         novel_id: 小说 ID（预留：可按小说过滤词表；Phase 1 仅记录日志）
         body: 分析请求体
         svc: 场景导演服务

@@ -17,14 +17,22 @@ from application.audit.dtos.macro_refactor_dto import (
     ApplyMutationRequest,
     ApplyMutationResponse
 )
-from interfaces.api.dependencies import (
-    get_macro_refactor_scanner,
-    get_macro_refactor_proposal_service,
-    get_mutation_applier,
-    get_macro_diagnosis_service
-)
+from interfaces.api.dependencies import get_current_user_id, get_current_user_id, get_macro_refactor_scanner, get_macro_refactor_proposal_service, get_mutation_applier, get_macro_diagnosis_service
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["macro-refactor"])
 
@@ -32,10 +40,13 @@ router = APIRouter(prefix="/novels", tags=["macro-refactor"])
 @router.get("/{novel_id}/macro-refactor/breakpoints", response_model=List[LogicBreakpoint])
 async def scan_breakpoints(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     trait: str = Query(..., description="Target character trait (e.g., '冷酷')"),
     conflict_tags: Optional[str] = Query(None, description="Custom conflict tags (comma-separated)"),
     scanner: MacroRefactorScanner = Depends(get_macro_refactor_scanner)
 ) -> List[LogicBreakpoint]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     Scan for logic breakpoints where events conflict with character traits.
 
@@ -78,9 +89,12 @@ async def scan_breakpoints(
 @router.post("/{novel_id}/macro-refactor/proposals", response_model=RefactorProposal)
 async def generate_proposal(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     request: RefactorProposalRequest = Body(...),
     proposal_service: MacroRefactorProposalService = Depends(get_macro_refactor_proposal_service)
 ) -> RefactorProposal:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     Generate refactor proposal using LLM.
 
@@ -119,9 +133,12 @@ async def generate_proposal(
 @router.post("/{novel_id}/macro-refactor/apply", response_model=ApplyMutationResponse)
 async def apply_mutations(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     request: ApplyMutationRequest = Body(...),
     mutation_applier: MutationApplier = Depends(get_mutation_applier)
 ) -> ApplyMutationResponse:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     Apply mutations to a narrative event.
 
@@ -172,8 +189,11 @@ async def apply_mutations(
 @router.get("/{novel_id}/macro-refactor/diagnosis/latest")
 async def get_latest_diagnosis(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Optional[Dict[str, Any]]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     获取最新的宏观诊断结果。
 
@@ -204,9 +224,12 @@ async def get_latest_diagnosis(
 @router.get("/{novel_id}/macro-refactor/diagnosis/history")
 async def list_diagnosis_history(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> List[Dict[str, Any]]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     获取宏观诊断历史列表。
 
@@ -234,9 +257,12 @@ async def list_diagnosis_history(
 @router.post("/{novel_id}/macro-refactor/diagnosis/run")
 async def run_manual_diagnosis(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     traits: Optional[str] = Query(None, description="Comma-separated traits to scan (optional, defaults to built-in)"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     手动触发宏观诊断。
 
@@ -275,8 +301,11 @@ async def run_manual_diagnosis(
 async def mark_diagnosis_resolved(
     novel_id: str,
     diagnosis_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     """
     标记诊断结果为已解决。
 

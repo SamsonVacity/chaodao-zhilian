@@ -16,11 +16,21 @@ from application.world.dtos.knowledge_dto import (
 )
 from domain.knowledge.chapter_summary import ChapterSummary
 from domain.knowledge.story_knowledge import StoryKnowledge
-from interfaces.api.dependencies import get_knowledge_service
+from interfaces.api.dependencies import get_knowledge_service, get_novel_service, get_current_user_id
 from domain.shared.exceptions import EntityNotFoundError
 
+from application.core.services.novel_service import NovelService
 
 router = APIRouter(prefix="/novels/{novel_id}/knowledge", tags=["knowledge"])
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service: NovelService) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 def _chapter_summary_to_dto(ch: ChapterSummary) -> ChapterSummaryDTO:
@@ -81,17 +91,22 @@ class UpdateKnowledgeRequest(BaseModel):
 @router.get("", response_model=StoryKnowledgeDTO)
 async def get_knowledge(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     """获取知识图谱
 
     Args:
         novel_id: 小说ID
+        user_id: 当前用户ID
+        novel_service: 小说服务
         service: 知识服务
 
     Returns:
         故事知识 DTO
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     knowledge = service.get_knowledge(novel_id)
     return _knowledge_to_dto(knowledge)
 
@@ -100,6 +115,8 @@ async def get_knowledge(
 async def update_knowledge(
     novel_id: str,
     request: UpdateKnowledgeRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     """更新知识图谱
@@ -107,11 +124,14 @@ async def update_knowledge(
     Args:
         novel_id: 小说ID
         request: 更新请求
+        user_id: 当前用户ID
+        novel_service: 小说服务
         service: 知识服务
 
     Returns:
         更新后的故事知识 DTO
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     logger.debug("update_knowledge called for %s, facts: %d", novel_id, len(request.facts))
 
     try:
@@ -135,6 +155,8 @@ async def search_knowledge(
     novel_id: str,
     q: str = Query(..., description="搜索查询"),
     k: int = Query(6, ge=1, le=50, description="返回结果数量"),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     """搜索知识图谱
@@ -143,10 +165,13 @@ async def search_knowledge(
         novel_id: 小说ID
         q: 搜索查询
         k: 返回结果数量
+        user_id: 当前用户ID
+        novel_service: 小说服务
         service: 知识服务
 
     Returns:
         搜索结果
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     result = service.search_knowledge(novel_id, q, k)
     return KnowledgeSearchResponseDTO(**result)

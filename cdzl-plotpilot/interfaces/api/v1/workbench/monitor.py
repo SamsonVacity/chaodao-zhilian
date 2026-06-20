@@ -10,13 +10,22 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from domain.novel.value_objects.novel_id import NovelId
-from interfaces.api.dependencies import (
-    get_novel_repository,
-    get_chapter_repository,
-    get_foreshadowing_repository
-)
+from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository, get_foreshadowing_repository
 
 logger = logging.getLogger(__name__)
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels", tags=["monitor"])
 
 # 未评估哨兵值（与 TensionDimensions.UNEVALUATED 保持一致）
@@ -169,18 +178,8 @@ def _get_voice_drift_sync(novel_id: str) -> Optional[List[VoiceDriftResponse]]:
     novel = novel_repo.get_by_id(NovelId(novel_id))
     if not novel:
         return None
-
-    results: List[VoiceDriftResponse] = []
-    characters = getattr(novel, "characters", [])
-    for char in characters[:5]:
-        char_id = getattr(char, "id", str(char))
-        char_name = getattr(char, "name", char_id)
-        drift_score = 0.15
-        st = "normal"
-        if drift_score > 0.5:
-            st = "critical"
-        elif drift_score > 0.3:
-            st = "warning"
+    results = []
+    for char_id, char_name, drift_score, st in getattr(novel, "voice_drifts", []) or []:
         results.append(
             VoiceDriftResponse(
                 character_id=char_id,
@@ -194,8 +193,13 @@ def _get_voice_drift_sync(novel_id: str) -> Optional[List[VoiceDriftResponse]]:
 
 
 @router.get("/{novel_id}/monitor/voice-drift", response_model=List[VoiceDriftResponse])
-async def get_voice_drift(novel_id: str):
+async def get_voice_drift(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     获取人声漂移检测数据
 
     返回每个角色的语气漂移指数（0-1），超过 0.3 为异常
@@ -253,8 +257,13 @@ def _get_foreshadow_stats_sync(novel_id: str) -> ForeshadowStatsResponse:
 
 
 @router.get("/{novel_id}/monitor/foreshadow-stats", response_model=ForeshadowStatsResponse)
-async def get_foreshadow_stats(novel_id: str):
+async def get_foreshadow_stats(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     获取伏笔统计数据
 
     返回已埋伏笔、已回收、待回收、遗忘风险等统计信息

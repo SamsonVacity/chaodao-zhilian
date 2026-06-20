@@ -11,6 +11,19 @@ from infrastructure.persistence.database.sqlite_governance_repository import (
     SqliteGovernanceRepository,
 )
 
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
+
 router = APIRouter(prefix="/novels/{novel_id}/governance", tags=["narrative-governance"])
 
 
@@ -46,7 +59,7 @@ def _service() -> NarrativeGovernanceService:
     novel_repo = None
     storyline_repo = None
     try:
-        from interfaces.api.dependencies import get_novel_repository
+        from interfaces.api.dependencies import get_current_user_id, get_novel_repository
 
         novel_repo = get_novel_repository()
     except Exception:
@@ -67,7 +80,12 @@ def _payload_dict(model: BaseModel, *, exclude_none: bool = False) -> dict[str, 
 
 
 @router.get("/state")
-async def get_governance_state(novel_id: str) -> dict[str, Any]:
+async def get_governance_state(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return _service().get_state(novel_id)
     except Exception as exc:
@@ -75,7 +93,13 @@ async def get_governance_state(novel_id: str) -> dict[str, Any]:
 
 
 @router.post("/contract")
-async def update_governance_contract(novel_id: str, payload: ContractPayload) -> dict[str, Any]:
+async def update_governance_contract(
+    novel_id: str,
+    payload: ContractPayload,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return _service().update_contract(novel_id, _payload_dict(payload, exclude_none=True)).to_dict()
     except Exception as exc:
@@ -83,7 +107,13 @@ async def update_governance_contract(novel_id: str, payload: ContractPayload) ->
 
 
 @router.post("/storylines/merge")
-async def merge_governance_storylines(novel_id: str, payload: MergeStorylinesPayload) -> dict[str, Any]:
+async def merge_governance_storylines(
+    novel_id: str,
+    payload: MergeStorylinesPayload,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return _service().merge_storylines(novel_id, _payload_dict(payload)).to_dict()
     except Exception as exc:
@@ -91,7 +121,13 @@ async def merge_governance_storylines(novel_id: str, payload: MergeStorylinesPay
 
 
 @router.post("/chapter-budget/preview")
-async def preview_governance_budget(novel_id: str, payload: BudgetPreviewPayload) -> dict[str, Any]:
+async def preview_governance_budget(
+    novel_id: str,
+    payload: BudgetPreviewPayload,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return _service().prepare_chapter(novel_id, payload.chapter_number)
     except Exception as exc:
@@ -99,7 +135,13 @@ async def preview_governance_budget(novel_id: str, payload: BudgetPreviewPayload
 
 
 @router.post("/review-action")
-async def apply_governance_review_action(novel_id: str, payload: ReviewActionPayload) -> dict[str, Any]:
+async def apply_governance_review_action(
+    novel_id: str,
+    payload: ReviewActionPayload,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+) -> dict[str, Any]:
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return _service().review_action(novel_id, _payload_dict(payload))
     except Exception as exc:

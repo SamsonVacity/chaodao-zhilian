@@ -50,6 +50,7 @@ from infrastructure.persistence.database.chapter_element_repository import Chapt
 from infrastructure.persistence.database.story_node_repository import StoryNodeRepository
 from interfaces.api.v1.engine.ai_invocation_routes import InvocationCreateRequest, create_invocation
 from interfaces.api.dependencies import (
+    get_current_user_id,
     get_auto_bible_generator,
     get_auto_knowledge_generator,
     get_auto_workflow,
@@ -65,6 +66,18 @@ from interfaces.api.dependencies import (
 )
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """Verify novel ownership, raise 404 if not owned. Admins bypass this check."""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 _PRE_CALL_INVOCATION_POLICIES = {
     InvocationPolicy.REVIEW_BEFORE_CALL,
@@ -473,6 +486,8 @@ class HostedWriteStreamRequest(BaseModel):
 async def generate_chapter_stream(
     novel_id: str,
     request: GenerateChapterRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow)
 ):
     """流式生成章节（SSE）
@@ -483,6 +498,7 @@ async def generate_chapter_stream(
     - ``done``: 完整 ``content``、``consistency_report``、``token_count``
     - ``error``: ``message``
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     logger.info(f"API 请求: POST /{novel_id}/generate-chapter-stream (SSE)")
     logger.info(f"  章节号: {request.chapter_number}")
     logger.info(f"  大纲长度: {len(request.outline)} 字符")
@@ -542,6 +558,8 @@ async def generate_chapter_stream(
 async def hosted_write_stream(
     novel_id: str,
     request: HostedWriteStreamRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     service: HostedWriteService = Depends(get_hosted_write_service),
 ):
     """托管多章连写（SSE）：自动大纲 → 每章流式正文 → 一致性 → 可选落库。
@@ -549,6 +567,7 @@ async def hosted_write_stream(
     额外事件：``session``、``chapter_start``、``outline``、``saved``、``session_done``；
     单章事件均带 ``chapter`` 字段。
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     logger.info(f"API 请求: POST /{novel_id}/hosted-write-stream (SSE)")
     logger.info(f"  章节范围: {request.from_chapter}-{request.to_chapter}")
     logger.info(f"  auto_save: {request.auto_save}, auto_outline: {request.auto_outline}")
@@ -588,54 +607,12 @@ async def hosted_write_stream(
 )
 async def suggest_main_plot_options(
     novel_id: str,
-    novel_service=Depends(get_novel_service),
-    setup_svc=Depends(get_setup_main_plot_suggestion_service),
-):
-    """向导 Step 4：根据 Bible 与小说元数据，由 LLM 推演 3 条主线候选。"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
-    try:
-        _ensure_main_plot_invocation_contract()
-        ctx = setup_svc.build_context(novel_id)
-        payload = await create_invocation(
-            InvocationCreateRequest(
-                operation=SETUP_MAIN_PLOT_OPERATION,
-                node_key=SETUP_MAIN_PLOT_NODE,
-                variables={},
-                context={"novel_id": novel_id, "setup_context": ctx},
-                policy=InvocationPolicy.FULL_INTERACTIVE,
-                metadata={
-                    "source": "setup_main_plot_suggestion",
-                    "novel_id": novel_id,
-                },
-            )
-        )
-        session = payload.get("session") or {}
-        return SuggestMainPlotOptionsResponse(
-            plot_options=[],
-            invocation_session_id=str(session.get("id") or ""),
-            invocation_next_action=str(payload.get("next_action") or ""),
-        )
-    except Exception as e:
-        logger.exception("suggest_main_plot_options failed")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to suggest main plot options: {str(e)}",
-        )
-
-
-@router.post(
-    "/{novel_id}/setup/suggest-main-plot-options-stream",
-    status_code=status.HTTP_200_OK,
-)
-async def suggest_main_plot_options_stream(
-    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_main_plot_suggestion_service),
 ):
     """向导 Step 4：流式推演主线候选，解析到一条推送一条。"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
 
     async def event_gen():
         yield f"data: {json.dumps({'type': 'phase', 'phase': 'plot_options', 'message': '正在生成叙事结构'}, ensure_ascii=False)}\n\n"
@@ -680,8 +657,7 @@ async def suggest_main_plot_options_stream(
     status_code=status.HTTP_200_OK,
 )
 def get_plot_outline(novel_id: str, novel_service=Depends(get_novel_service)):
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
 
@@ -704,75 +680,14 @@ def get_plot_outline(novel_id: str, novel_service=Depends(get_novel_service)):
     response_model=GeneratePlotOutlineResponse,
     status_code=status.HTTP_200_OK,
 )
-def save_plot_outline(
+async def save_plot_outline(
     novel_id: str,
     request: SavePlotOutlineRequest,
-    novel_service=Depends(get_novel_service),
-):
-    novel = novel_service.get_novel(novel_id)
-    if novel is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
-    try:
-        from application.ai_invocation.variable_hub import VariableWrite
-        from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
-
-        _ensure_plot_outline_invocation_contract()
-        target_chapters = int(getattr(novel, "target_chapters", 0) or 100)
-        outline = normalize_setup_plot_outline_payload(
-            request.plot_outline.model_dump(),
-            target_chapters=target_chapters,
-        )
-        repo = SqliteVariableHubRepository(get_database())
-        context_key = f"novel_id:{novel_id}"
-        writes = [
-            ("plot.outline", outline, "object", "剧情总纲"),
-            ("plot.stage_plan", outline["stage_plan"], "list", "阶段规划"),
-        ]
-        if outline.get("main_story_overview"):
-            writes.append(("plot.main_story_overview", outline["main_story_overview"], "string", "故事主线概述"))
-        if outline.get("expected_ending"):
-            writes.append(("plot.expected_ending", outline["expected_ending"], "string", "预期结局"))
-        if outline.get("core_conflict"):
-            writes.append(("plot.core_conflict", outline["core_conflict"], "string", "核心冲突"))
-        for key, value, value_type, display_name in writes:
-            repo.set_value(
-                VariableWrite(
-                    key=key,
-                    value=value,
-                    context_key=context_key,
-                    source_trace_id="setup_plot_outline_manual_save",
-                    source_node_key=SETUP_PLOT_OUTLINE_NODE,
-                    lineage={"source": "setup_plot_outline_manual_save"},
-                    value_type=value_type,
-                    display_name=display_name,
-                    scope="novel",
-                    stage="planning",
-                )
-            )
-        _refresh_narrative_contract_shared(novel_id)
-        return GeneratePlotOutlineResponse(plot_outline=PlotOutlineItem(**outline))
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    except Exception as exc:
-        logger.exception("save_plot_outline failed")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to save plot outline: {str(exc)}",
-        )
-
-
-@router.post(
-    "/{novel_id}/setup/generate-plot-outline",
-    response_model=GeneratePlotOutlineResponse,
-    status_code=status.HTTP_200_OK,
-)
-async def generate_plot_outline(
-    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_plot_outline_service),
 ):
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         _ensure_plot_outline_invocation_contract()
         ctx = setup_svc.build_context(novel_id)
@@ -810,496 +725,8 @@ async def generate_plot_outline(
 async def generate_plot_outline_stream(
     novel_id: str,
     novel_service=Depends(get_novel_service),
-    setup_svc=Depends(get_setup_plot_outline_service),
-):
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
-
-    async def event_gen():
-        yield f"data: {json.dumps({'type': 'phase', 'phase': 'plot_outline', 'message': '正在生成剧情总纲'}, ensure_ascii=False)}\n\n"
-        try:
-            _ensure_plot_outline_invocation_contract()
-            ctx = setup_svc.build_context(novel_id)
-            payload = await create_invocation(
-                InvocationCreateRequest(
-                    operation=SETUP_PLOT_OUTLINE_OPERATION,
-                    node_key=SETUP_PLOT_OUTLINE_NODE,
-                    variables={},
-                    context={"novel_id": novel_id, "setup_context": ctx},
-                    policy=InvocationPolicy.FULL_INTERACTIVE,
-                    metadata={
-                        "source": "setup_plot_outline_stream",
-                        "novel_id": novel_id,
-                    },
-                )
-            )
-            session = payload.get("session") or {}
-            if session.get("id"):
-                yield f"data: {json.dumps({'type': 'approval_required', 'session_id': session.get('id', ''), 'status': session.get('status', ''), 'next_action': payload.get('next_action', '')}, ensure_ascii=False)}\n\n"
-            yield f"data: {json.dumps({'type': 'done', 'plot_outline': None, 'invocation_session_id': session.get('id', '')}, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            logger.exception("generate_plot_outline_stream failed")
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        event_gen(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
-
-
-@router.get(
-    "/{novel_id}/storylines",
-    response_model=List[StorylineResponse],
-    status_code=status.HTTP_200_OK
-)
-def get_storylines(novel_id: str):
-    """获取小说的所有故事线
-
-    🔥 优化：从共享内存读取，不阻塞事件循环。
-    """
-    from application.engine.services.query_service import get_query_service
-
-    try:
-        query = get_query_service()
-        storylines_raw = query.get_storylines(novel_id)
-
-        # 转换为响应格式
-        responses = []
-        for sl in storylines_raw:
-            responses.append(StorylineResponse(
-                id=sl.get("id", ""),
-                storyline_type=sl.get("storyline_type", "main"),
-                status=sl.get("status", "active"),
-                estimated_chapter_start=sl.get("estimated_chapter_start", 1),
-                estimated_chapter_end=sl.get("estimated_chapter_end", 10),
-                name=sl.get("name", ""),
-                description=sl.get("description", ""),
-                milestones=[
-                    StorylineMilestoneResponse(
-                        order=ms.get("order", 0),
-                        title=ms.get("title", ""),
-                        description=ms.get("description", ""),
-                        target_chapter_start=ms.get("target_chapter_start", 1),
-                        target_chapter_end=ms.get("target_chapter_end", 1),
-                        prerequisites=ms.get("prerequisites", []),
-                        triggers=ms.get("triggers", []),
-                    )
-                    for ms in sl.get("milestones", [])
-                ],
-                current_milestone_index=sl.get("current_milestone_index", 0),
-                last_active_chapter=sl.get("last_active_chapter", 0),
-                progress_summary=sl.get("progress_summary", ""),
-            ))
-
-        return responses
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get storylines: {str(e)}"
-        )
-
-
-@router.get(
-    "/{novel_id}/storylines/graph-data",
-    response_model=StorylineGraphData,
-    status_code=status.HTTP_200_OK
-)
-def get_storyline_graph_data(novel_id: str):
-    """获取 Git Graph 视图所需的全量数据（故事线 + 合并点）
-
-    🔥 优化：从共享内存读取，不阻塞事件循环。
-    """
-    from application.engine.services.query_service import get_query_service
-
-    try:
-        query = get_query_service()
-        storylines_raw = query.get_storylines(novel_id)
-
-        # 转换为响应格式
-        sl_responses = []
-        for sl in storylines_raw:
-            sl_responses.append(StorylineResponse(
-                id=sl.get("id", ""),
-                storyline_type=sl.get("storyline_type", "main"),
-                status=sl.get("status", "active"),
-                estimated_chapter_start=sl.get("estimated_chapter_start", 1),
-                estimated_chapter_end=sl.get("estimated_chapter_end", 10),
-                name=sl.get("name", ""),
-                description=sl.get("description", ""),
-                milestones=[],
-                current_milestone_index=0,
-                last_active_chapter=0,
-                progress_summary="",
-            ))
-
-        # 自动计算合并点：多条故事线章节范围重叠的区间
-        merge_points = _compute_merge_points(sl_responses)
-
-        # 计算总章节数
-        all_chapters = set()
-        for sl in sl_responses:
-            for c in range(sl.estimated_chapter_start, sl.estimated_chapter_end + 1):
-                all_chapters.add(c)
-
-        return StorylineGraphData(
-            storylines=sl_responses,
-            merge_points=merge_points,
-            total_chapters=len(all_chapters),
-        )
-    except Exception as e:
-        logger.exception("get_storyline_graph_data failed")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get graph data: {str(e)}"
-        )
-
-
-def _compute_merge_points(storylines: List[StorylineResponse]) -> List[StorylineMergePoint]:
-    """自动计算故事线之间的合并点（章节重叠区域）
-
-    算法：
-      1. 收集所有 (chapter -> [storyline_ids]) 的映射
-      2. 被 >=2 条线覆盖的章节即为合并点
-      3. 将连续的合并章节约简为区间
-    """
-    if len(storylines) < 2:
-        return []
-
-    chapter_to_lines: Dict[int, List[str]] = {}
-    for sl in storylines:
-        for c in range(sl.estimated_chapter_start, sl.estimated_chapter_end + 1):
-            if c not in chapter_to_lines:
-                chapter_to_lines[c] = []
-            chapter_to_lines[c].append(sl.id)
-
-    # 找出被多条线覆盖的章节
-    merge_chapters = sorted([c for c, ids in chapter_to_lines.items() if len(ids) >= 2])
-
-    if not merge_chapters:
-        return []
-
-    # 将连续的合并章节约简为区间
-    merge_points: List[StorylineMergePoint] = []
-    start_ch = merge_chapters[0]
-    prev_ch = merge_chapters[0]
-
-    for ch in merge_chapters[1:]:
-        if ch == prev_ch + 1:
-            prev_ch = ch
-        else:
-            # 输出上一个区间
-            ids = list(set(chapter_to_lines[start_ch]))
-            merge_points.append(StorylineMergePoint(
-                chapter_number=start_ch,
-                storyline_ids=ids,
-                merge_type="convergence",
-                description=f"第{start_ch}-{prev_ch}章：{'、'.join(ids)} 汇合",
-            ))
-            start_ch = ch
-            prev_ch = ch
-
-    # 最后一个区间
-    ids = list(set(chapter_to_lines[start_ch]))
-    merge_points.append(StorylineMergePoint(
-        chapter_number=start_ch,
-        storyline_ids=ids,
-        merge_type="convergence",
-        description=f"第{start_ch}-{prev_ch}章：多线汇合推进",
-    ))
-
-    return merge_points
-
-
-@router.post(
-    "/{novel_id}/storylines",
-    response_model=StorylineResponse,
-    status_code=status.HTTP_201_CREATED
-)
-def create_storyline(
-    novel_id: str,
-    request: CreateStorylineRequest,
-    manager: StorylineManager = Depends(get_storyline_manager)
-):
-    """创建新的故事线"""
-    try:
-        from domain.novel.value_objects.storyline_role import StorylineRole
-
-        role = StorylineRole.MAIN
-        if hasattr(request, 'role') and request.role:
-            try:
-                role = StorylineRole(request.role)
-            except ValueError:
-                role = StorylineRole.MAIN
-
-        storyline = manager.create_storyline(
-            novel_id=NovelId(novel_id),
-            storyline_type=StorylineType(request.storyline_type),
-            estimated_chapter_start=request.estimated_chapter_start,
-            estimated_chapter_end=request.estimated_chapter_end,
-            name=(request.name or "").strip(),
-            description=(request.description or "").strip(),
-            role=role,
-            parent_id=getattr(request, 'parent_id', None),
-            chapter_weight=getattr(request, 'chapter_weight', 1.0),
-        )
-
-        _refresh_narrative_contract_shared(novel_id)
-
-        return _storyline_to_response(storyline)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create storyline: {str(e)}"
-        )
-
-
-class UpdateStorylineRequest(BaseModel):
-    """更新故事线请求"""
-    storyline_type: Optional[str] = None
-    estimated_chapter_start: Optional[int] = Field(None, gt=0)
-    estimated_chapter_end: Optional[int] = Field(None, gt=0)
-    status: Optional[str] = None
-    name: Optional[str] = None
-    description: Optional[str] = None
-
-
-@router.put(
-    "/{novel_id}/storylines/{storyline_id}",
-    response_model=StorylineResponse,
-    status_code=status.HTTP_200_OK
-)
-def update_storyline(
-    novel_id: str,
-    storyline_id: str,
-    request: UpdateStorylineRequest,
-    manager: StorylineManager = Depends(get_storyline_manager)
-):
-    """更新故事线"""
-    try:
-        storyline = manager.repository.get_by_id(storyline_id)
-        if storyline is None or str(storyline.novel_id) != novel_id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storyline not found")
-
-        if request.storyline_type is not None:
-            storyline.storyline_type = StorylineType(request.storyline_type)
-        if request.estimated_chapter_start is not None:
-            storyline.estimated_chapter_start = request.estimated_chapter_start
-        if request.estimated_chapter_end is not None:
-            storyline.estimated_chapter_end = request.estimated_chapter_end
-        if request.status is not None:
-            from domain.novel.value_objects.storyline_status import StorylineStatus
-            storyline.status = StorylineStatus(request.status)
-        if request.name is not None:
-            storyline.name = request.name.strip()
-        if request.description is not None:
-            storyline.description = request.description.strip()
-
-        manager.repository.save(storyline)
-
-        _refresh_narrative_contract_shared(novel_id)
-
-        return _storyline_to_response(storyline)
-    except HTTPException:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update storyline: {str(e)}"
-        )
-
-
-@router.delete(
-    "/{novel_id}/storylines/{storyline_id}",
-    status_code=status.HTTP_204_NO_CONTENT
-)
-def delete_storyline(
-    novel_id: str,
-    storyline_id: str,
-    manager: StorylineManager = Depends(get_storyline_manager)
-):
-    """删除故事线"""
-    try:
-        storyline = manager.repository.get_by_id(storyline_id)
-        if storyline is None or str(storyline.novel_id) != novel_id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storyline not found")
-        manager.repository.delete(storyline_id)
-        _refresh_narrative_contract_shared(novel_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to delete storyline: {str(e)}"
-        )
-
-
-@router.get(
-    "/{novel_id}/plot-arc",
-    response_model=PlotArcResponse,
-    status_code=status.HTTP_200_OK
-)
-def get_plot_arc(novel_id: str):
-    """获取小说的情节弧
-
-    🔥 优化：从共享内存读取，不阻塞事件循环。
-    """
-    from application.engine.services.query_service import get_query_service
-
-    try:
-        query = get_query_service()
-        plot_arc_raw = query.get_plot_arc(novel_id)
-
-        if plot_arc_raw is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Plot arc not found for novel {novel_id}"
-            )
-
-        # 转换关键点
-        key_points = []
-        for point in plot_arc_raw.get("key_points", []):
-            key_points.append(PlotPointResponse(
-                chapter_number=point.get("chapter_number", 1),
-                tension=point.get("tension", 2),
-                description=point.get("description", ""),
-                point_type=point.get("point_type", "rising"),
-            ))
-
-        return PlotArcResponse(
-            id=plot_arc_raw.get("id", f"{novel_id}-arc"),
-            novel_id=novel_id,
-            key_points=key_points,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get plot arc: {str(e)}"
-        )
-
-
-@router.post(
-    "/{novel_id}/plot-arc",
-    response_model=PlotArcResponse,
-    status_code=status.HTTP_200_OK
-)
-def create_or_update_plot_arc(
-    novel_id: str,
-    request: CreatePlotArcRequest,
-    repository: PlotArcRepository = Depends(get_plot_arc_repository)
-):
-    """创建或更新情节弧"""
-    try:
-        # 尝试获取现有的情节弧
-        plot_arc = repository.get_by_novel_id(NovelId(novel_id))
-
-        if plot_arc is None:
-            # 创建新的情节弧
-            plot_arc = PlotArc(id=f"{novel_id}-arc", novel_id=NovelId(novel_id))
-
-        # 清空现有的情节点并添加新的
-        plot_arc.key_points = []
-        for point_req in request.key_points:
-            plot_arc.add_plot_point(PlotPoint(
-                chapter_number=point_req.chapter_number,
-                point_type=PlotPointType(point_req.point_type),
-                description=point_req.description,
-                tension=TensionLevel(point_req.tension)
-            ))
-
-        # 保存
-        repository.save(plot_arc)
-
-        return PlotArcResponse(
-            id=plot_arc.id,
-            novel_id=novel_id,
-            key_points=[
-                PlotPointResponse(
-                    chapter_number=point.chapter_number,
-                    tension=point.tension.value,
-                    description=point.description,
-                    point_type=point.point_type.value if hasattr(point.point_type, 'value') else str(point.point_type)
-                )
-                for point in plot_arc.key_points
-            ]
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create/update plot arc: {str(e)}"
-        )
-
-
-# ============================================================================
-# 新增：大纲规划、章节审稿、续写大纲
-# ============================================================================
-
-class PlanRequest(BaseModel):
-    """大纲规划请求"""
-    mode: str = Field("initial", description="模式：initial=首次生成，revise=再规划")
-    dry_run: bool = Field(False, description="预演模式（不调用 LLM）")
-
-
-class PlanResponse(BaseModel):
-    """大纲规划响应"""
-    success: bool
-    message: str
-    bible_updated: bool = False
-    outline_updated: bool = False
-    chapters_planned: int = 0
-    structure_created: bool = False
-    nodes_created: int = 0
-
-
-class ReviewRequest(BaseModel):
-    """章节审稿请求"""
-    chapter_number: int = Field(..., gt=0, description="章节号")
-
-
-class ReviewResponse(BaseModel):
-    """章节审稿响应"""
-    chapter_number: int
-    suggestions: List[str]
-    score: int = Field(..., ge=0, le=100, description="评分 0-100")
-
-
-class ExtendOutlineRequest(BaseModel):
-    """续写大纲请求"""
-    from_chapter: int = Field(..., gt=0, description="从第几章开始续写")
-    count: int = Field(5, gt=0, le=20, description="续写章节数量")
-
-
-class ExtendOutlineResponse(BaseModel):
-    """续写大纲响应"""
-    success: bool
-    chapters_added: int
-    outlines: List[str]
-
-
-@router.post(
-    "/{novel_id}/plan",
-    response_model=PlanResponse,
-    status_code=status.HTTP_200_OK
-)
-async def plan_novel(
-    novel_id: str,
-    request: PlanRequest,
-    workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
-    bible_service = Depends(get_bible_service),
-    novel_service = Depends(get_novel_service),
     chapter_service = Depends(get_chapter_service),
+    user_id: str = Depends(get_current_user_id),
     continuous_planning_service: ContinuousPlanningService = Depends(get_continuous_planning_service)
 ):
     """大纲规划：根据世界观、文约、初始地图、初始角色，AI 自主生成部-卷-幕结构
@@ -1327,11 +754,7 @@ async def plan_novel(
         # 获取小说信息
         logger.info(f"[PlanNovel] Getting novel info")
         novel = novel_service.get_novel(novel_id)
-        if not novel:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Novel {novel_id} not found"
-            )
+        _verify_novel_ownership(novel_id, user_id, novel_service)
         logger.info(f"[PlanNovel] Novel found: {novel.title}")
 
         # 生成 + 落库与全托管共用 ContinuousPlanningService.apply_macro_plan_from_llm_result
@@ -1392,12 +815,15 @@ async def plan_novel(
 async def review_chapter(
     novel_id: str,
     chapter_number: int,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
     chapter_service = Depends(get_chapter_service),
     ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
 ):
     """章节审稿：AI 审稿并返回修改建议"""
     try:
+        _verify_novel_ownership(novel_id, user_id, novel_service)
         # 读取章节内容
         chapter = chapter_service.get_chapter_by_novel_and_number(novel_id, chapter_number)
         if not chapter:
@@ -1448,9 +874,12 @@ async def review_chapter(
 async def extend_outline(
     novel_id: str,
     request: ExtendOutlineRequest,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow)
 ):
     """续写大纲：基于当前进度生成后续章节大纲"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         # 使用 workflow 的 suggest_outline 为后续章节生成大纲
         outlines = []
@@ -1508,48 +937,7 @@ class GenerateKnowledgeResponse(BaseModel):
 async def generate_bible(
     novel_id: str,
     bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
-    novel_service=Depends(get_novel_service),
-):
-    """为指定小说 AI 生成（或重新生成）Bible 设定。
-
-    - 会覆盖现有 Bible 中的角色、地点与文风数据
-    - 需要 ANTHROPIC_API_KEY
-    """
-    try:
-        novel = novel_service.get_novel(novel_id)
-        if not novel:
-            raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
-
-        bible_data = await bible_generator.generate_and_save(
-            novel_id=novel_id,
-            title=novel.title,
-            target_chapters=novel.target_chapters,
-        )
-
-        chars = bible_data.get("characters", [])
-        locs = bible_data.get("locations", [])
-        return GenerateBibleResponse(
-            success=True,
-            message=f"Bible 生成成功：{len(chars)} 位角色，{len(locs)} 个地点",
-            characters_count=len(chars),
-            locations_count=len(locs),
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("generate_bible failed for %s", novel_id)
-        raise HTTPException(status_code=500, detail=f"Bible 生成失败：{str(e)}")
-
-
-@router.post(
-    "/{novel_id}/knowledge/generate",
-    response_model=GenerateKnowledgeResponse,
-    status_code=status.HTTP_200_OK,
-    summary="AI 生成初始 Knowledge 知识图谱"
-)
-async def generate_knowledge(
-    novel_id: str,
-    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
+    user_id: str = Depends(get_current_user_id),
     novel_service=Depends(get_novel_service),
     bible_service=Depends(get_bible_service),
 ):
@@ -1559,9 +947,8 @@ async def generate_knowledge(
     - 需要 ANTHROPIC_API_KEY
     """
     try:
+        _verify_novel_ownership(novel_id, user_id, novel_service)
         novel = novel_service.get_novel(novel_id)
-        if not novel:
-            raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
         # 尝试读取 Bible 摘要作为生成参考
         bible_summary = ""

@@ -9,7 +9,20 @@ from pydantic import BaseModel, Field
 
 from infrastructure.persistence.database.sqlite_confluence_point_repository import SqliteConfluencePointRepository
 from domain.novel.entities.confluence_point import ConfluencePoint, VALID_MERGE_TYPES
-from interfaces.api.dependencies import get_confluence_point_repository
+from interfaces.api.dependencies import get_current_user_id, get_confluence_point_repository
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels/{novel_id}/confluence-points", tags=["confluence-points"])
 
@@ -112,7 +125,10 @@ async def delete_confluence_point(
     novel_id: str,
     cp_id: str,
     repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     cp = repo.get_by_id(cp_id)
     if not cp or cp.novel_id != novel_id:
         raise HTTPException(status_code=404, detail="Confluence point not found")

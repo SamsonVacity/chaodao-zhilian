@@ -14,7 +14,7 @@ from domain.novel.entities.novel import AutopilotStatus, NovelStage
 from domain.novel.entities.chapter import ChapterStatus
 from domain.novel.value_objects.novel_id import NovelId
 from domain.novel.value_objects.word_count import WordCount
-from interfaces.api.dependencies import get_novel_repository, get_chapter_repository
+from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository
 from application.paths import get_db_path
 from application.core.chapter_target_limits import (
     CHAPTER_TARGET_WORDS_MAX,
@@ -263,6 +263,19 @@ def _macro_structure_exists(novel_id: str) -> bool:
         (n.node_type.value if hasattr(n.node_type, "value") else str(n.node_type)) == "volume"
         for n in nodes
     )
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(prefix="/autopilot", tags=["autopilot"])
@@ -1376,9 +1389,15 @@ class StartRequest(BaseModel):
 
 
 @router.post("/{novel_id}/start")
-async def start_autopilot(novel_id: str, body: StartRequest = StartRequest()):
+async def start_autopilot(
+    novel_id: str,
+    body: StartRequest = StartRequest(),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """启动自动驾驶（共享内存先行；目标章数字数原子落库后再发 IPC，避免与 PUT 竞态）。
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     架构：
     1. 解析当前阶段并合并本次请求的 target_chapters / target_words_per_chapter（可选）。
     2. 立即写入共享内存（含目标字数，供 /status 与前端进度条）。
@@ -1564,9 +1583,14 @@ async def start_autopilot(novel_id: str, body: StartRequest = StartRequest()):
 
 
 @router.post("/{novel_id}/stop")
-async def stop_autopilot(novel_id: str):
+async def stop_autopilot(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """停止自动驾驶（IPC 零延迟版）
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     双通道停止机制：
     1. mp.Event.set() → 守护进程亚毫秒级感知（主通道，零 DB 开销）
     2. DB UPDATE → 降级兜底（守护进程重启后仍能读到 STOPPED）
@@ -1669,9 +1693,14 @@ async def stop_autopilot(novel_id: str):
 
 
 @router.post("/{novel_id}/resume")
-async def resume_from_review(novel_id: str):
+async def resume_from_review(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """从人工审阅点恢复（PAUSED_FOR_REVIEW → RUNNING）（非阻塞版）
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     架构优化：与 start_autopilot 一致
     1. 先从共享内存校验 + 计算下一阶段
     2. 立即写入共享内存（前端立即可见）
@@ -1805,9 +1834,14 @@ async def resume_from_review(novel_id: str):
 
 
 @router.get("/{novel_id}/status")
-async def get_autopilot_status(novel_id: str):
+async def get_autopilot_status(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """获取完整运行状态。
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     🔥 核心架构优化：纯内存读取，纳秒级响应，永不阻塞事件循环。
 
     所有数据都从共享内存读取，完全不走 DB。
@@ -1827,8 +1861,13 @@ async def get_autopilot_status(novel_id: str):
 
 
 @router.get("/{novel_id}/circuit-breaker")
-async def get_circuit_breaker(novel_id: str):
+async def get_circuit_breaker(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     熔断面板数据：基于小说落库的连续失败计数与自动驾驶状态。
 
     🔥 优化：从共享内存读取，不阻塞事件循环。
@@ -1861,9 +1900,14 @@ async def get_circuit_breaker(novel_id: str):
 
 
 @router.post("/{novel_id}/circuit-breaker/reset")
-async def reset_circuit_breaker(novel_id: str):
+async def reset_circuit_breaker(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """清零连续失败计数；若因错误挂起则切回停止，需用户重新启动自动驾驶。
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     🔥 优化：通过 StatePublisher 更新，避免直接 DB 操作。
     """
     from application.engine.services.state_publisher import get_state_publisher
@@ -1893,8 +1937,11 @@ async def reset_circuit_breaker(novel_id: str):
 async def autopilot_log_stream(
     novel_id: str,
     after_seq: int = Query(0, ge=0, description="仅推送 seq 大于该值的守护进程日志行；重连时传入上次最后一条 seq"),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     SSE 实时日志流（用于监控大盘）
 
     - log_line: API 进程内存环 + LOG_FILE 增量 tail（独立守护进程日志，按书目过滤）
@@ -2328,9 +2375,14 @@ async def autopilot_log_stream(
 
 
 @router.get("/{novel_id}/chapter-stream")
-async def autopilot_chapter_stream(novel_id: str):
+async def autopilot_chapter_stream(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """SSE 实时推送正在写作的章节内容（优化版 v2）
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     推送事件类型：
     - chapter_plan_ready: 章节执行剧本已就绪
     - chapter_chunk: 增量文字片段
@@ -2577,8 +2629,13 @@ async def autopilot_chapter_stream(novel_id: str):
 
 
 @router.get("/{novel_id}/events")
-async def autopilot_events(novel_id: str):
+async def autopilot_events(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """SSE 实时状态推送（每 3 秒，带 2 秒 DB 查询超时保护）。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     novel_repo = get_novel_repository()
     chapter_repo = get_chapter_repository()
 
@@ -2632,8 +2689,13 @@ async def autopilot_events(novel_id: str):
 
 
 @router.get("/{novel_id}/stream-debug")
-async def stream_debug(novel_id: str):
+async def stream_debug(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """调试端点：检查流式队列状态"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     from application.engine.services.streaming_bus import get_stream_queue, streaming_bus
     import multiprocessing as mp
 
@@ -2704,8 +2766,13 @@ async def debug_thread_pool():
 
 
 @router.get("/debug/shared-state")
-async def debug_shared_state(novel_id: str = None):
+async def debug_shared_state(
+    novel_id: str = None,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """调试：共享内存状态"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     from interfaces.runtime_state import _get_shared_state
     import multiprocessing as mp
 
@@ -2778,8 +2845,13 @@ async def debug_db_lock():
 
 
 @router.get("/debug/all")
-async def debug_all(novel_id: str = None):
+async def debug_all(
+    novel_id: str = None,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
     """调试：综合诊断"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     import threading
     from interfaces.runtime_state import _get_shared_state
     from application.paths import get_db_path

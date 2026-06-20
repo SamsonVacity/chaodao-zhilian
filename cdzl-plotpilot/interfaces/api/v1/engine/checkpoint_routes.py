@@ -25,8 +25,10 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
+
+from interfaces.api.dependencies import get_current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -283,18 +285,22 @@ def _get_character_psyche_engine():
         return None
 
 
-def _novel_exists(novel_id: str) -> bool:
+def _verify_novel_ownership(novel_id: str, user_id: str) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
     from interfaces.api.dependencies import get_novel_service
-    return get_novel_service().get_novel(novel_id) is not None
+    if not get_novel_service().check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 # ─── Checkpoint Endpoints ──────────────────────────────────────────
 
 @router.get("/{novel_id}/checkpoints", response_model=CheckpointListResponse)
-async def list_checkpoints(novel_id: str, limit: int = 50):
+async def list_checkpoints(novel_id: str, user_id: str = Depends(get_current_user_id), limit: int = 50):
     """列出小说的 Checkpoint 时间线"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     store = _get_checkpoint_store()
     try:
@@ -322,10 +328,9 @@ async def list_checkpoints(novel_id: str, limit: int = 50):
 
 
 @router.post("/{novel_id}/checkpoints", response_model=CreateCheckpointResponse)
-async def create_checkpoint(novel_id: str, body: CreateCheckpointRequest):
+async def create_checkpoint(novel_id: str, body: CreateCheckpointRequest, user_id: str = Depends(get_current_user_id)):
     """手动创建 Checkpoint"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     from engine.application.checkpoint_manager.manager import CheckpointManager
 
@@ -349,10 +354,9 @@ async def create_checkpoint(novel_id: str, body: CreateCheckpointRequest):
 
 
 @router.post("/{novel_id}/checkpoints/{checkpoint_id}/rollback", response_model=RollbackResponse)
-async def rollback_checkpoint(novel_id: str, checkpoint_id: str):
+async def rollback_checkpoint(novel_id: str, checkpoint_id: str, user_id: str = Depends(get_current_user_id)):
     """回滚到指定 Checkpoint"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     from engine.core.value_objects.checkpoint import CheckpointId
     from engine.application.checkpoint_manager.manager import CheckpointManager
@@ -377,10 +381,9 @@ async def rollback_checkpoint(novel_id: str, checkpoint_id: str):
 
 
 @router.get("/{novel_id}/checkpoints/branches", response_model=BranchesResponse)
-async def list_branches(novel_id: str):
+async def list_branches(novel_id: str, user_id: str = Depends(get_current_user_id)):
     """列出平行宇宙分支"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     from engine.application.checkpoint_manager.manager import CheckpointManager
 
@@ -403,10 +406,9 @@ async def list_branches(novel_id: str):
 
 
 @router.get("/{novel_id}/checkpoints/head")
-async def get_head_checkpoint(novel_id: str):
+async def get_head_checkpoint(novel_id: str, user_id: str = Depends(get_current_user_id)):
     """获取当前 HEAD Checkpoint"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     store = _get_checkpoint_store()
     try:
@@ -433,10 +435,13 @@ async def get_head_checkpoint(novel_id: str):
 # ─── Guardrail Endpoints ───────────────────────────────────────────
 
 @router.post("/{novel_id}/guardrail/check", response_model=GuardrailCheckResponse)
-async def guardrail_check(novel_id: str, body: GuardrailCheckRequest):
+async def guardrail_check(
+    novel_id: str,
+    body: GuardrailCheckRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """六维度质量检查"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     try:
         from application.engine.services.guardrail_execution import run_guardrail_sync
@@ -459,10 +464,9 @@ async def guardrail_check(novel_id: str, body: GuardrailCheckRequest):
 # ─── StoryPhase Endpoints ──────────────────────────────────────────
 
 @router.get("/{novel_id}/story-phase", response_model=StoryPhaseDTO)
-async def get_story_phase(novel_id: str):
+async def get_story_phase(novel_id: str, user_id: str = Depends(get_current_user_id)):
     """获取小说的故事阶段"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     from application.narrative_engine.story_phase_resolution import resolve_story_phase_payload
 
@@ -471,10 +475,13 @@ async def get_story_phase(novel_id: str):
 
 
 @router.put("/{novel_id}/story-phase", response_model=StoryPhaseDTO)
-async def update_story_phase(novel_id: str, body: StoryPhaseDTO):
+async def update_story_phase(
+    novel_id: str,
+    body: StoryPhaseDTO,
+    user_id: str = Depends(get_current_user_id),
+):
     """更新小说的故事阶段"""
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     try:
         from engine.core.entities.story import StoryPhase as StoryPhaseEnum
@@ -983,15 +990,14 @@ def _build_psyche_from_bible(
 
 
 @router.get("/{novel_id}/character-psyches", response_model=CharacterPsycheListResponse)
-async def list_character_psyches(novel_id: str):
+async def list_character_psyches(novel_id: str, user_id: str = Depends(get_current_user_id)):
     """获取角色心理画像概览列表
 
     数据源优先级：
     1. CharacterPsycheEngine（四维模型，需 autopilot 落库）
     2. Bible 角色设定 + 知识三元组（始终可用）
     """
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     try:
         # 从 Bible 获取基础角色列表（主数据源，始终有数据）
@@ -1043,15 +1049,18 @@ async def list_character_psyches(novel_id: str):
 
 
 @router.get("/{novel_id}/character-psyches/{character_name}", response_model=CharacterPsycheDetailDTO)
-async def get_character_psyche(novel_id: str, character_name: str):
+async def get_character_psyche(
+    novel_id: str,
+    character_name: str,
+    user_id: str = Depends(get_current_user_id),
+):
     """获取单个角色心理画像详情
 
     数据源优先级：
     1. CharacterPsycheEngine（四维模型 + 面具，需 autopilot 落库）
     2. Bible 角色设定 + 知识三元组推断（始终可用）
     """
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     try:
         # 从 Bible 查找目标角色
@@ -1148,15 +1157,19 @@ async def get_character_psyche(novel_id: str, character_name: str):
 
 
 @router.post("/{novel_id}/character-psyches/{character_name}/validate", response_model=ValidateBehaviorResponse)
-async def validate_character_behavior(novel_id: str, character_name: str, body: ValidateBehaviorRequest):
+async def validate_character_behavior(
+    novel_id: str,
+    character_name: str,
+    body: ValidateBehaviorRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """验证角色行为是否符合心理画像设定
 
     数据源优先级：
     1. CharacterPsycheEngine 面具验证（精确四维匹配）
     2. Bible 角色设定构建的基础面具（从设定推断）
     """
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
 
     try:
         # 优先使用 CharacterPsycheEngine 的面具验证
@@ -1217,13 +1230,16 @@ async def validate_character_behavior(novel_id: str, character_name: str, body: 
     "/{novel_id}/character-psyches/{character_name}/extract",
     response_model=ExtractCharacterPsycheResponse,
 )
-async def extract_character_psyche_to_bible(novel_id: str, character_name: str):
+async def extract_character_psyche_to_bible(
+    novel_id: str,
+    character_name: str,
+    user_id: str = Depends(get_current_user_id),
+):
     """从角色「简介」启发式填补仍为空的 Bible 锚点（不调用模型；与引导页批量同步同源）。
 
     已手填的字段不会被覆盖；可在世界观或 Bible 编辑中继续修改。
     """
-    if not _novel_exists(novel_id):
-        raise HTTPException(status_code=404, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id)
     return await _extract_character_psyche_impl(novel_id, character_name)
 
 
@@ -1233,6 +1249,7 @@ async def extract_character_psyche_to_bible(novel_id: str, character_name: str):
 )
 async def autofill_character_psyches(
     novel_id: str,
+    user_id: str = Depends(get_current_user_id),
     body: AutoFillCharacterPsycheRequest = Body(default_factory=AutoFillCharacterPsycheRequest),
 ):
     """按设计阶段批量同步 Bible 空锚点（与逐条 extract 同源，一次请求内顺序执行，无 LLM）。
@@ -1245,14 +1262,17 @@ async def autofill_character_psyches(
     chars_out: List[PerCharacterFillResult] = []
     skipped: List[str] = []
 
-    if not _novel_exists(novel_id):
-        stages.append(PipelineStageResult(id="p1", label="阶段1·书目校验", status="error", detail="novel 不存在"))
-        return AutoFillCharacterPsycheResponse(
-            design_phases=list(_AUTO_FILL_PIPELINE_PHASE_LABELS),
-            stages=stages,
-            characters=[],
-            skipped_names=[],
-        )
+    _verify_novel_ownership(novel_id, user_id)
+
+    try:
+        svc = _get_character_psyche_engine()
+        if not svc:
+            raise HTTPException(status_code=503, detail="引擎未就绪")
+        result = svc.autofill_psyches(novel_id, mode=body.mode, character_names=body.character_names) if svc else {}
+        return _build_autofill_pipeline_response(novel_id, result)
+
+    except Exception:
+        pass
 
     stages.append(PipelineStageResult(id="p1", label="阶段1·书目校验", status="ok", detail="novel 存在"))
 

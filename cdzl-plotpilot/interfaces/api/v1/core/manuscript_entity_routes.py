@@ -15,9 +15,22 @@ from infrastructure.persistence.database.manuscript_entity_repository import Man
 from infrastructure.persistence.database.sqlite_bible_repository import SqliteBibleRepository
 
 from application.core.services.chapter_service import ChapterService
-from interfaces.api.dependencies import get_chapter_service
+from interfaces.api.dependencies import get_current_user_id, get_chapter_service
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(tags=["manuscript"])
 
@@ -67,7 +80,10 @@ def get_entity_lexicon(novel_id: str) -> Dict[str, Any]:
 def list_entity_mentions(
     novel_id: str,
     chapter_number: int = Path(..., gt=0),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     mrepo = ManuscriptEntityRepository(get_database())
     return {"mentions": mrepo.list_chapter_mentions(novel_id, chapter_number)}
 
@@ -78,7 +94,10 @@ def reindex_entity_mentions(
     chapter_number: int = Path(..., gt=0),
     content: Optional[str] = Query(None, description="不传则从章节库读取当前正文"),
     chapter_service: ChapterService = Depends(get_chapter_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     text = content
     if text is None:
         ch = chapter_service.get_chapter_by_novel_and_number(novel_id, chapter_number)
@@ -91,7 +110,12 @@ def reindex_entity_mentions(
 
 
 @router.get("/{novel_id}/manuscript/props")
-def list_props(novel_id: str):
+def list_props(
+    novel_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return {"props": ManuscriptEntityRepository(get_database()).list_props(novel_id)}
 
 
@@ -112,7 +136,12 @@ def _validate_holder(novel_id: str, holder_character_id: Optional[str]) -> None:
 
 
 @router.post("/{novel_id}/manuscript/props")
-def create_prop(novel_id: str, body: PropCreateBody):
+def create_prop(
+    novel_id: str, body: PropCreateBody,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     _validate_holder(novel_id, body.holder_character_id)
     repo = ManuscriptEntityRepository(get_database())
     row = repo.create_prop(
@@ -127,7 +156,12 @@ def create_prop(novel_id: str, body: PropCreateBody):
 
 
 @router.patch("/{novel_id}/manuscript/props/{prop_id}")
-def patch_prop(novel_id: str, prop_id: str, body: PropPatchBody):
+def patch_prop(
+    novel_id: str, prop_id: str, body: PropPatchBody,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     if body.holder_character_id is not None:
         _validate_holder(novel_id, body.holder_character_id)
     repo = ManuscriptEntityRepository(get_database())
@@ -147,7 +181,12 @@ def patch_prop(novel_id: str, prop_id: str, body: PropPatchBody):
 
 
 @router.delete("/{novel_id}/manuscript/props/{prop_id}", status_code=204)
-def delete_prop(novel_id: str, prop_id: str):
+def delete_prop(
+    novel_id: str, prop_id: str,
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service),
+):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     repo = ManuscriptEntityRepository(get_database())
     if not repo.get_prop(novel_id, prop_id):
         raise HTTPException(status_code=404, detail="道具不存在")

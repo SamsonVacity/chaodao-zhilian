@@ -8,13 +8,27 @@ from application.world.services.cast_service import CastService
 from application.world.dtos.cast_dto import CastGraphDTO, CastSearchResultDTO, CastCoverageDTO
 from interfaces.api.dependencies import (
     get_cast_service,
+    get_novel_service,
+    get_current_user_id,
     get_character_narrative_kernel,
     get_character_projection_service,
     get_narrative_memory_service,
 )
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
 router = APIRouter(tags=["cast"])
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service: NovelService) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 # Request Models
@@ -59,7 +73,9 @@ class UpdateCastGraphRequest(BaseModel):
 @router.get("/novels/{novel_id}/cast", response_model=CastGraphDTO)
 async def get_cast_graph(
     novel_id: str,
-    service: CastService = Depends(get_cast_service)
+    service: CastService = Depends(get_cast_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """获取人物关系图（从三元组自动生成）
 
@@ -74,6 +90,7 @@ async def get_cast_graph(
     Returns:
         Cast graph DTO（自动生成）
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return service.get_cast_graph(novel_id)
 
 
@@ -100,7 +117,9 @@ async def get_cast_graph(
 async def search_cast(
     novel_id: str,
     q: str,
-    service: CastService = Depends(get_cast_service)
+    service: CastService = Depends(get_cast_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Search characters and relationships in cast graph
 
@@ -113,13 +132,16 @@ async def search_cast(
         Search results DTO
 
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return service.search_cast(novel_id, q)
 
 
 @router.get("/novels/{novel_id}/cast/coverage", response_model=CastCoverageDTO)
 async def get_cast_coverage(
     novel_id: str,
-    service: CastService = Depends(get_cast_service)
+    service: CastService = Depends(get_cast_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Get cast coverage analysis for a novel
 
@@ -133,6 +155,7 @@ async def get_cast_coverage(
         Cast coverage DTO
 
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     return service.get_cast_coverage(novel_id)
 
 
@@ -172,6 +195,8 @@ async def schedule_cast(
     novel_id: str,
     request: CastScheduleRequest,
     kernel = Depends(get_character_narrative_kernel),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """章节选角调度
 
@@ -182,6 +207,7 @@ async def schedule_cast(
     - cast: 建议出场角色列表，importance 已按 Bible 角色重要性映射
     - new_character_hints: 大纲中出现但不在 Bible 的名字（提示作者添加新角色）
     """
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         plan = kernel.plan_cast(
             novel_id=novel_id,
@@ -227,8 +253,11 @@ async def get_character_narrative_profile(
     novel_id: str,
     character_id: str,
     kernel = Depends(get_character_narrative_kernel),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """角色聚合 read model：角色档案 / 状态 / 知识库 / 出场史 / 风险。"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return kernel.get_character_narrative_profile(novel_id, character_id).to_dict()
     except Exception as e:
@@ -241,8 +270,11 @@ async def get_entity_memory(
     novel_id: str,
     entity_id: str,
     memory = Depends(get_narrative_memory_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Unified memory atom ledger for an entity."""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return {"entity_id": entity_id, "atoms": memory.atoms_for_entity(novel_id, entity_id)}
     except Exception as e:
@@ -255,8 +287,11 @@ async def get_character_projection(
     novel_id: str,
     character_id: str,
     projection = Depends(get_character_projection_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Character memory projection read model for frontend and context compiler."""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return projection.get_projection(novel_id, character_id)
     except Exception as e:
@@ -269,8 +304,11 @@ async def get_chapter_memory_candidates(
     novel_id: str,
     chapter_number: int,
     memory = Depends(get_narrative_memory_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Candidate MemoryAtoms extracted from a chapter and awaiting calibration."""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return {"chapter_number": chapter_number, "candidates": memory.candidates_for_chapter(novel_id, chapter_number)}
     except Exception as e:
@@ -288,7 +326,10 @@ async def confirm_memory_atom(
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         atom = memory.update_status(novel_id, atom_id, "confirmed", action="confirm", note=body.note)
         if not atom:
@@ -307,7 +348,10 @@ async def reject_memory_atom(
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         atom = memory.update_status(novel_id, atom_id, "rejected", action="reject", note=body.note)
         if not atom:
@@ -326,8 +370,11 @@ async def promote_memory_atom(
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
+    user_id: str = Depends(get_current_user_id),
+    novel_service: NovelService = Depends(get_novel_service)
 ):
     """Promote a candidate to confirmed memory; Bible mutation is intentionally deferred."""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         atom = memory.update_status(novel_id, atom_id, "confirmed", action="promote", note=body.note)
         if not atom:

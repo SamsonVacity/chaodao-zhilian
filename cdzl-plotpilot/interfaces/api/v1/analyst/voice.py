@@ -5,12 +5,21 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 
 from application.analyst.services.voice_sample_service import VoiceSampleService
-from interfaces.api.dependencies import (
-    get_voice_sample_service,
-    get_voice_fingerprint_service,
-    get_voice_drift_service,
-)
+from interfaces.api.dependencies import get_current_user_id, get_voice_sample_service, get_voice_fingerprint_service, get_voice_drift_service
 from domain.shared.exceptions import EntityNotFoundError
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(tags=["voice"])

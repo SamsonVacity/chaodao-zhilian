@@ -6,9 +6,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from application.checkpoint.services.unified_checkpoint_service import UnifiedCheckpointService
-from interfaces.api.dependencies import get_novel_service, get_unified_checkpoint_service
+from interfaces.api.dependencies import get_current_user_id, get_novel_service, get_unified_checkpoint_service
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["worldline"])
 
@@ -108,8 +121,7 @@ async def get_worldline_graph(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """获取世界线图（节点 / 边 / 分支）"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         data = svc.get_checkpoint_graph(novel_id)
         return WorldlineGraphDTO(**data)
@@ -125,8 +137,7 @@ async def list_worldline_checkpoints(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """列出小说所有 checkpoint"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         items = svc.list_checkpoints(novel_id)
         return [CheckpointNodeDTO(**item) for item in items]
@@ -147,8 +158,7 @@ async def create_worldline_checkpoint(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """手动创建 checkpoint"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         checkpoint_id = svc.create_checkpoint(
             novel_id=novel_id,
@@ -180,8 +190,7 @@ async def get_worldline_checkpoint(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """获取单个 checkpoint 详情"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         data = svc.get_checkpoint(checkpoint_id)
         if data is None:
@@ -205,8 +214,7 @@ async def delete_worldline_checkpoint(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """软删除 checkpoint"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         svc.delete_checkpoint(checkpoint_id)
     except Exception as e:
@@ -221,8 +229,7 @@ async def list_worldline_branches(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """列出小说所有分支"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         items = svc.list_branches(novel_id)
         return [BranchInfoDTO(**item) for item in items]
@@ -243,8 +250,7 @@ async def create_worldline_branch(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """创建新分支"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         branch_id = svc.create_branch(
             novel_id=novel_id,
@@ -269,8 +275,7 @@ async def get_branch_by_storyline(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """查找与指定故事线绑定的世界线分支"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         branch = svc.get_branch_by_storyline(novel_id, storyline_id)
         if branch is None:
@@ -293,8 +298,7 @@ async def update_worldline_branch(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """更新分支（重命名 / 绑定故事线）"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         svc.update_branch(branch_id, name=body.name, storyline_id=body.storyline_id)
         items = svc.list_branches(novel_id)
@@ -321,8 +325,7 @@ async def merge_worldline_branch(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """将指定分支汇入目标分支，生成 MERGE checkpoint。"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         checkpoint_id = svc.merge_branch(
             novel_id=novel_id,
@@ -350,8 +353,7 @@ async def checkout_worldline(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """非破坏性 checkout（章节内容可能被替换，旧内容存入 stash）"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         logger.warning(
             "checkout 操作将替换 novel=%s 的章节内容，旧内容存入 stash，checkpoint=%s",
@@ -380,8 +382,7 @@ async def hard_reset_worldline(
     svc: UnifiedCheckpointService = Depends(get_unified_checkpoint_service),
 ):
     """破坏性 hard reset（不可撤销，直接删除 checkpoint 之后的所有章节）"""
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         result = svc.hard_reset(novel_id, checkpoint_id)
         return HardResetResponse(

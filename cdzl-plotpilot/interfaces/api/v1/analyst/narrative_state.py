@@ -4,9 +4,22 @@ import logging
 from typing import Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from application.analyst.services.narrative_entity_state_service import NarrativeEntityStateService
-from interfaces.api.dependencies import get_narrative_entity_state_service
+from interfaces.api.dependencies import get_current_user_id, get_narrative_entity_state_service
 
 logger = logging.getLogger(__name__)
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
+
 
 router = APIRouter(prefix="/novels", tags=["narrative-state"])
 

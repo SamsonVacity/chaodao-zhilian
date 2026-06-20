@@ -8,13 +8,26 @@ from pydantic import BaseModel
 
 from application.blueprint.services.story_structure_service import StoryStructureService
 from application.blueprint.services.continuous_planning_service import ContinuousPlanningService
-from interfaces.api.dependencies import get_chapter_renumber_coordinator
+from interfaces.api.dependencies import get_current_user_id, get_chapter_renumber_coordinator
 from infrastructure.persistence.database.story_node_repository import StoryNodeRepository
 from infrastructure.persistence.database.chapter_element_repository import ChapterElementRepository
 from infrastructure.persistence.database.sqlite_chapter_repository import SqliteChapterRepository
 from infrastructure.persistence.database.connection import get_database
 from application.paths import get_db_path
 import os
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(tags=["story-structure"])
@@ -27,7 +40,7 @@ def get_planning_service() -> ContinuousPlanningService:
     chapter_element_repo = ChapterElementRepository(db_path)
 
     # 使用统一的动态 LLM 服务（支持 OpenAI 兼容模型）
-    from interfaces.api.dependencies import get_llm_service, get_bible_repository, get_novel_repository
+    from interfaces.api.dependencies import get_current_user_id, get_llm_service, get_bible_repository, get_novel_repository
     llm_service = get_llm_service()
 
     from application.world.services.bible_service import BibleService
@@ -86,9 +99,12 @@ class ReorderRequest(BaseModel):
 @router.get("/novels/{novel_id}/structure")
 async def get_structure_tree(
     novel_id: str,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """获取小说的完整结构树"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return await service.get_tree(novel_id)
     except Exception as e:
@@ -99,9 +115,12 @@ async def get_structure_tree(
 async def get_children(
     novel_id: str,
     parent_id: Optional[str] = None,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """获取子节点（用于渐进式加载）"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         return {
             "parent_id": parent_id,
@@ -115,9 +134,12 @@ async def get_children(
 async def create_node(
     novel_id: str,
     request: CreateNodeRequest,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """创建节点"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         node = await service.create_node(
             novel_id=novel_id,
@@ -140,9 +162,12 @@ async def update_node(
     novel_id: str,
     node_id: str,
     request: UpdateNodeRequest,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """更新节点"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         node = await service.update_node(
             node_id=node_id,
@@ -161,9 +186,12 @@ async def update_node(
 async def delete_node(
     novel_id: str,
     node_id: str,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """删除节点"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         success = await service.delete_node(node_id)
         if not success:
@@ -179,9 +207,12 @@ async def delete_node(
 async def reorder_nodes(
     novel_id: str,
     request: ReorderRequest,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """重新排序节点"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         nodes = await service.reorder_nodes(request.node_ids)
         return {"success": True, "nodes": nodes}
@@ -192,9 +223,12 @@ async def reorder_nodes(
 @router.post("/novels/{novel_id}/structure/update-ranges")
 async def update_chapter_ranges(
     novel_id: str,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """更新章节范围"""
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     try:
         await service.update_chapter_ranges(novel_id)
         return {"success": True}
@@ -212,10 +246,13 @@ class CreateDefaultStructureRequest(BaseModel):
 async def create_default_structure(
     novel_id: str,
     request: CreateDefaultStructureRequest,
-    service: StoryStructureService = Depends(get_service)
+    service: StoryStructureService = Depends(get_service),
+user_id: str = Depends(get_current_user_id),
+novel_service: NovelService = Depends(get_novel_service),
 ):
     """创建默认结构（AI 动态规划）
 
+    _verify_novel_ownership(novel_id, user_id, novel_service)
     支持两种模式：
     - 极速模式：structure_preference=None，AI 自主决定最优结构
     - 精密模式：structure_preference={"parts": 3, "volumes_per_part": 3, "acts_per_volume": 3}

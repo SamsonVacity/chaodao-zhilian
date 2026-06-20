@@ -15,8 +15,21 @@ from infrastructure.persistence.database.connection import get_database
 from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
 from application.paths import get_db_path
 
-from interfaces.api.dependencies import get_bible_service
+from interfaces.api.dependencies import get_current_user_id, get_bible_service
 from application.world.services.narrative_contract_loader import load_merged_worldbuilding_slices
+
+
+from application.core.services.novel_service import NovelService
+
+
+def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:
+    """验证小说所有权，失败时抛出 404（不泄露小说存在性）。管理员可跨用户访问。"""
+    from interfaces.api.middleware.jwt_auth import current_user_role
+    if current_user_role.get() == "admin":
+        return
+    if not novel_service.check_novel_ownership(novel_id, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Novel not found: {novel_id}")
 
 
 router = APIRouter(prefix="/novels", tags=["worldbuilding"])
