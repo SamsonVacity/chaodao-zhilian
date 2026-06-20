@@ -99,6 +99,10 @@ export class Token {
   @Column({ type: 'bigint', default: -1 })
   expiredTime: number;
 
+  @ApiProperty({ description: '额度上限 (0=不限制)', required: false })
+  @Column({ type: 'bigint', default: 0 })
+  maxQuota: number;
+
   @ApiProperty({ description: '每分钟请求限制 (0=不限制)', required: false })
   @Column({ type: 'int', default: 0 })
   rpmLimit: number;

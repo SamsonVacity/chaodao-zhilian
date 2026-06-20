@@ -1,45 +1,43 @@
 <!--
   公告通知铃铛
   固定在首页左下角，显示未读公告数
-  点击展开公告列表弹窗
+  点击展开左下角小面板，点击公告后中间弹出详情
 -->
 <template>
   <div class="announcement-bell" v-if="announcements.length > 0 || unreadCount > 0">
     <!-- 铃铛图标 -->
-    <div class="bell-icon" @click="visible = true" :class="{ 'has-unread': unreadCount > 0 }">
+    <div class="bell-icon" @click="togglePanel" :class="{ 'has-unread': unreadCount > 0 }">
       <el-icon :size="20"><Bell /></el-icon>
       <span v-if="unreadCount > 0" class="unread-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
     </div>
 
-    <!-- 公告弹窗 -->
-    <el-dialog
-      v-model="visible"
-      title="系统公告"
-      width="600px"
-      class="announcement-dialog"
-      destroy-on-close
-    >
-      <div class="announcement-list" v-loading="loading">
-        <div v-if="announcements.length === 0" class="empty-state">
-          <el-icon :size="40" color="rgba(255,255,255,0.2)"><Bell /></el-icon>
-          <p>暂无公告</p>
+    <!-- 左下角公告小面板 -->
+    <Transition name="panel-slide">
+      <div v-if="visible" class="announcement-panel">
+        <div class="panel-header">
+          <span class="panel-title">系统公告</span>
+          <el-icon class="panel-close" @click="visible = false"><Close /></el-icon>
         </div>
-        <div v-for="item in announcements" :key="item.id" class="announcement-item" @click="openDetail(item)">
-          <div class="item-header">
-            <el-tag v-if="item.type === 'update'" type="primary" size="small" effect="dark">更新</el-tag>
-            <el-tag v-else-if="item.type === 'notice'" type="warning" size="small" effect="dark">通知</el-tag>
-            <el-tag v-else type="info" size="small" effect="dark">维护</el-tag>
-            <span class="item-version" v-if="item.version">{{ item.version }}</span>
-            <span class="item-time">{{ formatTime(item.createdAt) }}</span>
+        <div class="panel-body" v-loading="loading">
+          <div v-if="announcements.length === 0" class="empty-state">
+            <el-icon :size="32" color="rgba(255,255,255,0.2)"><Bell /></el-icon>
+            <p>暂无公告</p>
           </div>
-          <h4 class="item-title">{{ item.title }}</h4>
-          <p class="item-preview">{{ getPreview(item.content) }}</p>
-          <div v-if="!isRead(item)" class="unread-dot"></div>
+          <div v-for="item in announcements" :key="item.id" class="announcement-item" @click="openDetail(item)">
+            <div class="item-header">
+              <el-tag v-if="item.type === 'update'" type="primary" size="small" effect="dark">更新</el-tag>
+              <el-tag v-else-if="item.type === 'notice'" type="warning" size="small" effect="dark">通知</el-tag>
+              <el-tag v-else type="info" size="small" effect="dark">维护</el-tag>
+              <span class="item-time">{{ formatTime(item.createdAt) }}</span>
+            </div>
+            <h4 class="item-title">{{ item.title }}</h4>
+            <div v-if="!isRead(item)" class="unread-dot"></div>
+          </div>
         </div>
       </div>
-    </el-dialog>
+    </Transition>
 
-    <!-- 公告详情弹窗 -->
+    <!-- 公告详情弹窗（页面中间） -->
     <el-dialog
       v-model="detailVisible"
       :title="currentAnnouncement?.title"
@@ -62,8 +60,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
-import { Bell } from '@element-plus/icons-vue'
+import { ref, onMounted, onUnmounted } from 'vue'
+import { Bell, Close } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 
@@ -86,6 +84,17 @@ const loading = ref(false)
 const announcements = ref<Announcement[]>([])
 const unreadCount = ref(0)
 const currentAnnouncement = ref<Announcement | null>(null)
+
+const togglePanel = () => {
+  visible.value = !visible.value
+}
+
+const handleClickOutside = (e: MouseEvent) => {
+  const target = e.target as HTMLElement
+  if (!target.closest('.announcement-bell')) {
+    visible.value = false
+  }
+}
 
 const fetchAnnouncements = async () => {
   loading.value = true
@@ -112,6 +121,7 @@ const fetchUnreadCount = async () => {
 const openDetail = async (item: Announcement) => {
   currentAnnouncement.value = item
   detailVisible.value = true
+  visible.value = false
   // 标记已读
   if (!isRead(item) && authStore.isLoggedIn) {
     try {
@@ -131,10 +141,6 @@ const isRead = (item: Announcement) => {
 
 const getReadList = (item: Announcement): string[] => {
   try { return JSON.parse(item.readBy || '[]') } catch { return [] }
-}
-
-const getPreview = (content: string) => {
-  return content.replace(/\*\*[^*]+\*\*/g, '').replace(/[✦\n]/g, ' ').substring(0, 80) + '...'
 }
 
 const renderMarkdown = (md: string) => {
@@ -160,6 +166,11 @@ const formatTime = (dateStr: string) => {
 onMounted(() => {
   fetchAnnouncements()
   fetchUnreadCount()
+  document.addEventListener('click', handleClickOutside)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleClickOutside)
 })
 </script>
 
@@ -221,35 +232,64 @@ onMounted(() => {
   50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
 }
 
-// 公告列表弹窗
-:deep(.announcement-dialog) {
-  .el-dialog {
-    background: rgba(15, 15, 35, 0.98);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 16px;
-  }
-  .el-dialog__title { color: #fff; font-weight: 600; }
-  .el-dialog__header { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+// 左下角公告小面板
+.announcement-panel {
+  position: absolute;
+  bottom: 56px;
+  left: 0;
+  width: 280px;
+  max-height: 50vh;
+  background: rgba(15, 15, 35, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
 }
 
-.announcement-list {
-  max-height: 500px;
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.panel-close {
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.4);
+  transition: color 0.2s;
+
+  &:hover {
+    color: rgba(255, 255, 255, 0.8);
+  }
+}
+
+.panel-body {
+  max-height: calc(50vh - 48px);
   overflow-y: auto;
+  padding: 8px;
 }
 
 .empty-state {
   text-align: center;
-  padding: 40px;
+  padding: 24px;
   color: rgba(255, 255, 255, 0.4);
-  p { margin-top: 8px; font-size: 14px; }
+  p { margin-top: 8px; font-size: 13px; }
 }
 
 .announcement-item {
-  padding: 16px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  margin-bottom: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  margin-bottom: 6px;
   cursor: pointer;
   transition: all 0.2s;
   position: relative;
@@ -265,44 +305,46 @@ onMounted(() => {
 .item-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.item-version {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.4);
-  font-family: monospace;
+  gap: 6px;
+  margin-bottom: 6px;
 }
 
 .item-time {
-  font-size: 12px;
+  font-size: 11px;
   color: rgba(255, 255, 255, 0.3);
   margin-left: auto;
 }
 
 .item-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin: 0 0 6px;
-}
-
-.item-preview {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
   margin: 0;
-  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .unread-dot {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 8px;
-  height: 8px;
+  top: 10px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #6366F1;
+}
+
+// 面板动画
+.panel-slide-enter-active,
+.panel-slide-leave-active {
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.panel-slide-enter-from,
+.panel-slide-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 
 // 公告详情弹窗
@@ -362,7 +404,10 @@ onMounted(() => {
     height: 40px;
   }
 
-  :deep(.announcement-dialog),
+  .announcement-panel {
+    width: 240px;
+  }
+
   :deep(.announcement-detail-dialog) {
     .el-dialog {
       width: 90% !important;

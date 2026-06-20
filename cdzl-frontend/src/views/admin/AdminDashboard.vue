@@ -28,14 +28,17 @@
         :class="{ 'kpi-loading': loading }"
         :style="{ animationDelay: idx * 80 + 'ms' }"
       >
-        <div class="kpi-icon" :style="{ background: kpi.bgColor }">
-          <el-icon :size="22" :color="kpi.iconColor"><component :is="kpi.icon" /></el-icon>
-        </div>
         <div class="kpi-info">
           <div class="kpi-value-row">
             <span class="kpi-value">{{ loading ? '--' : kpi.value }}</span>
+            <span class="kpi-label">{{ kpi.label }}</span>
           </div>
-          <span class="kpi-label">{{ kpi.label }}</span>
+          <el-progress 
+            :percentage="loading ? 0 : Math.min(100, (parseInt(kpi.value) || 0) / (kpi.max || 100) * 100)" 
+            :stroke-width="6"
+            :color="kpi.iconColor"
+            :show-text="false"
+          />
         </div>
       </div>
     </div>
@@ -176,14 +179,14 @@ const updateLastUpdatedText = () => {
 
 // KPI
 const kpiCards = ref([
-  { label: '总用户', icon: User, value: '-', bgColor: 'rgba(124,58,237,0.1)', iconColor: '#A78BFA' },
-  { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(6,182,212,0.1)', iconColor: '#22D3EE' },
-  { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.1)', iconColor: '#FBBF24' },
-  { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(16,185,129,0.1)', iconColor: '#34D399' },
-  { label: '总操作数', icon: Document, value: '-', bgColor: 'rgba(99,102,241,0.1)', iconColor: '#818CF8' },
-  { label: '活跃用户', icon: User, value: '-', bgColor: 'rgba(236,72,153,0.1)', iconColor: '#F472B6' },
-  { label: '活跃天数', icon: CircleCheck, value: '-', bgColor: 'rgba(14,165,233,0.1)', iconColor: '#38BDF8' },
-  { label: '今日操作', icon: Document, value: '-', bgColor: 'rgba(251,146,60,0.1)', iconColor: '#FB923C' },
+  { label: '总用户', icon: User, value: '-', bgColor: 'rgba(124,58,237,0.1)', iconColor: '#A78BFA', max: 1000 },
+  { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(6,182,212,0.1)', iconColor: '#22D3EE', max: 100 },
+  { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.1)', iconColor: '#FBBF24', max: 20 },
+  { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(16,185,129,0.1)', iconColor: '#34D399', max: 20 },
+  { label: '总操作数', icon: Document, value: '-', bgColor: 'rgba(99,102,241,0.1)', iconColor: '#818CF8', max: 10000 },
+  { label: '活跃用户', icon: User, value: '-', bgColor: 'rgba(236,72,153,0.1)', iconColor: '#F472B6', max: 100 },
+  { label: '活跃天数', icon: CircleCheck, value: '-', bgColor: 'rgba(14,165,233,0.1)', iconColor: '#38BDF8', max: 30 },
+  { label: '今日操作', icon: Document, value: '-', bgColor: 'rgba(251,146,60,0.1)', iconColor: '#FB923C', max: 500 },
 ])
 
 // 角色饼图
@@ -559,8 +562,7 @@ onUnmounted(() => {
 
 .kpi-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
   padding: 20px;
   border-radius: 14px;
   background: rgba(12, 12, 29, 0.6);
@@ -581,30 +583,17 @@ onUnmounted(() => {
     opacity: 0.3;
   }
 
-  .kpi-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    transition: transform 0.3s;
-  }
-
-  &:hover .kpi-icon {
-    transform: scale(1.08);
-  }
-
   .kpi-info {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    width: 100%;
 
     .kpi-value-row {
       display: flex;
       align-items: baseline;
-      gap: 6px;
+      gap: 8px;
+      margin-bottom: 8px;
     }
 
     .kpi-value {
@@ -619,7 +608,14 @@ onUnmounted(() => {
     .kpi-label {
       font-size: 13px;
       color: rgba(255, 255, 255, 0.45);
-      margin-top: 2px;
+    }
+
+    :deep(.el-progress) {
+      margin-top: 4px;
+      
+      .el-progress-bar__outer {
+        background-color: rgba(255, 255, 255, 0.06);
+      }
     }
   }
 }
@@ -988,12 +984,6 @@ onUnmounted(() => {
 
   .kpi-card {
     padding: 16px;
-    gap: 12px;
-
-    .kpi-icon {
-      width: 40px;
-      height: 40px;
-    }
 
     .kpi-value {
       font-size: 22px;
@@ -1036,14 +1026,6 @@ onUnmounted(() => {
 
   .kpi-card {
     padding: 14px;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-
-    .kpi-icon {
-      width: 36px;
-      height: 36px;
-    }
 
     .kpi-value {
       font-size: 20px;

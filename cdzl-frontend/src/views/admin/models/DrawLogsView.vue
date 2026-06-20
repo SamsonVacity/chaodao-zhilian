@@ -71,29 +71,29 @@
         v-loading="loading"
         empty-text="暂无绘图日志"
       >
-        <el-table-column prop="timestamp" label="时间" width="180">
+        <el-table-column prop="createdAt" label="时间" width="180">
           <template #default="{ row }">
-            {{ formatTime(row.timestamp) }}
+            {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column prop="user" label="用户" width="120" />
+        <el-table-column prop="tokenName" label="令牌名称" width="120" />
         <el-table-column prop="model" label="模型" width="150" />
-        <el-table-column prop="prompt" label="提示词" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="size" label="尺寸" width="100" />
+        <el-table-column prop="inputTokens" label="输入 Token" width="100" />
+        <el-table-column prop="outputTokens" label="输出 Token" width="100" />
         <el-table-column prop="cost" label="成本" width="100">
           <template #default="{ row }">
-            ${{ row.cost?.toFixed(4) }}
+            ${{ (row.cost || 0).toFixed(4) }}
           </template>
         </el-table-column>
-        <el-table-column prop="duration" label="耗时" width="100">
+        <el-table-column prop="latencyMs" label="延迟" width="100">
           <template #default="{ row }">
-            {{ row.duration }}s
+            {{ row.latencyMs ? row.latencyMs + 'ms' : '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="success" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
-              {{ row.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="row.success ? 'success' : 'danger'">
+              {{ row.success ? '成功' : '失败' }}
             </el-tag>
           </template>
         </el-table-column>

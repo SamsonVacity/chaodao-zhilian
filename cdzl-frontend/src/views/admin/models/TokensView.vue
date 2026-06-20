@@ -87,10 +87,10 @@
         <el-table-column prop="name" label="令牌名称" min-width="150" />
         <el-table-column label="关联用户" width="150">
           <template #default="{ row }">
-            <div v-if="row.userId" class="user-cell clickable" @click.stop="goToUser(row.userId)">
+            <div v-if="row.linkedUserId" class="user-cell clickable" @click.stop="goToUser(row.linkedUserId)">
               <el-tag size="small" type="primary" class="user-link-tag">
                 <el-icon style="margin-right:2px;"><User /></el-icon>
-                {{ getUserName(row.userId) }}
+                {{ getUserName(row.linkedUserId) }}
               </el-tag>
             </div>
             <span v-else class="no-user">
@@ -226,21 +226,44 @@
           <div class="form-hint">关联后该令牌归属此用户</div>
         </el-form-item>
         <el-form-item label="可用模型">
-          <el-select
-            v-model="formData.models"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            placeholder="留空表示全部模型，或输入模型名称"
-          >
-            <el-option
-              v-for="model in availableModels"
-              :key="model"
-              :label="model"
-              :value="model"
-            />
-          </el-select>
+          <div class="model-selector">
+            <el-select
+              v-model="selectedChannelType"
+              clearable
+              placeholder="按提供商筛选"
+              class="channel-type-select"
+            >
+              <el-option
+                v-for="type in channelTypes"
+                :key="type"
+                :label="channelTypeNames[type] || type"
+                :value="type"
+              />
+            </el-select>
+            <el-select
+              v-model="formData.models"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              placeholder="留空表示全部模型"
+              class="model-select"
+            >
+              <el-option-group
+                v-for="group in filteredGroups"
+                :key="group.channelName"
+                :label="`${group.channelName} (${channelTypeNames[group.channelType] || group.channelType})`"
+              >
+                <el-option
+                  v-for="model in group.models"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
+              </el-option-group>
+            </el-select>
+          </div>
+          <div class="form-hint">可按提供商筛选，支持多选或手动输入模型名称</div>
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
@@ -453,24 +476,52 @@
       </div>
     </el-dialog>
 
-    <!-- 创建成功弹窗 - 展示 Key -->
+    <!-- 创建成功弹窗 - 展示 Key 和 Base URL -->
     <el-dialog
       v-model="createdDialogVisible"
       title="令牌创建成功"
-      width="500px"
+      width="560px"
       :close-on-click-modal="false"
     >
       <div class="created-content">
         <div class="created-icon">
           <el-icon :size="48" color="#10B981"><CircleCheckFilled /></el-icon>
         </div>
-        <p class="created-tip">请妥善保管您的令牌 Key，关闭后将无法再次查看完整 Key</p>
-        <div class="created-key-box">
-          <code class="created-key">{{ createdTokenKey }}</code>
-          <el-button type="primary" size="small" @click="handleCopy(createdTokenKey)">
-            <el-icon><CopyDocument /></el-icon> 复制
-          </el-button>
+        <p class="created-tip">请妥善保管以下信息，关闭后将无法再次查看完整 Key</p>
+        
+        <div class="created-info-item">
+          <label>Base URL</label>
+          <div class="created-info-box">
+            <code>{{ baseUrl }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
         </div>
+        
+        <div class="created-info-item">
+          <label>API Key</label>
+          <div class="created-key-box">
+            <code class="created-key">{{ createdTokenKey }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(createdTokenKey)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
+        </div>
+        
+        <el-alert
+          title="使用说明"
+          type="info"
+          :closable="false"
+          show-icon
+          class="created-hint"
+        >
+          <template #default>
+            <div>在支持 OpenAI API 的客户端中，设置：</div>
+            <div><strong>Base URL:</strong> {{ baseUrl }}</div>
+            <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
+          </template>
+        </el-alert>
       </div>
       <template #footer>
         <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
@@ -497,8 +548,8 @@ interface Token {
   id: number
   name: string
   key: string
-  userId?: number
   linkedUserId?: string
+  linkedUserRole?: string
   status: number
   unlimitedQuota: boolean
   remainQuota: number
@@ -521,7 +572,7 @@ interface Token {
 
 /** 用户数据类型 */
 interface UserOption {
-  id: number
+  id: string
   username: string
   nickname?: string
   email?: string
@@ -546,46 +597,91 @@ const fetchUsers = async () => {
 }
 
 // 用户名映射
-const getUserName = (userId: number) => {
+const getUserName = (userId: string) => {
   const user = usersList.value.find((u: any) => u.id === userId)
   return user ? (user.nickname || user.username) : `用户 #${userId}`
 }
 
 // 跳转用户详情
-const goToUser = (userId: number) => {
+const goToUser = (userId: string) => {
   router.push({ name: 'AdminUserDetail', params: { id: userId } })
 }
 
-// 可用模型（从 API 动态获取）
-const availableModels = ref<string[]>([])
+// 按渠道分组的模型数据
+interface ChannelGroup {
+  channelName: string
+  channelType: string
+  models: string[]
+}
+const channelGroups = ref<ChannelGroup[]>([])
+const allModels = ref<string[]>([])
 
-// 模型名称映射：用于列表显示友好名称
-const modelNameMap = ref<Record<string, string>>({})
+// 渠道类型名称映射
+const channelTypeNames: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  gemini: 'Gemini',
+  zhipu: '智谱',
+  qwen: '通义千问',
+  moonshot: '月之暗面',
+  doubao: '豆包',
+  spark: '讯飞星火',
+  minimax: 'MiniMax',
+  yi: '零一万物',
+  baichuan: '百川',
+  together: 'Together',
+  groq: 'Groq',
+  ollama: 'Ollama',
+  oneapi: 'OneAPI',
+  closeai: 'CloseAI',
+  newapi: 'NewAPI',
+  other: '其他',
+}
 
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
+    
     for (const ch of list) {
       if (ch.status !== 1) continue
       const models = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
-      for (const model of models) {
-        if (model) modelSet.add(model)
-      }
+      const validModels = models.filter((m: string) => m)
+      if (validModels.length === 0) continue
+      
+      groups.push({
+        channelName: ch.name,
+        channelType: ch.type || 'other',
+        models: validModels,
+      })
+      validModels.forEach((m: string) => modelSet.add(m))
     }
-    availableModels.value = Array.from(modelSet)
-    const map: Record<string, string> = {}
-    for (const model of availableModels.value) {
-      map[model] = model
-    }
-    modelNameMap.value = map
+    
+    channelGroups.value = groups
+    allModels.value = Array.from(modelSet)
   } catch (error) {
     handleApiError(error, '获取模型列表失败')
   }
 }
-const getModelDisplay = (model: string) => modelNameMap.value[model] || model
+
+// 渠道类型筛选
+const selectedChannelType = ref('')
+const filteredGroups = computed(() => {
+  if (!selectedChannelType.value) return channelGroups.value
+  return channelGroups.value.filter(g => g.channelType === selectedChannelType.value)
+})
+
+// 所有可用的渠道类型
+const channelTypes = computed(() => {
+  const types = new Set(channelGroups.value.map(g => g.channelType))
+  return Array.from(types)
+})
+
+const getModelDisplay = (model: string) => model
 
 // 将 models (字符串或数组) 统一转为数组
 const getModelList = (row: Token): string[] => {
@@ -645,11 +741,17 @@ const submitting = ref(false)
 const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
 
+// Base URL（根据当前环境自动判断）
+const baseUrl = computed(() => {
+  const host = window.location.origin
+  return `${host}/api/v1/models`
+})
+
 // 表单数据
 const formData = reactive({
   id: null as number | null,
   name: '',
-  userId: null as number | null,
+  userId: null as string | null,
   models: [] as string[],
   quota: -1,
   rpmLimit: 0,
@@ -1146,11 +1248,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 // 创建成功弹窗
 .created-content {
-  text-align: center;
   padding: 16px 0;
 }
 
 .created-icon {
+  text-align: center;
   margin-bottom: 16px;
 }
 
@@ -1158,24 +1260,51 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.6);
   margin-bottom: 20px;
+  text-align: center;
 }
 
+.created-info-item {
+  margin-bottom: 16px;
+
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.7);
+    margin-bottom: 8px;
+  }
+}
+
+.created-info-box,
 .created-key-box {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
+  padding: 12px 16px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
+
+  code {
+    flex: 1;
+    font-size: 13px;
+    font-family: 'SF Mono', Monaco, monospace;
+    color: #A5B4FC;
+    word-break: break-all;
+  }
 }
 
 .created-key {
-  font-size: 14px;
+  font-size: 13px;
   font-family: 'SF Mono', Monaco, monospace;
   color: #A5B4FC;
   word-break: break-all;
+}
+
+.created-hint {
+  margin-top: 20px;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.2);
 }
 
 // 对话框样式
@@ -1218,6 +1347,28 @@ const handleKeydown = (e: KeyboardEvent) => {
   }
 }
 
+// ===== 模型选择器 =====
+.model-selector {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+
+  .channel-type-select {
+    width: 160px;
+    flex-shrink: 0;
+  }
+
+  .model-select {
+    flex: 1;
+  }
+}
+
+.form-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  margin-top: 4px;
+}
+
 // ===== 响应式适配 =====
 @media (max-width: 767px) {
   .stats-grid {
@@ -1231,6 +1382,14 @@ const handleKeydown = (e: KeyboardEvent) => {
       width: 100%;
       margin-left: 0;
       margin-top: 8px;
+    }
+  }
+
+  .model-selector {
+    flex-direction: column;
+
+    .channel-type-select {
+      width: 100%;
     }
   }
 }

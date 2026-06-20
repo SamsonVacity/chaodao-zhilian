@@ -134,6 +134,7 @@ export class TokensService {
         'COALESCE(SUM(token.dailyUsed), 0) as "totalDailyUsed"',
         'COALESCE(SUM(token.monthlyUsed), 0) as "totalMonthlyUsed"',
         'BOOL_OR(token.unlimitedQuota) as "unlimitedQuota"',
+        'COALESCE(SUM(token.maxQuota), 0) as "maxQuota"',
       ])
       .getRawOne();
     return {
@@ -142,7 +143,7 @@ export class TokensService {
       totalDailyUsed: Number(result?.totalDailyUsed) || 0,
       totalMonthlyUsed: Number(result?.totalMonthlyUsed) || 0,
       unlimitedQuota: result?.unlimitedQuota || false,
-      maxQuota: 0, // 无限额度时为 0
+      maxQuota: Number(result?.maxQuota) || 0,
     };
   }
 

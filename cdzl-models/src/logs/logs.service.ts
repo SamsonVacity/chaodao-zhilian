@@ -85,6 +85,11 @@ export class LogsService {
       .createQueryBuilder('log')
       .select('SUM(log.cost)', 'total')
       .getRawOne();
+    const avgLatencyResult = await this.logRepo
+      .createQueryBuilder('log')
+      .select('AVG(log.latencyMs)', 'avg')
+      .where('log.success = true')
+      .getRawOne();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayResult = await this.logRepo
@@ -106,6 +111,7 @@ export class LogsService {
       totalRequests,
       totalTokens: parseInt(totalTokensResult?.total) || 0,
       totalCost: parseFloat(totalCostResult?.total) || 0,
+      avgLatency: Math.round(parseFloat(avgLatencyResult?.avg) || 0),
       todayRequests: parseInt(todayResult?.count) || 0,
       todayTokens: parseInt(todayResult?.tokens) || 0,
       todayCost: parseFloat(todayResult?.cost) || 0,

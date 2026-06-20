@@ -234,6 +234,11 @@ const handleRedeem = async () => {
   }
 }
 
+// 监听时间范围变化
+watch(chartRange, () => {
+  fetchUsageHistory()
+})
+
 onMounted(() => {
   fetchBalance()
   fetchUsage()
