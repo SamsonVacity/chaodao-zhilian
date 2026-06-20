@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
@@ -88,6 +88,34 @@ const toggleView = () => {
     starfieldRef.value.showListView = !starfieldRef.value.showListView
   }
 }
+
+const exitListView = () => {
+  if (starfieldRef.value?.showListView) {
+    starfieldRef.value.showListView = false
+  }
+}
+
+const handleGlobalClick = (e: MouseEvent) => {
+  const target = e.target as HTMLElement
+  if (target.closest('.view-toggle') || target.closest('.app-header') || target.closest('.announcement-bell')) {
+    return
+  }
+  exitListView()
+}
+
+watch(isListView, (val) => {
+  if (val) {
+    setTimeout(() => {
+      document.addEventListener('click', handleGlobalClick, true)
+    }, 100)
+  } else {
+    document.removeEventListener('click', handleGlobalClick, true)
+  }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleGlobalClick, true)
+})
 const isLoggedIn = computed(() => authStore.isLoggedIn)
 const user = computed(() => authStore.user)
 
