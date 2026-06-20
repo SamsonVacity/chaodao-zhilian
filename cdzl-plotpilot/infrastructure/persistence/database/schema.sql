@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS novels (
     last_audit_at TEXT,
     last_audit_vector_stored BOOLEAN DEFAULT FALSE,
     last_audit_foreshadow_stored BOOLEAN DEFAULT FALSE,
+    last_audit_triples_extracted BOOLEAN DEFAULT FALSE,
+    last_audit_quality_scores TEXT DEFAULT NULL,
+    last_audit_issues TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
