@@ -68,6 +68,10 @@ export class CustomModel {
   @Column({ type: 'jsonb', nullable: true, default: () => "'[]'" })
   supportedModels: string[];
 
+  @ApiProperty({ description: '模型独立配置 (JSON 数组)', required: false })
+  @Column({ type: 'jsonb', nullable: true, default: () => "'[]'" })
+  modelConfigs: any[];
+
   @ApiProperty({ description: '模型描述', required: false })
   @Column({ type: 'text', nullable: true })
   description: string;
