@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from application.engine.services.query_service import get_query_service
 from application.narrative_engine.api_catalog import build_surface_catalog_payload
 from application.narrative_engine.read_facade import NarrativeEngineReadFacade
-from interfaces.api.dependencies import get_current_user_id, get_narrative_engine_read_facade
+from interfaces.api.dependencies import get_current_user_id, get_narrative_engine_read_facade, get_novel_service
 
 logger = logging.getLogger(__name__)
 

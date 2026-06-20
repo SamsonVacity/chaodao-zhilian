@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from application.analyst.services.tension_analyzer import TensionAnalyzer
 from application.workbench.dtos.writer_block_dto import TensionSlingshotRequest, TensionDiagnosis
-from interfaces.api.dependencies import get_current_user_id, get_tension_analyzer
+from interfaces.api.dependencies import get_current_user_id, get_tension_analyzer, get_novel_service
 
 logger = logging.getLogger(__name__)
 

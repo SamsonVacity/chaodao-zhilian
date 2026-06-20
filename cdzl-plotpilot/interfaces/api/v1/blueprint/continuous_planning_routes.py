@@ -28,7 +28,7 @@ from infrastructure.persistence.database.chapter_element_repository import Chapt
 from infrastructure.persistence.database.sqlite_chapter_repository import SqliteChapterRepository
 from domain.ai.services.llm_service import LLMService
 from application.paths import get_db_path
-from interfaces.api.dependencies import get_current_user_id, get_database
+from interfaces.api.dependencies import get_current_user_id, get_database, get_novel_service
 from interfaces.api.v1.blueprint.planning_runtime_settings import (
     get_planning_runtime_settings,
 )

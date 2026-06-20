@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 
 from application.core.services.export_service import ExportService
 
-from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository
+from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository, get_novel_service
 
 from application.core.services.novel_service import NovelService
 

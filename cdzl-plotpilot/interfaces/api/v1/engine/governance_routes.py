@@ -59,7 +59,7 @@ def _service() -> NarrativeGovernanceService:
     novel_repo = None
     storyline_repo = None
     try:
-        from interfaces.api.dependencies import get_current_user_id, get_novel_repository
+        from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_novel_service
 
         novel_repo = get_novel_repository()
     except Exception:

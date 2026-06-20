@@ -12,7 +12,7 @@ from application.engine.dtos.scene_director_dto import (
 )
 from application.engine.services.scene_director_service import SceneDirectorService
 from application.engine.services.context_builder import ContextBuilder
-from interfaces.api.dependencies import get_current_user_id, get_scene_director_service, get_context_builder
+from interfaces.api.dependencies import get_current_user_id, get_scene_director_service, get_context_builder, get_novel_service
 
 logger = logging.getLogger(__name__)
 

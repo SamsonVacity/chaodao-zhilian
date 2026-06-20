@@ -14,6 +14,7 @@ from application.engine.services.query_service import get_query_service
 logger = logging.getLogger(__name__)
 
 from application.core.services.novel_service import NovelService
+from interfaces.api.dependencies import get_current_user_id, get_novel_service
 
 
 def _verify_novel_ownership(novel_id: str, user_id: str, novel_service) -> None:

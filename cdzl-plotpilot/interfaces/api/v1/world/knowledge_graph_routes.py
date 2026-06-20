@@ -13,7 +13,7 @@ from infrastructure.persistence.database.story_node_repository import StoryNodeR
 from application.paths import get_db_path
 from domain.bible.triple import SourceType
 from infrastructure.persistence.database.sqlite_knowledge_repository import SqliteKnowledgeRepository
-from interfaces.api.dependencies import get_current_user_id, get_knowledge_repository
+from interfaces.api.dependencies import get_current_user_id, get_knowledge_repository, get_novel_service
 
 
 from application.core.services.novel_service import NovelService

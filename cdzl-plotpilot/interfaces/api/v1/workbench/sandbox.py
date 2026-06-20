@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from domain.ai.services.llm_service import GenerationConfig
 from application.workbench.services.sandbox_dialogue_service import SandboxDialogueService
 from application.workbench.dtos.sandbox_dto import DialogueWhitelistResponse
-from interfaces.api.dependencies import get_current_user_id, get_sandbox_dialogue_service, get_bible_service, get_llm_service
+from interfaces.api.dependencies import get_current_user_id, get_sandbox_dialogue_service, get_bible_service, get_llm_service, get_novel_service
 
 logger = logging.getLogger(__name__)
 

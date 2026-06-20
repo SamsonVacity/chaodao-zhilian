@@ -14,7 +14,7 @@ from domain.novel.entities.novel import AutopilotStatus, NovelStage
 from domain.novel.entities.chapter import ChapterStatus
 from domain.novel.value_objects.novel_id import NovelId
 from domain.novel.value_objects.word_count import WordCount
-from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository
+from interfaces.api.dependencies import get_current_user_id, get_novel_repository, get_chapter_repository, get_novel_service
 from application.paths import get_db_path
 from application.core.chapter_target_limits import (
     CHAPTER_TARGET_WORDS_MAX,

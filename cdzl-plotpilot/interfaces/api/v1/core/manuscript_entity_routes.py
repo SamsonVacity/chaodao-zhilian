@@ -15,7 +15,7 @@ from infrastructure.persistence.database.manuscript_entity_repository import Man
 from infrastructure.persistence.database.sqlite_bible_repository import SqliteBibleRepository
 
 from application.core.services.chapter_service import ChapterService
-from interfaces.api.dependencies import get_current_user_id, get_chapter_service
+from interfaces.api.dependencies import get_current_user_id, get_chapter_service, get_novel_service
 
 logger = logging.getLogger(__name__)
 

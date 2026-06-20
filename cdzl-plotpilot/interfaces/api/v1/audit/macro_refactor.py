@@ -17,7 +17,7 @@ from application.audit.dtos.macro_refactor_dto import (
     ApplyMutationRequest,
     ApplyMutationResponse
 )
-from interfaces.api.dependencies import get_current_user_id, get_current_user_id, get_macro_refactor_scanner, get_macro_refactor_proposal_service, get_mutation_applier, get_macro_diagnosis_service
+from interfaces.api.dependencies import get_current_user_id, get_current_user_id, get_macro_refactor_scanner, get_macro_refactor_proposal_service, get_mutation_applier, get_macro_diagnosis_service, get_novel_service
 
 logger = logging.getLogger(__name__)
 
