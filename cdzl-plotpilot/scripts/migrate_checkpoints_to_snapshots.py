@@ -63,7 +63,7 @@ class CheckpointMigrator:
     def connect(self):
         """连接数据库"""
         self.conn = sqlite3.connect(str(self.db_path))
-        self.# PG: conn.row_factory = sqlite3.Row
+        # PG 迁移: row_factory 仅 SQLite 使用，PostgreSQL 不需要
         logger.info(f"已连接数据库: {self.db_path}")
 
     def close(self):
