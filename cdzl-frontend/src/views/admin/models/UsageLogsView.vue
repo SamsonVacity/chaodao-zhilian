@@ -84,7 +84,7 @@
             {{ formatTime(row.timestamp) }}
           </template>
         </el-table-column>
-        <el-table-column prop="user" label="用户" width="120" />
+        <el-table-column prop="tokenName" label="令牌名称" width="120" />
         <el-table-column prop="model" label="模型" width="150" />
         <el-table-column prop="inputTokens" label="输入 Token" width="100">
           <template #default="{ row }">
@@ -98,18 +98,18 @@
         </el-table-column>
         <el-table-column prop="cost" label="成本" width="100">
           <template #default="{ row }">
-            ${{ row.cost?.toFixed(4) }}
+            ${{ (row.cost || 0).toFixed(4) }}
           </template>
         </el-table-column>
-        <el-table-column prop="latency" label="延迟" width="100">
+        <el-table-column prop="latencyMs" label="延迟" width="100">
           <template #default="{ row }">
-            {{ row.latency }}ms
+            {{ row.latencyMs ? row.latencyMs + 'ms' : '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="success" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
-              {{ row.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="row.success ? 'success' : 'danger'">
+              {{ row.success ? '成功' : '失败' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -144,25 +144,22 @@
       width="800px"
     >
       <el-descriptions :column="2" border v-if="currentLog">
-        <el-descriptions-item label="请求 ID">{{ currentLog.requestId }}</el-descriptions-item>
-        <el-descriptions-item label="时间">{{ formatTime(currentLog.timestamp) }}</el-descriptions-item>
-        <el-descriptions-item label="用户">{{ currentLog.user }}</el-descriptions-item>
+        <el-descriptions-item label="请求 ID">{{ currentLog.id }}</el-descriptions-item>
+        <el-descriptions-item label="时间">{{ formatTime(currentLog.createdAt) }}</el-descriptions-item>
+        <el-descriptions-item label="令牌名称">{{ currentLog.tokenName }}</el-descriptions-item>
         <el-descriptions-item label="模型">{{ currentLog.model }}</el-descriptions-item>
         <el-descriptions-item label="输入 Token">{{ formatNumber(currentLog.inputTokens) }}</el-descriptions-item>
         <el-descriptions-item label="输出 Token">{{ formatNumber(currentLog.outputTokens) }}</el-descriptions-item>
-        <el-descriptions-item label="成本">${{ currentLog.cost?.toFixed(4) }}</el-descriptions-item>
-        <el-descriptions-item label="延迟">{{ currentLog.latency }}ms</el-descriptions-item>
+        <el-descriptions-item label="成本">${{ (currentLog.cost || 0).toFixed(4) }}</el-descriptions-item>
+        <el-descriptions-item label="延迟">{{ currentLog.latencyMs ? currentLog.latencyMs + 'ms' : '-' }}</el-descriptions-item>
         <el-descriptions-item label="状态">
-          <el-tag :type="currentLog.status === 'success' ? 'success' : 'danger'">
-            {{ currentLog.status === 'success' ? '成功' : '失败' }}
+          <el-tag :type="currentLog.success ? 'success' : 'danger'">
+            {{ currentLog.success ? '成功' : '失败' }}
           </el-tag>
         </el-descriptions-item>
-        <el-descriptions-item label="IP 地址">{{ currentLog.ip }}</el-descriptions-item>
-        <el-descriptions-item label="请求内容" :span="2">
-          <pre class="content-pre">{{ currentLog.request }}</pre>
-        </el-descriptions-item>
-        <el-descriptions-item label="响应内容" :span="2">
-          <pre class="content-pre">{{ currentLog.response }}</pre>
+        <el-descriptions-item label="IP 地址">{{ currentLog.userIp }}</el-descriptions-item>
+        <el-descriptions-item label="错误信息" :span="2" v-if="currentLog.errorMessage">
+          <pre class="content-pre">{{ currentLog.errorMessage }}</pre>
         </el-descriptions-item>
       </el-descriptions>
     </el-dialog>

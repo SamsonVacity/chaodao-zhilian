@@ -207,9 +207,9 @@
                 <el-icon><Monitor /></el-icon>
                 {{ getTypeName(model.type) }}
               </span>
-              <span v-if="model.inputPrice || model.outputPrice" class="meta-item">
+              <span v-if="model.cacheMissPrice || model.outputPrice" class="meta-item">
                 <el-icon><Coin /></el-icon>
-                ${{ model.inputPrice }} / ${{ model.outputPrice }}
+                ${{ model.cacheMissPrice || 0 }} / ${{ model.outputPrice || 0 }}
               </span>
             </div>
             <div class="card-bottom">
@@ -278,7 +278,7 @@
             </el-table-column>
             <el-table-column label="价格 (输入/输出)" width="160">
               <template #default="{ row }">
-                <span class="price-text">${{ row.inputPrice }} / ${{ row.outputPrice }}</span>
+                <span class="price-text">${{ row.cacheMissPrice || 0 }} / ${{ row.outputPrice || 0 }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="contextWindow" label="上下文" width="100">
@@ -350,11 +350,11 @@
         <div class="detail-grid">
           <div class="detail-item">
             <div class="detail-item-label">输入价格</div>
-            <div class="detail-item-value price">${{ currentModel.inputPrice }}<span class="unit">/1M tokens</span></div>
+            <div class="detail-item-value price">${{ currentModel.cacheMissPrice || 0 }}<span class="unit">/1M tokens</span></div>
           </div>
           <div class="detail-item">
             <div class="detail-item-label">输出价格</div>
-            <div class="detail-item-value price">${{ currentModel.outputPrice }}<span class="unit">/1M tokens</span></div>
+            <div class="detail-item-value price">${{ currentModel.outputPrice || 0 }}<span class="unit">/1M tokens</span></div>
           </div>
           <div class="detail-item">
             <div class="detail-item-label">上下文窗口</div>
@@ -580,7 +580,8 @@ const handleExport = () => {
     name: m.name,
     baseUrl: m.baseUrl,
     type: m.type,
-    inputPrice: m.inputPrice,
+    cacheHitPrice: m.cacheHitPrice,
+    cacheMissPrice: m.cacheMissPrice,
     outputPrice: m.outputPrice,
     contextWindow: m.contextWindow,
     maxOutput: m.maxOutput,
