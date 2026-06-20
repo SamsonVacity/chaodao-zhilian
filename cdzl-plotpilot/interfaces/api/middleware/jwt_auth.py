@@ -3,7 +3,9 @@ import os
 import logging
 
 import jwt
-from fastapi import Request, HTTPException
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -20,21 +22,29 @@ SKIP_PATHS = {
 }
 
 
+def _unauthorized(detail: str) -> JSONResponse:
+    """直接返回 JSONResponse，避免在 Starlette middleware 层 raise HTTPException 被吞成 500"""
+    return JSONResponse(
+        status_code=401,
+        content={"success": False, "message": detail, "code": "UNAUTHORIZED", "detail": detail},
+    )
+
+
 async def jwt_auth_middleware(request: Request, call_next):
     # 跳过不需要认证的路径
     if request.url.path in SKIP_PATHS:
         return await call_next(request)
 
-    token = request.headers.get("Authorization", "").replace("Bearer ", "")
+    token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
     if not token:
-        raise HTTPException(status_code=401, detail="未登录")
+        return _unauthorized("未登录")
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         request.state.user_id = payload.get("sub", "")
     except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token 已过期")
+        return _unauthorized("Token 已过期")
     except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Token 无效")
+        return _unauthorized("Token 无效")
 
     return await call_next(request)
