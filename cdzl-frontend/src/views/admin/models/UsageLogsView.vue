@@ -276,7 +276,7 @@ const fetchStats = async () => {
       totalCalls: data.totalRequests ?? 0,
       totalTokens: data.totalTokens ?? 0,
       totalCost: data.totalCost ?? 0,
-      avgLatency: 0,
+      avgLatency: data.avgLatency ?? 0,
     })
   } catch (error) {
     ElMessage.error('获取统计失败')
