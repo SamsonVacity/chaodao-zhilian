@@ -449,10 +449,10 @@ const columns: DataTableColumns<PropDTO> = [
     width: 96,
     render(row) {
       return h('div', { style: 'display:flex;gap:4px;align-items:center' }, [
-        h(NButton, { size: 'tiny', onClick: () => openEdit(row) }, { default: () => '编辑' }),
+        h(NButton, { size: 'small', onClick: () => openEdit(row) }, { default: () => '编辑' }),
         h(
           NButton,
-          { size: 'tiny', type: 'error', tertiary: true, onClick: () => void removeRow(row) },
+          { size: 'small', type: 'danger', tertiary: true, onClick: () => void removeRow(row) },
           { default: () => '删' },
         ),
       ])

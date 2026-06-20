@@ -936,8 +936,8 @@ const renderLabel = ({ option }: { option: any }) => {
       (option.word_count && option.word_count > 0) || st === 'completed'
     titleRow.push(
       h(NTag, {
-        size: 'tiny',
-        type: hasContent ? 'success' : 'default',
+        size: 'small',
+        type: hasContent ? 'success' : undefined,
         round: true,
         class: 'node-status-tag',
       }, () => (hasContent ? '已收稿' : '未收稿'))
