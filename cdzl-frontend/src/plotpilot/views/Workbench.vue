@@ -279,7 +279,10 @@ watch(
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--app-page-bg, #f0f2f8);
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 0%, rgba(79, 70, 229, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 100%, rgba(99, 102, 241, 0.04) 0%, transparent 60%),
+    var(--app-page-bg, #f0f2f8);
   display: flex;
   flex-direction: column;
 }

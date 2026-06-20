@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// PlotPilotLayout.vue — 墨枢统一导航壳
-// 为所有子页面提供一致的顶栏导航（✦ 首页按钮 + 面包屑 + 快捷操作）
+// PlotPilotLayout.vue — 叙事工作台统一导航壳
+// 为所有子页面提供一致的顶栏导航（返回超导智联 + 面包屑 + 快捷操作）
 import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useThemeStore } from '@/plotpilot/stores/themeStore'
@@ -15,20 +15,15 @@ const themeStore = useThemeStore()
 const fontSizeStore = useFontSizeStore()
 const appSettingsShell = useAppSettingsShellStore()
 
-// 导航回超导智联首页（星辰宇宙）
+// 导航回超导智联首页（星辰宇宙）— 使用 window.location 确保跨子应用跳转
 function goToSuperlinkHome() {
-  router.push('/')
-}
-
-// 导航回墨枢首页
-function goToPlotPilotHome() {
-  router.push('/plotpilot')
+  window.location.href = '/'
 }
 
 // 面包屑：根据当前路由 name 推断位置
 const breadcrumb = computed(() => {
   const crumbs: { label: string; path?: string }[] = [
-    { label: '墨枢', path: '/plotpilot' },
+    { label: '叙事工作台', path: '/plotpilot' },
   ]
   const name = route.name as string
   const params = route.params as Record<string, string>
@@ -67,19 +62,11 @@ const breadcrumb = computed(() => {
 })
 
 // SVG 图标组件
-const IconStar = () =>
-  h('svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: '18', height: '18' },
-    h('path', {
-      fill: 'currentColor',
-      d: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
-    }),
-  )
-
-const IconHome = () =>
+const IconArrowLeft = () =>
   h('svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: '16', height: '16' },
     h('path', {
       fill: 'currentColor',
-      d: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+      d: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
     }),
   )
 
@@ -90,14 +77,6 @@ const IconSettings = () =>
       d: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
     }),
   )
-
-const IconArrowLeft = () =>
-  h('svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: '16', height: '16' },
-    h('path', {
-      fill: 'currentColor',
-      d: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
-    }),
-  )
 </script>
 
 <template>
@@ -105,15 +84,15 @@ const IconArrowLeft = () =>
     <!-- 顶栏导航壳 — 所有子页面共享 -->
     <header class="shell-navbar">
       <div class="navbar-left">
-        <!-- ✦ 品牌图标 → 回到墨枢首页 -->
+        <!-- ⟵ 返回超导智联首页 -->
         <button
-          class="navbar-home-btn"
-          aria-label="回到墨枢首页"
-          title="回到墨枢首页"
-          @click="goToPlotPilotHome"
+          class="navbar-back-btn"
+          aria-label="返回超导智联首页"
+          title="返回超导智联首页（星辰宇宙）"
+          @click="goToSuperlinkHome"
         >
-          <IconStar />
-          <span class="navbar-brand">墨枢</span>
+          <IconArrowLeft />
+          <span class="navbar-back-label">返回超导智联</span>
         </button>
 
         <!-- 面包屑导航 -->
@@ -132,16 +111,6 @@ const IconArrowLeft = () =>
       </div>
 
       <div class="navbar-right">
-        <!-- 返回超导智联首页（星辰宇宙） -->
-        <button
-          class="navbar-icon-btn"
-          aria-label="返回超导智联首页"
-          title="返回星辰宇宙"
-          @click="goToSuperlinkHome"
-        >
-          <IconHome />
-        </button>
-
         <!-- 设置按钮 -->
         <button
           class="navbar-icon-btn"
@@ -173,7 +142,10 @@ const IconArrowLeft = () =>
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--app-page-bg, #f0f2f8);
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 0%, rgba(79, 70, 229, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 100%, rgba(99, 102, 241, 0.04) 0%, transparent 60%),
+    var(--app-page-bg, #f0f2f8);
 }
 
 /* ── 顶栏 ──────────────────────────────────────── */
@@ -184,9 +156,10 @@ const IconArrowLeft = () =>
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
-  background: var(--app-surface, #fff);
-  border-bottom: 1px solid var(--app-border, rgba(15, 23, 42, 0.08));
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  background: var(--app-surface, rgba(255, 255, 255, 0.92));
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--app-border, rgba(15, 23, 42, 0.06));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
   z-index: 200;
   user-select: none;
   position: relative;
@@ -198,35 +171,36 @@ const IconArrowLeft = () =>
   gap: 16px;
 }
 
-/* ✦ 品牌按钮 */
-.navbar-home-btn {
+/* ⟵ 返回超导智联按钮 */
+.navbar-back-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 6px 12px;
-  border: none;
-  background: transparent;
+  border: 1px solid var(--app-border, rgba(15, 23, 42, 0.08));
+  background: var(--app-surface, #fff);
   border-radius: 8px;
   cursor: pointer;
-  color: var(--color-brand, #4f46e5);
-  transition: background 0.18s ease;
+  color: var(--app-text-secondary, #64748b);
+  transition: all 0.2s ease;
   font-family: inherit;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
-.navbar-home-btn:hover {
-  background: var(--color-brand-light, rgba(79, 70, 229, 0.08));
+.navbar-back-btn:hover {
+  color: var(--color-brand, #4f46e5);
+  border-color: var(--color-brand, #4f46e5);
+  background: var(--color-brand-light, rgba(79, 70, 229, 0.06));
 }
 
-.navbar-home-btn:focus-visible {
+.navbar-back-btn:focus-visible {
   outline: 2px solid var(--color-brand, #4f46e5);
   outline-offset: 2px;
 }
 
-.navbar-brand {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-brand, #4f46e5);
+.navbar-back-label {
+  font-weight: 500;
 }
 
 /* 面包屑 */
@@ -298,5 +272,6 @@ const IconArrowLeft = () =>
   min-height: 0;
   overflow: hidden;
   position: relative;
+  background: transparent;
 }
 </style>
