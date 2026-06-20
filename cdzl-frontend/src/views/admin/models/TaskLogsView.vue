@@ -75,36 +75,27 @@
         v-loading="loading"
         empty-text="暂无任务日志"
       >
-        <el-table-column prop="taskId" label="任务 ID" width="120" show-overflow-tooltip />
-        <el-table-column prop="timestamp" label="创建时间" width="180">
+        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="createdAt" label="创建时间" width="180">
           <template #default="{ row }">
-            {{ formatTime(row.timestamp) }}
+            {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column prop="user" label="用户" width="120" />
+        <el-table-column prop="tokenName" label="令牌名称" width="120" />
         <el-table-column prop="type" label="类型" width="100">
           <template #default="{ row }">
             <el-tag :type="getTypeTag(row.type)">{{ getTypeName(row.type) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="model" label="模型" width="150" />
-        <el-table-column prop="progress" label="进度" width="150">
+        <el-table-column prop="latencyMs" label="延迟" width="100">
           <template #default="{ row }">
-            <el-progress
-              :percentage="row.progress"
-              :status="getProgressStatus(row.status)"
-              :stroke-width="8"
-            />
+            {{ row.latencyMs ? row.latencyMs + 'ms' : '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="duration" label="耗时" width="100">
+        <el-table-column prop="success" label="状态" width="100">
           <template #default="{ row }">
-            {{ row.duration ? row.duration + 's' : '-' }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusTag(row.status)">{{ getStatusName(row.status) }}</el-tag>
+            <el-tag :type="row.success ? 'success' : 'danger'">{{ row.success ? '成功' : '失败' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
