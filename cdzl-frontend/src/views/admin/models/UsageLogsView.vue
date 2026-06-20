@@ -26,7 +26,7 @@
       </el-select>
       <el-select v-model="filterStatus" placeholder="状态" clearable @change="handleSearch">
         <el-option label="成功" value="success" />
-        <el-option label="失败" value="failed" />
+        <el-option label="失败" value="error" />
       </el-select>
       <div class="search-box">
         <el-input

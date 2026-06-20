@@ -25,9 +25,9 @@
       </div>
       <el-select v-model="statusFilter" placeholder="状态筛选" clearable @change="handleSearch">
         <el-option label="全部" value="" />
-        <el-option label="未使用" value="unused" />
-        <el-option label="已使用" value="used" />
-        <el-option label="已过期" value="expired" />
+        <el-option label="未使用" :value="1" />
+        <el-option label="已使用" :value="2" />
+        <el-option label="已过期" :value="3" />
       </el-select>
       <el-button circle @click="fetchCoupons" :loading="loading">
         <el-icon><Refresh /></el-icon>
@@ -100,9 +100,9 @@
             {{ row.usedCount }} / {{ row.maxUse }}
           </template>
         </el-table-column>
-        <el-table-column prop="expireTime" label="过期时间" width="180">
+        <el-table-column prop="expiredTime" label="过期时间" width="180">
           <template #default="{ row }">
-            {{ row.expireTime ? formatTime(row.expireTime) : '永不过期' }}
+            {{ row.expiredTime ? formatTime(new Date(row.expiredTime * 1000)) : '永不过期' }}
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">

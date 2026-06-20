@@ -731,8 +731,13 @@ const providerColorMap: Record<string, string> = {
   amazon: '#FF9900',
 }
 
-const getProviderColor = (name: string) => {
-  if (!name) return '#6366F1'
+const getProviderColor = (input: string) => {
+  if (!input) return '#6366F1'
+  // 如果是 URL，提取提供商名称
+  let name = input
+  if (input.includes('://')) {
+    name = extractProvider(input)
+  }
   const key = name.toLowerCase()
   return providerColorMap[key] || '#6366F1'
 }
@@ -779,24 +784,25 @@ const formatNumber = (num: number) => {
 const fetchModels = async () => {
   loading.value = true
   try {
-    const res: any = await request.get('/models/models', {
+    const res: any = await request.get('/models/custom', {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
         query: searchQuery.value || undefined,
         type: filterType.value || undefined,
-        // provider removed
+        provider: filterProvider.value || undefined,
       }
     })
     if (res && typeof res === 'object' && 'data' in res) {
       models.value = Array.isArray(res.data) ? res.data : []
       total.value = res.total ?? models.value.length
-      enabledCount.value = res.enabledCount ?? 0
-      disabledCount.value = res.disabledCount ?? 0
     } else {
       models.value = Array.isArray(res) ? res : []
       total.value = models.value.length
     }
+    // 从当前页数据统计启用/禁用数量
+    enabledCount.value = models.value.filter((m: any) => m.status === 1).length
+    disabledCount.value = models.value.filter((m: any) => m.status !== 1).length
     // 提取提供商列表
     buildProviderList()
   } catch (error) {
@@ -809,19 +815,40 @@ const fetchModels = async () => {
 // 构建提供商分类列表（使用批量统计接口，避免N+1查询）
 const buildProviderList = async () => {
   try {
-    const res: any = await request.get('/models/models/provider-stats')
+    const res: any = await request.get('/models/custom/provider-stats')
     const stats = Array.isArray(res) ? res : (res?.data || [])
     providerList.value = stats.slice(0, 30).map((s: any) => ({
-      name: s.name,
+      name: s.name || s.baseUrl || '未知',
       count: s.count ?? 0,
     }))
   } catch {
+    // fallback: 从当前页数据提取
     const map = new Map<string, number>()
-    models.value.forEach(m => {
-      if (m.provider) map.set(m.provider, (map.get(m.provider) || 0) + 1)
+    models.value.forEach((m: any) => {
+      const provider = extractProvider(m.baseUrl)
+      if (provider) map.set(provider, (map.get(provider) || 0) + 1)
     })
     providerList.value = Array.from(map.entries()).map(([name, count]) => ({ name, count }))
   }
+}
+
+// 从 baseUrl 提取提供商名称
+const extractProvider = (baseUrl?: string): string => {
+  if (!baseUrl) return '未知'
+  const url = baseUrl.toLowerCase()
+  if (url.includes('openai')) return 'OpenAI'
+  if (url.includes('anthropic')) return 'Anthropic'
+  if (url.includes('deepseek')) return 'DeepSeek'
+  if (url.includes('google') || url.includes('gemini')) return 'Gemini'
+  if (url.includes('zhipu')) return '智谱'
+  if (url.includes('qwen') || url.includes('aliyun')) return '通义千问'
+  if (url.includes('moonshot')) return '月之暗面'
+  if (url.includes('doubao') || url.includes('volc')) return '豆包'
+  if (url.includes('spark')) return '讯飞星火'
+  if (url.includes('minimax')) return 'MiniMax'
+  if (url.includes('yi')) return '零一万物'
+  if (url.includes('baichuan')) return '百川'
+  return '其他'
 }
 
 // 搜索（防抖）
