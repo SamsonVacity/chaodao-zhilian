@@ -1,6 +1,6 @@
 <template>
   <div class="workbench">
-    <StatsTopBar :slug="slug" @open-settings="appSettingsShell.open()" />
+    <StatsTopBar :slug="slug" />
 
     <el-loading :show="pageLoading" class="workbench-spin" description="加载工作台…">
       <div class="workbench-inner">
@@ -88,7 +88,6 @@ import { useDebouncedTask } from '../composables/useDebouncedTask'
 import { useWorkbench } from '../composables/useWorkbench'
 import { useStatsStore } from '../stores/statsStore'
 import { useWorkbenchRefreshStore } from '../stores/workbenchRefreshStore'
-import { useAppSettingsShellStore } from '../stores/appSettingsShellStore'
 import StatsTopBar from '../components/stats/StatsTopBar.vue'
 import ChapterList from '../components/workbench/ChapterList.vue'
 import WorkArea from '../components/workbench/WorkArea.vue'
@@ -111,7 +110,6 @@ const route = useRoute()
 const message = useMessage()
 const statsStore = useStatsStore()
 const workbenchRefresh = useWorkbenchRefreshStore()
-const appSettingsShell = useAppSettingsShellStore()
 
 const slug = computed(() => String(route.params.slug ?? ''))
 
