@@ -226,21 +226,44 @@
           <div class="form-hint">关联后该令牌归属此用户</div>
         </el-form-item>
         <el-form-item label="可用模型">
-          <el-select
-            v-model="formData.models"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            placeholder="留空表示全部模型，或输入模型名称"
-          >
-            <el-option
-              v-for="model in availableModels"
-              :key="model"
-              :label="model"
-              :value="model"
-            />
-          </el-select>
+          <div class="model-selector">
+            <el-select
+              v-model="selectedChannelType"
+              clearable
+              placeholder="按提供商筛选"
+              class="channel-type-select"
+            >
+              <el-option
+                v-for="type in channelTypes"
+                :key="type"
+                :label="channelTypeNames[type] || type"
+                :value="type"
+              />
+            </el-select>
+            <el-select
+              v-model="formData.models"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              placeholder="留空表示全部模型"
+              class="model-select"
+            >
+              <el-option-group
+                v-for="group in filteredGroups"
+                :key="group.channelName"
+                :label="`${group.channelName} (${channelTypeNames[group.channelType] || group.channelType})`"
+              >
+                <el-option
+                  v-for="model in group.models"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
+              </el-option-group>
+            </el-select>
+          </div>
+          <div class="form-hint">可按提供商筛选，支持多选或手动输入模型名称</div>
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
@@ -556,36 +579,81 @@ const goToUser = (userId: string) => {
   router.push({ name: 'AdminUserDetail', params: { id: userId } })
 }
 
-// 可用模型（从 API 动态获取）
-const availableModels = ref<string[]>([])
+// 按渠道分组的模型数据
+interface ChannelGroup {
+  channelName: string
+  channelType: string
+  models: string[]
+}
+const channelGroups = ref<ChannelGroup[]>([])
+const allModels = ref<string[]>([])
 
-// 模型名称映射：用于列表显示友好名称
-const modelNameMap = ref<Record<string, string>>({})
+// 渠道类型名称映射
+const channelTypeNames: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  gemini: 'Gemini',
+  zhipu: '智谱',
+  qwen: '通义千问',
+  moonshot: '月之暗面',
+  doubao: '豆包',
+  spark: '讯飞星火',
+  minimax: 'MiniMax',
+  yi: '零一万物',
+  baichuan: '百川',
+  together: 'Together',
+  groq: 'Groq',
+  ollama: 'Ollama',
+  oneapi: 'OneAPI',
+  closeai: 'CloseAI',
+  newapi: 'NewAPI',
+  other: '其他',
+}
 
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
     const data = res?.data ?? res
     const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
+    
     for (const ch of list) {
       if (ch.status !== 1) continue
       const models = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
-      for (const model of models) {
-        if (model) modelSet.add(model)
-      }
+      const validModels = models.filter((m: string) => m)
+      if (validModels.length === 0) continue
+      
+      groups.push({
+        channelName: ch.name,
+        channelType: ch.type || 'other',
+        models: validModels,
+      })
+      validModels.forEach((m: string) => modelSet.add(m))
     }
-    availableModels.value = Array.from(modelSet)
-    const map: Record<string, string> = {}
-    for (const model of availableModels.value) {
-      map[model] = model
-    }
-    modelNameMap.value = map
+    
+    channelGroups.value = groups
+    allModels.value = Array.from(modelSet)
   } catch (error) {
     handleApiError(error, '获取模型列表失败')
   }
 }
-const getModelDisplay = (model: string) => modelNameMap.value[model] || model
+
+// 渠道类型筛选
+const selectedChannelType = ref('')
+const filteredGroups = computed(() => {
+  if (!selectedChannelType.value) return channelGroups.value
+  return channelGroups.value.filter(g => g.channelType === selectedChannelType.value)
+})
+
+// 所有可用的渠道类型
+const channelTypes = computed(() => {
+  const types = new Set(channelGroups.value.map(g => g.channelType))
+  return Array.from(types)
+})
+
+const getModelDisplay = (model: string) => model
 
 // 将 models (字符串或数组) 统一转为数组
 const getModelList = (row: Token): string[] => {
@@ -1218,6 +1286,28 @@ const handleKeydown = (e: KeyboardEvent) => {
   }
 }
 
+// ===== 模型选择器 =====
+.model-selector {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+
+  .channel-type-select {
+    width: 160px;
+    flex-shrink: 0;
+  }
+
+  .model-select {
+    flex: 1;
+  }
+}
+
+.form-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  margin-top: 4px;
+}
+
 // ===== 响应式适配 =====
 @media (max-width: 767px) {
   .stats-grid {
@@ -1231,6 +1321,14 @@ const handleKeydown = (e: KeyboardEvent) => {
       width: 100%;
       margin-left: 0;
       margin-top: 8px;
+    }
+  }
+
+  .model-selector {
+    flex-direction: column;
+
+    .channel-type-select {
+      width: 100%;
     }
   }
 }
