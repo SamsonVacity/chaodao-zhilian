@@ -476,24 +476,52 @@
       </div>
     </el-dialog>
 
-    <!-- 创建成功弹窗 - 展示 Key -->
+    <!-- 创建成功弹窗 - 展示 Key 和 Base URL -->
     <el-dialog
       v-model="createdDialogVisible"
       title="令牌创建成功"
-      width="500px"
+      width="560px"
       :close-on-click-modal="false"
     >
       <div class="created-content">
         <div class="created-icon">
           <el-icon :size="48" color="#10B981"><CircleCheckFilled /></el-icon>
         </div>
-        <p class="created-tip">请妥善保管您的令牌 Key，关闭后将无法再次查看完整 Key</p>
-        <div class="created-key-box">
-          <code class="created-key">{{ createdTokenKey }}</code>
-          <el-button type="primary" size="small" @click="handleCopy(createdTokenKey)">
-            <el-icon><CopyDocument /></el-icon> 复制
-          </el-button>
+        <p class="created-tip">请妥善保管以下信息，关闭后将无法再次查看完整 Key</p>
+        
+        <div class="created-info-item">
+          <label>Base URL</label>
+          <div class="created-info-box">
+            <code>{{ baseUrl }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
         </div>
+        
+        <div class="created-info-item">
+          <label>API Key</label>
+          <div class="created-key-box">
+            <code class="created-key">{{ createdTokenKey }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(createdTokenKey)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
+        </div>
+        
+        <el-alert
+          title="使用说明"
+          type="info"
+          :closable="false"
+          show-icon
+          class="created-hint"
+        >
+          <template #default>
+            <div>在支持 OpenAI API 的客户端中，设置：</div>
+            <div><strong>Base URL:</strong> {{ baseUrl }}</div>
+            <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
+          </template>
+        </el-alert>
       </div>
       <template #footer>
         <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
@@ -712,6 +740,12 @@ const submitting = ref(false)
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
+
+// Base URL（根据当前环境自动判断）
+const baseUrl = computed(() => {
+  const host = window.location.origin
+  return `${host}/api/v1/models`
+})
 
 // 表单数据
 const formData = reactive({
@@ -1214,11 +1248,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 // 创建成功弹窗
 .created-content {
-  text-align: center;
   padding: 16px 0;
 }
 
 .created-icon {
+  text-align: center;
   margin-bottom: 16px;
 }
 
@@ -1226,24 +1260,51 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.6);
   margin-bottom: 20px;
+  text-align: center;
 }
 
+.created-info-item {
+  margin-bottom: 16px;
+
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.7);
+    margin-bottom: 8px;
+  }
+}
+
+.created-info-box,
 .created-key-box {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
+  padding: 12px 16px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
+
+  code {
+    flex: 1;
+    font-size: 13px;
+    font-family: 'SF Mono', Monaco, monospace;
+    color: #A5B4FC;
+    word-break: break-all;
+  }
 }
 
 .created-key {
-  font-size: 14px;
+  font-size: 13px;
   font-family: 'SF Mono', Monaco, monospace;
   color: #A5B4FC;
   word-break: break-all;
+}
+
+.created-hint {
+  margin-top: 20px;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.2);
 }
 
 // 对话框样式
