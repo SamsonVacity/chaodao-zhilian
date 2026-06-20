@@ -23,14 +23,14 @@ class SqliteNarrativeMemoryRepository:
             """
             INSERT INTO narrative_entities
             (id, novel_id, entity_type, canonical_name, aliases_json, lifecycle_status, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT(id) DO UPDATE SET
                 novel_id=excluded.novel_id,
                 entity_type=excluded.entity_type,
                 canonical_name=excluded.canonical_name,
                 aliases_json=excluded.aliases_json,
                 lifecycle_status=excluded.lifecycle_status,
-                updated_at=datetime('now')
+                updated_at=NOW()
             """,
             (
                 entity.id,
@@ -59,7 +59,7 @@ class SqliteNarrativeMemoryRepository:
             INSERT INTO memory_atoms
             (id, novel_id, entity_id, entity_type, memory_type, scope, source, status,
              payload_json, chapter_number, text_span, confidence, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             """,
             (
                 atom.id,
@@ -80,7 +80,7 @@ class SqliteNarrativeMemoryRepository:
             """
             UPDATE memory_atoms
             SET entity_type = %s, scope = %s, status = %s, payload_json = %s,
-                confidence = %s, updated_at = datetime('now')
+                confidence = %s, updated_at = NOW()
             WHERE novel_id = %s AND entity_id = %s AND memory_type = %s AND source = %s
               AND IFNULL(chapter_number, -1) = IFNULL(%s, -1) AND text_span = %s
             """,
@@ -156,7 +156,7 @@ class SqliteNarrativeMemoryRepository:
         note: str = "",
     ) -> Optional[MemoryAtom]:
         self.db.execute(
-            "UPDATE memory_atoms SET status = %s, updated_at = datetime('now') WHERE novel_id = %s AND id = %s",
+            "UPDATE memory_atoms SET status = %s, updated_at = NOW() WHERE novel_id = %s AND id = %s",
             (status, novel_id, atom_id),
         )
         if action:
@@ -176,7 +176,7 @@ class SqliteNarrativeMemoryRepository:
             """
             INSERT INTO memory_projections
             (novel_id, entity_id, entity_type, projection_type, version, projection_json, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, NOW())
             """,
             (
                 projection.novel_id,

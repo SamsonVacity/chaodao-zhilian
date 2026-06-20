@@ -23,8 +23,8 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
              importance, is_overdue, resolved_chapter, involved_entities, context,
              created_at, updated_at)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    COALESCE((SELECT created_at FROM narrative_debts WHERE id = %s), datetime('now')),
-                    datetime('now'))
+                    COALESCE((SELECT created_at FROM narrative_debts WHERE id = %s), NOW()),
+                    NOW())
         """, (
             debt.id, debt.novel_id,
             debt.debt_type.value,
@@ -93,7 +93,7 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
 
     def resolve(self, debt_id: str, chapter: int) -> None:
         self.db.execute(
-            "UPDATE narrative_debts SET resolved_chapter = %s, is_overdue = 0, updated_at = datetime('now') WHERE id = %s",
+            "UPDATE narrative_debts SET resolved_chapter = %s, is_overdue = 0, updated_at = NOW() WHERE id = %s",
             (chapter, debt_id),
         )
         self.db.get_connection().commit()
@@ -101,7 +101,7 @@ class SqliteNarrativeDebtRepository(NarrativeDebtRepository):
     def mark_overdue_batch(self, novel_id: str, current_chapter: int) -> int:
         """批量标记逾期债务"""
         cur = self.db.execute(
-            """UPDATE narrative_debts SET is_overdue = 1, updated_at = datetime('now')
+            """UPDATE narrative_debts SET is_overdue = 1, updated_at = NOW()
                WHERE novel_id = %s AND is_overdue = 0 AND resolved_chapter IS NULL
                AND due_chapter IS NOT NULL AND due_chapter < %s""",
             (novel_id, current_chapter),

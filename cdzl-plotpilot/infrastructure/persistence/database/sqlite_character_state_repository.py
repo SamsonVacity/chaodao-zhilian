@@ -21,7 +21,7 @@ class SqliteCharacterStateRepository(CharacterStateRepository):
             INSERT INTO character_states
             (character_id, novel_id, base_traits, scars, motivations, emotional_arc,
              current_state_summary, last_updated_chapter, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, datetime('now'))
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
         """, (
             state.character_id,
             state.novel_id,

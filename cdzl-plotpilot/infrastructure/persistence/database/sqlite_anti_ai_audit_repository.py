@@ -57,7 +57,7 @@ class SqliteAntiAiAuditRepository:
                     hit_density = %s, critical_density = %s,
                     category_distribution = %s, top_patterns = %s,
                     recommendations = %s, improvement_suggestions = %s,
-                    hits_detail = %s, created_at = datetime('now')
+                    hits_detail = %s, created_at = NOW()
                 WHERE novel_id = %s AND chapter_number = %s
                 """,
                 (

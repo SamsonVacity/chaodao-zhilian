@@ -24,8 +24,8 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
              state_change, involved_characters, is_resolved, resolved_chapter,
              created_at, updated_at)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    COALESCE((SELECT created_at FROM causal_edges WHERE id = %s), datetime('now')),
-                    datetime('now'))
+                    COALESCE((SELECT created_at FROM causal_edges WHERE id = %s), NOW()),
+                    NOW())
         """, (
             edge.id, edge.novel_id,
             edge.source_event_summary, edge.source_chapter,
@@ -86,7 +86,7 @@ class SqliteCausalEdgeRepository(CausalEdgeRepository):
     def resolve(self, edge_id: str, chapter: int) -> None:
         """标记因果边已闭环"""
         self.db.execute(
-            """UPDATE causal_edges SET is_resolved = 1, resolved_chapter = %s, updated_at = datetime('now')
+            """UPDATE causal_edges SET is_resolved = 1, resolved_chapter = %s, updated_at = NOW()
                WHERE id = %s""",
             (chapter, edge_id),
         )

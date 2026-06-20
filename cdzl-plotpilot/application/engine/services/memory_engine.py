@@ -631,11 +631,11 @@ class MemoryEngine:
         self.db_connection.execute(
             """
             INSERT INTO memory_engine_state (novel_id, state_json, last_updated_chapter, updated_at)
-            VALUES (?, ?, ?, datetime('now'))
+            VALUES (%s, %s, %s, NOW())
             ON CONFLICT(novel_id) DO UPDATE SET
                 state_json = excluded.state_json,
                 last_updated_chapter = excluded.last_updated_chapter,
-                updated_at = datetime('now')
+                updated_at = NOW()
             """,
             (novel_id, state_json, state.last_updated_chapter),
         )
@@ -674,7 +674,7 @@ class MemoryEngine:
                     state_json TEXT NOT NULL DEFAULT '{}',
                     last_updated_chapter INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
             self.db_connection.commit()
