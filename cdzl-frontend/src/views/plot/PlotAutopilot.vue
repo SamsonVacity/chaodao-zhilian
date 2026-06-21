@@ -249,13 +249,13 @@ const handleSave = async () => {
       if (editingId.value) {
         await plotAutopilotTasksApi.update(editingId.value, { ...formData })
       } else {
-        await plotAutopilotTasksApi.create(novelId, { ...formData })
+        await plotAutopilotTasksApi.create({ ...formData, novelId })
       }
     } else if (activeTab.value === 'schedules') {
       if (editingId.value) {
         await plotAutopilotSchedulesApi.update(editingId.value, { ...formData })
       } else {
-        await plotAutopilotSchedulesApi.create(novelId, { ...formData })
+        await plotAutopilotSchedulesApi.create({ ...formData, novelId })
       }
     }
     ElMessage.success('保存成功')

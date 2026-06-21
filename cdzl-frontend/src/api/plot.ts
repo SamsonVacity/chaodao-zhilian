@@ -27,7 +27,7 @@ export const plotChaptersApi = {
 export const plotBibleCharactersApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/bibles/characters/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/bibles/characters/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/bibles/characters/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/bibles/characters', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/bibles/characters/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/bibles/characters/${id}`),
 }
@@ -35,7 +35,7 @@ export const plotBibleCharactersApi = {
 export const plotBibleRelationsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/bibles/relations/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/bibles/relations/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/bibles/relations/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/bibles/relations', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/bibles/relations/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/bibles/relations/${id}`),
 }
@@ -43,7 +43,7 @@ export const plotBibleRelationsApi = {
 export const plotBibleWorldSettingsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/bibles/world-settings/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/bibles/world-settings/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/bibles/world-settings/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/bibles/world-settings', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/bibles/world-settings/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/bibles/world-settings/${id}`),
 }
@@ -51,7 +51,7 @@ export const plotBibleWorldSettingsApi = {
 export const plotBibleLocationsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/bibles/locations/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/bibles/locations/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/bibles/locations/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/bibles/locations', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/bibles/locations/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/bibles/locations/${id}`),
 }
@@ -59,7 +59,7 @@ export const plotBibleLocationsApi = {
 export const plotBibleTimelinesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/bibles/timelines/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/bibles/timelines/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/bibles/timelines/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/bibles/timelines', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/bibles/timelines/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/bibles/timelines/${id}`),
 }
@@ -68,7 +68,7 @@ export const plotBibleTimelinesApi = {
 export const plotPlanningStoryNodesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/planning/story-nodes/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/planning/story-nodes/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/planning/story-nodes/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/planning/story-nodes', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/planning/story-nodes/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/planning/story-nodes/${id}`),
 }
@@ -76,7 +76,7 @@ export const plotPlanningStoryNodesApi = {
 export const plotPlanningStorylinesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/planning/storylines/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/planning/storylines/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/planning/storylines/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/planning/storylines', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/planning/storylines/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/planning/storylines/${id}`),
 }
@@ -84,7 +84,7 @@ export const plotPlanningStorylinesApi = {
 export const plotPlanningPlotArcsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/planning/plot-arcs/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/planning/plot-arcs/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/planning/plot-arcs/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/planning/plot-arcs', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/planning/plot-arcs/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/planning/plot-arcs/${id}`),
 }
@@ -92,7 +92,7 @@ export const plotPlanningPlotArcsApi = {
 export const plotPlanningPlotPointsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/planning/plot-points/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/planning/plot-points/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/planning/plot-points/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/planning/plot-points', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/planning/plot-points/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/planning/plot-points/${id}`),
 }
@@ -100,7 +100,7 @@ export const plotPlanningPlotPointsApi = {
 export const plotPlanningForeshadowsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/planning/foreshadows/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/planning/foreshadows/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/planning/foreshadows/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/planning/foreshadows', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/planning/foreshadows/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/planning/foreshadows/${id}`),
 }
@@ -109,14 +109,14 @@ export const plotPlanningForeshadowsApi = {
 export const plotGenerationRunsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/generation/runs/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/generation/runs/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/generation/runs/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/generation/runs', data),
   generate: (data: any) => request.post('/api/v1/plot/generation/generate', data),
 }
 
 export const plotGenerationPresetsApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/generation/presets/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/generation/presets/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/generation/presets/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/generation/presets', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/generation/presets/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/generation/presets/${id}`),
 }
@@ -124,7 +124,7 @@ export const plotGenerationPresetsApi = {
 export const plotGenerationTemplatesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/generation/templates/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/generation/templates/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/generation/templates/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/generation/templates', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/generation/templates/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/generation/templates/${id}`),
 }
@@ -133,7 +133,7 @@ export const plotGenerationTemplatesApi = {
 export const plotAutopilotTasksApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/autopilot/tasks/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/autopilot/tasks/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/autopilot/tasks/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/autopilot/tasks', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/autopilot/tasks/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/autopilot/tasks/${id}`),
   execute: (id: string) => request.post(`/api/v1/plot/autopilot/tasks/${id}/execute`),
@@ -147,7 +147,7 @@ export const plotAutopilotLogsApi = {
 export const plotAutopilotSchedulesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/autopilot/schedules/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/autopilot/schedules/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/autopilot/schedules/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/autopilot/schedules', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/autopilot/schedules/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/autopilot/schedules/${id}`),
 }
@@ -156,7 +156,7 @@ export const plotAutopilotSchedulesApi = {
 export const plotKnowledgeTriplesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/knowledge/triples/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/knowledge/triples/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/knowledge/triples/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/knowledge/triples', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/knowledge/triples/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/knowledge/triples/${id}`),
 }
@@ -164,17 +164,17 @@ export const plotKnowledgeTriplesApi = {
 export const plotKnowledgeChapterSummariesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/knowledge/chapter-summaries/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/knowledge/chapter-summaries/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/knowledge/chapter-summaries/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/knowledge/chapter-summaries', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/knowledge/chapter-summaries/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/knowledge/chapter-summaries/${id}`),
 }
 
 export const plotKnowledgeNotesApi = {
-  listByNovel: (novelId: string) => request.get(`/api/v1/plot/knowledge/knowledge-notes/novel/${novelId}`),
-  get: (id: string) => request.get(`/api/v1/plot/knowledge/knowledge-notes/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/knowledge/knowledge-notes/novel/${novelId}`, data),
-  update: (id: string, data: any) => request.patch(`/api/v1/plot/knowledge/knowledge-notes/${id}`, data),
-  delete: (id: string) => request.delete(`/api/v1/plot/knowledge/knowledge-notes/${id}`),
+  listByNovel: (novelId: string) => request.get(`/api/v1/plot/knowledge/notes/novel/${novelId}`),
+  get: (id: string) => request.get(`/api/v1/plot/knowledge/notes/${id}`),
+  create: (data: any) => request.post('/api/v1/plot/knowledge/notes', data),
+  update: (id: string, data: any) => request.patch(`/api/v1/plot/knowledge/notes/${id}`, data),
+  delete: (id: string) => request.delete(`/api/v1/plot/knowledge/notes/${id}`),
 }
 
 // ============ Vector — 向量检索 ============

@@ -245,7 +245,7 @@ const handleGenericSave = async () => {
       await api.update(editingId.value, { ...formData })
       ElMessage.success('更新成功')
     } else {
-      await api.create(novelId, { ...formData })
+      await api.create({ ...formData, novelId })
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
