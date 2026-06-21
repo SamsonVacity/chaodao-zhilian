@@ -40,6 +40,7 @@ async def generate(request: GenerateRequest):
             prompt_node_key=request.promptNodeKey,
             input_params=input_params,
             model=request.model,
+            response_format=request.responseFormat,
         )
 
         return GenerateResponse(

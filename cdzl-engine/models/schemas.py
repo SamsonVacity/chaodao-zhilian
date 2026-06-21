@@ -12,6 +12,7 @@ class GenerateRequest(BaseModel):
     promptNodeKey: str = Field(..., description="提示词节点标识")
     inputParams: str = Field(default="{}", description="JSON 字符串形式的输入参数")
     model: str = Field(default="gpt-4o-mini", description="模型名称")
+    responseFormat: Optional[Dict[str, str]] = Field(default=None, description="响应格式，如 {'type': 'json_object'}")
 
 
 class UsageInfo(BaseModel):

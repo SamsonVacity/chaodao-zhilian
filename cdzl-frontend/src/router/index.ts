@@ -77,7 +77,12 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', redirect: '/admin/center' },
       { path: 'center', name: 'AdminCenter', component: () => import('@/views/admin/AdminCenter.vue') },
+      { path: 'dashboard', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboard.vue') },
+      { path: 'users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUserList.vue') },
       { path: 'users/:id', name: 'AdminUserDetail', component: () => import('@/views/admin/AdminUserDetail.vue') },
+      { path: 'roles', name: 'AdminRoles', component: () => import('@/views/admin/RoleManagement.vue') },
+      { path: 'audit', name: 'AdminAudit', component: () => import('@/views/admin/AuditLog.vue') },
+      { path: 'services', name: 'AdminServices', component: () => import('@/views/admin/ServiceManagement.vue') },
       { path: 'models', name: 'AdminModels', component: () => import('@/views/admin/ModelsView.vue') },
       { path: 'terminal', name: 'AdminTerminal', component: () => import('@/views/admin/terminal/TerminalView.vue') },
       { path: 'invites', name: 'AdminInvites', component: () => import('@/views/admin/InvitesView.vue') }
@@ -157,6 +162,12 @@ const routes: RouteRecordRaw[] = [
     name: 'PlotVector',
     component: () => import('@/views/plot/PlotVector.vue'),
     meta: { requiresAuth: true, title: '向量检索' },
+  },
+  {
+    path: '/plot/novel/:novelId/llm-config',
+    name: 'PlotLLMConfig',
+    component: () => import('@/views/plot/PlotLLMConfig.vue'),
+    meta: { requiresAuth: true, title: 'LLM 配置' },
   },
 ]
 

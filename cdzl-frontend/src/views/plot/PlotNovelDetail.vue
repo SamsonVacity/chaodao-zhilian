@@ -315,6 +315,7 @@ const subnavTabs = [
   { key: 'autopilot', label: '自动', icon: '🚀' },
   { key: 'knowledge', label: '知识', icon: '🧠' },
   { key: 'vector', label: '向量', icon: '🔍' },
+  { key: 'llm-config', label: 'LLM', icon: '⚙️' },
 ]
 
 const goToSubPage = (path: string) => {

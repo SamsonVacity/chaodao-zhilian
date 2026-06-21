@@ -36,7 +36,7 @@ class LLMService:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _build_messages(self, prompt_node_key: str, input_params: dict) -> list:
+    def _build_messages(self, prompt_node_key: str, input_params: dict) -> tuple:
         """根据提示词节点和输入参数构建消息列表"""
         # 解析 input_params
         system_prompt = input_params.get("systemPrompt", "你是一个专业的AI写作助手。")
@@ -44,6 +44,7 @@ class LLMService:
         context = input_params.get("context", "")
         temperature = float(input_params.get("temperature", 0.7))
         max_tokens = int(input_params.get("maxTokens", 2048))
+        response_format = input_params.get("responseFormat", None)  # 支持结构化输出
 
         messages = []
         if system_prompt:
@@ -60,13 +61,14 @@ class LLMService:
 
         messages.append({"role": "user", "content": user_content})
 
-        return messages, temperature, max_tokens
+        return messages, temperature, max_tokens, response_format
 
     async def generate(
         self,
         prompt_node_key: str,
         input_params: dict,
         model: Optional[str] = None,
+        response_format: Optional[dict] = None,
     ) -> dict:
         """
         调用 LLM 生成文本
@@ -80,7 +82,7 @@ class LLMService:
             {"text": "...", "usage": {...}, "model": "..."}
         """
         model = model or self.default_model
-        messages, temperature, max_tokens = self._build_messages(prompt_node_key, input_params)
+        messages, temperature, max_tokens, response_format = self._build_messages(prompt_node_key, input_params)
 
         payload = {
             "model": model,
@@ -88,6 +90,10 @@ class LLMService:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+
+        # 支持结构化 JSON 输出（OpenAI 兼容）
+        if response_format:
+            payload["response_format"] = response_format
 
         last_error = None
         for attempt in range(self.max_retries):
