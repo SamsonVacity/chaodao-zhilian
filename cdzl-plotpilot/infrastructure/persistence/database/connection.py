@@ -41,7 +41,11 @@ class DatabaseConnection:
         self.pool_size = pool_size or self.DEFAULT_POOL_SIZE
         self._pool: Optional[pool.ThreadedConnectionPool] = None
         self._lock = threading.Lock()
-        self._ensure_schema()
+        try:
+            self._ensure_schema()
+        except Exception as e:
+            logger.error("DatabaseConnection.__init__: schema init failed (service may be degraded): %s", e)
+            # 不抛出异常，允许服务以降级模式启动
 
     def _ensure_schema(self) -> None:
         """初始化数据库：执行 schema.sql 创建所有表（幂等，IF NOT EXISTS）"""
@@ -96,14 +100,20 @@ class DatabaseConnection:
         with self._lock:
             if self._pool is not None:
                 return
-            self._pool = pool.ThreadedConnectionPool(
-                1, self.pool_size, self.dsn
-            )
-            logger.info("PostgreSQL connection pool initialized (min=1, max=%d)", self.pool_size)
+            try:
+                self._pool = pool.ThreadedConnectionPool(
+                    1, self.pool_size, self.dsn
+                )
+                logger.info("PostgreSQL connection pool initialized (min=1, max=%d)", self.pool_size)
+            except Exception as e:
+                logger.error("Failed to initialize PostgreSQL connection pool (DSN: %s): %s", self.dsn, e)
+                raise RuntimeError(f"PostgreSQL connection pool initialization failed: {e}") from e
 
     def get_connection(self):
         """从连接池获取一个 psycopg2 连接。"""
         self._init_pool()
+        if self._pool is None:
+            raise RuntimeError("Database connection pool not initialized")
         return self._pool.getconn()
 
     def _put_connection(self, conn):
@@ -128,6 +138,8 @@ class DatabaseConnection:
     def execute(self, sql: str, params: tuple = ()):
         """执行 SQL，返回 DictCursor。"""
         self._init_pool()
+        if self._pool is None:
+            raise RuntimeError("Database connection pool not initialized")
         conn = self._pool.getconn()
         try:
             cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
