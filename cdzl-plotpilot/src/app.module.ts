@@ -6,6 +6,10 @@ import { AuthModule } from './auth/auth.module';
 import { NovelsModule } from './modules/novels/novels.module';
 import { ChaptersModule } from './modules/chapters/chapters.module';
 import { LlmModule } from './modules/llm/llm.module';
+import { BibleModule } from './modules/bible/bible.module';
+import { KnowledgeModule } from './modules/knowledge/knowledge.module';
+import { PlanningModule } from './modules/planning/planning.module';
+import { GenerationModule } from './modules/generation/generation.module';
 
 @Module({
   imports: [
@@ -49,6 +53,10 @@ import { LlmModule } from './modules/llm/llm.module';
     NovelsModule,
     ChaptersModule,
     LlmModule,
+    BibleModule,
+    KnowledgeModule,
+    PlanningModule,
+    GenerationModule,
   ],
 })
 export class AppModule {}

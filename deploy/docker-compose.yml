@@ -1,0 +1,61 @@
+# ============================================================================
+# PlotPilot Docker Compose — 部署编排
+# 部署机: 192.168.31.88
+# ============================================================================
+
+version: "3.8"
+
+services:
+  # =========================================================================
+  # NestJS 后端服务
+  # =========================================================================
+  backend:
+    image: node:18-alpine
+    container_name: cdzl-plotpilot
+    working_dir: /app
+    command: sh -c "npm install && npm run start:prod"
+    network_mode: host
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=192.168.31.168
+      - DB_PORT=5433
+      - DB_USER=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=superlink
+      - JWT_SECRET=${JWT_SECRET:-superlink-jwt-secret-key}
+      - PYTHON_ENGINE_URL=http://127.0.0.1:18006
+    volumes:
+      - ../:/app
+      - /app/node_modules
+    restart: unless-stopped
+
+  # =========================================================================
+  # Python 引擎服务
+  # =========================================================================
+  python-engine:
+    image: python:3.11-slim
+    container_name: cdzl-python-engine
+    working_dir: /app
+    command: sh -c "pip install -r requirements.txt && python run.py"
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
+      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY:-${LLM_API_KEY}}
+      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL:-${LLM_BASE_URL:-https://api.openai.com/v1}}
+    volumes:
+      - ../python-engine:/app
+    restart: unless-stopped
+
+  # =========================================================================
+  # 前端 Nginx 服务
+  # =========================================================================
+  frontend:
+    image: nginx:alpine
+    container_name: cdzl-frontend
+    network_mode: host
+    volumes:
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx/cdzl-frontend.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
