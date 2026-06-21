@@ -121,6 +121,43 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotChapterEdit.vue'),
     meta: { requiresAuth: true, title: '章节编辑器' },
   },
+  // PlotPilot 子页面
+  {
+    path: '/plot/novel/:novelId/bible',
+    name: 'PlotBible',
+    component: () => import('@/views/plot/PlotBible.vue'),
+    meta: { requiresAuth: true, title: '世界观设定' },
+  },
+  {
+    path: '/plot/novel/:novelId/planning',
+    name: 'PlotPlanning',
+    component: () => import('@/views/plot/PlotPlanning.vue'),
+    meta: { requiresAuth: true, title: '故事规划' },
+  },
+  {
+    path: '/plot/novel/:novelId/generation',
+    name: 'PlotGeneration',
+    component: () => import('@/views/plot/PlotGeneration.vue'),
+    meta: { requiresAuth: true, title: 'AI 生成' },
+  },
+  {
+    path: '/plot/novel/:novelId/autopilot',
+    name: 'PlotAutopilot',
+    component: () => import('@/views/plot/PlotAutopilot.vue'),
+    meta: { requiresAuth: true, title: '自动推进' },
+  },
+  {
+    path: '/plot/novel/:novelId/knowledge',
+    name: 'PlotKnowledge',
+    component: () => import('@/views/plot/PlotKnowledge.vue'),
+    meta: { requiresAuth: true, title: '知识管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/vector',
+    name: 'PlotVector',
+    component: () => import('@/views/plot/PlotVector.vue'),
+    meta: { requiresAuth: true, title: '向量检索' },
+  },
 ]
 
 const router = createRouter({

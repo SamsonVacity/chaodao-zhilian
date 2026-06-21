@@ -34,13 +34,13 @@ bash scripts/migrate-schema.sh
 ### 3. 安装依赖
 ```bash
 # NestJS 后端
-npm install
+cd cdzl-plotpilot && npm install && cd ..
 
 # Python 引擎
-cd python-engine && pip install -r requirements.txt && cd ..
+cd cdzl-engine && pip install -r requirements.txt && cd ..
 
 # 前端
-cd frontend && npm install && cd ..
+cd cdzl-frontend && npm install && cd ..
 ```
 
 ## 三、构建 & 启动
@@ -49,39 +49,44 @@ cd frontend && npm install && cd ..
 
 ```bash
 # 终端 1: Python 引擎
-cd python-engine && python run.py
+cd cdzl-engine && python main.py
 
 # 终端 2: NestJS 后端
-npm run start:dev
+cd cdzl-plotpilot && npm run start:dev
 
 # 终端 3: 前端
-cd frontend && npm run dev
+cd cdzl-frontend && npm run dev
 ```
 
 ### 方案 B: Docker Compose（生产）
 
 ```bash
 # 先构建前端
-cd frontend && npm run build && cd ..
+cd cdzl-frontend && npm run build && cd ..
 
 # 启动所有服务
-cd deploy && docker-compose up -d
+docker compose up -d
 ```
 
 ## 四、服务端口
 
 | 服务 | 端口 | 说明 |
 |------|:---:|------|
-| NestJS 后端 | 18005 | CRUD + 业务逻辑 |
-| Python 引擎 | 18006 | LLM 调用 + 向量化 |
+| NestJS 后端 (plotpilot) | 18005 | CRUD + 业务逻辑 |
+| Python 引擎 (cdzl-engine) | 18006 | LLM 调用 + 向量化 |
 | 前端 Nginx | 18000 | 静态文件 + API 代理 |
+| 主后端 | 18002 | 用户管理等 |
+| AI 网关 | 18003 | 模型代理 |
+| 监控 | 18004 | 服务器指标 |
 | PostgreSQL | 5433 | 数据库 |
 
 ## 五、验证
 
 ```bash
 # Python 引擎健康检查
-curl http://127.0.0.1:18006/api/v1/engine/health
+curl http://127.0.0.1:18006/health
+curl http://127.0.0.1:18006/api/v1/engine/llm/health
+curl http://127.0.0.1:18006/api/v1/engine/vector/health
 
 # NestJS 后端（通过 Nginx 代理）
 curl http://127.0.0.1:18005/api/v1/plot/novels
@@ -100,14 +105,17 @@ curl http://127.0.0.1:18000/
 ## 七、项目结构
 
 ```
-plotpilot/
-├── src/                     # NestJS 后端 (9 模块)
-├── frontend/                # React + Ant Design 前端 (10 页面)
-├── python-engine/           # FastAPI Python 引擎
-├── deploy/                  # Docker Compose + Nginx 配置
+超导智联/
+├── cdzl-frontend/           # Vue 3 + Vite 前端
+├── cdzl-backend/            # 主后端 NestJS
+├── cdzl-models/             # AI 代理网关
+├── cdzl-metrics/            # 监控/SSH 网关
+├── cdzl-plotpilot/          # PlotPilot NestJS 后端 (9 模块)
+├── cdzl-engine/             # PlotPilot Python 引擎 (FastAPI)
+├── deploy/                  # Nginx 配置
 ├── scripts/                 # 数据库迁移脚本
-├── sql/                     # pgvector 扩展 SQL
-└── plotpilot-postgresql-schema.sql  # 完整数据库 Schema
+├── docker-compose.yml       # 主部署编排
+└── docker-compose.168.yml   # 数据存储服务器编排
 ```
 
 ## 八、后端模块清单 (9/9 ✅)

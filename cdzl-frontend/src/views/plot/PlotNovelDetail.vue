@@ -54,6 +54,20 @@
             </div>
           </div>
 
+          <!-- 子导航栏 -->
+          <div class="subnav-bar">
+            <button
+              v-for="tab in subnavTabs"
+              :key="tab.key"
+              class="subnav-tab"
+              :class="{ active: route.path === `/plot/novel/${novelId}/${tab.key}` }"
+              @click="goToSubPage(`/plot/novel/${novelId}/${tab.key}`)"
+            >
+              <span class="tab-icon">{{ tab.icon }}</span>
+              <span class="tab-label">{{ tab.label }}</span>
+            </button>
+          </div>
+
           <!-- 章节工具栏 -->
           <div class="chapter-toolbar">
             <h3 class="section-title">
@@ -293,6 +307,20 @@ const fetchData = async () => {
   }
 }
 
+// ============ 子导航 ============
+const subnavTabs = [
+  { key: 'bible', label: '世界观', icon: '🌍' },
+  { key: 'planning', label: '规划', icon: '📋' },
+  { key: 'generation', label: '生成', icon: '🤖' },
+  { key: 'autopilot', label: '自动', icon: '🚀' },
+  { key: 'knowledge', label: '知识', icon: '🧠' },
+  { key: 'vector', label: '向量', icon: '🔍' },
+]
+
+const goToSubPage = (path: string) => {
+  router.push(path)
+}
+
 // ============ 导航 ============
 const goToList = () => {
   router.push('/plot')
@@ -512,6 +540,58 @@ onUnmounted(() => {
     .meta-divider {
       margin: 0 10px;
       color: rgba(255, 255, 255, 0.15);
+    }
+  }
+}
+
+// ---- 子导航栏 ----
+.subnav-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 28px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  flex-wrap: wrap;
+
+  .subnav-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.25s ease;
+    white-space: nowrap;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    &.active {
+      background: rgba(6, 182, 212, 0.15);
+      color: #06b6d4;
+      box-shadow: 0 0 12px rgba(6, 182, 212, 0.2);
+
+      .tab-icon {
+        transform: scale(1.1);
+      }
+    }
+
+    .tab-icon {
+      font-size: 16px;
+      transition: transform 0.25s ease;
+    }
+
+    .tab-label {
+      letter-spacing: 0.5px;
     }
   }
 }

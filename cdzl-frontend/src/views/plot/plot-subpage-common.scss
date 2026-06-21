@@ -1,0 +1,333 @@
+/**
+ * PlotPilot 子页面通用暗色主题样式
+ * 所有子页面（Bible/Planning/Generation/Autopilot/Knowledge/Vector）共用
+ */
+
+.plot-subpage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0a0a1a;
+  display: flex;
+  flex-direction: column;
+}
+
+.bg-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+// ---- 顶部导航 ----
+.plot-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  padding: 20px 32px;
+  gap: 20px;
+  background: rgba(10, 10, 26, 0.7);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+
+  .back-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 10px 20px;
+    color: rgba(255, 255, 255, 0.8);
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.3s ease;
+    white-space: nowrap;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: #06b6d4;
+      box-shadow: 0 0 20px rgba(6, 182, 212, 0.2),
+                  inset 0 0 20px rgba(6, 182, 212, 0.05);
+      color: #fff;
+
+      .back-arrow {
+        transform: translateX(-4px);
+      }
+    }
+
+    .back-arrow {
+      font-size: 18px;
+      transition: transform 0.3s ease;
+    }
+  }
+
+  .header-title-area {
+    display: flex;
+    align-items: center;
+    flex: 1;
+  }
+
+  .spacer {
+    width: 120px;
+  }
+}
+
+::deep(.n-breadcrumb) {
+  .n-breadcrumb-item {
+    .breadcrumb-link {
+      color: rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      transition: color 0.2s;
+      &:hover { color: #06b6d4; }
+    }
+    .breadcrumb-current {
+      color: rgba(255, 255, 255, 0.85);
+      font-weight: 500;
+    }
+  }
+  .n-breadcrumb-item__separator {
+    color: rgba(255, 255, 255, 0.25);
+  }
+}
+
+// ---- 主体 ----
+.plot-body {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.plot-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 32px;
+
+  &::-webkit-scrollbar { width: 4px; }
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 2px;
+  }
+  &::-webkit-scrollbar-track { background: transparent; }
+}
+
+// ---- 页面标题 ----
+.page-title {
+  font-size: 22px;
+  font-weight: 500;
+  color: #fff;
+  margin: 0 0 24px;
+  letter-spacing: 1px;
+}
+
+// ---- Tab 栏 ----
+.tab-bar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 24px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  flex-wrap: wrap;
+
+  .tab-btn {
+    padding: 8px 20px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.25s ease;
+    white-space: nowrap;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    &.active {
+      background: rgba(6, 182, 212, 0.15);
+      color: #06b6d4;
+      box-shadow: 0 0 12px rgba(6, 182, 212, 0.2);
+    }
+  }
+}
+
+// ---- 工具栏 ----
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+
+  .toolbar-title {
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.6);
+  }
+}
+
+// ---- 表格 ----
+.data-table-wrapper {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  thead {
+    background: rgba(255, 255, 255, 0.04);
+    th {
+      padding: 14px 20px;
+      font-size: 12px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.4);
+      text-align: left;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  tbody {
+    tr {
+      transition: background 0.2s;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      &:last-child { border-bottom: none; }
+      &:hover { background: rgba(255, 255, 255, 0.04); }
+
+      td {
+        padding: 16px 20px;
+        font-size: 14px;
+        color: rgba(255, 255, 255, 0.7);
+        vertical-align: middle;
+      }
+    }
+  }
+
+  .td-name {
+    color: rgba(255, 255, 255, 0.85);
+    font-weight: 500;
+  }
+  .td-desc {
+    max-width: 300px;
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 13px;
+  }
+  .td-actions {
+    width: 150px;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+// ---- 加载 / 空状态 ----
+.loading-area,
+.empty-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  color: rgba(255, 255, 255, 0.4);
+  gap: 12px;
+
+  .loading-icon {
+    animation: spin 1s linear infinite;
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .empty-icon {
+    font-size: 56px;
+    filter: drop-shadow(0 0 16px rgba(6, 182, 212, 0.2));
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+// ---- 暗色弹窗 ----
+:deep(.dark-dialog) {
+  .el-dialog {
+    background: #111128 !important;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  }
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 20px 24px;
+  }
+  .el-dialog__title {
+    color: #fff;
+    font-weight: 500;
+  }
+  .el-dialog__body {
+    padding: 24px;
+  }
+  .el-dialog__footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 16px 24px;
+  }
+}
+
+:deep(.dark-form) {
+  .el-form-item__label {
+    color: rgba(255, 255, 255, 0.6);
+  }
+  .el-input__wrapper {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+    border-radius: 8px;
+  }
+  .el-input__inner {
+    color: #fff;
+  }
+  .el-textarea__inner {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #fff;
+    border-radius: 8px;
+  }
+}
+
+// ---- 响应式 ----
+@media (max-width: 768px) {
+  .plot-header {
+    padding: 14px 16px;
+    gap: 12px;
+
+    .back-btn {
+      padding: 8px 14px;
+      font-size: 13px;
+      .back-text { display: none; }
+    }
+    .spacer { display: none; }
+  }
+
+  .plot-content {
+    padding: 20px 16px;
+  }
+
+  .data-table {
+    .td-desc { display: none; }
+  }
+}
