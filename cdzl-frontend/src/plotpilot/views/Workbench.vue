@@ -1,6 +1,6 @@
 <template>
   <div class="workbench">
-    <StatsTopBar :slug="slug" />
+    <StatsTopBar :slug="slug" @open-settings="appSettingsShell.open()" />
 
     <el-loading :show="pageLoading" class="workbench-spin" description="加载工作台…">
       <div class="workbench-inner">
@@ -88,6 +88,7 @@ import { useDebouncedTask } from '../composables/useDebouncedTask'
 import { useWorkbench } from '../composables/useWorkbench'
 import { useStatsStore } from '../stores/statsStore'
 import { useWorkbenchRefreshStore } from '../stores/workbenchRefreshStore'
+import { useAppSettingsShellStore } from '../stores/appSettingsShellStore'
 import StatsTopBar from '../components/stats/StatsTopBar.vue'
 import ChapterList from '../components/workbench/ChapterList.vue'
 import WorkArea from '../components/workbench/WorkArea.vue'
@@ -110,6 +111,7 @@ const route = useRoute()
 const message = useMessage()
 const statsStore = useStatsStore()
 const workbenchRefresh = useWorkbenchRefreshStore()
+const appSettingsShell = useAppSettingsShellStore()
 
 const slug = computed(() => String(route.params.slug ?? ''))
 
@@ -276,13 +278,11 @@ watch(
 
 <style scoped>
 .workbench {
-  height: 100%;
+  height: 100vh;
   min-height: 0;
+  max-height: 100vh;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 0%, rgba(79, 70, 229, 0.06) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 50% at 80% 100%, rgba(99, 102, 241, 0.04) 0%, transparent 60%),
-    var(--app-page-bg, #f0f2f8);
+  background: var(--app-page-bg, #f0f2f8);
   display: flex;
   flex-direction: column;
 }

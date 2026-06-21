@@ -3,6 +3,13 @@
   <div class="chapter">
     <header class="chapter-header">
       <el-space align="center" :wrap="false">
+        <el-button text round @click="goBack">
+          <template #icon>
+            <span class="ico-back">←</span>
+          </template>
+          工作台
+        </el-button>
+        <el-divider vertical />
         <h2 class="chapter-heading">第 {{ chapterId }} 章</h2>
         <el-tag :type="saveStatus === 'saved' ? 'success' : saveStatus === 'saving' ? 'warning' : 'default'" round size="small">
           {{ saveStatusText }}
@@ -12,12 +19,16 @@
       <el-space :size="8" :wrap="false">
         <el-button-group>
           <el-button size="small" @click="prevChapter" :disabled="!canPrev">
-            <template #icon><span class="ico-tiny">◀</span></template>
+            <template #icon>
+              <span class="ico-tiny">◀</span>
+            </template>
             上一章
           </el-button>
           <el-button size="small" @click="nextChapter" :disabled="!canNext">
             下一章
-            <template #icon><span class="ico-tiny">▶</span></template>
+            <template #icon>
+              <span class="ico-tiny">▶</span>
+            </template>
           </el-button>
         </el-button-group>
 
@@ -443,6 +454,15 @@ const runAiReview = async (save: boolean) => {
   }
 }
 
+const goBack = () => {
+  const n = chapterId.value
+  router.push(
+    n != null
+      ? { path: `/book/${slug}/workbench`, query: { chapter: String(n) } }
+      : `/book/${slug}/workbench`
+  )
+}
+
 const goCastGraph = () => {
   const cid = chapterId.value
   router.push({ path: `/book/${slug}/cast`, query: cid == null ? {} : { chapter: String(cid) } })
@@ -637,7 +657,7 @@ onUnmounted(() => {
 }
 
 .chapter-spin {
-  height: 100%;
+  height: 100vh;
   min-height: 0;
 }
 
@@ -675,6 +695,10 @@ onUnmounted(() => {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
+}
+
+.ico-back {
+  font-size: 15px;
 }
 
 .ico-tiny {

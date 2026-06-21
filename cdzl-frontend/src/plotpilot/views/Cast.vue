@@ -1,19 +1,31 @@
 <template>
   <div class="cast-page">
-    <div class="cast-body">
-      <!-- 内联操作工具栏 -->
-      <div class="cast-toolbar">
+    <header class="cast-header">
+      <el-space align="center">
+        <el-button text round @click="goWorkbench">
+          <template #icon><span class="ico">←</span></template>
+          工作台
+        </el-button>
+        <el-divider vertical />
+        <h1 class="cast-title">人物关系网</h1>
+        <span depth="3">{{ slug }}</span>
+      </el-space>
+      <el-space>
         <el-input
           v-model:value="searchQ"
           placeholder="检索姓名、角色、关系…"
           clearable
-          size="small"
-          style="width: 240px"
+          round
+          style="width: 260px"
           @update:value="onSearch"
         />
-        <el-button size="small" secondary @click="reload">刷新</el-button>
-        <el-button size="small" type="primary" @click="openTriplesDrawer()">三元组表格</el-button>
-      </div>
+        <el-button secondary @click="reload">刷新</el-button>
+        <el-button type="primary" @click="openTriplesDrawer()">三元组表格</el-button>
+        <el-button quaternary @click="goKnowledge">工作台 · 知识库</el-button>
+      </el-space>
+    </header>
+
+    <div class="cast-body">
       <div class="net-wrap">
         <GraphChart
           :nodes="echartsNodes"
@@ -121,7 +133,7 @@
           </ul>
           <el-space style="margin-top: 12px">
             <el-button type="primary" @click="openTriplesDrawer()">打开三元组表格</el-button>
-            <el-button @click="router.push(`/book/${slug}/workbench?tab=knowledge`)">工作台知识库</el-button>
+            <el-button @click="goKnowledge">工作台知识库</el-button>
           </el-space>
         </el-alert>
 
@@ -414,6 +426,14 @@ const onSearch = () => {
 
 // 编辑功能已移除 - 关系图现为只读，从三元组自动生成
 
+const goWorkbench = () => {
+  router.push(`/book/${slug}/workbench`)
+}
+
+const goKnowledge = () => {
+  router.push(`/book/${slug}/workbench?tab=knowledge`)
+}
+
 const openTriplesDrawer = (focusName?: string) => {
   triplesDrawerFocus.value = (focusName || '').trim()
   triplesDrawerKey.value += 1
@@ -431,33 +451,38 @@ onMounted(async () => {
 
 <style scoped>
 .cast-page {
-  height: 100%;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--app-page-bg, #f0f2f8);
+}
+
+.cast-header {
+  flex-shrink: 0;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+.cast-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ico {
+  font-size: 15px;
 }
 
 .cast-body {
   flex: 1;
   min-height: 0;
   display: flex;
-  position: relative;
-}
-
-/* 内联操作工具栏 */
-.cast-toolbar {
-  position: absolute;
-  top: 8px;
-  left: 12px;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  background: var(--app-surface, #fff);
-  border-radius: 10px;
-  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.08);
-  border: 1px solid var(--app-border, rgba(15, 23, 42, 0.06));
 }
 
 .net-wrap {

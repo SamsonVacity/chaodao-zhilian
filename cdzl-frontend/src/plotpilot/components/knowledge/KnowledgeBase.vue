@@ -15,7 +15,7 @@
         <div v-if="emptyHint" class="kb-empty">
           <el-empty description="尚无三元组，可打开「三元组表格」添加，或编辑 JSON / 使用 kg_upsert_fact" size="small" />
         </div>
-        <GraphChart v-else :nodes="graphData.nodes" :links="graphData.links" height="calc(100vh - var(--plotpilot-nav-h, 48px) - 200px)" />
+        <GraphChart v-else :nodes="graphData.nodes" :links="graphData.links" height="calc(100vh - 200px)" />
       </el-tab-pane>
 
       <el-tab-pane name="json" tab="JSON">
@@ -246,7 +246,7 @@ onMounted(() => {
 .kb-tabs :deep(.n-tabs-pane-wrapper) {
   padding: 16px;
   overflow-y: auto;
-  height: calc(100vh - var(--plotpilot-nav-h, 48px) - 200px);
+  height: calc(100vh - 200px);
 }
 
 .kb-empty {

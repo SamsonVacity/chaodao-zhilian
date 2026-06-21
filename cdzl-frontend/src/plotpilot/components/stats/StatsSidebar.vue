@@ -2,13 +2,13 @@
   <aside class="stats-sidebar" :class="{ 'is-collapsed': collapsed }">
     <!-- Brand Header -->
     <header class="sidebar-brand">
-      <button class="brand-logo" aria-label="回到墨枢首页" title="回到墨枢首页" @click="goHome">
+      <div class="brand-logo">
         <span class="logo-icon">✦</span>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
           <p class="brand-slogan">墨枢 · 作者的领航员</p>
         </div>
-      </button>
+      </div>
       <button
         class="collapse-toggle"
         :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'"
@@ -167,7 +167,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import StatCard from './StatCard.vue'
 import { useStatsStore } from '@plotpilot/stores/statsStore'
@@ -182,12 +181,6 @@ const emit = defineEmits<{
   (e: 'refresh-list'): void
   (e: 'collapsed-change', collapsed: boolean): void
 }>()
-
-const router = useRouter()
-
-function goHome() {
-  router.push('/plotpilot')
-}
 
 const collapsed = ref(readStorageBoolean(storageKeys.statsSidebarCollapsed))
 
@@ -275,10 +268,11 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
 .stats-sidebar {
   position: fixed;
   left: 0;
-  top: var(--plotpilot-nav-h, 48px);
+  top: 0;
   width: 300px;
-  height: calc(100vh - var(--plotpilot-nav-h, 48px));
+  height: 100vh;
   box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
   background: linear-gradient(180deg, var(--app-surface-subtle) 0%, var(--app-border) 100%);
   border-right: 1px solid var(--app-border);
   display: flex;
@@ -367,19 +361,6 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   display: flex;
   align-items: center;
   gap: 14px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  font-family: inherit;
-  text-align: left;
-  width: 100%;
-}
-
-.brand-logo:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.8);
-  outline-offset: 2px;
-  border-radius: 8px;
 }
 
 .logo-icon {
@@ -392,7 +373,7 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   justify-content: center;
   font-size: 22px;
   color: var(--app-text-inverse, #fff);
-  /* backdrop-filter removed (P2) */
+  backdrop-filter: blur(8px);
   border: 1px solid var(--app-text-inverse, rgba(255, 255, 255, 0.2));
 }
 
