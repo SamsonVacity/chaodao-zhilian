@@ -11,7 +11,7 @@ function getToken(): string | null {
   }
 }
 
-export const API_BASE_URL = '/plotpilot'
+export const API_BASE_URL = '/plotpilot/api/v1'
 
 const axiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -23,14 +23,14 @@ export const apiAxios = axiosInstance
 
 /** 旧版 /api 路由兼容 */
 export const legacyBookHttp = axios.create({
-  baseURL: '/plotpilot',
+  baseURL: '/plotpilot/api/v1',
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 })
 legacyBookHttp.interceptors.response.use(response => response.data)
 
 export const legacyStatsHttp = axios.create({
-  baseURL: '/plotpilot',
+  baseURL: '/plotpilot/api/v1',
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 })
@@ -51,9 +51,9 @@ function resolveHttpUrl(absolutePathFromRoot: string): string {
   if (absolutePathFromRoot.startsWith('/plotpilot/') || absolutePathFromRoot.startsWith('/plotpilot?')) {
     return absolutePathFromRoot
   }
-  // 旧版 /api/v1/... 路径自动映射到 /plotpilot/...
+  // 旧版 /api/v1/... 路径自动映射到 /plotpilot/api/v1/...
   if (absolutePathFromRoot.startsWith('/api/v1/')) {
-    return '/plotpilot' + absolutePathFromRoot.slice('/api/v1'.length)
+    return '/plotpilot' + absolutePathFromRoot
   }
   return API_BASE_URL + absolutePathFromRoot
 }
@@ -131,7 +131,7 @@ export function subscribeChapterStream(
   void (async () => {
     let streamTerminal: 'stopped' | 'review' | 'idle' | null = null
     try {
-      const streamUrl = `/plotpilot/novels/${novelId}/stream`
+      const streamUrl = `/plotpilot/api/v1/novels/${novelId}/stream`
       const token = getToken()
       const headers: Record<string, string> = {
         'Accept': 'text/event-stream',

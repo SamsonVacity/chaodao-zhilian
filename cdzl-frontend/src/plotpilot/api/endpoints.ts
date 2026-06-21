@@ -1,4 +1,4 @@
-const API_V1_ROOT = '/plotpilot'
+const API_V1_ROOT = '/plotpilot/api/v1'
 
 type QueryValue = string | number | boolean | null | undefined
 type QueryParams = Record<string, QueryValue | QueryValue[]>
