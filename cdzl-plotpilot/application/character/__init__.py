@@ -1,2 +1,0 @@
-"""Character application layer."""
-

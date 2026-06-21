@@ -5,8 +5,7 @@
     "types": ["vite/client", "three"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@plotpilot/*": ["src/plotpilot/*"]
+      "@/*": ["src/*"]
     },
     "ignoreDeprecations": "6.0",
     "noUnusedLocals": false,

@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 本地开发模式（热重载）
-# 用法: bash dev.sh [all|frontend|backend|models|plotpilot|status|stop]
+# 用法: bash dev.sh [all|frontend|backend|models|status|stop]
 #
 # 与 deploy.sh 的区别：
 # - deploy.sh = Docker 构建部署（生产/测试用）
@@ -64,26 +64,6 @@ start_frontend() {
         log "Frontend 已启动 → http://localhost:$port"
     else
         warn "Frontend 端口 $port 已被占用，跳过"
-    fi
-}
-
-# 启动 PlotPilot（Python FastAPI，watch 模式）
-start_plotpilot() {
-    local port=18005
-    if check_port $port; then
-        info "启动 PlotPilot 墨枢叙事引擎 (port $port)..."
-        cd "$PROJECT_DIR/cdzl-plotpilot"
-        # 加载环境变量
-        if [ -f "$PROJECT_DIR/.env" ]; then
-            set -a
-            source "$PROJECT_DIR/.env"
-            set +a
-        fi
-        nohup python run.py serve --host 0.0.0.0 --port $port --reload > "$LOG_DIR/plotpilot.log" 2>&1 &
-        echo $! > "$PID_DIR/plotpilot.pid"
-        log "PlotPilot 已启动 → http://localhost:$port"
-    else
-        warn "PlotPilot 端口 $port 已被占用，跳过"
     fi
 }
 
@@ -160,7 +140,7 @@ show_status() {
 
     # 显示端口监听
     echo -e "  ${CYAN}端口监听:${NC}"
-    for port in 18000 18002 18003 18005; do
+    for port in 18000 18002 18003; do
         local proc=$(lsof -i :"$port" -t -sTCP:LISTEN 2>/dev/null | head -1)
         if [ -n "$proc" ]; then
             local cmd=$(ps -p "$proc" -o comm= 2>/dev/null || echo "?")
@@ -184,14 +164,12 @@ case "$SERVICE" in
         start_frontend
         start_backend "backend" 18002 "cdzl-backend" "$PROJECT_DIR/cdzl-backend/.env"
         start_backend "models" 18003 "cdzl-models" "$PROJECT_DIR/cdzl-models/.env"
-        start_plotpilot
         echo ""
         log "全部启动完成 ✅"
         echo ""
         echo -e "  前端:      http://localhost:18000"
         echo -e "  后端:      http://localhost:18002"
         echo -e "  AI网关:    http://localhost:18003"
-        echo -e "  墨枢引擎:  http://localhost:18005"
         echo ""
         echo -e "  日志目录:   $LOG_DIR/"
         echo -e "  停止服务:   bash dev.sh stop"
@@ -210,10 +188,6 @@ case "$SERVICE" in
         kill_if_running "models"
         start_backend "models" 18003 "cdzl-models" "$PROJECT_DIR/cdzl-models/.env"
         ;;
-    plotpilot)
-        kill_if_running "plotpilot"
-        start_plotpilot
-        ;;
     stop)
         stop_all
         ;;
@@ -228,18 +202,16 @@ case "$SERVICE" in
         echo "  tail -f $LOG_DIR/frontend.log"
         echo "  tail -f $LOG_DIR/backend.log"
         echo "  tail -f $LOG_DIR/models.log"
-        echo "  tail -f $LOG_DIR/plotpilot.log"
         ;;
     *)
         err "未知服务: $SERVICE"
         echo ""
-        echo "用法: bash dev.sh [all|frontend|backend|models|plotpilot|stop|status|logs]"
+        echo "用法: bash dev.sh [all|frontend|backend|models|stop|status|logs]"
         echo ""
         echo "  all         启动所有服务（默认）"
         echo "  frontend    仅启动前端（Vite 热重载）"
         echo "  backend     仅启动主后端（NestJS watch）"
         echo "  models      仅启动 AI 网关（NestJS watch）"
-        echo "  plotpilot   仅启动墨枢叙事引擎（FastAPI 热重载）"
         echo "  stop        停止所有开发服务"
         echo "  status      查看服务状态"
         echo "  logs        查看日志路径"

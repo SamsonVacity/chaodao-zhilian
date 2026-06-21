@@ -7,7 +7,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@plotpilot': fileURLToPath(new URL('./src/plotpilot', import.meta.url)),
     }
   },
   server: {
@@ -29,10 +28,6 @@ export default defineConfig({
         ws: true,
         changeOrigin: true
       },
-      '/plotpilot': {
-        target: 'http://localhost:18005',
-        changeOrigin: true
-      }
     }
   }
 })

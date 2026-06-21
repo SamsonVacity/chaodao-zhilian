@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker compose)
-# 用法: bash deploy.sh [all|backend|frontend|models|metrics|plotpilot|verify]
+# 用法: bash deploy.sh [all|backend|frontend|models|metrics|verify]
 
 set -e
 
@@ -75,14 +75,6 @@ deploy_metrics() {
     echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose --project-name cdzl build metrics && docker compose --project-name cdzl up -d metrics'
     log "metrics 已重启"
 }
-
-deploy_plotpilot() {
-    log "构建并重启 plotpilot..."
-    cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker compose --project-name cdzl build cdzl-plotpilot && docker compose --project-name cdzl up -d cdzl-plotpilot'
-    log "plotpilot 已重启"
-}
-
 
 
 # ===== 验证 =====
@@ -252,7 +244,6 @@ case "$SERVICE" in
         deploy_frontend
         deploy_models
         deploy_metrics
-        deploy_plotpilot
         verify
         publish_announcement
         sync_cloud_nginx
@@ -274,10 +265,6 @@ case "$SERVICE" in
         deploy_metrics
         verify
         ;;
-    plotpilot)
-        deploy_plotpilot
-        verify
-        ;;
 
     verify)
         verify
@@ -290,7 +277,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|plotpilot|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|verify|push|cloud]"
         exit 1
         ;;
 esac
