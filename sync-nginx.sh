@@ -4,8 +4,8 @@
 
 set -e
 
-REMOTE="root@YOUR_DEPLOY_HOST"
-SSH_KEY="$HOME/.ssh/taobei_ed25519"
+REMOTE="ubuntu@YOUR_DEPLOY_HOST"
+SSH_KEY="$HOME/.ssh/id_ed25519"
 LOCAL_CONF="$(cd "$(dirname "$0")" && pwd)/nginx.conf"
 REMOTE_CONF="/etc/nginx/sites-enabled/superlink"
 
