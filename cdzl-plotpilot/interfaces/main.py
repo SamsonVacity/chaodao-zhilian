@@ -191,21 +191,30 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
         response = await call_next(request)
         if response.status_code in (301, 307, 308):
             location = response.headers.get("location", "")
-            if location and ("127.0.0.1" in location or "localhost" in location):
+            if location:
                 from urllib.parse import urlparse, urlunparse
 
                 parsed = urlparse(location)
+                needs_fix = "127.0.0.1" in location or "localhost" in location
+
+                # 获取原始 host
                 original_host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
                 if not original_host or "127.0.0.1" in original_host or "localhost" in original_host:
                     referer = request.headers.get("referer", "")
                     if referer:
                         from urllib.parse import urlparse as _urlparse
-
                         ref_host = _urlparse(referer).netloc
                         if ref_host and "127.0.0.1" not in ref_host and "localhost" not in ref_host:
                             original_host = ref_host
-                if original_host and "127.0.0.1" not in original_host and "localhost" not in original_host:
-                    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+
+                # 获取正确的 scheme（优先使用 X-Forwarded-Proto）
+                scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+
+                # 当 scheme 不匹配（如 http→https）时也需要修正
+                if scheme and parsed.scheme and scheme != parsed.scheme:
+                    needs_fix = True
+
+                if needs_fix and original_host and "127.0.0.1" not in original_host and "localhost" not in original_host:
                     response.headers["location"] = urlunparse(
                         (scheme, original_host, parsed.path, parsed.params, parsed.query, parsed.fragment)
                     )
