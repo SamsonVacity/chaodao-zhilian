@@ -51,35 +51,35 @@ sync_cloud_nginx() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose build backend && docker compose up -d backend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose --project-name cdzl build backend && docker compose --project-name cdzl up -d backend'
     log "backend 已重启"
 }
 
 deploy_frontend() {
     log "构建并重启 frontend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose build frontend && docker compose up -d frontend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose --project-name cdzl build frontend && docker compose --project-name cdzl up -d frontend'
     log "frontend 已重启"
 }
 
 deploy_models() {
     log "构建并重启 models..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker compose build models && docker compose up -d models'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker compose --project-name cdzl build models && docker compose --project-name cdzl up -d models'
     log "models 已重启"
 }
 
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose build metrics && docker compose up -d metrics'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose --project-name cdzl build metrics && docker compose --project-name cdzl up -d metrics'
     log "metrics 已重启"
 }
 
 deploy_plotpilot() {
     log "构建并重启 plotpilot..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker compose build cdzl-plotpilot && docker compose up -d cdzl-plotpilot'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker compose --project-name cdzl build cdzl-plotpilot && docker compose --project-name cdzl up -d cdzl-plotpilot'
     log "plotpilot 已重启"
 }
 
