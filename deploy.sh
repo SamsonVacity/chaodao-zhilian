@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker-compose)
-# 用法: bash deploy.sh [all|backend|frontend|models|metrics|verify]
+# 用法: bash deploy.sh [all|backend|frontend|models|metrics|plotpilot|verify]
 
 set -e
 
@@ -250,6 +250,7 @@ case "$SERVICE" in
         deploy_frontend
         deploy_models
         deploy_metrics
+        deploy_plotpilot
         verify
         publish_announcement
         sync_cloud_nginx
@@ -287,7 +288,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|plotpilot|verify|push|cloud]"
         exit 1
         ;;
 esac

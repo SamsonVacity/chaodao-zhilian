@@ -46,7 +46,16 @@ function resolveHttpUrl(absolutePathFromRoot: string): string {
   if (!absolutePathFromRoot.startsWith('/')) {
     throw new Error(`resolveHttpUrl: path must start with /, got: ${absolutePathFromRoot}`)
   }
-  return absolutePathFromRoot
+  // 如果路径已经是 /plotpilot/... 则直接返回，否则自动加上 /plotpilot 前缀
+  // 兼容旧版 /api/v1/... 路径自动迁移
+  if (absolutePathFromRoot.startsWith('/plotpilot/') || absolutePathFromRoot.startsWith('/plotpilot?')) {
+    return absolutePathFromRoot
+  }
+  // 旧版 /api/v1/... 路径自动映射到 /plotpilot/...
+  if (absolutePathFromRoot.startsWith('/api/v1/')) {
+    return '/plotpilot' + absolutePathFromRoot.slice('/api/v1'.length)
+  }
+  return API_BASE_URL + absolutePathFromRoot
 }
 export { resolveHttpUrl }
 
