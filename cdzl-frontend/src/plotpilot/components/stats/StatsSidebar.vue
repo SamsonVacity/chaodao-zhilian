@@ -392,7 +392,7 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   justify-content: center;
   font-size: 22px;
   color: var(--app-text-inverse, #fff);
-  backdrop-filter: blur(8px);
+  /* backdrop-filter removed (P2) */
   border: 1px solid var(--app-text-inverse, rgba(255, 255, 255, 0.2));
 }
 
