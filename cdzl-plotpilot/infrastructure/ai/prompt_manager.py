@@ -1100,30 +1100,59 @@ class PromptManager:
     def get_stats(self) -> Dict[str, Any]:
         """获取提示词库统计（单条 SQL 合并 4 个 COUNT + 分类计数）。"""
         db = self._get_db()
-        row = db.execute("""
-            SELECT
-                (SELECT COUNT(*) FROM prompt_nodes)   AS total_nodes,
-                (SELECT COUNT(*) FROM prompt_templates) AS total_templates,
-                (SELECT COUNT(*) FROM prompt_versions)  AS total_versions,
-                (SELECT COUNT(*) FROM prompt_nodes WHERE is_builtin=1) AS builtin_count
-        """).fetchone()
-        total_nodes = row["total_nodes"]
-        builtin_count = row["builtin_count"]
-        custom_count = total_nodes - builtin_count
+        if db is None:
+            logger.error("get_stats: 数据库实例为空，返回空统计")
+            return self._empty_stats()
 
-        # 各分类数量
-        cat_rows = db.execute(
-            "SELECT category, COUNT(*) AS c FROM prompt_nodes GROUP BY category"
-        ).fetchall()
-        categories = {r["category"]: r["c"] for r in cat_rows}
+        try:
+            cursor = db.execute("""
+                SELECT
+                    (SELECT COUNT(*) FROM prompt_nodes)   AS total_nodes,
+                    (SELECT COUNT(*) FROM prompt_templates) AS total_templates,
+                    (SELECT COUNT(*) FROM prompt_versions)  AS total_versions,
+                    (SELECT COUNT(*) FROM prompt_nodes WHERE is_builtin=1) AS builtin_count
+            """)
+            if cursor is None:
+                logger.error("get_stats: db.execute() 返回 None")
+                return self._empty_stats()
 
+            row = cursor.fetchone()
+            if row is None:
+                logger.error("get_stats: fetchone() 返回 None，数据库可能未初始化")
+                return self._empty_stats()
+
+            total_nodes = row["total_nodes"]
+            builtin_count = row["builtin_count"]
+            custom_count = total_nodes - builtin_count
+
+            # 各分类数量
+            cat_rows = db.execute(
+                "SELECT category, COUNT(*) AS c FROM prompt_nodes GROUP BY category"
+            ).fetchall()
+            categories = {r["category"]: r["c"] for r in cat_rows}
+
+            return {
+                "total_nodes": total_nodes,
+                "total_templates": row["total_templates"],
+                "total_versions": row["total_versions"],
+                "builtin_count": builtin_count,
+                "custom_count": custom_count,
+                "categories": categories,
+            }
+        except Exception as e:
+            logger.error("get_stats: 数据库查询失败: %s", e)
+            return self._empty_stats()
+
+    @staticmethod
+    def _empty_stats() -> Dict[str, Any]:
+        """返回空统计（数据库不可用时）。"""
         return {
-            "total_nodes": total_nodes,
-            "total_templates": row["total_templates"],
-            "total_versions": row["total_versions"],
-            "builtin_count": builtin_count,
-            "custom_count": custom_count,
-            "categories": categories,
+            "total_nodes": 0,
+            "total_templates": 0,
+            "total_versions": 0,
+            "builtin_count": 0,
+            "custom_count": 0,
+            "categories": {},
         }
 
     def get_nodes_by_category(self) -> Dict[str, List[NodeInfo]]:
