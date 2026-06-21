@@ -1,0 +1,52 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
+import { AuthModule } from './auth/auth.module';
+import { NovelsModule } from './modules/novels/novels.module';
+import { ChaptersModule } from './modules/chapters/chapters.module';
+
+@Module({
+  imports: [
+    // 环境变量配置
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: '.env',
+    }),
+
+    // TypeORM 连接 PostgreSQL
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        type: 'postgres',
+        host: configService.get<string>('DB_HOST', '192.168.31.168'),
+        port: configService.get<number>('DB_PORT', 5433),
+        username: configService.get<string>('DB_USERNAME', 'superlink'),
+        password: configService.get<string>('DB_PASSWORD', 'Superlink@2026!'),
+        database: configService.get<string>('DB_DATABASE', 'superlink'),
+        autoLoadEntities: true,
+        synchronize: false,
+        logging: false,
+      }),
+    }),
+
+    // JWT 模块（与 cdzl-backend 共用同一密钥）
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        secret: configService.get<string>('JWT_SECRET', 'superlink2026jwt'),
+        signOptions: {
+          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '24h') as any,
+        },
+      }),
+    }),
+
+    // 业务模块
+    AuthModule,
+    NovelsModule,
+    ChaptersModule,
+  ],
+})
+export class AppModule {}

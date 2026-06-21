@@ -102,6 +102,25 @@ const routes: RouteRecordRaw[] = [
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
   },
+  // 墨枢 PlotPilot — 叙事引擎
+  {
+    path: '/plot',
+    name: 'Plot',
+    component: () => import('@/views/plot/PlotNovelList.vue'),
+    meta: { requiresAuth: true, title: '墨枢 · 叙事引擎' },
+  },
+  {
+    path: '/plot/novel/:id',
+    name: 'PlotNovelDetail',
+    component: () => import('@/views/plot/PlotNovelDetail.vue'),
+    meta: { requiresAuth: true, title: '小说详情' },
+  },
+  {
+    path: '/plot/novel/:novelId/chapter/:chapterId',
+    name: 'PlotChapterEdit',
+    component: () => import('@/views/plot/PlotChapterEdit.vue'),
+    meta: { requiresAuth: true, title: '章节编辑器' },
+  },
 ]
 
 const router = createRouter({

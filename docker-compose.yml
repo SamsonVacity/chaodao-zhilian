@@ -107,3 +107,23 @@ services:
       - DB_DATABASE=${DB_DATABASE:-superlink}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # 墨枢 PlotPilot 叙事引擎 API
+  plotpilot-api:
+    build:
+      context: ./cdzl-plotpilot
+      dockerfile: Dockerfile
+    image: cdzl-plotpilot:latest
+    container_name: cdzl-plotpilot
+    restart: always
+    network_mode: host
+    environment:
+      - NODE_ENV=production
+      - DB_TYPE=postgres
+      - DB_HOST=${DB_HOST:-192.168.31.168}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
+      - JWT_SECRET=${JWT_SECRET}
+      - PORT=18005
