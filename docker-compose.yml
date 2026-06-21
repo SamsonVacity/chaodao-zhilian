@@ -78,8 +78,7 @@ services:
     image: cdzl-metrics:latest
     container_name: cdzl-metrics
     restart: always
-    ports:
-      - "18004:18004"
+    network_mode: host
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:18004/docs')\" || exit 1"]
       interval: 30s
