@@ -10,7 +10,7 @@ export class VectorIndex {
   @Column({ type: 'varchar', length: 500 }) name: string;
   @Column({ type: 'varchar', length: 50, default: 'chapter' }) source_type: string;
   @Column({ type: 'varchar', length: 50, default: 'faiss' }) engine: string;
-  @Column({ type: 'int', default: 768 }) dimensions: number;
+  @Column({ type: 'int', default: 512 }) dimensions: number;
   @Column({ type: 'varchar', length: 500, default: 'BAAI/bge-small-zh-v1.5' }) model: string;
   @Column({ type: 'int', default: 0, name: 'document_count' }) documentCount: number;
   @Column({ type: 'boolean', default: true, name: 'is_active' }) isActive: boolean;

@@ -181,7 +181,7 @@ export const plotKnowledgeNotesApi = {
 export const plotVectorIndicesApi = {
   listByNovel: (novelId: string) => request.get(`/api/v1/plot/vector/indices/novel/${novelId}`),
   get: (id: string) => request.get(`/api/v1/plot/vector/indices/${id}`),
-  create: (novelId: string, data: any) => request.post(`/api/v1/plot/vector/indices/novel/${novelId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/vector/indices', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/vector/indices/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/vector/indices/${id}`),
 }
@@ -189,7 +189,7 @@ export const plotVectorIndicesApi = {
 export const plotVectorDocumentsApi = {
   listByIndex: (indexId: string) => request.get(`/api/v1/plot/vector/documents/index/${indexId}`),
   get: (id: string) => request.get(`/api/v1/plot/vector/documents/${id}`),
-  create: (indexId: string, data: any) => request.post(`/api/v1/plot/vector/documents/index/${indexId}`, data),
+  create: (data: any) => request.post('/api/v1/plot/vector/documents', data),
   update: (id: string, data: any) => request.patch(`/api/v1/plot/vector/documents/${id}`, data),
   delete: (id: string) => request.delete(`/api/v1/plot/vector/documents/${id}`),
   embed: (id: string) => request.post(`/api/v1/plot/vector/documents/${id}/embed`),

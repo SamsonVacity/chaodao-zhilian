@@ -253,7 +253,7 @@ const handleSaveIndex = async () => {
       await plotVectorIndicesApi.update(editingId.value, { ...formData })
       ElMessage.success('更新成功')
     } else {
-      await plotVectorIndicesApi.create(novelId, { ...formData })
+      await plotVectorIndicesApi.create({ ...formData, novelId })
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
@@ -294,7 +294,7 @@ const handleSaveDocument = async () => {
       await plotVectorDocumentsApi.update(docEditingId.value, { ...docFormData })
       ElMessage.success('更新成功')
     } else {
-      await plotVectorDocumentsApi.create(docIndexId.value, { ...docFormData })
+      await plotVectorDocumentsApi.create({ ...docFormData, indexId: docIndexId.value })
       ElMessage.success('创建成功')
     }
     docDialogVisible.value = false
