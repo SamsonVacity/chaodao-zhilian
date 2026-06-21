@@ -12,6 +12,8 @@ if [ -z "$DEPLOY_SUDO_PASSWORD" ] && [ -f "$PROJECT_DIR/.env" ]; then
     source "$PROJECT_DIR/.env"
 fi
 SUDO_PASSWORD="${DEPLOY_SUDO_PASSWORD:?请设置 DEPLOY_SUDO_PASSWORD 环境变量或在 .env 中配置}"
+ADMIN_USERNAME="${ADMIN_USERNAME:-samson}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:?请设置 ADMIN_PASSWORD 环境变量或在 .env 中配置}"
 
 # 颜色
 RED='\033[0;31m'
@@ -94,7 +96,7 @@ verify() {
     local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
         http://127.0.0.1:18002/api/v1/auth/login \
         -X POST -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***REDACTED***"}' 2>&1)
+        -d "{\"username\":\"$ADMIN_USERNAME\",\"password\":\"$ADMIN_PASSWORD\"}" 2>&1)
     if [ "$be_status" = "200" ] || [ "$be_status" = "401" ]; then
         log "Backend (18002): ✅ 正常"
     else
@@ -187,10 +189,10 @@ publish_announcement() {
     
     content="${content}感谢您的使用与支持！"
     
-    # 获取管理员 token（使用已知的管理员账号登录）
+    # 获取管理员 token（使用配置的管理员账号登录）
     local login_resp=$(curl -s -X POST http://127.0.0.1:18002/api/v1/auth/login \
         -H "Content-Type: application/json" \
-        -d '{"username":"samson","password":"***REDACTED***"}' 2>/dev/null)
+        -d "{\"username\":\"$ADMIN_USERNAME\",\"password\":\"$ADMIN_PASSWORD\"}" 2>/dev/null)
     local token=$(echo "$login_resp" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);console.log(j.data?.accessToken||j.accessToken||'')}catch{console.log('')}})" 2>/dev/null)
     
     if [ -z "$token" ]; then
