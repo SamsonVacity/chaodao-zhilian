@@ -438,36 +438,23 @@ function connectWs() {
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
-    const token = getAuthToken()
-    if (!token) {
-      terminal?.write('\r\n\x1b[31m未找到认证令牌\x1b[0m\r\n')
-      connecting = false
-      updateTabStatus?.(props.tab.id, 'error')
-      return
-    }
-    ws?.send(JSON.stringify({ type: 'auth', token }))
+    // Token 已通过 URL 参数 ?token= 传递给后端，后端在 WebSocket 握手时完成 JWT 验证
+    // 无需额外发送 auth 消息，直接等待后端 connected 消息
   }
 
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data)
-      if (msg.type === 'auth_ok') {
-        reconnectAttempts = 0
-        reconnecting.value = false
-        updateTabStatus?.(props.tab.id, 'connecting')
-        ws?.send(JSON.stringify({ type: 'connect', hostId: props.tab.hostId }))
-        startPing()
-      } else if (msg.type === 'auth_error') {
-        connecting = false
-        updateTabStatus?.(props.tab.id, 'error')
-        terminal?.write(`\r\n\x1b[31m${translateBackendMessage(msg.message) || '认证失败'}\x1b[0m\r\n`)
-      } else if (msg.type === 'output') {
+      if (msg.type === 'output') {
         terminal?.write(msg.data)
         lastActivity = Date.now()
       } else if (msg.type === 'connected') {
         reconnectAttempts = 0
+        reconnecting.value = false
+        connecting = false
         updateTabStatus?.(props.tab.id, 'connected')
         terminal?.focus()
+        startPing()
         if (terminal) {
           ws?.send(JSON.stringify({
             type: 'resize',
