@@ -5,6 +5,7 @@ import { computed, h } from 'vue'
 import { useRoute } from 'vue-router'
 import { useThemeStore } from '@/plotpilot/stores/themeStore'
 import { useFontSizeStore } from '@/plotpilot/stores/fontSizeStore'
+import AppSettingsModal from '@/plotpilot/components/settings/AppSettingsModal.vue'
 
 const route = useRoute()
 // 初始化 plotpilot stores（主题、字体大小）
@@ -44,6 +45,7 @@ const IconArrowLeft = () =>
     </button>
 
     <router-view />
+    <AppSettingsModal />
   </div>
 </template>
 
