@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 
 interface RateLimitEntry {
   rpmCount: number;
@@ -10,13 +10,30 @@ interface RateLimitEntry {
  * 令牌速率限制服务
  *
  * 使用内存滑动窗口算法实现 RPM/TPM 限制
- * 注意：生产环境建议使用 Redis 实现分布式限流
+ *
+ * ⚠️ 生产多实例部署时需换 Redis：
+ *   使用 Redis Sorted Set 或 INCR + TTL 实现分布式限流，
+ *   避免多实例间速率计数器不同步。
+ *   推荐方案: ioredis + RateLimiterRedis (rate-limiter-flexible)
  */
 @Injectable()
-export class RateLimiterService {
+export class RateLimiterService implements OnModuleInit {
   private readonly logger = new Logger(RateLimiterService.name);
   private readonly windowMs = 60000; // 1 分钟窗口
   private readonly limits = new Map<number, RateLimitEntry>();
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+
+  onModuleInit() {
+    // 每 3 分钟清理过期条目，防止内存泄漏
+    this.cleanupTimer = setInterval(() => this.cleanup(), 180000);
+    this.logger.log('RateLimiter 已启动，清理周期: 3 分钟');
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+    }
+  }
 
   /**
    * 检查令牌是否超出速率限制

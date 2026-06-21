@@ -52,6 +52,11 @@ async function bootstrap() {
   logger.log(`Swagger 文档: http://localhost:${port}/api/docs`);
   logger.log(`健康检查: http://localhost:${port}/health`);
   logger.log(`Prometheus 指标: http://localhost:${port}/metrics`);
+
+  // 安全检查：JWT_SECRET 未设置时告警
+  if (!process.env.JWT_SECRET) {
+    logger.warn('⚠️  环境变量 JWT_SECRET 未设置 — JWT 鉴权将不可用（API Key 鉴权不受影响）');
+  }
 }
 
 bootstrap();

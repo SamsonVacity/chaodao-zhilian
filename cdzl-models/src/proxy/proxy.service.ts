@@ -89,7 +89,10 @@ export class ProxyService {
     }
 
     // 检查令牌速率限制 (RPM/TPM)
-    const estimatedTokens = Math.ceil((JSON.stringify(body.messages || []).length) / 4); // 粗略估算
+    // TPM 预检估算（基于字符数）：英文 ~4 chars/token，中文 ~1.5-2 chars/token
+    // 混合内容加权平均 ≈ 3 chars/token，作为 TPM 限流的保守估计
+    // TODO: 如需精确 TPM 控制，可在完成后用 response usage 回填扣减
+    const estimatedTokens = Math.ceil((JSON.stringify(body.messages || []).length) / 3);
     const rateCheck = this.rateLimiterService.checkRateLimit(
       token.id,
       token.rpmLimit || 0,

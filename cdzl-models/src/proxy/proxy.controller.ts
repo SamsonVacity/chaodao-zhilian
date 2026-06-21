@@ -4,7 +4,7 @@ import { ProxyService } from './proxy.service';
 import { Request, Response } from 'express';
 
 @ApiTags('AI 代理转发')
-@Controller('v1')
+@Controller('')
 export class ProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
