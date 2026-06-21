@@ -14,7 +14,7 @@ import { UpdateNovelDto } from './dto/update-novel.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@Controller()
+@Controller('novels')
 @UseGuards(JwtAuthGuard)
 export class NovelsController {
   constructor(private readonly novelsService: NovelsService) {}
