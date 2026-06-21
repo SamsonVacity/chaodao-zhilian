@@ -45,14 +45,6 @@ sync_cloud_nginx() {
     " 2>/dev/null && log "云服务器 nginx 已同步" || warn "云服务器同步失败，请手动检查"
 }
 
-# ===== 本地构建 =====
-build_frontend() {
-    log "构建前端..."
-    cd "$PROJECT_DIR/cdzl-frontend"
-    npm run build 2>&1 | tail -1
-    log "前端构建完成 ($(date '+%H:%M:%S'))"
-}
-
 # ===== Docker Compose 部署 =====
 deploy_backend() {
     log "构建并重启 backend..."
@@ -63,9 +55,8 @@ deploy_backend() {
 
 deploy_frontend() {
     log "构建并重启 frontend..."
-    build_frontend
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose up -d frontend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker-compose build frontend && docker-compose up -d frontend'
     log "frontend 已重启"
 }
 
