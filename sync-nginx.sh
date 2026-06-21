@@ -6,7 +6,7 @@ set -e
 
 REMOTE="root@YOUR_DEPLOY_HOST"
 SSH_KEY="$HOME/.ssh/taobei_ed25519"
-LOCAL_CONF="$HOME/Project Development/超导智联/nginx.conf"
+LOCAL_CONF="$(cd "$(dirname "$0")" && pwd)/nginx.conf"
 REMOTE_CONF="/etc/nginx/sites-enabled/superlink"
 
 echo "📡 同步 nginx.conf 到云服务器..."
@@ -22,8 +22,8 @@ server {
 
     # PlotPilot API 转发
     location /plotpilot/api/ {
-        proxy_pass http://YOUR_HOST_IP:8090/api/;
-        proxy_redirect /api/ /plotpilot/api/;
+        proxy_pass http://YOUR_HOST_IP:18005/plotpilot/api/;
+        proxy_redirect /plotpilot/api/ /plotpilot/api/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -75,9 +75,9 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # PlotPilot 墨枢
+    # PlotPilot 墨枢 — 前端 SPA 和 API 统一由内网 nginx 18000 处理
     location /plotpilot/ {
-        proxy_pass http://YOUR_HOST_IP:8090/;
+        proxy_pass http://YOUR_HOST_IP:18000/plotpilot/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

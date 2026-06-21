@@ -270,6 +270,7 @@ const IconSettings = () =>
 .shell-content {
   flex: 1;
   min-height: 0;
+  /* 子页面（Home/Workbench 等）自行管理滚动，外层不参与 */
   overflow: hidden;
   position: relative;
   background: transparent;

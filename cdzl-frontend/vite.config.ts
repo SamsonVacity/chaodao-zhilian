@@ -28,6 +28,10 @@ export default defineConfig({
         target: 'http://localhost:9000',
         ws: true,
         changeOrigin: true
+      },
+      '/plotpilot': {
+        target: 'http://localhost:18005',
+        changeOrigin: true
       }
     }
   }
