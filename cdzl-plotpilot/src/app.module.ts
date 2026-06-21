@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuthModule } from './auth/auth.module';
 import { NovelsModule } from './modules/novels/novels.module';
 import { ChaptersModule } from './modules/chapters/chapters.module';
+import { LlmModule } from './modules/llm/llm.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { ChaptersModule } from './modules/chapters/chapters.module';
     AuthModule,
     NovelsModule,
     ChaptersModule,
+    LlmModule,
   ],
 })
 export class AppModule {}
