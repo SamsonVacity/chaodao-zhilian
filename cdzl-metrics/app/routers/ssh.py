@@ -843,6 +843,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Qu
         await loop.run_in_executor(None, lambda: ssh_client.connect(**connect_kwargs))
 
         transport = ssh_client.get_transport()
+        transport.set_keepalive(30)
         channel = transport.open_session()
         channel.get_pty("xterm-256color", width=120, height=40)
         channel.invoke_shell()
@@ -882,6 +883,8 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Qu
                     command_count += 1
                 elif msg["type"] == "resize":
                     channel.resize_pty(width=msg.get("cols", 120), height=msg.get("rows", 40))
+                elif msg["type"] == "ping":
+                    await websocket.send_json({"type": "pong"})
         except WebSocketDisconnect:
             pass
         finally:

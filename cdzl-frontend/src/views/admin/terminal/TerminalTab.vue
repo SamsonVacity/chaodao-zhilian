@@ -465,6 +465,7 @@ function connectWs() {
         terminal?.write(msg.data)
         lastActivity = Date.now()
       } else if (msg.type === 'connected') {
+        reconnectAttempts = 0
         updateTabStatus?.(props.tab.id, 'connected')
         terminal?.focus()
         if (terminal) {
