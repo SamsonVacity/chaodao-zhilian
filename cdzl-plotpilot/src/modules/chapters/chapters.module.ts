@@ -2,13 +2,23 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ChaptersController } from './chapters.controller';
 import { ChaptersService } from './chapters.service';
+import { StyleAnalyzerService } from './style-analyzer.service';
+import { ChapterReviewService } from './chapter-review.service';
 import { Chapter } from './entities/chapter.entity';
 import { Novel } from '../novels/entities/novel.entity';
+import { Foreshadow } from '../planning/entities/foreshadow.entity';
+import { Character } from '../bible/entities/character.entity';
+import { WorldSetting } from '../bible/entities/world-setting.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Chapter, Novel])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Chapter, Novel,
+      Foreshadow, Character, WorldSetting,
+    ]),
+  ],
   controllers: [ChaptersController],
-  providers: [ChaptersService],
-  exports: [ChaptersService],
+  providers: [ChaptersService, StyleAnalyzerService, ChapterReviewService],
+  exports: [ChaptersService, StyleAnalyzerService, ChapterReviewService],
 })
 export class ChaptersModule {}
