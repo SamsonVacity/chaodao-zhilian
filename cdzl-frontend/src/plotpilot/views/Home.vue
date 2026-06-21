@@ -692,37 +692,42 @@ onMounted(() => {
 
 .home {
   display: flex;
-  min-height: 100vh;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   position: relative;
+  /* 继承父级 PlotPilotLayout 的渐变背景，不再覆盖 */
+  background: transparent;
 }
 
 /* ── 内容区 ─────────────────────────────────────────── */
 .home-content {
   flex: 1;
   min-height: 0;
-  margin-left: 240px;
+  margin-left: 300px;
   padding: 28px 32px 0;
   position: relative;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   transition: margin-left 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  background: var(--app-page-bg);
+  /* 半透明表面，让 PlotPilotLayout 的装饰渐变隐隐透出 */
+  background: color-mix(in srgb, var(--app-page-bg) 92%, transparent);
+  backdrop-filter: blur(1px);
 }
 
 .home-content.sidebar-collapsed {
-  margin-left: 48px;
+  margin-left: 52px;
 }
 
-/* ── 纯净背景层 ─────────────────────────────────────── */
+/* ── 装饰背景层 ─────────────────────────────────────── */
 .home-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: var(--app-page-bg);
+  background:
+    radial-gradient(ellipse 80% 60% at 30% 20%, var(--color-brand-light, rgba(79,70,229,0.06)), transparent 55%),
+    radial-gradient(ellipse 50% 40% at 70% 80%, var(--color-brand-light, rgba(99,102,241,0.04)), transparent 55%);
 }
 
 /* ── 内容容器 ──────────────────────────────────────── */
@@ -741,32 +746,33 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  margin-bottom: 24px;
-  height: 44px;
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--app-divider, rgba(15, 23, 42, 0.06));
   flex-wrap: wrap;
 }
 
 .toolbar-left {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  gap: 12px;
   flex-shrink: 0;
 }
 
 .toolbar-title {
   margin: 0;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
   color: var(--app-text-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .toolbar-count {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--app-text-muted);
   background: var(--app-surface-subtle);
-  padding: 3px 10px;
+  padding: 2px 10px;
   border-radius: 10px;
   white-space: nowrap;
 }
@@ -781,7 +787,7 @@ onMounted(() => {
 }
 
 .search-input {
-  width: 220px;
+  width: 240px;
   flex-shrink: 1;
 }
 
@@ -912,8 +918,8 @@ onMounted(() => {
 .books-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-  padding-bottom: 8px;
+  gap: 20px;
+  padding-bottom: 24px;
 }
 
 /* ── 书目卡片 — 类型色带 + 纯净样式 ──────────────────── */
@@ -1085,7 +1091,7 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 80px 20px;
+  min-height: 60vh;
   color: var(--app-text-muted);
 }
 
@@ -1115,8 +1121,8 @@ onMounted(() => {
 
 .empty-title {
   margin: 0;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--app-text-primary);
 }
 
@@ -1124,6 +1130,9 @@ onMounted(() => {
   margin: 0;
   font-size: 14px;
   color: var(--app-text-muted);
+  max-width: 320px;
+  text-align: center;
+  line-height: 1.6;
 }
 
 .no-results-state {
@@ -1171,9 +1180,9 @@ onMounted(() => {
   position: relative;
   z-index: 1;
   text-align: center;
-  padding: 32px 20px 36px;
-  margin-top: 48px;
-  border-top: 1px solid var(--app-border);
+  padding: 24px 20px 32px;
+  margin-top: 40px;
+  border-top: 1px solid var(--app-divider, rgba(15, 23, 42, 0.06));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1227,16 +1236,20 @@ onMounted(() => {
 /* ═══════════════════════════════════════════════════════
    响应式
    ═══════════════════════════════════════════════════════ */
-@media (max-width: 1200px) {
+@media (max-width: 1400px) {
   .home-content { padding: 24px 24px 0; }
-  .books-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}
+
+@media (max-width: 1200px) {
+  .home-content { padding: 20px 20px 0; }
+  .books-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 }
 
 @media (max-width: 768px) {
   .home-content { margin-left: 0 !important; padding: 16px 16px 0; }
   .books-grid { grid-template-columns: 1fr; gap: 12px; }
-  .toolbar { height: auto; gap: 10px; }
-  .toolbar-right { flex-wrap: wrap; }
+  .toolbar { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .toolbar-right { flex-wrap: wrap; width: 100%; }
   .search-input { width: 100%; }
   .card-actions { opacity: 1; }
 }
