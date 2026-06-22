@@ -9,53 +9,61 @@ services:
   # =========================================================================
   # NestJS 后端服务
   # =========================================================================
-  backend:
-    image: node:18-alpine
+  plotpilot-api:
+    build:
+      context: ../cdzl-plotpilot
+      dockerfile: Dockerfile
+    image: cdzl-plotpilot:latest
     container_name: cdzl-plotpilot
-    working_dir: /app
-    command: sh -c "npm install && npm run start:prod"
     network_mode: host
     environment:
       - NODE_ENV=production
       - DB_HOST=192.168.31.168
       - DB_PORT=5433
-      - DB_USER=postgres
+      - DB_USERNAME=superlink
       - DB_PASSWORD=${DB_PASSWORD}
-      - DB_NAME=superlink
-      - JWT_SECRET=${JWT_SECRET:-superlink-jwt-secret-key}
+      - DB_DATABASE=superlink
+      - JWT_SECRET=${JWT_SECRET}
+      - PORT=18005
       - PYTHON_ENGINE_URL=http://127.0.0.1:18006
-    volumes:
-      - ../:/app
-      - /app/node_modules
     restart: unless-stopped
 
   # =========================================================================
   # Python 引擎服务
   # =========================================================================
-  python-engine:
-    image: python:3.11-slim
-    container_name: cdzl-python-engine
-    working_dir: /app
-    command: sh -c "pip install -r requirements.txt && python run.py"
+  engine:
+    build:
+      context: ../cdzl-engine
+      dockerfile: Dockerfile
+    image: cdzl-engine:latest
+    container_name: cdzl-engine
     network_mode: host
     environment:
-      - PYTHONUNBUFFERED=1
+      - ENGINE_PORT=18006
+      - LOG_LEVEL=${LOG_LEVEL:-info}
       - LLM_API_KEY=${LLM_API_KEY}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
-      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY:-${LLM_API_KEY}}
-      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL:-${LLM_BASE_URL:-https://api.openai.com/v1}}
+      - LLM_DEFAULT_MODEL=${LLM_DEFAULT_MODEL:-gpt-4o-mini}
+      - VECTOR_MODEL_NAME=${VECTOR_MODEL_NAME:-BAAI/bge-small-zh-v1.5}
+      - VECTOR_DIMENSIONS=${VECTOR_DIMENSIONS:-512}
+      - JWT_SECRET=${JWT_SECRET}
     volumes:
-      - ../python-engine:/app
+      - engine_models:/data/models
+      - engine_faiss:/data/faiss_indexes
     restart: unless-stopped
 
   # =========================================================================
   # 前端 Nginx 服务
   # =========================================================================
   frontend:
-    image: nginx:alpine
+    build:
+      context: ../cdzl-frontend
+      dockerfile: Dockerfile
+    image: cdzl-frontend:latest
     container_name: cdzl-frontend
     network_mode: host
-    volumes:
-      - ../frontend/dist:/usr/share/nginx/html:ro
-      - ./nginx/cdzl-frontend.conf:/etc/nginx/conf.d/default.conf:ro
     restart: unless-stopped
+
+volumes:
+  engine_models:
+  engine_faiss:

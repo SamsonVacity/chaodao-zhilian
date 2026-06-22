@@ -291,12 +291,6 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: '世界观' },
   },
   {
-    path: '/plot/novel/:novelId/autopilot',
-    name: 'PlotAutopilot',
-    component: () => import('@/views/plot/PlotAutopilot.vue'),
-    meta: { requiresAuth: true, title: '自动驾驶' },
-  },
-  {
     path: '/plot/novel/:novelId/stats',
     name: 'PlotStats',
     component: () => import('@/views/plot/PlotStats.vue'),
