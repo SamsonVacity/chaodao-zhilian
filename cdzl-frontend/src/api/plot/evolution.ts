@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/evolutions'
+const BASE = '/plot/evolutions'
 
 // ============ 演化分支（原有） ============
 export const plotEvolutionsApi = {

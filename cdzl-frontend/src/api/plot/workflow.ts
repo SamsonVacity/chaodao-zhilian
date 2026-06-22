@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot'
+const BASE = '/plot'
 
 // ============ Workflows ============
 export const plotWorkflowsApi = {

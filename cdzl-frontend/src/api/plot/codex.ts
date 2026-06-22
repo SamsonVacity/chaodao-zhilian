@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/codex'
+const BASE = '/plot/codex'
 
 export const plotCodexApi = {
   list: (novelId: string, params?: any) => request.get(`${BASE}/entries`, { novelId, ...params }),

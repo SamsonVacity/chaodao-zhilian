@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/reader'
+const BASE = '/plot/reader'
 
 export const plotReaderFeedbackApi = {
   /** 触发读者模拟，返回三种人设的评分 */

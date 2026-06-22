@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/props'
+const BASE = '/plot/props'
 
 export const plotPropsApi = {
   list: (novelId: string) => request.get(`${BASE}?novelId=${novelId}`),

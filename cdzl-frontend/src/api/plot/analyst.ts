@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/analyst'
+const BASE = '/plot/analyst'
 
 // ============ 伏笔账本 (Foreshadow Ledger) ============
 export const plotForeshadowLedgerApi = {

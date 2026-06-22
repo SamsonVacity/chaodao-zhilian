@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/memories'
+const BASE = '/plot/memories'
 
 // ============ 记忆原子 ============
 export const plotMemoryAtomsApi = {

@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/engine/plot'
+const BASE = '/engine/plot'
 
 export const plotPlotEngineApi = {
   /** 情节连贯性检查 */

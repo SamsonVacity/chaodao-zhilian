@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/manuscript'
+const BASE = '/plot/manuscript'
 
 export const plotManuscriptApi = {
   list: (novelId: string, params?: any) => request.get(`${BASE}/index`, { novelId, ...params }),

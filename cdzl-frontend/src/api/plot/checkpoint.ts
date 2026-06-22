@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/checkpoints'
+const BASE = '/plot/checkpoints'
 
 export const plotCheckpointsApi = {
   list: (novelId: string) => request.get(`${BASE}?novelId=${novelId}`),

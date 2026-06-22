@@ -7,34 +7,34 @@ import request from '../request'
 export const plotExportApi = {
   /** 导出小说为 DOCX */
   exportDocx: (novelId: string, options?: { includeBible?: boolean; includePlanning?: boolean }) =>
-    request.get(`/api/v1/plot/export/${novelId}/docx`, {
+    request.get(`/plot/export/${novelId}/docx`, {
       params: options,
       responseType: 'blob',
     }),
 
   /** 导出小说为 EPUB */
   exportEpub: (novelId: string, options?: { includeBible?: boolean; includePlanning?: boolean }) =>
-    request.get(`/api/v1/plot/export/${novelId}/epub`, {
+    request.get(`/plot/export/${novelId}/epub`, {
       params: options,
       responseType: 'blob',
     }),
 
   /** 导出小说为 PDF */
   exportPdf: (novelId: string, options?: { includeBible?: boolean; includePlanning?: boolean }) =>
-    request.get(`/api/v1/plot/export/${novelId}/pdf`, {
+    request.get(`/plot/export/${novelId}/pdf`, {
       params: options,
       responseType: 'blob',
     }),
 
   /** 导出大纲为 Markdown */
   exportOutline: (novelId: string) =>
-    request.get(`/api/v1/plot/export/${novelId}/outline`, {
+    request.get(`/plot/export/${novelId}/outline`, {
       responseType: 'blob',
     }),
 
   /** 导出世界圣经为 JSON */
   exportBible: (novelId: string) =>
-    request.get(`/api/v1/plot/export/${novelId}/bible`, {
+    request.get(`/plot/export/${novelId}/bible`, {
       responseType: 'blob',
     }),
 }

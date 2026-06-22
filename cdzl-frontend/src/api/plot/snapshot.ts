@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/snapshots'
+const BASE = '/plot/snapshots'
 
 export const plotSnapshotsApi = {
   /** 获取某小说的所有快照列表 */

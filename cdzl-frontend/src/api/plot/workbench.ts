@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/workbench'
+const BASE = '/plot/workbench'
 
 export const plotWorkbenchApi = {
   /** 获取小说工作台全量上下文 */

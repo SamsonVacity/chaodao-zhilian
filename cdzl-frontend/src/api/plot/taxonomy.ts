@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/taxonomy'
+const BASE = '/plot/taxonomy'
 
 export const plotTaxonomyApi = {
   /** 获取流派分类树 */

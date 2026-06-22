@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/guardrails'
+const BASE = '/plot/guardrails'
 
 // ============ 质量检查 ============
 export const plotGuardrailsApi = {

@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/governance'
+const BASE = '/plot/governance'
 
 // ============ 叙事契约 ============
 export const plotContractApi = {

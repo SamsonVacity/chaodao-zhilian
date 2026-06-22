@@ -3,7 +3,7 @@
  */
 import request from './request'
 
-const BASE = '/api/v1/plot'
+const BASE = '/plot'
 
 // ============ Foreshadow Registry (伏笔注册表) ============
 export const plotForeshadowRegistryApi = {

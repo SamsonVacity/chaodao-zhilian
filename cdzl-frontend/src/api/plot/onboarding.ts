@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/onboarding'
+const BASE = '/plot/onboarding'
 
 export const plotOnboardingApi = {
   getStages: (novelId: string) => request.get(`${BASE}/stages?novelId=${novelId}`),

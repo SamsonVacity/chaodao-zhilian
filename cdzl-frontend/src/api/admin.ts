@@ -3,7 +3,7 @@
  * 对接后端 admin-backend（端口 3100）的 /admin/* 接口
  * 包含：角色管理、服务管理、操作审计、用户管理、权限管理
  *
- * 通过 /admin-api 代理到后端，路径格式：/admin-api/api/v1/admin/...
+ * 通过 /admin-api 代理到后端，路径格式：/admin-api/admin/...
  */
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
@@ -77,7 +77,7 @@ adminRequest.interceptors.response.use(
         const refreshToken = localStorage.getItem('refreshToken')
         if (!refreshToken) throw new Error('no refresh token')
 
-        const res = await axios.post('/admin-api/api/v1/admin/auth/refresh', { refreshToken })
+        const res = await axios.post('/admin-api/admin/auth/refresh', { refreshToken })
         const { accessToken, refreshToken: newRefreshToken } = res.data
 
         localStorage.setItem('token', accessToken)

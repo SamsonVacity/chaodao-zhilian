@@ -3,7 +3,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/engine/character'
+const BASE = '/engine/character'
 
 export const plotCharacterEngineApi = {
   /** 角色弧光评审 */

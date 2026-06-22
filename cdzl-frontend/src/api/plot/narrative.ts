@@ -4,7 +4,7 @@
  */
 import request from '../request'
 
-const BASE = '/api/v1/plot/narrative'
+const BASE = '/plot/narrative'
 
 // ============ Narrative Analyses ============
 export const plotNarrativeAnalysesApi = {
