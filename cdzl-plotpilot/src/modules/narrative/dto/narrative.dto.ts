@@ -1,4 +1,6 @@
-import { IsString, IsOptional, IsUUID, IsInt, IsBoolean, IsArray, IsNotEmpty, Min, Max } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsInt, IsArray, IsNotEmpty, IsObject, Min } from 'class-validator';
+
+// ======================== Existing DTOs (preserved) ========================
 
 export class CreateNarrativeAnalysisDto {
   @IsUUID() @IsNotEmpty() novelId: string;
@@ -14,9 +16,8 @@ export class CreateBeatDto {
   @IsString() @IsOptional() description?: string;
   @IsInt() @Min(0) @IsOptional() orderIndex?: number;
   @IsString() @IsOptional() emotionalTone?: string;
-  @IsInt() @Min(1) @Max(10) @IsOptional() intensity?: number;
-  @IsArray() @IsOptional() charactersInvolved?: string[];
-  @IsBoolean() @IsOptional() isGenerated?: boolean;
+  @IsInt() @Min(0) @IsOptional() intensity?: number;
+  @IsOptional() isGenerated?: boolean;
 }
 
 export class UpdateBeatDto {
@@ -25,9 +26,7 @@ export class UpdateBeatDto {
   @IsString() @IsOptional() description?: string;
   @IsInt() @Min(0) @IsOptional() orderIndex?: number;
   @IsString() @IsOptional() emotionalTone?: string;
-  @IsInt() @Min(1) @Max(10) @IsOptional() intensity?: number;
-  @IsArray() @IsOptional() charactersInvolved?: string[];
-  @IsBoolean() @IsOptional() isGenerated?: boolean;
+  @IsInt() @Min(0) @IsOptional() intensity?: number;
 }
 
 export class GenerateBeatsDto {
@@ -38,4 +37,32 @@ export class GenerateBeatsDto {
 export class ReorderBeatsDto {
   @IsUUID() @IsNotEmpty() chapterId: string;
   @IsArray() @IsNotEmpty() beatOrder: string[];
+}
+
+// ======================== New DTOs for narrative intelligence layer ========================
+
+export class ExtractFactsDto {
+  @IsUUID() @IsNotEmpty() novelId: string;
+  @IsInt() @Min(1) chapterNumber: number;
+  @IsString() @IsNotEmpty() content: string;
+}
+
+export class GetFactsDto {
+  @IsUUID() @IsNotEmpty() novelId: string;
+  @IsInt() @Min(1) @IsOptional() chapterNumber?: number;
+}
+
+export class CloseDebtDto {
+  @IsUUID() @IsNotEmpty() novelId: string;
+  @IsUUID() @IsNotEmpty() debtId: string;
+}
+
+export class GetStateLockDto {
+  @IsUUID() @IsNotEmpty() novelId: string;
+  @IsInt() @Min(1) chapterNumber: number;
+}
+
+export class BuildStateLockDto {
+  @IsUUID() @IsNotEmpty() novelId: string;
+  @IsInt() @Min(1) chapterNumber: number;
 }

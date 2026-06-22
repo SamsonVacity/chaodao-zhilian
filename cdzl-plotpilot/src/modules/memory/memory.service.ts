@@ -1,14 +1,24 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, MoreThanOrEqual } from 'typeorm';
-import { Memory } from './entities/memory.entity';
+import { Repository } from 'typeorm';
 import { Novel } from '../novels/entities/novel.entity';
-import { CreateMemoryDto, UpdateMemoryDto, SearchMemoryDto, RecallMemoryDto } from './dto/create-memory.dto';
+import { Memory } from './entities/memory.entity';
+import { MemoryAtom } from './entities/memory-atom.entity';
+import { CharacterProjection } from './entities/character-projection.entity';
+import { ContextCompilation } from './entities/context-compilation.entity';
+import {
+  RememberDto,
+} from './dto/memory.dto';
 
 @Injectable()
 export class MemoryService {
+  private readonly logger = new Logger(MemoryService.name);
+
   constructor(
     @InjectRepository(Memory) private memoryRepo: Repository<Memory>,
+    @InjectRepository(MemoryAtom) private atomRepo: Repository<MemoryAtom>,
+    @InjectRepository(CharacterProjection) private projectionRepo: Repository<CharacterProjection>,
+    @InjectRepository(ContextCompilation) private contextCompilationRepo: Repository<ContextCompilation>,
     @InjectRepository(Novel) private novelRepo: Repository<Novel>,
   ) {}
 
@@ -18,195 +28,287 @@ export class MemoryService {
     return novel;
   }
 
-  private async findOneOrFail(id: string) {
-    const entity = await this.memoryRepo.findOne({
-      where: { id },
-      relations: ['sourceChapter'],
-    });
-    if (!entity) throw new NotFoundException('Memory not found');
-    return entity;
-  }
+  // ---- Memory Atoms ----
 
-  // ---- CRUD ----
-
-  async findAll(novelId: string, filters?: { memoryType?: string; minImportance?: number }) {
-    const where: any = { novelId };
-    if (filters?.memoryType) where.memoryType = filters.memoryType;
-    if (filters?.minImportance !== undefined) where.importance = MoreThanOrEqual(filters.minImportance);
-    return this.memoryRepo.find({
-      where,
-      relations: ['sourceChapter'],
-      order: { importance: 'DESC', createdAt: 'DESC' },
-    });
-  }
-
-  async findOne(id: string) {
-    return this.findOneOrFail(id);
-  }
-
-  async create(dto: CreateMemoryDto) {
+  async remember(dto: RememberDto) {
     await this.checkNovel(dto.novelId);
-    const entity = this.memoryRepo.create(dto);
-    return this.memoryRepo.save(entity);
-  }
-
-  async update(id: string, dto: UpdateMemoryDto) {
-    const entity = await this.findOneOrFail(id);
-    Object.assign(entity, dto);
-    return this.memoryRepo.save(entity);
-  }
-
-  async remove(id: string) {
-    const entity = await this.findOneOrFail(id);
-    return this.memoryRepo.remove(entity);
-  }
-
-  // ---- Semantic Search ----
-
-  async search(dto: SearchMemoryDto) {
-    await this.checkNovel(dto.novelId);
-    const topK = dto.topK || 5;
-
-    try {
-      // Try vector search via engine
-      const response = await fetch('http://127.0.0.1:18006/api/v1/engine/vector/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: dto.query,
-          topK,
-          sourceType: 'memory',
-          novelId: dto.novelId,
-        }),
-      });
-
-      const data = await response.json();
-      const resultIds = (data.results || []).map((r: any) => r.id);
-
-      if (resultIds.length > 0) {
-        const memories = await this.memoryRepo.findByIds(resultIds);
-        // Maintain search order
-        const memoryMap = new Map(memories.map((m) => [m.id, m]));
-        const ordered = resultIds.map((id: string) => memoryMap.get(id)).filter(Boolean);
-        return ordered;
-      }
-    } catch {
-      // Fallback to text-based search
-    }
-
-    // Text-based fallback
-    return this.memoryRepo
-      .createQueryBuilder('m')
-      .where('m.novelId = :novelId', { novelId: dto.novelId })
-      .andWhere('(m.title ILIKE :query OR m.content ILIKE :query)', { query: `%${dto.query}%` })
-      .orderBy('m.importance', 'DESC')
-      .addOrderBy('m.created_at', 'DESC')
-      .take(topK)
-      .getMany();
-  }
-
-  // ---- Context Recall ----
-
-  async recall(dto: RecallMemoryDto) {
-    await this.checkNovel(dto.novelId);
-    const topK = dto.topK || 10;
-    const minImportance = dto.minImportance || 0;
-
-    // Get high-importance + recently created memories, plus semantic matches
-    const where: any = {
+    const atom = this.atomRepo.create({
       novelId: dto.novelId,
-      importance: MoreThanOrEqual(minImportance),
-    };
+      entityId: dto.entityId,
+      entityType: dto.entityType,
+      chapterNumber: dto.chapterNumber,
+      content: dto.content,
+      kind: dto.kind,
+      importance: dto.importance || 5,
+    });
+    return this.atomRepo.save(atom);
+  }
 
-    const importantMemories = await this.memoryRepo.find({
+  async getAtoms(
+    novelId: string,
+    entityId?: string,
+    chapterNumber?: number,
+    kind?: string,
+  ) {
+    await this.checkNovel(novelId);
+    const where: any = { novelId };
+    if (entityId) where.entityId = entityId;
+    if (chapterNumber) where.chapterNumber = chapterNumber;
+    if (kind) where.kind = kind;
+
+    return this.atomRepo.find({
       where,
       order: { importance: 'DESC', createdAt: 'DESC' },
-      take: topK * 2,
+    });
+  }
+
+  // ---- Character Projection ----
+
+  async getProjection(novelId: string, characterId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+
+    // Try to find existing projection
+    let projection = await this.projectionRepo.findOne({
+      where: { novelId, characterId, chapterNumber },
+    });
+    if (projection) return projection;
+
+    // Build projection from atoms using engine
+    const atoms = await this.atomRepo.find({
+      where: { novelId, entityId: characterId },
+      order: { chapterNumber: 'ASC' },
     });
 
-    // Try semantic search to augment
-    let semanticIds: string[] = [];
+    const atomsJson = JSON.stringify(atoms.map(a => ({
+      entity_id: a.entityId,
+      entity_type: a.entityType,
+      chapter: a.chapterNumber,
+      content: a.content,
+      kind: a.kind,
+      importance: a.importance,
+    })));
+
     try {
-      const response = await fetch('http://127.0.0.1:18006/api/v1/engine/vector/search', {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/memory/build-projection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: dto.context,
-          topK,
-          sourceType: 'memory',
-          novelId: dto.novelId,
+          novel_id: novelId,
+          character_id: characterId,
+          chapter_number: chapterNumber,
+          atoms_json: atomsJson,
         }),
       });
-      const data = await response.json();
-      semanticIds = (data.results || []).map((r: any) => r.id);
-    } catch {
-      // Silent fallback
+      const data = await resp.json();
+
+      projection = this.projectionRepo.create({
+        novelId,
+        characterId,
+        chapterNumber,
+        publicFace: data.public_face || '',
+        coreBelief: data.core_belief || '',
+        taboos: data.taboos || [],
+        traumas: data.traumas || [],
+        drives: data.drives || [],
+        voiceFingerprint: data.voice_fingerprint || '',
+        activeWounds: data.active_wounds || [],
+        narrativeDebts: data.narrative_debts || [],
+      });
+      return this.projectionRepo.save(projection);
+    } catch (err: any) {
+      this.logger.warn(`Engine projection build failed: ${err.message}`);
+      // Return a minimal projection
+      projection = this.projectionRepo.create({
+        novelId,
+        characterId,
+        chapterNumber,
+        publicFace: `Character ${characterId} at chapter ${chapterNumber}`,
+        coreBelief: '',
+        taboos: [],
+        traumas: [],
+        drives: [],
+        voiceFingerprint: '',
+        activeWounds: [],
+        narrativeDebts: [],
+      });
+      return this.projectionRepo.save(projection);
+    }
+  }
+
+  // ---- Context Compilation ----
+
+  async compileContext(novelId: string, chapterNumber: number, characterIds: string[]) {
+    await this.checkNovel(novelId);
+
+    // Build T0: immutable facts from atoms of kind 'fact' with importance >= 7
+    const t0Atoms = await this.atomRepo.find({
+      where: { novelId, kind: 'fact' },
+      order: { importance: 'DESC' },
+    });
+    const t0Lock: Record<string, any> = {};
+    for (const atom of t0Atoms) {
+      if (atom.importance >= 7) {
+        t0Lock[atom.entityId] = t0Lock[atom.entityId] || [];
+        t0Lock[atom.entityId].push({
+          content: atom.content,
+          chapter: atom.chapterNumber,
+          importance: atom.importance,
+        });
+      }
     }
 
-    // Merge and deduplicate
-    const merged = new Map<string, Memory>();
-    importantMemories.forEach((m) => merged.set(m.id, m));
-
-    if (semanticIds.length > 0) {
-      const semanticMemories = await this.memoryRepo.findByIds(semanticIds);
-      semanticMemories.forEach((m) => merged.set(m.id, m));
+    // Build T1: current state (atoms from the last 3 chapters)
+    const t1Atoms = await this.atomRepo.find({
+      where: { novelId },
+      order: { chapterNumber: 'DESC' },
+    });
+    const recentAtoms = t1Atoms.filter(a => a.chapterNumber >= chapterNumber - 3 && a.chapterNumber <= chapterNumber);
+    const t1Context: Record<string, any> = {};
+    for (const atom of recentAtoms) {
+      t1Context[atom.entityId] = t1Context[atom.entityId] || [];
+      t1Context[atom.entityId].push({
+        content: atom.content,
+        kind: atom.kind,
+        chapter: atom.chapterNumber,
+        importance: atom.importance,
+      });
     }
 
-    // Update recall stats
-    const recallIds = Array.from(merged.values())
-      .sort((a, b) => b.importance - a.importance)
-      .slice(0, topK)
-      .map((m) => m.id);
+    // T2/T3: call engine for LLM-assisted compilation
+    try {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/memory/compile-context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          novel_id: novelId,
+          chapter_number: chapterNumber,
+          character_ids: characterIds,
+          t0_data: JSON.stringify(t0Lock),
+          t1_data: JSON.stringify(t1Context),
+        }),
+      });
+      const data = await resp.json();
 
-    await this.memoryRepo.update(recallIds, {
-      isRecalled: true,
-      recallCount: () => 'recall_count + 1',
-      lastRecalledAt: new Date(),
-    } as any);
+      // Save compilation
+      const compilation = this.contextCompilationRepo.create({
+        novelId,
+        chapterNumber,
+        t0Lock: data.t0_lock || t0Lock,
+        t1Context: data.t1_context || t1Context,
+        t2Context: data.t2_context || {},
+        t3Context: data.t3_context || {},
+      });
+      const saved = await this.contextCompilationRepo.save(compilation);
+      return saved;
+    } catch (err: any) {
+      this.logger.warn(`Engine context compilation failed: ${err.message}`);
+
+      // Fallback: save with T0/T1 only
+      const compilation = this.contextCompilationRepo.create({
+        novelId,
+        chapterNumber,
+        t0Lock,
+        t1Context,
+        t2Context: { note: 'LLM compilation unavailable' },
+        t3Context: { note: 'LLM compilation unavailable' },
+      });
+      return this.contextCompilationRepo.save(compilation);
+    }
+  }
+
+  async getCompilation(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+    return this.contextCompilationRepo.findOne({
+      where: { novelId, chapterNumber },
+    });
+  }
+
+  // ---- Legacy Import ----
+
+  async importLegacy(novelId: string) {
+    await this.checkNovel(novelId);
+
+    // Import legacy Memory records as MemoryAtoms
+    const legacyMemories = await this.memoryRepo.find({
+      where: { novelId },
+      order: { createdAt: 'ASC' },
+    });
+
+    let importedCount = 0;
+    for (const mem of legacyMemories) {
+      // Check if already imported
+      const existing = await this.atomRepo.findOne({
+        where: {
+          novelId,
+          entityId: mem.id,
+          chapterNumber: mem.sourceChapterId ? 1 : 1, // Legacy might not have chapter info
+        },
+      });
+      if (existing) continue;
+
+      const atom = this.atomRepo.create({
+        novelId,
+        entityId: mem.id,
+        entityType: 'legacy_memory',
+        chapterNumber: 1, // Default chapter for legacy imports
+        content: `${mem.title}\n${mem.content}`,
+        kind: mapMemoryTypeToKind(mem.memoryType),
+        importance: mem.importance || 5,
+      });
+      await this.atomRepo.save(atom);
+      importedCount++;
+    }
 
     return {
-      memories: Array.from(merged.values())
-        .filter((m) => recallIds.includes(m.id))
-        .sort((a, b) => b.importance - a.importance),
-      totalRecalled: recallIds.length,
+      novelId,
+      legacyRecords: legacyMemories.length,
+      importedAtoms: importedCount,
     };
   }
 
-  // ---- Embedding ----
+  // ---- Atom Stats ----
 
-  async embedMemory(id: string) {
-    const memory = await this.findOneOrFail(id);
-
-    try {
-      const response = await fetch('http://127.0.0.1:18006/api/v1/engine/vector/embed', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content: `${memory.title}\n\n${memory.content}`,
-          model: 'BAAI/bge-small-zh-v1.5',
-          sourceType: 'memory',
-          sourceId: memory.id,
-          novelId: memory.novelId,
-        }),
-      });
-      const data = await response.json();
-      memory.embeddingId = data.vector_id || 'v_' + Date.now();
-      await this.memoryRepo.save(memory);
-      return { embeddingId: memory.embeddingId, status: 'embedded' };
-    } catch (err: any) {
-      return { status: 'failed', error: err.message };
-    }
-  }
-
-  // ---- Important Memories ----
-
-  async getImportant(novelId: string, threshold?: number) {
+  async getAtomStats(novelId: string) {
     await this.checkNovel(novelId);
-    const minImportance = threshold || 7;
-    return this.memoryRepo.find({
-      where: { novelId, importance: MoreThanOrEqual(minImportance) },
-      relations: ['sourceChapter'],
-      order: { importance: 'DESC', createdAt: 'DESC' },
-    });
+
+    const atoms = await this.atomRepo.find({ where: { novelId } });
+
+    const byKind: Record<string, number> = {};
+    const byEntityType: Record<string, number> = {};
+    const byChapter: Record<string, number> = {};
+
+    for (const atom of atoms) {
+      byKind[atom.kind] = (byKind[atom.kind] || 0) + 1;
+      byEntityType[atom.entityType] = (byEntityType[atom.entityType] || 0) + 1;
+      const ch = String(atom.chapterNumber);
+      byChapter[ch] = (byChapter[ch] || 0) + 1;
+    }
+
+    return {
+      novelId,
+      totalAtoms: atoms.length,
+      byKind,
+      byEntityType,
+      byChapter,
+      avgImportance: atoms.length > 0
+        ? atoms.reduce((sum, a) => sum + a.importance, 0) / atoms.length
+        : 0,
+    };
   }
+}
+
+function mapMemoryTypeToKind(memoryType: string): string {
+  const mapping: Record<string, string> = {
+    event: 'fact',
+    character: 'fact',
+    location: 'fact',
+    prop: 'fact',
+    emotion: 'emotion',
+    decision: 'decision',
+    trauma: 'trauma',
+    relationship: 'fact',
+    plot: 'fact',
+    theme: 'fact',
+  };
+  return mapping[memoryType] || 'fact';
 }

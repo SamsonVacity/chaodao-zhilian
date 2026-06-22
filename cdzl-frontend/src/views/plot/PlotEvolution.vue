@@ -20,172 +20,272 @@
     <div class="plot-body">
       <main class="plot-content">
         <h2 class="page-title">🌳 世界线演化</h2>
+        <p class="page-desc">追踪故事世界状态的自动演化过程，包括场景状态、情感残留和事件完成情况。</p>
 
-        <div class="toolbar">
-          <span class="toolbar-title">演化分支列表（共 {{ branches.length }} 个）</span>
-          <el-button type="primary" size="small" @click="openCreateBranchDialog()">
-            <el-icon><Plus /></el-icon>创建分支
-          </el-button>
+        <!-- Tab 切换 -->
+        <div class="tab-bar">
+          <button v-for="t in tabs" :key="t.key" class="tab-btn" :class="{ active: activeTab === t.key }" @click="activeTab = t.key">{{ t.label }}</button>
         </div>
 
-        <div v-if="loading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
-        <div v-else-if="branches.length === 0" class="empty-area">
-          <div class="empty-icon">🌳</div>
-          <p>暂无演化分支，点击上方按钮创建</p>
-        </div>
-
-        <!-- 分支树可视化 -->
-        <div v-else class="branch-tree">
-          <div v-for="branch in rootBranches" :key="branch.id" class="tree-root">
-            <div class="branch-card" :class="{ active: branch.isActive }" @click="selectBranch(branch)">
-              <div class="branch-header">
-                <div>
-                  <span class="branch-name">{{ branch.name }}</span>
-                  <n-tag size="tiny" :bordered="false" :type="branch.branchType==='canon'?'success':'warning'">{{ branch.branchType || 'timeline' }}</n-tag>
-                  <n-tag v-if="branch.isActive" size="tiny" :bordered="false" type="primary">活跃</n-tag>
-                </div>
-                <div class="branch-actions">
-                  <el-button size="small" text type="primary" @click.stop="openCreateBranchDialog(branch)">分叉</el-button>
-                  <el-button v-if="!branch.isActive" size="small" text type="success" @click.stop="activateBranch(branch.id)">激活</el-button>
-                  <el-button size="small" text type="danger" @click.stop="handleDelete(branch.id)">删除</el-button>
-                </div>
-              </div>
-              <p class="branch-desc">{{ branch.description || '暂无描述' }}</p>
-              <div v-if="branch.divergencePoint" class="branch-divergence">
-                <span>分歧点：{{ branch.divergencePoint }}</span>
-              </div>
-              <div class="branch-meta">
-                <span>{{ formatTime(branch.createdAt || branch.created_at) }}</span>
-                <span>节点数：{{ branchNodes[branch.id]?.length || 0 }}</span>
-              </div>
-            </div>
-            <!-- 子分支缩进 -->
-            <div v-if="childBranches(branch.id).length" class="tree-children">
-              <div v-for="child in childBranches(branch.id)" :key="child.id" class="tree-child">
-                <div class="tree-connector"></div>
-                <div class="branch-card child-card" :class="{ active: child.isActive }" @click="selectBranch(child)">
-                  <div class="branch-header">
-                    <div>
-                      <span class="branch-name">{{ child.name }}</span>
-                      <n-tag size="tiny" :bordered="false" :type="child.branchType==='canon'?'success':'warning'">{{ child.branchType || 'timeline' }}</n-tag>
-                      <n-tag v-if="child.isActive" size="tiny" :bordered="false" type="primary">活跃</n-tag>
-                    </div>
-                    <div class="branch-actions">
-                      <el-button v-if="!child.isActive" size="small" text type="success" @click.stop="activateBranch(child.id)">激活</el-button>
-                      <el-button size="small" text type="danger" @click.stop="handleDelete(child.id)">删除</el-button>
-                    </div>
-                  </div>
-                  <p class="branch-desc">{{ child.description || '暂无描述' }}</p>
-                  <div class="branch-meta">
-                    <span>{{ formatTime(child.createdAt || child.created_at) }}</span>
-                    <span>节点数：{{ branchNodes[child.id]?.length || 0 }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 选中分支的节点时间线 -->
-        <div v-if="selectedBranch" style="margin-top:32px">
+        <!-- ===== Tab 1: 当前状态 ===== -->
+        <template v-if="activeTab === 'state'">
           <div class="toolbar">
-            <h3 class="section-title" style="color:#fff;font-size:16px">分支「{{ selectedBranch.name }}」的演化节点</h3>
-            <el-button size="small" type="primary" @click="openNodeDialog()">
-              <el-icon><Plus /></el-icon>添加节点
-            </el-button>
+            <span class="toolbar-title">演化状态</span>
+            <el-select v-model="stateChapter" placeholder="选择章节" clearable style="width:200px" @change="fetchState">
+              <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order ?? ch.chapterNumber}章 ${ch.title || ''}`" :value="ch.order ?? ch.chapterNumber" />
+            </el-select>
           </div>
-          <div v-if="nodesLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
-          <div v-else-if="currentNodes.length === 0" class="empty-area">
-            <div class="empty-icon">📍</div>
-            <p>暂无演化节点</p>
+
+          <div v-if="stateLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="!currentState" class="empty-area">
+            <div class="empty-icon">🌳</div>
+            <p>选择章节查看演化状态</p>
           </div>
-          <el-timeline v-else>
-            <el-timeline-item v-for="node in currentNodes" :key="node.id" :timestamp="formatTime(node.createdAt)" placement="top" :color="nodeColor(node.nodeType)">
-              <div class="node-card">
-                <div class="node-header">
-                  <span class="node-title">{{ node.title }}</span>
-                  <n-tag size="tiny" :bordered="false" :type="node.nodeType==='event'?'info':node.nodeType==='decision'?'warning':'success'">{{ node.nodeType || 'event' }}</n-tag>
+          <div v-else class="state-panels">
+            <!-- 场景状态 -->
+            <div class="state-card">
+              <h4 class="state-title">📍 场景状态</h4>
+              <div class="state-grid">
+                <div class="state-field">
+                  <label>时间锚点</label>
+                  <span>{{ currentState.timeAnchor || '未设定' }}</span>
                 </div>
-                <p class="node-desc">{{ node.description || '暂无描述' }}</p>
-                <div v-if="node.changes && Object.keys(node.changes).length" class="node-changes">
-                  <span v-for="(v,k) in node.changes" :key="k" class="change-tag">{{ k }}: {{ v }}</span>
+                <div class="state-field">
+                  <label>地点</label>
+                  <span>{{ currentState.location || '未设定' }}</span>
+                </div>
+                <div class="state-field">
+                  <label>在场角色</label>
+                  <span>{{ (currentState.presentCharacters || []).join('、') || '--' }}</span>
+                </div>
+                <div class="state-field">
+                  <label>天气/氛围</label>
+                  <span>{{ currentState.atmosphere || '--' }}</span>
                 </div>
               </div>
-            </el-timeline-item>
-          </el-timeline>
-        </div>
+            </div>
+
+            <!-- 情感残留 -->
+            <div class="state-card">
+              <h4 class="state-title">💭 情感残留</h4>
+              <div v-if="!currentState.emotionalResidue" class="state-empty">暂无情感残留记录</div>
+              <div v-else class="emotional-list">
+                <div v-for="(emotion, key) in currentState.emotionalResidue" :key="key" class="emotional-item">
+                  <span class="emo-character">{{ key }}</span>
+                  <div class="emo-bar-bg">
+                    <div class="emo-bar-fill" :style="{ width: (emotion.intensity || 50) + '%', background: emotionColor(emotion.type) }"></div>
+                  </div>
+                  <span class="emo-label">{{ emotion.type || 'neutral' }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 已完成事件 -->
+            <div class="state-card">
+              <h4 class="state-title">✅ 已完成事件</h4>
+              <div class="events-count">
+                <span class="count-number">{{ currentState.completedEventsCount || 0 }}</span>
+                <span class="count-label">个事件已完成</span>
+              </div>
+              <div v-if="currentState.recentEvents?.length" class="recent-events">
+                <h5>最近完成</h5>
+                <div v-for="evt in currentState.recentEvents" :key="evt.id" class="event-row">
+                  <span class="event-dot" :style="{ background: evt.type === 'major' ? '#06b6d4' : '#6366f1' }"></span>
+                  <span class="event-name">{{ evt.title || evt.name }}</span>
+                  <n-tag size="tiny" :bordered="false" :type="evt.type === 'major' ? 'info' : 'default'">{{ evt.type || 'event' }}</n-tag>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== Tab 2: 动作日志 ===== -->
+        <template v-if="activeTab === 'actions'">
+          <div class="toolbar">
+            <span class="toolbar-title">演化动作日志（共 {{ actions.length }} 条）</span>
+            <div class="toolbar-right">
+              <el-select v-model="actionTypeFilter" placeholder="动作类型筛选" clearable style="width:180px">
+                <el-option label="设置场景状态" value="SET_SCENE_STATE" />
+                <el-option label="设置情感残留" value="SET_EMOTIONAL_RESIDUE" />
+                <el-option label="完成事件" value="COMPLETE_EVENT" />
+              </el-select>
+              <el-select v-model="actionChapterFilter" placeholder="章节筛选" clearable style="width:140px">
+                <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order ?? ch.chapterNumber}章`" :value="ch.order ?? ch.chapterNumber" />
+              </el-select>
+            </div>
+          </div>
+
+          <div v-if="actionsLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="filteredActions.length === 0" class="empty-area">
+            <div class="empty-icon">📜</div>
+            <p>暂无演化动作日志</p>
+          </div>
+          <div v-else class="data-table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>章节</th>
+                  <th>动作类型</th>
+                  <th>内容</th>
+                  <th>置信度</th>
+                  <th>时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="action in filteredActions" :key="action.id">
+                  <td>{{ action.chapter || '--' }}</td>
+                  <td>
+                    <n-tag size="tiny" :bordered="false" :type="actionTypeColor(action.actionType)">
+                      {{ actionTypeLabel(action.actionType) }}
+                    </n-tag>
+                  </td>
+                  <td class="td-desc">{{ formatPayload(action.payload) }}</td>
+                  <td>
+                    <n-tag size="tiny" :bordered="false" :type="confidenceBadgeType(action.confidence)">
+                      {{ action.confidence != null ? (action.confidence * 100).toFixed(0) + '%' : '--' }}
+                    </n-tag>
+                  </td>
+                  <td>{{ formatTime(action.createdAt || action.created_at) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+
+        <!-- ===== Tab 3: 门禁检查 ===== -->
+        <template v-if="activeTab === 'gate'">
+          <div class="gate-check-section">
+            <h4 class="gate-title">提交章节大纲进行门禁检查</h4>
+            <div class="gate-form">
+              <el-select v-model="gateChapter" placeholder="目标章节" style="width:200px" filterable>
+                <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order ?? ch.chapterNumber}章 ${ch.title || ''}`" :value="ch.order ?? ch.chapterNumber" />
+              </el-select>
+              <el-input v-model="gateOutline" type="textarea" :rows="4" placeholder="输入章节大纲内容..." style="flex:1" />
+              <el-button type="primary" :loading="gateChecking" @click="runGateCheck" :disabled="!gateOutline.trim()">
+                <el-icon><Check /></el-icon>门禁检查
+              </el-button>
+            </div>
+          </div>
+
+          <div v-if="gateChecking" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="gateResult" class="gate-result">
+            <!-- 总体判定 -->
+            <div class="gate-verdict" :class="gateResult.blocked ? 'blocked' : 'passed'">
+              <span class="verdict-icon">{{ gateResult.blocked ? '🚫' : '✅' }}</span>
+              <div class="verdict-text">
+                <strong>{{ gateResult.blocked ? '门禁未通过' : '门禁通过' }}</strong>
+                <p>{{ gateResult.blocked ? '存在违规项需要修复' : '大纲符合演化规则，可以继续' }}</p>
+              </div>
+            </div>
+
+            <!-- 违规项 -->
+            <div v-if="gateResult.violations?.length" class="gate-violations">
+              <h4>违规项（{{ gateResult.violations.length }}）</h4>
+              <div v-for="(v, i) in gateResult.violations" :key="i" class="violation-card">
+                <div class="violation-header">
+                  <n-tag size="tiny" :bordered="false" type="danger">{{ v.rule || '规则' }}</n-tag>
+                  <span class="violation-severity" :class="v.severity">{{ v.severity || 'warning' }}</span>
+                </div>
+                <p class="violation-desc">{{ v.description || v.message }}</p>
+              </div>
+            </div>
+
+            <!-- 修复计划 -->
+            <div v-if="gateResult.fixPlan" class="gate-fix-plan">
+              <h4>🔧 修复计划</h4>
+              <div class="fix-content">
+                <pre>{{ gateResult.fixPlan }}</pre>
+              </div>
+            </div>
+            <div v-else-if="!gateResult.blocked" class="gate-no-issues">
+              <p>✅ 无需修复，大纲通过全部门禁检查</p>
+            </div>
+          </div>
+          <div v-else class="empty-area">
+            <div class="empty-icon">🚪</div>
+            <p>提交章节大纲进行门禁检查</p>
+          </div>
+        </template>
+
+        <!-- ===== Tab 4: 补丁 ===== -->
+        <template v-if="activeTab === 'patches'">
+          <div class="toolbar">
+            <span class="toolbar-title">人工覆盖补丁</span>
+            <el-button size="small" @click="fetchPatchHistory">📜 历史记录</el-button>
+          </div>
+
+          <div class="patch-editor-section">
+            <div class="patch-editor-header">
+              <span>JSON 补丁编辑器</span>
+              <span class="patch-hint">直接编辑 JSON 对象，每行一个 key 对应覆盖值</span>
+            </div>
+            <el-input v-model="patchJson" type="textarea" :rows="12" placeholder='{
+  "timeAnchor": "第3章 - 2024年3月15日 下午3:00",
+  "location": "中央广场",
+  "emotionalResidue": { "主角": { "type": "anger", "intensity": 70 } }
+}' class="patch-textarea" />
+            <div class="patch-actions">
+              <el-button @click="resetPatch">重置</el-button>
+              <el-button type="primary" :loading="patchApplying" @click="applyPatch">
+                <el-icon><Upload /></el-icon>应用补丁
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 补丁历史 -->
+          <el-dialog v-model="showPatchHistory" title="补丁历史记录" width="650px" destroy-on-close class="dark-dialog">
+            <div v-if="patchHistoryLoading" class="loading-area"><el-icon class="loading-icon" :size="24"><Loading /></el-icon></div>
+            <div v-else-if="patchHistory.length === 0" class="empty-area"><p>暂无补丁记录</p></div>
+            <div v-else class="patch-history-list">
+              <div v-for="(h, i) in patchHistory" :key="h.id || i" class="patch-history-item">
+                <div class="history-header">
+                  <span class="history-time">{{ formatTime(h.createdAt || h.created_at) }}</span>
+                  <span v-if="h.note" class="history-note">{{ h.note }}</span>
+                </div>
+                <pre class="history-patches">{{ JSON.stringify(h.patches || {}, null, 2) }}</pre>
+              </div>
+            </div>
+          </el-dialog>
+        </template>
       </main>
     </div>
-
-    <!-- 创建/分叉分支弹窗 -->
-    <el-dialog v-model="showBranchDialog" :title="parentBranch ? '分叉新分支' : '创建演化分支'" width="500px" destroy-on-close>
-      <el-form ref="branchFormRef" :model="branchForm" label-width="80px">
-        <el-form-item label="名称" required><el-input v-model="branchForm.name" placeholder="分支名称" maxlength="100" /></el-form-item>
-        <el-form-item label="描述"><el-input v-model="branchForm.description" type="textarea" :rows="3" placeholder="分支描述" /></el-form-item>
-        <el-form-item label="类型"><el-select v-model="branchForm.branchType" style="width:100%"><el-option label="主线" value="canon" /><el-option label="时间线" value="timeline" /><el-option label="平行" value="parallel" /><el-option label="假设" value="whatif" /></el-select></el-form-item>
-        <el-form-item v-if="parentBranch" label="分歧点"><el-input v-model="branchForm.divergencePoint" placeholder="描述分歧点" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showBranchDialog = false">取消</el-button>
-        <el-button type="primary" :loading="branchSaving" @click="handleSaveBranch">
-          {{ parentBranch ? '创建分叉' : '创建分支' }}
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 添加节点弹窗 -->
-    <el-dialog v-model="showNodeDialog" title="添加演化节点" width="500px" destroy-on-close>
-      <el-form ref="nodeFormRef" :model="nodeForm" label-width="80px">
-        <el-form-item label="标题" required><el-input v-model="nodeForm.title" placeholder="节点标题" maxlength="100" /></el-form-item>
-        <el-form-item label="类型"><el-select v-model="nodeForm.nodeType" style="width:100%"><el-option label="事件" value="event" /><el-option label="决策" value="decision" /><el-option label="转变" value="transformation" /></el-select></el-form-item>
-        <el-form-item label="描述"><el-input v-model="nodeForm.description" type="textarea" :rows="3" placeholder="节点描述" /></el-form-item>
-        <el-form-item label="变更">
-          <div v-for="(item, i) in nodeChangesList" :key="i" class="change-input-row">
-            <el-input v-model="item.key" placeholder="字段" size="small" style="width:120px" />
-            <el-input v-model="item.value" placeholder="值" size="small" style="flex:1;margin-left:8px" />
-            <el-button size="small" text type="danger" @click="nodeChangesList.splice(i,1)">×</el-button>
-          </div>
-          <el-button size="small" text type="primary" @click="nodeChangesList.push({key:'',value:''})" style="margin-top:4px">+ 添加变更</el-button>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showNodeDialog = false">取消</el-button>
-        <el-button type="primary" :loading="nodeSaving" @click="handleSaveNode">添加节点</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Loading, Plus } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Loading, Check, Upload } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
-import { plotNovelsApi } from '@/api/plot'
-import { plotEvolutionsApi } from '@/api/plot/evolution'
+import { plotNovelsApi, plotChaptersApi } from '@/api/plot'
+import {
+  plotEvolutionsApi,
+  plotEvolutionStateApi,
+  plotEvolutionActionsApi,
+  plotEvolutionGateApi,
+  plotEvolutionPatchApi,
+} from '@/api/plot/evolution'
 
 const router = useRouter()
 const route = useRoute()
 const novelId = computed(() => route.params.novelId as string)
 const novelTitle = ref('')
 
-// 星空背景
+// ===== 星空背景 =====
 const bgCanvas = ref<HTMLCanvasElement | null>(null)
 let animFrame: number | null = null
 let W = 0, H = 0
 interface BgStar { x: number; y: number; r: number; alpha: number; speed: number; phase: number }
 const bgStars: BgStar[] = []
 const initBg = () => {
-  const c = bgCanvas.value; if (!c) return
-  W = c.width = window.innerWidth; H = c.height = window.innerHeight
+  const c = bgCanvas.value; if (!c) return; W = c.width = window.innerWidth; H = c.height = window.innerHeight
   bgStars.length = 0
   for (let i = 0; i < 100; i++) bgStars.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.5 + 0.3, alpha: Math.random() * 0.5 + 0.2, speed: Math.random() * 0.0003 + 0.0001, phase: Math.random() * Math.PI * 2 })
 }
 const drawBg = (t: number) => {
   const c = bgCanvas.value; if (!c) return
-  const ctx = c.getContext('2d'); if (!ctx) return
-  ctx.clearRect(0, 0, W, H)
+  const ctx = c.getContext('2d'); if (!ctx) return; ctx.clearRect(0, 0, W, H)
   const cx = W / 2, cy = H / 2, pulse = 1 + 0.1 * Math.sin(t * 0.0005), glowR = Math.min(W, H) * 0.12 * pulse
   const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR)
   glow.addColorStop(0, 'rgba(6, 182, 212, 0.08)'); glow.addColorStop(0.5, 'rgba(6, 182, 212, 0.04)'); glow.addColorStop(1, 'transparent')
@@ -194,124 +294,151 @@ const drawBg = (t: number) => {
 }
 const animate = (t: number) => { drawBg(t); animFrame = requestAnimationFrame(animate) }
 
-// 数据
-interface Branch { id: string; name: string; description?: string; branchType: string; parentBranchId?: string; isActive: boolean; divergencePoint?: string; createdAt?: string; created_at?: string }
-interface EvolutionNode { id: string; title: string; nodeType: string; description?: string; changes?: any; orderIndex: number; createdAt?: string }
-
-const branches = ref<Branch[]>([])
-const loading = ref(true)
-const branchNodes = ref<Record<string, EvolutionNode[]>>({})
-const selectedBranch = ref<Branch | null>(null)
-const nodesLoading = ref(false)
-const currentNodes = ref<EvolutionNode[]>([])
-
 const formatTime = (d?: string) => {
   if (!d) return '--'
   const dt = new Date(d); const pad = (n: number) => String(n).padStart(2, '0')
-  return `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`
 }
 
-const rootBranches = computed(() => branches.value.filter(b => !b.parentBranchId))
-const childBranches = (parentId: string) => branches.value.filter(b => b.parentBranchId === parentId)
-const nodeColor = (t: string) => t === 'event' ? '#06b6d4' : t === 'decision' ? '#f59e0b' : '#10b981'
+// ===== Tabs =====
+const tabs = [
+  { key: 'state', label: '📊 当前状态' },
+  { key: 'actions', label: '📜 动作日志' },
+  { key: 'gate', label: '🚪 门禁检查' },
+  { key: 'patches', label: '🔧 补丁' },
+]
+const activeTab = ref('state')
 
-const fetchNovel = async () => {
-  try { const res: any = await plotNovelsApi.get(novelId.value); novelTitle.value = res?.title || res?.data?.title || '' } catch {}
-}
-const fetchBranches = async () => {
-  loading.value = true
-  try { const res: any = await plotEvolutionsApi.list(novelId.value); branches.value = Array.isArray(res) ? res : (res?.data || []) } catch { ElMessage.error('加载分支失败') }
-  finally { loading.value = false }
+// ===== 章节 =====
+const chapters = ref<any[]>([])
+
+// ===== Tab 1: 当前状态 =====
+const stateLoading = ref(false)
+const stateChapter = ref<number | null>(null)
+const currentState = ref<any>(null)
+
+const emotionColor = (type: string) => {
+  const map: Record<string, string> = {
+    anger: '#ef4444', fear: '#f59e0b', sadness: '#6366f1',
+    joy: '#10b981', surprise: '#06b6d4', disgust: '#84cc16',
+    trust: '#3b82f6', anticipation: '#f97316', neutral: '#6b7280',
+  }
+  return map[type] || '#6b7280'
 }
 
-const selectBranch = async (branch: Branch) => {
-  selectedBranch.value = branch
-  nodesLoading.value = true
-  currentNodes.value = []
+const fetchState = async () => {
+  if (stateChapter.value == null) { currentState.value = null; return }
+  stateLoading.value = true
   try {
-    if (branchNodes.value[branch.id]) { currentNodes.value = branchNodes.value[branch.id]; return }
-    const res: any = await plotEvolutionsApi.listNodes(branch.id)
-    const nodes = Array.isArray(res) ? res : (res?.data || [])
-    nodes.sort((a: any, b: any) => (a.orderIndex || 0) - (b.orderIndex || 0))
-    branchNodes.value[branch.id] = nodes
-    currentNodes.value = nodes
-  } catch { ElMessage.error('加载节点失败') }
-  finally { nodesLoading.value = false }
+    const res: any = await plotEvolutionStateApi.getState(novelId.value, stateChapter.value)
+    currentState.value = res?.data || res
+  } catch { ElMessage.error('加载演化状态失败') }
+  finally { stateLoading.value = false }
 }
 
-// 创建/分叉分支
-const showBranchDialog = ref(false)
-const branchSaving = ref(false)
-const branchFormRef = ref<any>(null)
-const parentBranch = ref<Branch | null>(null)
-const branchForm = ref({ name: '', description: '', branchType: 'canon', divergencePoint: '' })
+// ===== Tab 2: 动作日志 =====
+const actionsLoading = ref(false)
+const actions = ref<any[]>([])
+const actionTypeFilter = ref('')
+const actionChapterFilter = ref<number | null>(null)
 
-const openCreateBranchDialog = (parent?: Branch) => {
-  parentBranch.value = parent || null
-  branchForm.value = { name: '', description: '', branchType: 'canon', divergencePoint: '' }
-  showBranchDialog.value = true
+const filteredActions = computed(() => {
+  let list = actions.value
+  if (actionTypeFilter.value) list = list.filter(a => a.actionType === actionTypeFilter.value)
+  if (actionChapterFilter.value != null) list = list.filter(a => a.chapter === actionChapterFilter.value)
+  return list
+})
+
+const actionTypeLabel = (t: string) => {
+  const map: Record<string, string> = {
+    SET_SCENE_STATE: '场景状态', SET_EMOTIONAL_RESIDUE: '情感残留', COMPLETE_EVENT: '完成事件',
+  }
+  return map[t] || t
 }
-const handleSaveBranch = async () => {
-  if (!branchForm.value.name) { ElMessage.warning('请输入分支名称'); return }
-  branchSaving.value = true
+const actionTypeColor = (t: string) => {
+  const map: Record<string, string> = { SET_SCENE_STATE: 'info', SET_EMOTIONAL_RESIDUE: 'warning', COMPLETE_EVENT: 'success' }
+  return map[t] || 'default'
+}
+const confidenceBadgeType = (c?: number) => {
+  if (c == null) return 'default'
+  if (c >= 0.8) return 'success'
+  if (c >= 0.5) return 'warning'
+  return 'error'
+}
+const formatPayload = (payload: any) => {
+  if (!payload) return '--'
+  if (typeof payload === 'string') return payload.length > 60 ? payload.slice(0, 60) + '...' : payload
+  return JSON.stringify(payload).slice(0, 60) + (JSON.stringify(payload).length > 60 ? '...' : '')
+}
+
+const fetchActions = async () => {
+  actionsLoading.value = true
   try {
-    const data: any = { novelId: novelId.value, ...branchForm.value }
-    if (parentBranch.value) {
-      data.parentBranchId = parentBranch.value.id
-      await plotEvolutionsApi.forkBranch(parentBranch.value.id, data)
-    } else {
-      await plotEvolutionsApi.create(data)
-    }
-    ElMessage.success('分支创建成功')
-    showBranchDialog.value = false
-    await fetchBranches()
-  } catch { ElMessage.error('创建分支失败') }
-  finally { branchSaving.value = false }
+    const res: any = await plotEvolutionActionsApi.list(novelId.value, { limit: 100 })
+    actions.value = Array.isArray(res) ? res : (res?.data || [])
+  } catch { ElMessage.error('加载动作日志失败') }
+  finally { actionsLoading.value = false }
 }
 
-const activateBranch = async (id: string) => {
+// ===== Tab 3: 门禁检查 =====
+const gateChapter = ref<number | null>(null)
+const gateOutline = ref('')
+const gateChecking = ref(false)
+const gateResult = ref<any>(null)
+
+const runGateCheck = async () => {
+  if (!gateOutline.value.trim()) { ElMessage.warning('请输入章节大纲'); return }
+  gateChecking.value = true
+  gateResult.value = null
   try {
-    await plotEvolutionsApi.activateBranch(id)
-    ElMessage.success('分支已激活')
-    await fetchBranches()
-  } catch { ElMessage.error('激活失败') }
-}
-
-const handleDelete = (id: string) => {
-  ElMessageBox.confirm('确定删除此分支吗？', '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
-    .then(async () => { try { await plotEvolutionsApi.delete(id); ElMessage.success('分支已删除'); selectedBranch.value = null; await fetchBranches() } catch { ElMessage.error('删除失败') } }).catch(() => {})
-}
-
-// 添加节点
-const showNodeDialog = ref(false)
-const nodeSaving = ref(false)
-const nodeFormRef = ref<any>(null)
-const nodeForm = ref({ title: '', nodeType: 'event', description: '' })
-const nodeChangesList = ref<{key:string,value:string}[]>([])
-
-const openNodeDialog = () => {
-  nodeForm.value = { title: '', nodeType: 'event', description: '' }
-  nodeChangesList.value = []
-  showNodeDialog.value = true
-}
-const handleSaveNode = async () => {
-  if (!nodeForm.value.title) { ElMessage.warning('请输入节点标题'); return }
-  if (!selectedBranch.value) return
-  nodeSaving.value = true
-  const changes: any = {}
-  nodeChangesList.value.forEach(c => { if (c.key) changes[c.key] = c.value })
-  try {
-    await plotEvolutionsApi.addNode(selectedBranch.value.id, {
-      novelId: novelId.value, title: nodeForm.value.title,
-      nodeType: nodeForm.value.nodeType, description: nodeForm.value.description || undefined,
-      changes: Object.keys(changes).length ? changes : undefined,
-      orderIndex: currentNodes.value.length,
+    const res: any = await plotEvolutionGateApi.check(novelId.value, {
+      chapterOutline: gateOutline.value.trim(),
+      chapter: gateChapter.value || undefined,
     })
-    ElMessage.success('节点添加成功')
-    showNodeDialog.value = false
-    await selectBranch(selectedBranch.value)
-  } catch { ElMessage.error('添加节点失败') }
-  finally { nodeSaving.value = false }
+    gateResult.value = res?.data || res
+    ElMessage.success('门禁检查完成')
+  } catch { ElMessage.error('门禁检查失败') }
+  finally { gateChecking.value = false }
+}
+
+// ===== Tab 4: 补丁 =====
+const patchJson = ref('{\n  \n}')
+const patchApplying = ref(false)
+
+const resetPatch = () => { patchJson.value = '{\n  \n}' }
+
+const applyPatch = async () => {
+  let patches: any
+  try { patches = JSON.parse(patchJson.value) } catch { ElMessage.error('JSON 格式错误'); return }
+  patchApplying.value = true
+  try {
+    await plotEvolutionPatchApi.apply(novelId.value, { patches, note: '人工手动覆盖' })
+    ElMessage.success('补丁已应用')
+    resetPatch()
+  } catch { ElMessage.error('补丁应用失败') }
+  finally { patchApplying.value = false }
+}
+
+const showPatchHistory = ref(false)
+const patchHistoryLoading = ref(false)
+const patchHistory = ref<any[]>([])
+
+const fetchPatchHistory = async () => {
+  showPatchHistory.value = true
+  patchHistoryLoading.value = true
+  try {
+    const res: any = await plotEvolutionPatchApi.history(novelId.value)
+    patchHistory.value = Array.isArray(res) ? res : (res?.data || [])
+  } catch { ElMessage.error('加载补丁历史失败') }
+  finally { patchHistoryLoading.value = false }
+}
+
+// ===== 导航 =====
+const fetchNovel = async () => {
+  try { const res: any = await plotNovelsApi.get(novelId.value); novelTitle.value = res?.title || res?.data?.title || '' } catch { }
+}
+const fetchChapters = async () => {
+  try { const res: any = await plotChaptersApi.list(novelId.value); chapters.value = Array.isArray(res) ? res : (res?.data || []) } catch { }
 }
 
 const goBack = () => router.push(`/plot/novel/${novelId.value}`)
@@ -320,58 +447,120 @@ const goToList = () => router.push('/plot')
 onMounted(() => {
   initBg(); animFrame = requestAnimationFrame(animate)
   window.addEventListener('resize', initBg)
-  fetchNovel(); fetchBranches()
+  fetchNovel(); fetchChapters(); fetchActions()
 })
-onUnmounted(() => {
-  if (animFrame) cancelAnimationFrame(animFrame)
-  window.removeEventListener('resize', initBg)
-})
+onUnmounted(() => { if (animFrame) cancelAnimationFrame(animFrame); window.removeEventListener('resize', initBg) })
 </script>
 
 <style lang="scss" scoped>
 @use './plot-subpage-common.scss' as *;
 
-.branch-tree { display: flex; flex-direction: column; gap: 16px; }
-.tree-root { }
-.tree-children { margin-left: 40px; border-left: 2px solid rgba(6,182,212,0.2); padding-left: 20px; }
-.tree-child { position: relative; margin-bottom: 12px; }
-.tree-connector { position: absolute; left: -22px; top: 50%; width: 20px; height: 2px; background: rgba(6,182,212,0.2); }
+.page-desc { font-size: 14px; color: rgba(255,255,255,0.45); margin-bottom: 20px; }
 
-.branch-card {
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 16px 20px;
-  cursor: pointer; transition: all 0.3s;
-  &:hover { border-color: rgba(6,182,212,0.3); background: rgba(255,255,255,0.06); }
-  &.active { border-color: #06b6d4; box-shadow: 0 0 16px rgba(6,182,212,0.1); }
+// ===== 状态面板 =====
+.state-panels { display: flex; flex-direction: column; gap: 16px; }
+.state-card {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 20px;
+  border-left: 3px solid #06b6d4;
 }
-.child-card { margin-bottom: 0; }
-.branch-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px; }
-.branch-name { font-size: 15px; font-weight: 500; color: #fff; margin-right: 8px; }
-.branch-actions { display: flex; gap: 4px; }
-.branch-desc { font-size: 13px; color: rgba(255,255,255,0.45); margin-bottom: 8px; }
-.branch-divergence { font-size: 12px; color: rgba(6,182,212,0.6); margin-bottom: 8px; }
-.branch-meta { display: flex; gap: 16px; font-size: 12px; color: rgba(255,255,255,0.3); }
-
-.node-card { padding: 12px 16px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); }
-.node-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.node-title { font-size: 14px; color: rgba(255,255,255,0.8); font-weight: 500; }
-.node-desc { font-size: 12px; color: rgba(255,255,255,0.45); margin-bottom: 6px; }
-.node-changes { display: flex; flex-wrap: wrap; gap: 4px; }
-.change-tag { font-size: 11px; background: rgba(6,182,212,0.1); color: rgba(6,182,212,0.7); padding: 2px 8px; border-radius: 4px; }
-
-.change-input-row { display: flex; align-items: center; margin-bottom: 6px; }
-
-.section-title { font-size: 18px; font-weight: 500; color: #fff; letter-spacing: 1px; }
-
-::deep(.el-dialog) { --el-dialog-bg-color: #12122a; --el-dialog-border-radius: 16px;
-  .el-dialog__header { border-bottom: 1px solid rgba(255,255,255,0.06); padding: 20px 24px; .el-dialog__title { color:#fff; font-size:18px; font-weight:500; } }
-  .el-dialog__body { padding: 24px; }
-  .el-dialog__footer { border-top: 1px solid rgba(255,255,255,0.06); padding: 16px 24px; }
+.state-title { font-size: 15px; font-weight: 500; color: #fff; margin-bottom: 14px; }
+.state-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.state-field {
+  padding: 12px; background: rgba(0,0,0,0.15); border-radius: 8px;
+  label { display: block; font-size: 11px; color: rgba(255,255,255,0.3); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px; }
+  span { font-size: 14px; color: rgba(255,255,255,0.75); }
 }
-::deep(.el-form-item__label) { color: rgba(255,255,255,0.6); }
-::deep(.el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow:none; &:hover { border-color: rgba(6,182,212,0.3); } &.is-focus { border-color:#06b6d4; box-shadow:0 0 0 1px rgba(6,182,212,0.25); } }
+.state-empty { font-size: 13px; color: rgba(255,255,255,0.3); }
+
+// 情感残留
+.emotional-list { display: flex; flex-direction: column; gap: 10px; }
+.emotional-item { display: flex; align-items: center; gap: 10px; }
+.emo-character { font-size: 13px; color: rgba(255,255,255,0.6); width: 70px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emo-bar-bg { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.emo-bar-fill { height: 100%; border-radius: 4px; transition: width 0.6s ease; }
+.emo-label { font-size: 11px; color: rgba(255,255,255,0.35); width: 50px; flex-shrink: 0; text-align: right; }
+
+// 已完成事件
+.events-count { display: flex; align-items: baseline; gap: 8px; margin-bottom: 16px; }
+.count-number { font-size: 32px; font-weight: 700; color: #10b981; }
+.count-label { font-size: 14px; color: rgba(255,255,255,0.4); }
+.recent-events { h5 { font-size: 13px; color: rgba(255,255,255,0.4); margin-bottom: 8px; } }
+.event-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.03);
+  &:last-child { border-bottom: none; }
+}
+.event-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.event-name { font-size: 13px; color: rgba(255,255,255,0.6); flex: 1; }
+
+// ===== 工具栏右侧 =====
+.toolbar-right { display: flex; gap: 8px; align-items: center; }
+
+// ===== 门禁检查 =====
+.gate-check-section { margin-bottom: 24px; }
+.gate-title { font-size: 14px; color: #fff; margin-bottom: 12px; }
+.gate-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+
+.gate-result { }
+.gate-verdict {
+  display: flex; align-items: center; gap: 16px; padding: 20px 24px; border-radius: 14px; margin-bottom: 20px;
+  &.passed { background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.2); }
+  &.blocked { background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2); }
+  .verdict-icon { font-size: 32px; }
+  .verdict-text strong { font-size: 16px; color: #fff; display: block; margin-bottom: 4px; }
+  .verdict-text p { font-size: 13px; color: rgba(255,255,255,0.45); }
+}
+
+.gate-violations { margin-bottom: 20px;
+  h4 { font-size: 14px; color: #fff; margin-bottom: 12px; }
+}
+.violation-card {
+  padding: 14px; background: rgba(239,68,68,0.06); border: 1px solid rgba(239,68,68,0.15); border-radius: 10px; margin-bottom: 8px;
+}
+.violation-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.violation-severity { font-size: 11px; padding: 2px 8px; border-radius: 4px;
+  &.critical { background: rgba(239,68,68,0.2); color: #ef4444; }
+  &.warning { background: rgba(245,158,11,0.2); color: #f59e0b; }
+  &.info { background: rgba(6,182,212,0.2); color: #06b6d4; }
+}
+.violation-desc { font-size: 13px; color: rgba(255,255,255,0.5); line-height: 1.6; }
+
+.gate-fix-plan { margin-bottom: 20px;
+  h4 { font-size: 14px; color: #fff; margin-bottom: 10px; }
+  .fix-content pre { font-size: 13px; color: rgba(255,255,255,0.55); background: rgba(0,0,0,0.2); padding: 16px; border-radius: 10px; white-space: pre-wrap; line-height: 1.7; }
+}
+.gate-no-issues p { font-size: 14px; color: rgba(16,185,129,0.7); }
+
+// ===== 补丁 =====
+.patch-editor-section {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 20px;
+}
+.patch-editor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+  span:first-child { font-size: 14px; color: #fff; font-weight: 500; }
+}
+.patch-hint { font-size: 12px; color: rgba(255,255,255,0.3); }
+.patch-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+// 补丁历史弹窗
+.patch-history-list { display: flex; flex-direction: column; gap: 12px; }
+.patch-history-item {
+  padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;
+}
+.history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.history-time { font-size: 12px; color: rgba(255,255,255,0.3); }
+.history-note { font-size: 12px; color: rgba(255,255,255,0.4); }
+.history-patches { font-size: 11px; color: rgba(255,255,255,0.45); background: rgba(0,0,0,0.2); padding: 10px; border-radius: 6px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
+
+// Element 暗色
+::deep(.el-select .el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow: none; }
+::deep(.el-select .el-input__inner) { color: rgba(255,255,255,0.85); }
+::deep(.el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow: none; }
 ::deep(.el-input__inner) { color: rgba(255,255,255,0.85); }
-::deep(.el-textarea__inner) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); }
-::deep(.el-select .el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); }
-::deep(.el-timeline-item__timestamp) { color: rgba(255,255,255,0.35) !important; font-size: 12px; }
-::deep(.el-timeline-item__node) { background: #06b6d4; }
+::deep(.el-textarea__inner) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-family: 'Consolas', 'Courier New', monospace; font-size: 13px; }
+::deep(.dark-dialog .el-dialog) { background: #12122a; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; }
+::deep(.dark-dialog .el-dialog__header) { border-bottom: 1px solid rgba(255,255,255,0.06); }
+::deep(.dark-dialog .el-dialog__title) { color: #fff; }
+
+@media (max-width: 768px) {
+  .state-grid { grid-template-columns: 1fr; }
+  .gate-form { flex-direction: column; }
+}
 </style>

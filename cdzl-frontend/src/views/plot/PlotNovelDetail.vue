@@ -345,6 +345,8 @@ const subnavTabs = [
   { key: 'snapshots', label: '快照', icon: '📸' },
   { key: 'workbench', label: '工作台', icon: '🛠️' },
   { key: 'taxonomy', label: '分类', icon: '🗂️' },
+  { key: 'narrative-facts', label: '叙事', icon: '📋' },
+  { key: 'guardrails', label: '护栏', icon: '🛡️' },
 ]
 
 const goToSubPage = (path: string) => {

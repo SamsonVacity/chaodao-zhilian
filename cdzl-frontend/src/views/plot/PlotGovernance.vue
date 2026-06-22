@@ -20,179 +20,289 @@
     <div class="plot-body">
       <main class="plot-content">
         <h2 class="page-title">⚖️ 叙事治理</h2>
+        <p class="page-desc">管理叙事契约、预算分配、质量评估、故事线合并与审查动作。</p>
 
         <!-- Tab 切换 -->
         <div class="tab-bar">
           <button v-for="t in tabs" :key="t.key" class="tab-btn" :class="{ active: activeTab === t.key }" @click="activeTab = t.key">{{ t.label }}</button>
         </div>
 
-        <!-- 治理规则 -->
-        <template v-if="activeTab === 'rules'">
+        <!-- ===== Tab 1: 契约 ===== -->
+        <template v-if="activeTab === 'contract'">
+          <div v-if="contractLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="!contract" class="empty-area">
+            <div class="empty-icon">📜</div>
+            <p>尚未设定叙事契约</p>
+            <el-button type="primary" @click="openContractDialog()">创建契约</el-button>
+          </div>
+          <div v-else class="contract-display">
+            <div class="contract-card">
+              <div class="contract-field">
+                <label>📖 书籍承诺</label>
+                <p>{{ contract.bookPromise || '未设定' }}</p>
+              </div>
+              <div class="contract-field">
+                <label>❓ 核心问题</label>
+                <p>{{ contract.coreQuestion || '未设定' }}</p>
+              </div>
+              <div class="contract-field">
+                <label>🎯 主题锚点</label>
+                <div class="anchor-tags">
+                  <n-tag v-for="(a, i) in (contract.themeAnchors || [])" :key="i" size="small" :bordered="false" type="info">{{ a }}</n-tag>
+                  <span v-if="!contract.themeAnchors?.length" class="no-data">未设定</span>
+                </div>
+              </div>
+              <div class="contract-field">
+                <label>📊 揭示预算</label>
+                <pre v-if="contract.revealBudget && Object.keys(contract.revealBudget).length">{{ JSON.stringify(contract.revealBudget, null, 2) }}</pre>
+                <span v-else class="no-data">未设定</span>
+              </div>
+              <div class="contract-actions">
+                <el-button type="primary" size="small" @click="openContractDialog(contract)">编辑契约</el-button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 契约弹窗 -->
+          <el-dialog v-model="showContractDialog" :title="editingContract ? '编辑叙事契约' : '创建叙事契约'" width="600px" destroy-on-close class="dark-dialog">
+            <el-form ref="contractFormRef" :model="contractForm" label-width="100px" class="dark-form">
+              <el-form-item label="书籍承诺"><el-input v-model="contractForm.bookPromise" type="textarea" :rows="2" placeholder="这本书向读者承诺什么？" /></el-form-item>
+              <el-form-item label="核心问题"><el-input v-model="contractForm.coreQuestion" placeholder="驱动故事的核心问题" /></el-form-item>
+              <el-form-item label="主题锚点">
+                <div class="anchor-editor">
+                  <div v-for="(a, i) in contractForm.themeAnchors" :key="i" class="anchor-row">
+                    <el-input v-model="contractForm.themeAnchors[i]" size="small" placeholder="主题关键词" />
+                    <el-button size="small" text type="danger" @click="contractForm.themeAnchors.splice(i, 1)">×</el-button>
+                  </div>
+                  <el-button size="small" text type="primary" @click="contractForm.themeAnchors.push('')">+ 添加锚点</el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="揭示预算">
+                <el-input v-model="revealBudgetJson" type="textarea" :rows="4" placeholder='{ "chapterCount": 30, "revealLevel": "medium" }' />
+                <span style="font-size:11px;color:rgba(255,255,255,0.3)">JSON 格式</span>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="showContractDialog = false">取消</el-button>
+              <el-button type="primary" :loading="contractSaving" @click="handleSaveContract">保存契约</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- ===== Tab 2: 预算 ===== -->
+        <template v-if="activeTab === 'budget'">
           <div class="toolbar">
-            <span class="toolbar-title">治理规则列表（共 {{ rules.length }} 个）</span>
-            <el-button type="primary" size="small" @click="openRuleDialog()">
-              <el-icon><Plus /></el-icon>添加规则
+            <span class="toolbar-title">章节预算分配（共 {{ budgets.length }} 章）</span>
+            <el-button size="small" type="primary" @click="openBudgetDialog()">+ 设置预算</el-button>
+          </div>
+
+          <div v-if="budgetLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="budgets.length === 0" class="empty-area">
+            <div class="empty-icon">💰</div>
+            <p>暂无章节预算设定</p>
+          </div>
+          <div v-else class="budget-grid">
+            <div v-for="b in budgets" :key="b.chapter || b.id" class="budget-card">
+              <div class="budget-header">
+                <span class="budget-chapter">第{{ b.chapter }}章</span>
+                <n-tag v-if="b.phase" size="tiny" :bordered="false" type="info">{{ b.phase }}</n-tag>
+              </div>
+              <div class="budget-stats">
+                <div class="bstat"><span class="bstat-val">{{ b.maxNewStorylines ?? '--' }}</span><span class="bstat-label">新故事线上限</span></div>
+                <div class="bstat"><span class="bstat-val">{{ b.debtClosures ?? '--' }}</span><span class="bstat-label">债务闭合数</span></div>
+                <div class="bstat"><span class="bstat-val">{{ b.revealLevel ?? '--' }}</span><span class="bstat-label">揭示级别</span></div>
+                <div class="bstat"><span class="bstat-val">{{ b.wordCount ?? '--' }}</span><span class="bstat-label">目标字数</span></div>
+              </div>
+              <div class="budget-phase-indicator" v-if="b.phase">
+                <div class="phase-dot" :class="b.phase"></div>
+                <span>{{ phaseLabel(b.phase) }}</span>
+              </div>
+              <el-button size="small" text type="primary" @click="openBudgetDialog(b)">编辑</el-button>
+            </div>
+          </div>
+
+          <!-- 预算弹窗 -->
+          <el-dialog v-model="showBudgetDialog" :title="editingBudget ? '编辑预算' : '设置预算'" width="500px" destroy-on-close class="dark-dialog">
+            <el-form ref="budgetFormRef" :model="budgetForm" label-width="120px" class="dark-form">
+              <el-form-item label="章节"><el-input-number v-model="budgetForm.chapter" :min="1" :step="1" style="width:100%" /></el-form-item>
+              <el-form-item label="新故事线上限"><el-input-number v-model="budgetForm.maxNewStorylines" :min="0" :max="10" style="width:100%" /></el-form-item>
+              <el-form-item label="债务闭合数"><el-input-number v-model="budgetForm.debtClosures" :min="0" :max="20" style="width:100%" /></el-form-item>
+              <el-form-item label="揭示级别"><el-input-number v-model="budgetForm.revealLevel" :min="0" :max="10" style="width:100%" /></el-form-item>
+              <el-form-item label="目标字数"><el-input-number v-model="budgetForm.wordCount" :min="500" :step="500" style="width:100%" /></el-form-item>
+              <el-form-item label="阶段"><el-select v-model="budgetForm.phase" style="width:100%"><el-option label="铺垫" value="setup" /><el-option label="冲突" value="conflict" /><el-option label="高潮" value="climax" /><el-option label="解决" value="resolution" /></el-select></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="showBudgetDialog = false">取消</el-button>
+              <el-button type="primary" :loading="budgetSaving" @click="handleSaveBudget">保存预算</el-button>
+            </template>
+          </el-dialog>
+        </template>
+
+        <!-- ===== Tab 3: 评估 ===== -->
+        <template v-if="activeTab === 'evaluate'">
+          <div class="evaluate-trigger">
+            <el-select v-model="evalChapter" placeholder="选择章节" style="width:200px" filterable>
+              <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order ?? ch.chapterNumber}章 ${ch.title || ''}`" :value="ch.order ?? ch.chapterNumber" />
+            </el-select>
+            <el-button type="primary" :loading="evaluating" @click="runEvaluate" :disabled="!evalChapter">
+              <el-icon><TrendCharts /></el-icon>执行评估
             </el-button>
           </div>
-          <div v-if="rulesLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
-          <div v-else-if="rules.length === 0" class="empty-area">
-            <div class="empty-icon">📜</div>
-            <p>暂无治理规则</p>
+
+          <div v-if="evaluating" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="evalResult" class="eval-result">
+            <div class="eval-summary">
+              <div class="eval-metric" :class="evalResult.promiseDrift > 30 ? 'warn' : ''">
+                <span class="metric-val">{{ evalResult.promiseDrift ?? 0 }}%</span>
+                <span class="metric-label">承诺漂移</span>
+              </div>
+              <div class="eval-metric" :class="evalResult.prematureResolutions?.length ? 'warn' : ''">
+                <span class="metric-val">{{ evalResult.prematureResolutions?.length || 0 }}</span>
+                <span class="metric-label">过早解决警告</span>
+              </div>
+              <div class="eval-metric" :class="evalResult.storylineInflation > 0 ? 'warn' : ''">
+                <span class="metric-val">{{ evalResult.storylineInflation ?? 0 }}</span>
+                <span class="metric-label">故事线膨胀</span>
+              </div>
+            </div>
+
+            <div v-if="evalResult.prematureResolutions?.length" class="eval-detail">
+              <h4>⚠️ 过早解决警告</h4>
+              <div v-for="(item, i) in evalResult.prematureResolutions" :key="i" class="eval-warning-item">
+                <span>{{ item.description || item }}</span>
+              </div>
+            </div>
+
+            <div v-if="evalResult.details" class="eval-detail">
+              <h4>📋 详细分析</h4>
+              <pre>{{ JSON.stringify(evalResult.details, null, 2) }}</pre>
+            </div>
+          </div>
+          <div v-else class="empty-area">
+            <div class="empty-icon">📊</div>
+            <p>选择章节执行评估</p>
+          </div>
+        </template>
+
+        <!-- ===== Tab 4: 故事线 ===== -->
+        <template v-if="activeTab === 'storylines'">
+          <div class="toolbar">
+            <span class="toolbar-title">故事线管理（共 {{ storylines.length }} 条）</span>
+            <el-button size="small" type="primary" @click="openStorylineDialog()">+ 新建故事线</el-button>
+          </div>
+
+          <div v-if="storylinesLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="storylines.length === 0" class="empty-area">
+            <div class="empty-icon">📖</div>
+            <p>暂无故事线</p>
           </div>
           <div v-else class="data-table-wrapper">
             <table class="data-table">
-              <thead><tr><th>名称</th><th>类型</th><th>严重程度</th><th>优先级</th><th>状态</th><th>操作</th></tr></thead>
+              <thead><tr><th>标题</th><th>规范 ID</th><th>状态</th><th>操作</th></tr></thead>
               <tbody>
-                <tr v-for="rule in rules" :key="rule.id">
-                  <td class="td-name">{{ rule.name }}</td>
-                  <td><n-tag size="tiny" :bordered="false" type="info">{{ ruleTypeLabel(rule.ruleType) }}</n-tag></td>
-                  <td><n-tag size="tiny" :bordered="false" :type="severityType(rule.severity)">{{ severityLabel(rule.severity) }}</n-tag></td>
-                  <td>{{ rule.priority || 0 }}</td>
-                  <td><n-tag size="tiny" :bordered="false" :type="rule.isActive ? 'success' : 'warning'">{{ rule.isActive ? '启用' : '禁用' }}</n-tag></td>
+                <tr v-for="sl in storylines" :key="sl.id">
+                  <td class="td-name">{{ sl.title }}</td>
+                  <td><code class="canonical-id">{{ sl.canonicalId || sl.id }}</code></td>
+                  <td><n-tag size="tiny" :bordered="false" :type="sl.status === 'active' ? 'success' : 'info'">{{ sl.status || 'active' }}</n-tag></td>
                   <td class="td-actions">
-                    <el-button size="small" text type="primary" @click="openRuleDialog(rule)">编辑</el-button>
-                    <el-button size="small" text type="danger" @click="handleDeleteRule(rule.id)">删除</el-button>
+                    <el-button size="small" text type="primary" @click="openStorylineDialog(sl)">编辑</el-button>
+                    <el-button size="small" text type="warning" @click="openMergeDialog(sl)">合并</el-button>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
+
+          <!-- 故事线弹窗 -->
+          <el-dialog v-model="showStorylineDialog" :title="editingStoryline ? '编辑故事线' : '新建故事线'" width="500px" destroy-on-close class="dark-dialog">
+            <el-form ref="storylineFormRef" :model="storylineForm" label-width="80px" class="dark-form">
+              <el-form-item label="标题" required><el-input v-model="storylineForm.title" placeholder="故事线标题" /></el-form-item>
+              <el-form-item label="描述"><el-input v-model="storylineForm.description" type="textarea" :rows="3" placeholder="故事线描述" /></el-form-item>
+              <el-form-item label="规范ID"><el-input v-model="storylineForm.canonicalId" placeholder="全局唯一标识符" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="showStorylineDialog = false">取消</el-button>
+              <el-button type="primary" :loading="storylineSaving" @click="handleSaveStoryline">保存</el-button>
+            </template>
+          </el-dialog>
+
+          <!-- 合并弹窗 -->
+          <el-dialog v-model="showMergeDialog" title="合并故事线" width="500px" destroy-on-close class="dark-dialog">
+            <p style="color:rgba(255,255,255,0.5);margin-bottom:16px">将「{{ mergeSource?.title }}」合并到目标故事线</p>
+            <el-form label-width="80px" class="dark-form">
+              <el-form-item label="目标故事线">
+                <el-select v-model="mergeTargetId" placeholder="选择目标故事线" style="width:100%" filterable>
+                  <el-option v-for="sl in mergeableStorylines" :key="sl.id" :label="sl.title" :value="sl.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="合并原因"><el-input v-model="mergeReason" type="textarea" :rows="2" placeholder="合并原因（可选）" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="showMergeDialog = false">取消</el-button>
+              <el-button type="warning" :loading="merging" @click="handleMerge">确认合并</el-button>
+            </template>
+          </el-dialog>
         </template>
 
-        <!-- 治理检查 -->
-        <template v-if="activeTab === 'checks'">
-          <div class="check-run-section">
-            <h4 style="color:#fff;font-size:14px;margin-bottom:12px">对章节执行治理检查</h4>
-            <div class="check-run-form">
-              <el-select v-model="checkForm.chapterId" placeholder="选择章节" style="width:200px" filterable>
-                <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order}章 ${ch.title || ''}`" :value="ch.id" />
-              </el-select>
-              <el-select v-model="checkForm.ruleId" placeholder="选择规则（空=全部）" clearable style="width:180px">
-                <el-option v-for="r in rules" :key="r.id" :label="r.name" :value="r.id" />
-              </el-select>
-              <el-button type="primary" :loading="checkRunning" @click="runCheck">执行检查</el-button>
-            </div>
-          </div>
-
-          <!-- 检查结果 -->
-          <div v-if="checkResults.length" style="margin-top:20px">
-            <h4 style="color:#fff;font-size:14px;margin-bottom:12px">检查结果</h4>
-            <div v-for="result in checkResults" :key="result.id" class="check-result-card" :class="result.status">
-              <div class="result-header">
-                <span class="result-rule">{{ result.rule?.name || '规则' }}</span>
-                <n-tag size="tiny" :bordered="false" :type="result.status==='pass'?'success':result.status==='fail'?'danger':'warning'">
-                  {{ result.status === 'pass' ? '通过' : result.status === 'fail' ? '未通过' : '警告' }}
-                </n-tag>
-                <span v-if="result.score != null" class="result-score">{{ result.score }}分</span>
-              </div>
-              <div v-if="result.details" class="result-details">
-                <pre>{{ JSON.stringify(result.details, null, 2) }}</pre>
-              </div>
-              <div v-if="result.suggestions?.length" class="result-suggestions">
-                <span v-for="(s, i) in result.suggestions" :key="i" class="suggestion-tag">💡 {{ s }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 历史检查 -->
-          <div style="margin-top:24px">
-            <h4 style="color:#fff;font-size:14px;margin-bottom:12px">历史检查记录</h4>
-            <div v-if="checksHistory.length === 0" class="empty-area"><p>暂无记录</p></div>
-            <div v-else class="data-table-wrapper">
-              <table class="data-table">
-                <thead><tr><th>规则</th><th>章节</th><th>状态</th><th>分数</th><th>时间</th></tr></thead>
-                <tbody>
-                  <tr v-for="ch in checksHistory" :key="ch.id">
-                    <td>{{ ch.rule?.name || '--' }}</td>
-                    <td>{{ ch.chapter?.title || '--' }}</td>
-                    <td><n-tag size="tiny" :bordered="false" :type="ch.status==='pass'?'success':ch.status==='fail'?'danger':'warning'">{{ ch.status }}</n-tag></td>
-                    <td>{{ ch.score ?? '--' }}</td>
-                    <td>{{ formatTime(ch.createdAt || ch.created_at) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </template>
-
-        <!-- 章节预算 -->
-        <template v-if="activeTab === 'budgets'">
+        <!-- ===== Tab 5: 审查动作 ===== -->
+        <template v-if="activeTab === 'reviewActions'">
           <div class="toolbar">
-            <span class="toolbar-title">章节预算管理</span>
-            <el-button type="primary" size="small" @click="openBudgetDialog()">
-              <el-icon><Plus /></el-icon>创建预算
-            </el-button>
+            <span class="toolbar-title">待处理审查动作（共 {{ reviewActions.length }} 条）</span>
           </div>
-          <div v-if="budget" class="budget-card">
-            <div class="budget-grid">
-              <div class="budget-field"><label>目标字数</label><span>{{ budget.targetWordCount }} 字</span></div>
-              <div class="budget-field"><label>最小字数</label><span>{{ budget.minWordCount }} 字</span></div>
-              <div class="budget-field"><label>最大字数</label><span>{{ budget.maxWordCount }} 字</span></div>
-              <div class="budget-field"><label>节奏目标</label><span>{{ budget.pacingTarget || '未设定' }}</span></div>
-            </div>
-            <div style="margin-top:12px">
-              <el-button size="small" type="primary" @click="openBudgetDialog(budget)">编辑预算</el-button>
-            </div>
+
+          <div v-if="reviewActionsLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="reviewActions.length === 0" class="empty-area">
+            <div class="empty-icon">✅</div>
+            <p>暂无待处理审查动作</p>
           </div>
-          <div v-else class="empty-area">
-            <div class="empty-icon">💰</div>
-            <p>暂无章节预算设定</p>
+          <div v-else class="review-list">
+            <div v-for="action in reviewActions" :key="action.id" class="review-card">
+              <div class="review-header">
+                <div class="review-title-row">
+                  <n-tag size="tiny" :bordered="false" :type="action.priority === 'high' ? 'error' : action.priority === 'medium' ? 'warning' : 'info'">
+                    {{ action.priority || 'normal' }}
+                  </n-tag>
+                  <span class="review-title">{{ action.title || action.description }}</span>
+                </div>
+                <span class="review-time">{{ formatTime(action.createdAt || action.created_at) }}</span>
+              </div>
+              <p v-if="action.description && action.description !== action.title" class="review-desc">{{ action.description }}</p>
+              <div class="review-footer">
+                <span class="review-type">{{ action.actionType || '--' }}</span>
+                <div class="review-btn-group">
+                  <el-button size="small" type="primary" @click="executeAction(action)">执行</el-button>
+                  <el-button size="small" type="default" @click="ignoreAction(action)">忽略</el-button>
+                </div>
+              </div>
+            </div>
           </div>
         </template>
       </main>
     </div>
-
-    <!-- 规则弹窗 -->
-    <el-dialog v-model="showRuleDialog" :title="editingRule ? '编辑规则' : '添加规则'" width="550px" destroy-on-close>
-      <el-form ref="ruleFormRef" :model="ruleForm" label-width="80px">
-        <el-form-item label="名称" required><el-input v-model="ruleForm.name" placeholder="规则名称" maxlength="100" /></el-form-item>
-        <el-form-item label="类型"><el-select v-model="ruleForm.ruleType" style="width:100%"><el-option label="一致性" value="consistency" /><el-option label="风格" value="style" /><el-option label="结构" value="structure" /><el-option label="角色" value="character" /><el-option label="节奏" value="pacing" /><el-option label="伏笔" value="foreshadow" /></el-select></el-form-item>
-        <el-form-item label="严重度"><el-select v-model="ruleForm.severity" style="width:100%"><el-option label="提示" value="info" /><el-option label="警告" value="warning" /><el-option label="错误" value="error" /><el-option label="致命" value="critical" /></el-select></el-form-item>
-        <el-form-item label="描述"><el-input v-model="ruleForm.description" type="textarea" :rows="2" placeholder="规则描述" /></el-form-item>
-        <el-form-item label="规则定义">
-          <el-input v-model="ruleDefJson" type="textarea" :rows="6" placeholder='{ "checkType": "consistency", "threshold": 0.8 }' />
-          <span style="color:rgba(255,255,255,0.3);font-size:11px">JSON 格式</span>
-        </el-form-item>
-        <el-form-item label="优先级"><el-input-number v-model="ruleForm.priority" :min="0" :max="100" size="small" /></el-form-item>
-        <el-form-item label="启用"><el-switch v-model="ruleForm.isActive" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showRuleDialog = false">取消</el-button>
-        <el-button type="primary" :loading="ruleSaving" @click="handleSaveRule">保存规则</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 预算弹窗 -->
-    <el-dialog v-model="showBudgetDialog" :title="editingBudget ? '编辑预算' : '创建预算'" width="500px" destroy-on-close>
-      <el-form ref="budgetFormRef" :model="budgetForm" label-width="100px">
-        <el-form-item label="目标字数" required><el-input-number v-model="budgetForm.targetWordCount" :min="100" :step="100" style="width:100%" /></el-form-item>
-        <el-form-item label="最小字数"><el-input-number v-model="budgetForm.minWordCount" :min="100" :step="100" style="width:100%" /></el-form-item>
-        <el-form-item label="最大字数"><el-input-number v-model="budgetForm.maxWordCount" :min="100" :step="100" style="width:100%" /></el-form-item>
-        <el-form-item label="节奏目标"><el-select v-model="budgetForm.pacingTarget" style="width:100%"><el-option label="快速" value="fast" /><el-option label="中等" value="medium" /><el-option label="缓慢" value="slow" /><el-option label="变化" value="varied" /></el-select></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showBudgetDialog = false">取消</el-button>
-        <el-button type="primary" :loading="budgetSaving" @click="handleSaveBudget">保存预算</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Loading, Plus } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Loading, TrendCharts } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
 import { plotNovelsApi, plotChaptersApi } from '@/api/plot'
-import { plotGovernanceRulesApi, plotGovernanceChecksApi, plotChapterBudgetsApi } from '@/api/plot/workflow'
+import {
+  plotContractApi,
+  plotBudgetApi,
+  plotEvaluateApi,
+  plotStorylineApi,
+  plotReviewActionsApi,
+} from '@/api/plot/governance'
 
 const router = useRouter()
 const route = useRoute()
 const novelId = computed(() => route.params.novelId as string)
 const novelTitle = ref('')
 
-// 星空背景
+// ===== 星空背景 =====
 const bgCanvas = ref<HTMLCanvasElement | null>(null)
 let animFrame: number | null = null
 let W = 0, H = 0
@@ -214,132 +324,219 @@ const drawBg = (t: number) => {
 }
 const animate = (t: number) => { drawBg(t); animFrame = requestAnimationFrame(animate) }
 
-// Tabs
-const tabs = [{ key: 'rules', label: '治理规则' }, { key: 'checks', label: '治理检查' }, { key: 'budgets', label: '章节预算' }]
-const activeTab = ref('rules')
-
 const formatTime = (d?: string) => {
   if (!d) return '--'
   const dt = new Date(d); const pad = (n: number) => String(n).padStart(2, '0')
-  return `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`
 }
-const ruleTypeLabel = (t: string) => ({ consistency: '一致性', style: '风格', structure: '结构', character: '角色', pacing: '节奏', foreshadow: '伏笔' } as any)[t] || t
-const severityLabel = (s: string) => ({ info: '提示', warning: '警告', error: '错误', critical: '致命' } as any)[s] || s
-const severityType = (s: string) => ({ info: 'info', warning: 'warning', error: 'danger', critical: 'danger' } as any)[s] || 'info'
 
-// 规则
-interface RuleItem { id: string; name: string; ruleType: string; description?: string; severity: string; isActive: boolean; priority: number; ruleDefinition?: any }
-const rules = ref<RuleItem[]>([])
-const rulesLoading = ref(true)
+const phaseLabel = (p: string) => ({ setup: '铺垫阶段', conflict: '冲突阶段', climax: '高潮阶段', resolution: '解决阶段' } as any)[p] || p
 
-// 检查
-interface CheckResult { id: string; status: string; score?: number; details?: any; suggestions?: string[]; rule?: any; chapter?: any; createdAt?: string; created_at?: string }
-const checkResults = ref<CheckResult[]>([])
-const checksHistory = ref<CheckResult[]>([])
-const checkRunning = ref(false)
-const checkForm = ref({ chapterId: '', ruleId: '' })
+// ===== Tabs =====
+const tabs = [
+  { key: 'contract', label: '📜 契约' },
+  { key: 'budget', label: '💰 预算' },
+  { key: 'evaluate', label: '📊 评估' },
+  { key: 'storylines', label: '📖 故事线' },
+  { key: 'reviewActions', label: '🔍 审查动作' },
+]
+const activeTab = ref('contract')
+
 const chapters = ref<any[]>([])
 
-// 预算
-const budget = ref<any>(null)
+// ===== Tab 1: 契约 =====
+const contractLoading = ref(false)
+const contract = ref<any>(null)
+const showContractDialog = ref(false)
+const contractSaving = ref(false)
+const contractFormRef = ref<any>(null)
+const editingContract = ref<any>(null)
+const contractForm = ref({ bookPromise: '', coreQuestion: '', themeAnchors: [] as string[] })
+const revealBudgetJson = ref('{}')
 
-const fetchNovel = async () => {
-  try { const res: any = await plotNovelsApi.get(novelId.value); novelTitle.value = res?.title || res?.data?.title || '' } catch {}
-}
-const fetchRules = async () => {
-  rulesLoading.value = true
-  try { const res: any = await plotGovernanceRulesApi.list(novelId.value); rules.value = Array.isArray(res) ? res : (res?.data || []) } catch { ElMessage.error('加载规则失败') }
-  finally { rulesLoading.value = false }
-}
-const fetchChapters = async () => {
-  try { const res: any = await plotChaptersApi.list(novelId.value); chapters.value = Array.isArray(res) ? res : (res?.data || []) } catch {}
-}
-const fetchChecks = async () => {
-  try { const res: any = await plotGovernanceChecksApi.list(novelId.value); checksHistory.value = Array.isArray(res) ? res : (res?.data || []) } catch {}
-}
-const fetchBudget = async () => {
-  try { const res: any = await plotChapterBudgetsApi.get(novelId.value); budget.value = res?.data || res } catch {}
+const fetchContract = async () => {
+  contractLoading.value = true
+  try { const res: any = await plotContractApi.get(novelId.value); contract.value = res?.data || res } catch { }
+  finally { contractLoading.value = false }
 }
 
-// 规则 CRUD
-const showRuleDialog = ref(false)
-const ruleSaving = ref(false)
-const ruleFormRef = ref<any>(null)
-const editingRule = ref<RuleItem | null>(null)
-const ruleForm = ref({ name: '', ruleType: 'consistency', severity: 'warning', description: '', priority: 0, isActive: true })
-const ruleDefJson = ref('{}')
-
-const openRuleDialog = (rule?: RuleItem) => {
-  editingRule.value = rule || null
-  if (rule) {
-    ruleForm.value = { name: rule.name, ruleType: rule.ruleType, severity: rule.severity, description: rule.description || '', priority: rule.priority, isActive: rule.isActive }
-    ruleDefJson.value = JSON.stringify(rule.ruleDefinition || {}, null, 2)
+const openContractDialog = (c?: any) => {
+  editingContract.value = c || null
+  if (c) {
+    contractForm.value = { bookPromise: c.bookPromise || '', coreQuestion: c.coreQuestion || '', themeAnchors: [...(c.themeAnchors || [])] }
+    revealBudgetJson.value = JSON.stringify(c.revealBudget || {}, null, 2)
   } else {
-    ruleForm.value = { name: '', ruleType: 'consistency', severity: 'warning', description: '', priority: 0, isActive: true }
-    ruleDefJson.value = '{}'
+    contractForm.value = { bookPromise: '', coreQuestion: '', themeAnchors: [] }
+    revealBudgetJson.value = '{}'
   }
-  showRuleDialog.value = true
+  showContractDialog.value = true
 }
-const handleSaveRule = async () => {
-  if (!ruleForm.value.name) { ElMessage.warning('请输入规则名称'); return }
-  let ruleDefinition: any
-  try { ruleDefinition = JSON.parse(ruleDefJson.value) } catch { ElMessage.error('规则定义 JSON 格式错误'); return }
-  ruleSaving.value = true
+
+const handleSaveContract = async () => {
+  let revealBudget: any
+  try { revealBudget = JSON.parse(revealBudgetJson.value) } catch { ElMessage.error('揭示预算 JSON 格式错误'); return }
+  contractSaving.value = true
   try {
-    const data = { ...ruleForm.value, ruleDefinition }
-    if (editingRule.value) await plotGovernanceRulesApi.update(editingRule.value.id, data)
-    else await plotGovernanceRulesApi.create(novelId.value, data)
-    ElMessage.success('规则已保存')
-    showRuleDialog.value = false
-    await fetchRules()
+    const data = { ...contractForm.value, revealBudget }
+    if (editingContract.value) await plotContractApi.update(novelId.value, data)
+    else await plotContractApi.create(novelId.value, data)
+    ElMessage.success('契约已保存')
+    showContractDialog.value = false
+    await fetchContract()
   } catch { ElMessage.error('保存失败') }
-  finally { ruleSaving.value = false }
-}
-const handleDeleteRule = (id: string) => {
-  ElMessageBox.confirm('确定删除此规则吗？', '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
-    .then(async () => { try { await plotGovernanceRulesApi.delete(id); ElMessage.success('已删除'); await fetchRules() } catch { ElMessage.error('删除失败') } }).catch(() => {})
+  finally { contractSaving.value = false }
 }
 
-// 执行检查
-const runCheck = async () => {
-  if (!checkForm.value.chapterId) { ElMessage.warning('请选择章节'); return }
-  checkRunning.value = true
-  checkResults.value = []
-  try {
-    const res: any = await plotGovernanceChecksApi.runCheck(novelId.value, {
-      chapterId: checkForm.value.chapterId,
-      ruleId: checkForm.value.ruleId || undefined,
-    })
-    checkResults.value = Array.isArray(res) ? res : (res?.data || [])
-    ElMessage.success('检查完成')
-    await fetchChecks()
-  } catch { ElMessage.error('检查执行失败') }
-  finally { checkRunning.value = false }
-}
-
-// 预算 CRUD
+// ===== Tab 2: 预算 =====
+const budgetLoading = ref(false)
+const budgets = ref<any[]>([])
 const showBudgetDialog = ref(false)
 const budgetSaving = ref(false)
 const budgetFormRef = ref<any>(null)
 const editingBudget = ref<any>(null)
-const budgetForm = ref({ targetWordCount: 3000, minWordCount: 2000, maxWordCount: 5000, pacingTarget: 'medium' })
+const budgetForm = ref({ chapter: 1, maxNewStorylines: 2, debtClosures: 1, revealLevel: 3, wordCount: 3000, phase: 'setup' })
+
+const fetchBudgets = async () => {
+  budgetLoading.value = true
+  try { const res: any = await plotBudgetApi.list(novelId.value); budgets.value = Array.isArray(res) ? res : (res?.data || []) } catch { ElMessage.error('加载预算失败') }
+  finally { budgetLoading.value = false }
+}
 
 const openBudgetDialog = (b?: any) => {
   editingBudget.value = b || null
-  if (b) budgetForm.value = { targetWordCount: b.targetWordCount, minWordCount: b.minWordCount, maxWordCount: b.maxWordCount, pacingTarget: b.pacingTarget || 'medium' }
-  else budgetForm.value = { targetWordCount: 3000, minWordCount: 2000, maxWordCount: 5000, pacingTarget: 'medium' }
+  if (b) budgetForm.value = { chapter: b.chapter, maxNewStorylines: b.maxNewStorylines ?? 2, debtClosures: b.debtClosures ?? 1, revealLevel: b.revealLevel ?? 3, wordCount: b.wordCount ?? 3000, phase: b.phase || 'setup' }
+  else budgetForm.value = { chapter: (budgets.value.length || 0) + 1, maxNewStorylines: 2, debtClosures: 1, revealLevel: 3, wordCount: 3000, phase: 'setup' }
   showBudgetDialog.value = true
 }
+
 const handleSaveBudget = async () => {
   budgetSaving.value = true
   try {
-    if (editingBudget.value) await plotChapterBudgetsApi.update(editingBudget.value.id, budgetForm.value)
-    else await plotChapterBudgetsApi.create(novelId.value, budgetForm.value)
+    if (editingBudget.value) await plotBudgetApi.set(novelId.value, budgetForm.value.chapter, budgetForm.value)
+    else await plotBudgetApi.set(novelId.value, budgetForm.value.chapter, budgetForm.value)
     ElMessage.success('预算已保存')
     showBudgetDialog.value = false
-    await fetchBudget()
+    await fetchBudgets()
   } catch { ElMessage.error('保存失败') }
   finally { budgetSaving.value = false }
+}
+
+// ===== Tab 3: 评估 =====
+const evalChapter = ref<number | null>(null)
+const evaluating = ref(false)
+const evalResult = ref<any>(null)
+
+const runEvaluate = async () => {
+  if (evalChapter.value == null) { ElMessage.warning('请选择章节'); return }
+  evaluating.value = true
+  evalResult.value = null
+  try {
+    const res: any = await plotEvaluateApi.evaluate(novelId.value, evalChapter.value)
+    evalResult.value = res?.data || res
+    ElMessage.success('评估完成')
+  } catch { ElMessage.error('评估失败') }
+  finally { evaluating.value = false }
+}
+
+// ===== Tab 4: 故事线 =====
+const storylinesLoading = ref(false)
+const storylines = ref<any[]>([])
+const showStorylineDialog = ref(false)
+const storylineSaving = ref(false)
+const storylineFormRef = ref<any>(null)
+const editingStoryline = ref<any>(null)
+const storylineForm = ref({ title: '', description: '', canonicalId: '' })
+
+const showMergeDialog = ref(false)
+const merging = ref(false)
+const mergeSource = ref<any>(null)
+const mergeTargetId = ref('')
+const mergeReason = ref('')
+
+const mergeableStorylines = computed(() => storylines.value.filter(s => s.id !== mergeSource.value?.id))
+
+const fetchStorylines = async () => {
+  storylinesLoading.value = true
+  try { const res: any = await plotStorylineApi.list(novelId.value); storylines.value = Array.isArray(res) ? res : (res?.data || []) } catch { ElMessage.error('加载故事线失败') }
+  finally { storylinesLoading.value = false }
+}
+
+const openStorylineDialog = (sl?: any) => {
+  editingStoryline.value = sl || null
+  if (sl) storylineForm.value = { title: sl.title, description: sl.description || '', canonicalId: sl.canonicalId || '' }
+  else storylineForm.value = { title: '', description: '', canonicalId: '' }
+  showStorylineDialog.value = true
+}
+
+const handleSaveStoryline = async () => {
+  if (!storylineForm.value.title) { ElMessage.warning('请输入标题'); return }
+  storylineSaving.value = true
+  try {
+    if (editingStoryline.value) await plotStorylineApi.update(novelId.value, editingStoryline.value.id, storylineForm.value)
+    else await plotStorylineApi.create(novelId.value, storylineForm.value)
+    ElMessage.success('故事线已保存')
+    showStorylineDialog.value = false
+    await fetchStorylines()
+  } catch { ElMessage.error('保存失败') }
+  finally { storylineSaving.value = false }
+}
+
+const openMergeDialog = (sl: any) => {
+  mergeSource.value = sl
+  mergeTargetId.value = ''
+  mergeReason.value = ''
+  showMergeDialog.value = true
+}
+
+const handleMerge = async () => {
+  if (!mergeTargetId.value) { ElMessage.warning('请选择目标故事线'); return }
+  if (!mergeSource.value) return
+  merging.value = true
+  try {
+    await plotStorylineApi.merge(novelId.value, {
+      sourceId: mergeSource.value.id,
+      targetId: mergeTargetId.value,
+      reason: mergeReason.value || undefined,
+    })
+    ElMessage.success('故事线已合并')
+    showMergeDialog.value = false
+    await fetchStorylines()
+  } catch { ElMessage.error('合并失败') }
+  finally { merging.value = false }
+}
+
+// ===== Tab 5: 审查动作 =====
+const reviewActionsLoading = ref(false)
+const reviewActions = ref<any[]>([])
+
+const fetchReviewActions = async () => {
+  reviewActionsLoading.value = true
+  try { const res: any = await plotReviewActionsApi.list(novelId.value); reviewActions.value = Array.isArray(res) ? res : (res?.data || []) } catch { ElMessage.error('加载审查动作失败') }
+  finally { reviewActionsLoading.value = false }
+}
+
+const executeAction = async (action: any) => {
+  try {
+    await plotReviewActionsApi.execute(novelId.value, action.id)
+    ElMessage.success('审查动作已执行')
+    await fetchReviewActions()
+  } catch { ElMessage.error('执行失败') }
+}
+
+const ignoreAction = async (action: any) => {
+  try {
+    await plotReviewActionsApi.ignore(novelId.value, action.id)
+    ElMessage.success('已忽略')
+    await fetchReviewActions()
+  } catch { ElMessage.error('操作失败') }
+}
+
+// ===== 导航 =====
+const fetchNovel = async () => {
+  try { const res: any = await plotNovelsApi.get(novelId.value); novelTitle.value = res?.title || res?.data?.title || '' } catch { }
+}
+const fetchChapters = async () => {
+  try { const res: any = await plotChaptersApi.list(novelId.value); chapters.value = Array.isArray(res) ? res : (res?.data || []) } catch { }
 }
 
 const goBack = () => router.push(`/plot/novel/${novelId.value}`)
@@ -348,7 +545,8 @@ const goToList = () => router.push('/plot')
 onMounted(() => {
   initBg(); animFrame = requestAnimationFrame(animate)
   window.addEventListener('resize', initBg)
-  fetchNovel(); fetchRules(); fetchChapters(); fetchChecks(); fetchBudget()
+  fetchNovel(); fetchChapters()
+  fetchContract(); fetchBudgets(); fetchStorylines(); fetchReviewActions()
 })
 onUnmounted(() => { if (animFrame) cancelAnimationFrame(animFrame); window.removeEventListener('resize', initBg) })
 </script>
@@ -356,33 +554,102 @@ onUnmounted(() => { if (animFrame) cancelAnimationFrame(animFrame); window.remov
 <style lang="scss" scoped>
 @use './plot-subpage-common.scss' as *;
 
-.check-run-section { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 20px; }
-.check-run-form { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.page-desc { font-size: 14px; color: rgba(255,255,255,0.45); margin-bottom: 20px; }
 
-.check-result-card { padding: 16px; border-radius: 10px; margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.06);
-  &.pass { border-left: 3px solid #10b981; }
-  &.warning { border-left: 3px solid #f59e0b; }
-  &.fail { border-left: 3px solid #ef4444; }
+// ===== 契约 =====
+.contract-display { }
+.contract-card {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 24px;
+  border-left: 3px solid #06b6d4;
 }
-.result-header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.result-rule { font-size: 14px; color: #fff; font-weight: 500; }
-.result-score { font-size: 12px; color: rgba(255,255,255,0.3); margin-left: auto; }
-.result-details pre { font-size: 11px; color: rgba(255,255,255,0.4); white-space: pre-wrap; max-height: 200px; overflow-y: auto; background: rgba(0,0,0,0.2); padding: 8px; border-radius: 6px; }
-.result-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.suggestion-tag { font-size: 12px; color: rgba(6,182,212,0.7); }
-
-.budget-card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 24px; }
-.budget-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.budget-field { label { display: block; font-size: 12px; color: rgba(255,255,255,0.4); margin-bottom: 4px; } span { color: rgba(255,255,255,0.8); font-size: 18px; font-weight: 500; } }
-
-::deep(.el-dialog) { --el-dialog-bg-color: #12122a; --el-dialog-border-radius: 16px;
-  .el-dialog__header { border-bottom: 1px solid rgba(255,255,255,0.06); padding: 20px 24px; .el-dialog__title { color:#fff; font-size:18px; font-weight:500; } }
-  .el-dialog__body { padding: 24px; }
-  .el-dialog__footer { border-top: 1px solid rgba(255,255,255,0.06); padding: 16px 24px; }
+.contract-field { margin-bottom: 20px;
+  label { display: block; font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.6); margin-bottom: 8px; }
+  p { font-size: 14px; color: rgba(255,255,255,0.7); line-height: 1.7; }
+  pre { font-size: 12px; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; white-space: pre-wrap; }
 }
-::deep(.el-form-item__label) { color: rgba(255,255,255,0.6); }
-::deep(.el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow:none; &:hover { border-color: rgba(6,182,212,0.3); } &.is-focus { border-color:#06b6d4; box-shadow:0 0 0 1px rgba(6,182,212,0.25); } }
+.anchor-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.no-data { font-size: 13px; color: rgba(255,255,255,0.25); }
+.contract-actions { padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06); }
+
+// 锚点编辑器
+.anchor-editor { display: flex; flex-direction: column; gap: 6px; }
+.anchor-row { display: flex; gap: 6px; align-items: center; }
+
+// ===== 预算 =====
+.budget-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.budget-card {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 20px;
+  transition: all 0.3s; position: relative;
+  &:hover { background: rgba(255,255,255,0.05); }
+}
+.budget-header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.budget-chapter { font-size: 16px; font-weight: 600; color: #fff; }
+.budget-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.bstat { text-align: center; padding: 10px; background: rgba(0,0,0,0.15); border-radius: 8px; }
+.bstat-val { font-size: 20px; font-weight: 700; color: #06b6d4; display: block; }
+.bstat-label { font-size: 11px; color: rgba(255,255,255,0.3); margin-top: 2px; display: block; }
+
+.budget-phase-indicator { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; color: rgba(255,255,255,0.4); }
+.phase-dot { width: 8px; height: 8px; border-radius: 50%;
+  &.setup { background: #6366f1; }
+  &.conflict { background: #f59e0b; }
+  &.climax { background: #ef4444; }
+  &.resolution { background: #10b981; }
+}
+
+// ===== 评估 =====
+.evaluate-trigger { display: flex; gap: 10px; align-items: center; margin-bottom: 24px; }
+.eval-summary { display: flex; gap: 16px; margin-bottom: 20px; }
+.eval-metric {
+  text-align: center; padding: 20px 28px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; flex: 1;
+  &.warn { border-color: rgba(245,158,11,0.3); background: rgba(245,158,11,0.05); }
+  .metric-val { font-size: 28px; font-weight: 700; color: #06b6d4; display: block;
+    .warn & { color: #f59e0b; }
+  }
+  .metric-label { font-size: 12px; color: rgba(255,255,255,0.4); margin-top: 4px; display: block; }
+}
+.eval-detail {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 20px; margin-bottom: 16px;
+  h4 { font-size: 14px; color: #fff; margin-bottom: 12px; }
+  pre { font-size: 12px; color: rgba(255,255,255,0.45); white-space: pre-wrap; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; }
+}
+.eval-warning-item { font-size: 13px; color: rgba(245,158,11,0.8); padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  &:last-child { border-bottom: none; }
+}
+
+// ===== 故事线 =====
+.canonical-id { font-size: 12px; color: rgba(6,182,212,0.6); background: rgba(6,182,212,0.08); padding: 2px 8px; border-radius: 4px; }
+
+// ===== 审查动作 =====
+.review-list { display: flex; flex-direction: column; gap: 10px; }
+.review-card {
+  padding: 16px 20px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px;
+  transition: all 0.3s;
+  &:hover { background: rgba(255,255,255,0.05); }
+}
+.review-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 10px; }
+.review-title-row { display: flex; align-items: center; gap: 8px; flex: 1; }
+.review-title { font-size: 14px; color: #fff; font-weight: 500; }
+.review-time { font-size: 12px; color: rgba(255,255,255,0.25); white-space: nowrap; }
+.review-desc { font-size: 13px; color: rgba(255,255,255,0.45); line-height: 1.6; margin-bottom: 10px; }
+.review-footer { display: flex; justify-content: space-between; align-items: center; }
+.review-type { font-size: 11px; color: rgba(255,255,255,0.3); }
+.review-btn-group { display: flex; gap: 6px; }
+
+// Element 暗色
+::deep(.el-select .el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow: none; }
+::deep(.el-select .el-input__inner) { color: rgba(255,255,255,0.85); }
+::deep(.el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); box-shadow: none; }
 ::deep(.el-input__inner) { color: rgba(255,255,255,0.85); }
 ::deep(.el-textarea__inner) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); }
-::deep(.el-select .el-input__wrapper) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); }
+::deep(.dark-dialog .el-dialog) { background: #12122a; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; }
+::deep(.dark-dialog .el-dialog__header) { border-bottom: 1px solid rgba(255,255,255,0.06); }
+::deep(.dark-dialog .el-dialog__title) { color: #fff; }
+::deep(.dark-form .el-form-item__label) { color: rgba(255,255,255,0.6); }
+
+@media (max-width: 768px) {
+  .budget-grid { grid-template-columns: 1fr; }
+  .eval-summary { flex-wrap: wrap; }
+  .eval-metric { flex: 1 1 40%; }
+}
 </style>

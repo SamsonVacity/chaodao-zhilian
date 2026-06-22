@@ -260,6 +260,18 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotTaxonomy.vue'),
     meta: { requiresAuth: true, title: '分类体系' },
   },
+  {
+    path: '/plot/novel/:novelId/narrative-facts',
+    name: 'PlotNarrativeFacts',
+    component: () => import('@/views/plot/PlotNarrativeFacts.vue'),
+    meta: { requiresAuth: true, title: '叙事事实' },
+  },
+  {
+    path: '/plot/novel/:novelId/guardrails',
+    name: 'PlotGuardrails',
+    component: () => import('@/views/plot/PlotGuardrails.vue'),
+    meta: { requiresAuth: true, title: '质量护栏' },
+  },
 ]
 
 const router = createRouter({

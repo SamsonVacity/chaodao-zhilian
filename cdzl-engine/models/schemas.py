@@ -579,6 +579,254 @@ class AnalyzeConsequencesResponse(BaseModel):
         extra = "allow"
 
 
+# ==================== Evolution (New) 路由模型 ====================
+
+class ExtractActionsRequest(BaseModel):
+    """Extract evolution actions from chapter text"""
+    chapter_text: str = Field(..., description="章节文本")
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class EvolutionAction(BaseModel):
+    """A single evolution action"""
+    action_type: str = Field(default="SET_SCENE_STATE", description="SET_SCENE_STATE|SET_EMOTIONAL_RESIDUE|COMPLETE_EVENT")
+    payload: Dict[str, Any] = Field(default_factory=dict)
+    confidence: float = Field(default=0.5)
+
+
+class ExtractActionsResponse(BaseModel):
+    """Extract evolution actions response"""
+    actions: List[EvolutionAction] = Field(default_factory=list)
+    total_actions: int = Field(default=0)
+    chapter_number: int = Field(default=0)
+
+    class Config:
+        extra = "allow"
+
+
+class GateCheckRequest(BaseModel):
+    """Gate check request"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    outline: str = Field(..., description="章节大纲")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class GateViolation(BaseModel):
+    """A gate violation"""
+    type: str = Field(default="dead_character", description="dead_character|unresolved_action|repeated_event|pov_leak")
+    severity: str = Field(default="warning", description="block|warning")
+    description: str = Field(default="")
+    suggestion: str = Field(default="")
+
+    class Config:
+        extra = "allow"
+
+
+class GateCheckResponse(BaseModel):
+    """Gate check response"""
+    is_blocked: bool = Field(default=False)
+    violations: List[GateViolation] = Field(default_factory=list)
+    fix_plan: str = Field(default="")
+
+    class Config:
+        extra = "allow"
+
+
+class ReplayEvolutionRequest(BaseModel):
+    """Replay evolution request"""
+    novel_id: str = Field(..., description="小说ID")
+    target_chapter: int = Field(..., description="目标章节编号")
+
+
+class ReplayEvolutionResponse(BaseModel):
+    """Replay evolution response"""
+    novel_id: str = Field(default="")
+    target_chapter: int = Field(default=0)
+    replayed_states: int = Field(default=0)
+    actions_applied: int = Field(default=0)
+    final_state: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+# ==================== Governance (New) 路由模型 ====================
+
+class EvaluateGovernanceRequest(BaseModel):
+    """Evaluate chapter governance request"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    chapter_content: str = Field(..., description="章节内容")
+    book_promise: str = Field(default="", description="书籍承诺")
+    core_question: str = Field(default="", description="核心问题")
+    theme_anchors: List[str] = Field(default_factory=list, description="主题锚点")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class GovernanceIssue(BaseModel):
+    """A governance issue"""
+    type: str = Field(default="promise_drift", description="promise_drift|premature_resolution|storyline_inflation|theme_deviation")
+    severity: str = Field(default="warning", description="critical|warning|info")
+    description: str = Field(default="")
+    suggestion: str = Field(default="")
+
+    class Config:
+        extra = "allow"
+
+
+class EvaluateGovernanceResponse(BaseModel):
+    """Evaluate governance response"""
+    issues: List[GovernanceIssue] = Field(default_factory=list)
+    promise_drift_score: float = Field(default=0.0)
+    premature_resolution_detected: bool = Field(default=False)
+    storyline_inflation: bool = Field(default=False)
+    overall_health: str = Field(default="healthy", description="healthy|warning|critical")
+
+    class Config:
+        extra = "allow"
+
+
+class CalculateBudgetRequest(BaseModel):
+    """Calculate chapter budget request"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    total_chapters: int = Field(default=50, description="总章节数")
+    phase: str = Field(default="auto", description="opening|development|convergence|finale|auto")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class ChapterBudget(BaseModel):
+    """Chapter budget constraints"""
+    max_new_storylines: int = Field(default=2)
+    debt_closures_allowed: int = Field(default=1)
+    allowed_reveal_level: int = Field(default=2)
+    phase: str = Field(default="development")
+    phase_description: str = Field(default="")
+    max_word_count: int = Field(default=5000)
+    recommended_scenes: int = Field(default=3)
+    max_characters: int = Field(default=7)
+
+    class Config:
+        extra = "allow"
+
+
+class CalculateBudgetResponse(BaseModel):
+    """Calculate budget response"""
+    chapter_number: int = Field(default=0)
+    budget: ChapterBudget = Field(default_factory=ChapterBudget)
+
+    class Config:
+        extra = "allow"
+
+
+# ==================== Memory (New) 路由模型 ====================
+
+class BuildProjectionRequest(BaseModel):
+    """Build character projection request"""
+    novel_id: str = Field(..., description="小说ID")
+    character_id: str = Field(..., description="角色ID")
+    chapter_number: int = Field(..., description="章节编号")
+    atoms_json: str = Field(default="[]", description="记忆原子JSON字符串")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class BuildProjectionResponse(BaseModel):
+    """Build character projection response"""
+    character_id: str = Field(default="")
+    chapter_number: int = Field(default=0)
+    public_face: str = Field(default="")
+    core_belief: str = Field(default="")
+    taboos: List[str] = Field(default_factory=list)
+    traumas: List[str] = Field(default_factory=list)
+    drives: List[str] = Field(default_factory=list)
+    voice_fingerprint: str = Field(default="")
+    active_wounds: List[str] = Field(default_factory=list)
+    narrative_debts: List[str] = Field(default_factory=list)
+
+    class Config:
+        extra = "allow"
+
+
+class CompileContextRequest(BaseModel):
+    """Compile T0/T1/T2/T3 context request"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    character_ids: List[str] = Field(default_factory=list, description="角色ID列表")
+    t0_data: str = Field(default="{}", description="T0层数据JSON")
+    t1_data: str = Field(default="{}", description="T1层数据JSON")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class CompileContextResponse(BaseModel):
+    """Compile context response"""
+    novel_id: str = Field(default="")
+    chapter_number: int = Field(default=0)
+    t0_lock: Dict[str, Any] = Field(default_factory=dict)
+    t1_context: Dict[str, Any] = Field(default_factory=dict)
+    t2_context: Dict[str, Any] = Field(default_factory=dict)
+    t3_context: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+# ==================== Narrative (New) 路由模型 ====================
+
+class ExtractFactsRequest(BaseModel):
+    """Extract narrative facts from chapter"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    chapter_content: str = Field(..., description="章节内容")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class NarrativeFactItem(BaseModel):
+    """A single narrative fact"""
+    fact_type: str = Field(default="event", description="event|character_state|relationship|knowledge|location")
+    subject: str = Field(default="")
+    predicate: str = Field(default="")
+    object: str = Field(default="")
+    confidence: float = Field(default=0.5)
+
+    class Config:
+        extra = "allow"
+
+
+class ExtractFactsResponse(BaseModel):
+    """Extract facts response"""
+    facts: List[NarrativeFactItem] = Field(default_factory=list)
+    total_facts: int = Field(default=0)
+    chapter_number: int = Field(default=0)
+
+    class Config:
+        extra = "allow"
+
+
+class BuildStateLockRequest(BaseModel):
+    """Build narrative state lock request"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节编号")
+    facts_json: str = Field(default="[]", description="叙事事实JSON")
+    debts_json: str = Field(default="[]", description="叙事债务JSON")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class BuildStateLockResponse(BaseModel):
+    """Build state lock response"""
+    novel_id: str = Field(default="")
+    chapter_number: int = Field(default=0)
+    locked_facts: List[Dict[str, Any]] = Field(default_factory=list)
+    active_debts: List[Dict[str, Any]] = Field(default_factory=list)
+    scene_state: Dict[str, Any] = Field(default_factory=dict)
+    summary: str = Field(default="")
+
+    class Config:
+        extra = "allow"
+
+
 # ==================== Character 路由模型 ====================
 
 class ReviewArcRequest(BaseModel):
@@ -1140,6 +1388,131 @@ class PersonaVoiceResponse(BaseModel):
 
     class Config:
         extra = "allow"
+
+
+# ==================== Guardrails 路由模型 ====================
+
+class GuardrailRequest(BaseModel):
+    """质量护栏检查请求"""
+    text: str = Field(..., description="待检查的章节文本")
+    context: Optional[Dict[str, Any]] = Field(default=None, description="上下文信息（角色掩码、阶段等）")
+    chapter_number: Optional[int] = Field(default=None, description="章节号")
+    total_chapters: Optional[int] = Field(default=None, description="总章节数")
+
+
+class GuardrailSingleRequest(BaseModel):
+    """单个护栏检查请求"""
+    text: str = Field(..., description="待检查的章节文本")
+    guardrail_name: str = Field(..., description="护栏名称: language_style|character_consistency|plot_density|rhythm|viewpoint|macro_pacing|naming")
+    context: Optional[Dict[str, Any]] = Field(default=None, description="上下文信息")
+
+
+class GuardrailResultResponse(BaseModel):
+    """单个护栏结果"""
+    name: str = Field(default="")
+    score: float = Field(default=100.0)
+    issues: List[str] = Field(default_factory=list)
+    suggestions: List[str] = Field(default_factory=list)
+    weight: float = Field(default=0.0)
+    weighted_score: float = Field(default=0.0)
+    details: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+class QualityReportResponse(BaseModel):
+    """质量报告汇总响应"""
+    overall_score: float = Field(default=0.0)
+    grade: str = Field(default="N/A")
+    passed: bool = Field(default=False)
+    total_issues: int = Field(default=0)
+    total_suggestions: int = Field(default=0)
+    results: List[GuardrailResultResponse] = Field(default_factory=list)
+
+
+class GuardrailListItem(BaseModel):
+    """护栏列表项"""
+    name: str = Field(default="")
+    weight: float = Field(default=0.0)
+    weight_percent: str = Field(default="0%")
+
+
+class GuardrailListResponse(BaseModel):
+    """护栏列表响应"""
+    guardrails: List[Dict[str, Any]] = Field(default_factory=list)
+    total: int = Field(default=0)
+    total_weight: float = Field(default=0.0)
+
+
+# ==================== Engine Core 领域模型 ====================
+
+class CharacterMaskDTO(BaseModel):
+    """角色掩码（frozen snapshot）"""
+    character_id: str = Field(default="")
+    public_face: str = Field(default="")
+    core_belief: str = Field(default="")
+    taboos: List[str] = Field(default_factory=list)
+    active_wounds: List[Dict[str, Any]] = Field(default_factory=list)
+    drives: List[str] = Field(default_factory=list)
+
+
+class EmotionLedgerDTO(BaseModel):
+    """情感账本"""
+    wound_count: int = Field(default=0)
+    significant_wounds: int = Field(default=0)
+    boon_count: int = Field(default=0)
+    power_shift_count: int = Field(default=0)
+    open_loop_count: int = Field(default=0)
+    urgent_loops: int = Field(default=0)
+    emotional_balance: float = Field(default=0.0)
+
+
+class CheckpointDTO(BaseModel):
+    """检查点"""
+    id: str = Field(default="")
+    chapter_number: int = Field(default=0)
+    trigger_type: str = Field(default="manual")
+    parent_id: Optional[str] = Field(default=None)
+    story_state: Dict[str, Any] = Field(default_factory=dict)
+    character_masks: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    emotion_ledger: Dict[str, Any] = Field(default_factory=dict)
+    active_foreshadows: List[Dict[str, Any]] = Field(default_factory=list)
+    created_at: Optional[str] = Field(default=None)
+
+
+class CheckpointStoreDTO(BaseModel):
+    """检查点存储概览"""
+    novel_id: str = Field(default="")
+    total_checkpoints: int = Field(default=0)
+    head: Optional[str] = Field(default=None)
+    checkpoints: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class ContextAssemblyRequest(BaseModel):
+    """上下文组装请求"""
+    novel_id: str = Field(..., description="小说ID")
+    chapter_number: int = Field(..., description="章节号")
+    token_budget: int = Field(default=6000, ge=500, le=30000, description="Token预算")
+    phase: Optional[str] = Field(default=None, description="故事阶段: opening|development|convergence|finale")
+    character_masks: Optional[List[Dict[str, Any]]] = Field(default=None, description="角色掩码列表")
+    recent_summaries: Optional[List[str]] = Field(default=None, description="近期章节摘要")
+    active_storylines: Optional[List[Dict[str, Any]]] = Field(default=None, description="活跃故事线")
+    knowledge_triples: Optional[List[List[str]]] = Field(default=None, description="知识三元组")
+    vector_results: Optional[List[Dict[str, Any]]] = Field(default=None, description="向量检索结果")
+
+
+class ContextAssemblyResponse(BaseModel):
+    """上下文组装响应"""
+    t0_text: str = Field(default="")
+    t1_text: str = Field(default="")
+    t2_text: str = Field(default="")
+    t3_text: str = Field(default="")
+    full_context: str = Field(default="")
+    total_estimated_tokens: int = Field(default=0)
+    budget_used: int = Field(default=0)
+    budget_total: int = Field(default=0)
+    compression_applied: List[str] = Field(default_factory=list)
 
 
 # ==================== 通用模型 ====================

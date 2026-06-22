@@ -39,6 +39,8 @@ app.add_middleware(
 # 注册路由
 from routers import llm, vector, narrative, manuscript, governance, onboarding, evolution, character, plot
 from routers import worldline, trace, context, character_scheduler, narrative_engine
+from routers import evolution_router, governance_router, memory_router, narrative_router as ni_narrative_router
+from routers import guardrails_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -54,6 +56,11 @@ app.include_router(trace.router)
 app.include_router(context.router)
 app.include_router(character_scheduler.router)
 app.include_router(narrative_engine.router)
+app.include_router(evolution_router.router)
+app.include_router(governance_router.router)
+app.include_router(memory_router.router)
+app.include_router(ni_narrative_router.router)
+app.include_router(guardrails_router.router)
 
 
 @app.get("/health")
@@ -90,6 +97,11 @@ async def root():
             "context": "/api/v1/engine/context",
             "character_scheduler": "/api/v1/engine/character-scheduler",
             "narrative_engine": "/api/v1/engine/narrative-engine",
+            "evolution_ni": "/api/v1/engine/evolution",
+            "governance_ni": "/api/v1/engine/governance",
+            "memory_ni": "/api/v1/engine/memory",
+            "narrative_ni": "/api/v1/engine/narrative",
+            "guardrails": "/api/v1/engine/guardrails",
         },
     }
 

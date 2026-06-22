@@ -4,10 +4,19 @@ import { EvolutionService } from './evolution.service';
 import { EvolutionController } from './evolution.controller';
 import { Evolution } from './entities/evolution.entity';
 import { EvolutionNode } from './entities/evolution-node.entity';
+import { EvolutionState } from './entities/evolution-state.entity';
+import { EvolutionAction } from './entities/evolution-action.entity';
+import { EvolutionGateReport } from './entities/evolution-gate-report.entity';
 import { Novel } from '../novels/entities/novel.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Evolution, EvolutionNode, Novel])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Evolution, EvolutionNode,
+      EvolutionState, EvolutionAction, EvolutionGateReport,
+      Novel,
+    ]),
+  ],
   controllers: [EvolutionController],
   providers: [EvolutionService],
   exports: [EvolutionService],

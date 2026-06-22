@@ -26,6 +26,7 @@ import { ReaderModule } from './modules/reader/reader.module';
 import { SnapshotModule } from './modules/snapshot/snapshot.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
+import { GovernanceModule } from './modules/governance/governance.module';
 
 @Module({
   imports: [
@@ -89,6 +90,7 @@ import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
     SnapshotModule,
     WorkbenchModule,
     TaxonomyModule,
+    GovernanceModule,
   ],
 })
 export class AppModule {}

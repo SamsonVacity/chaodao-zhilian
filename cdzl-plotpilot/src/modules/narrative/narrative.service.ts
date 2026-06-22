@@ -1,10 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { NarrativeAnalysis } from './entities/narrative-analysis.entity';
-import { NarrativeBeat } from './entities/narrative-beat.entity';
 import { Novel } from '../novels/entities/novel.entity';
 import { Chapter } from '../chapters/entities/chapter.entity';
+import { NarrativeAnalysis } from './entities/narrative-analysis.entity';
+import { NarrativeBeat } from './entities/narrative-beat.entity';
+import { NarrativeFact } from './entities/narrative-fact.entity';
+import { NarrativeDebt } from './entities/narrative-debt.entity';
+import { NarrativeStateLock } from './entities/narrative-state-lock.entity';
 import {
   CreateNarrativeAnalysisDto,
   CreateBeatDto,
@@ -15,9 +18,14 @@ import {
 
 @Injectable()
 export class NarrativeService {
+  private readonly logger = new Logger(NarrativeService.name);
+
   constructor(
     @InjectRepository(NarrativeAnalysis) private analysisRepo: Repository<NarrativeAnalysis>,
     @InjectRepository(NarrativeBeat) private beatRepo: Repository<NarrativeBeat>,
+    @InjectRepository(NarrativeFact) private factRepo: Repository<NarrativeFact>,
+    @InjectRepository(NarrativeDebt) private debtRepo: Repository<NarrativeDebt>,
+    @InjectRepository(NarrativeStateLock) private stateLockRepo: Repository<NarrativeStateLock>,
     @InjectRepository(Novel) private novelRepo: Repository<Novel>,
     @InjectRepository(Chapter) private chapterRepo: Repository<Chapter>,
   ) {}
@@ -28,9 +36,8 @@ export class NarrativeService {
     return novel;
   }
 
-  // ======================== Narrative Analysis ========================
+  // ======================== Narrative Analysis (Existing) ========================
 
-  /** Run a narrative analysis on a chapter */
   async analyze(dto: CreateNarrativeAnalysisDto): Promise<NarrativeAnalysis> {
     await this.checkNovel(dto.novelId);
     if (dto.chapterId) {
@@ -38,7 +45,6 @@ export class NarrativeService {
       if (!chapter) throw new NotFoundException('Chapter not found');
     }
 
-    // Generate analysis data (placeholder — would call LLM in production)
     let analysisData: Record<string, any> = {};
     let score = 0;
     let summary = '';
@@ -99,7 +105,6 @@ export class NarrativeService {
     return this.analysisRepo.save(analysis);
   }
 
-  /** List analyses */
   async findAnalyses(novelId?: string, chapterId?: string): Promise<NarrativeAnalysis[]> {
     const where: any = {};
     if (novelId) where.novelId = novelId;
@@ -107,16 +112,14 @@ export class NarrativeService {
     return this.analysisRepo.find({ where, order: { createdAt: 'DESC' } });
   }
 
-  /** Get analysis detail */
   async findOneAnalysis(id: string): Promise<NarrativeAnalysis> {
     const analysis = await this.analysisRepo.findOneBy({ id });
     if (!analysis) throw new NotFoundException('Narrative analysis not found');
     return analysis;
   }
 
-  // ======================== Narrative Beats ========================
+  // ======================== Narrative Beats (Existing) ========================
 
-  /** Create a beat */
   async createBeat(dto: CreateBeatDto): Promise<NarrativeBeat> {
     await this.checkNovel(dto.novelId);
     if (dto.chapterId) {
@@ -127,7 +130,6 @@ export class NarrativeService {
     return this.beatRepo.save(beat);
   }
 
-  /** List beats */
   async findBeats(novelId?: string, chapterId?: string): Promise<NarrativeBeat[]> {
     const where: any = {};
     if (novelId) where.novelId = novelId;
@@ -135,7 +137,6 @@ export class NarrativeService {
     return this.beatRepo.find({ where, order: { orderIndex: 'ASC' } });
   }
 
-  /** Update a beat */
   async updateBeat(id: string, dto: UpdateBeatDto): Promise<NarrativeBeat> {
     const beat = await this.beatRepo.findOneBy({ id });
     if (!beat) throw new NotFoundException('Narrative beat not found');
@@ -143,23 +144,19 @@ export class NarrativeService {
     return this.beatRepo.save(beat);
   }
 
-  /** Delete a beat */
   async deleteBeat(id: string): Promise<void> {
     const beat = await this.beatRepo.findOneBy({ id });
     if (!beat) throw new NotFoundException('Narrative beat not found');
     await this.beatRepo.remove(beat);
   }
 
-  /** Auto-generate beats for a chapter */
   async generateBeats(dto: GenerateBeatsDto): Promise<NarrativeBeat[]> {
     await this.checkNovel(dto.novelId);
     const chapter = await this.chapterRepo.findOneBy({ id: dto.chapterId });
     if (!chapter) throw new NotFoundException('Chapter not found');
 
-    // Remove existing generated beats for this chapter
     await this.beatRepo.delete({ chapterId: dto.chapterId, isGenerated: true });
 
-    // Generate standard beat structure (placeholder — would call LLM in production)
     const beatTemplates = [
       { beatType: 'hook', title: '开篇钩子', description: '吸引读者注意力的开场', orderIndex: 0, emotionalTone: 'mysterious', intensity: 7 },
       { beatType: 'setup', title: '场景铺垫', description: '建立场景和背景', orderIndex: 1, emotionalTone: 'calm', intensity: 3 },
@@ -184,10 +181,8 @@ export class NarrativeService {
     return beats;
   }
 
-  /** Reorder beats */
   async reorderBeats(dto: ReorderBeatsDto): Promise<NarrativeBeat[]> {
     const beats = await this.beatRepo.find({ where: { chapterId: dto.chapterId }, order: { orderIndex: 'ASC' } });
-
     const beatMap = new Map(beats.map(b => [b.id, b]));
     const updated: NarrativeBeat[] = [];
 
@@ -202,7 +197,6 @@ export class NarrativeService {
     return this.beatRepo.save(updated);
   }
 
-  /** Get tension curve data for a novel */
   async getTensionCurve(novelId: string): Promise<{
     novelId: string;
     beats: Array<{ chapterId: string; chapterTitle: string; chapterNumber: number; tension: number; emotionalTone: string }>;
@@ -212,7 +206,6 @@ export class NarrativeService {
     const chapters = await this.chapterRepo.find({ where: { novelId }, order: { number: 'ASC' } });
     const beats = await this.beatRepo.find({ where: { novelId }, order: { orderIndex: 'ASC' } });
 
-    // Group beats by chapter
     const chapterBeats = new Map<string, NarrativeBeat[]>();
     for (const beat of beats) {
       if (beat.chapterId) {
@@ -237,22 +230,256 @@ export class NarrativeService {
       };
     });
 
-    return {
-      novelId,
-      beats: chapterData,
-      overallCurve: chapterData.map(c => c.tension),
-    };
+    return { novelId, beats: chapterData, overallCurve: chapterData.map(c => c.tension) };
   }
 
   private getDominantTone(beats: NarrativeBeat[]): string {
     if (beats.length === 0) return 'calm';
     const tones = beats.filter(b => b.emotionalTone).map(b => b.emotionalTone!);
     if (tones.length === 0) return 'calm';
-
     const count: Record<string, number> = {};
-    for (const t of tones) {
-      count[t] = (count[t] || 0) + 1;
-    }
+    for (const t of tones) count[t] = (count[t] || 0) + 1;
     return Object.entries(count).sort((a, b) => b[1] - a[1])[0][0];
+  }
+
+  // ======================== Narrative Facts (New) ========================
+
+  async extractFacts(novelId: string, chapterNumber: number, content: string) {
+    await this.checkNovel(novelId);
+
+    try {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/narrative/extract-facts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          novel_id: novelId,
+          chapter_number: chapterNumber,
+          chapter_content: content,
+        }),
+      });
+      const data = await resp.json();
+
+      // Save facts to DB
+      const facts = data.facts || [];
+      const saved: NarrativeFact[] = [];
+      for (const fact of facts) {
+        const entity = this.factRepo.create({
+          novelId,
+          chapterNumber,
+          factType: fact.fact_type || 'event',
+          subject: fact.subject || '',
+          predicate: fact.predicate || '',
+          object: fact.object || '',
+          confidence: fact.confidence || 0.5,
+        });
+        saved.push(await this.factRepo.save(entity));
+      }
+
+      return { facts: saved, totalFacts: saved.length };
+    } catch (err: any) {
+      this.logger.warn(`Engine fact extraction failed: ${err.message}`);
+      return { facts: [], totalFacts: 0 };
+    }
+  }
+
+  async getFacts(novelId: string, chapterNumber?: number) {
+    await this.checkNovel(novelId);
+    const where: any = { novelId };
+    if (chapterNumber) where.chapterNumber = chapterNumber;
+    return this.factRepo.find({
+      where,
+      order: { confidence: 'DESC', createdAt: 'DESC' },
+    });
+  }
+
+  // ======================== Narrative Debts (New) ========================
+
+  async getDebts(novelId: string) {
+    await this.checkNovel(novelId);
+    return this.debtRepo.find({
+      where: { novelId },
+      order: { priority: 'ASC', deadline: 'ASC' },
+    });
+  }
+
+  async getOpenDebts(novelId: string) {
+    await this.checkNovel(novelId);
+    return this.debtRepo.find({
+      where: { novelId, status: 'open' },
+      order: { priority: 'ASC', deadline: 'ASC' },
+    });
+  }
+
+  async closeDebt(novelId: string, debtId: string) {
+    await this.checkNovel(novelId);
+    const debt = await this.debtRepo.findOneBy({ id: debtId, novelId });
+    if (!debt) throw new NotFoundException('Narrative debt not found');
+
+    debt.status = 'closed';
+    return this.debtRepo.save(debt);
+  }
+
+  async createDebt(novelId: string, chapterNumber: number, description: string, deadline?: number, priority?: string) {
+    await this.checkNovel(novelId);
+    const debt = this.debtRepo.create({
+      novelId,
+      chapterNumber,
+      description,
+      deadline: deadline || null,
+      priority: priority || 'medium',
+      status: 'open',
+    });
+    return this.debtRepo.save(debt);
+  }
+
+  // ======================== Narrative State Lock (New) ========================
+
+  async getStateLock(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+    const lock = await this.stateLockRepo.findOne({
+      where: { novelId, chapterNumber },
+    });
+    if (!lock) {
+      return {
+        novelId,
+        chapterNumber,
+        lockedFacts: [],
+        activeDebts: [],
+        sceneState: {},
+      };
+    }
+    return lock;
+  }
+
+  async buildStateLock(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+
+    // Gather all facts up to this chapter
+    const facts = await this.factRepo.find({
+      where: { novelId },
+      order: { chapterNumber: 'ASC' },
+    });
+
+    // Gather all open debts up to this chapter
+    const debts = await this.debtRepo.find({
+      where: { novelId, status: 'open' },
+      order: { deadline: 'ASC' },
+    });
+
+    const factsJson = JSON.stringify(facts.map(f => ({
+      id: f.id,
+      fact_type: f.factType,
+      subject: f.subject,
+      predicate: f.predicate,
+      object: f.object,
+      confidence: f.confidence,
+      chapter: f.chapterNumber,
+    })));
+
+    const debtsJson = JSON.stringify(debts.map(d => ({
+      id: d.id,
+      description: d.description,
+      deadline: d.deadline,
+      priority: d.priority,
+      status: d.status,
+      chapter: d.chapterNumber,
+    })));
+
+    try {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/narrative/build-state-lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          novel_id: novelId,
+          chapter_number: chapterNumber,
+          facts_json: factsJson,
+          debts_json: debtsJson,
+        }),
+      });
+      const data = await resp.json();
+
+      // Save or update state lock
+      let lock = await this.stateLockRepo.findOne({
+        where: { novelId, chapterNumber },
+      });
+
+      if (!lock) {
+        lock = this.stateLockRepo.create({
+          novelId,
+          chapterNumber,
+          lockedFacts: data.locked_facts || [],
+          activeDebts: data.active_debts || [],
+          sceneState: data.scene_state || {},
+        });
+      } else {
+        lock.lockedFacts = data.locked_facts || [];
+        lock.activeDebts = data.active_debts || [];
+        lock.sceneState = data.scene_state || {};
+      }
+
+      return this.stateLockRepo.save(lock);
+    } catch (err: any) {
+      this.logger.warn(`Engine state lock build failed: ${err.message}`);
+
+      // Fallback: build basic state lock from DB data
+      const lock = this.stateLockRepo.create({
+        novelId,
+        chapterNumber,
+        lockedFacts: facts.map(f => ({
+          id: f.id, type: f.factType, subject: f.subject,
+          predicate: f.predicate, object: f.object,
+        })),
+        activeDebts: debts.map(d => ({
+          id: d.id, description: d.description, deadline: d.deadline,
+          priority: d.priority, status: d.status,
+        })),
+        sceneState: {},
+      });
+      return this.stateLockRepo.save(lock);
+    }
+  }
+
+  // ---- Fact Stats ----
+
+  async getFactStats(novelId: string) {
+    await this.checkNovel(novelId);
+    const facts = await this.factRepo.find({ where: { novelId } });
+
+    const byType: Record<string, number> = {};
+    const byChapter: Record<string, number> = {};
+    let totalConfidence = 0;
+
+    for (const f of facts) {
+      byType[f.factType] = (byType[f.factType] || 0) + 1;
+      const ch = String(f.chapterNumber);
+      byChapter[ch] = (byChapter[ch] || 0) + 1;
+      totalConfidence += f.confidence;
+    }
+
+    return {
+      novelId,
+      totalFacts: facts.length,
+      byType,
+      byChapter,
+      avgConfidence: facts.length > 0 ? totalConfidence / facts.length : 0,
+    };
+  }
+
+  async getDebtStats(novelId: string) {
+    await this.checkNovel(novelId);
+    const debts = await this.debtRepo.find({ where: { novelId } });
+
+    const open = debts.filter(d => d.status === 'open');
+    const closed = debts.filter(d => d.status === 'closed');
+    const overdue = open.filter(d => d.deadline && d.deadline < debts.length); // Simplified check
+
+    return {
+      novelId,
+      totalDebts: debts.length,
+      openDebts: open.length,
+      closedDebts: closed.length,
+      overdueDebts: overdue.length,
+      closureRate: debts.length > 0 ? closed.length / debts.length : 0,
+    };
   }
 }

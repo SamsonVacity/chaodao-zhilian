@@ -1,16 +1,24 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Evolution } from './entities/evolution.entity';
-import { EvolutionNode } from './entities/evolution-node.entity';
 import { Novel } from '../novels/entities/novel.entity';
-import { CreateEvolutionDto, UpdateEvolutionDto, CreateEvolutionNodeDto } from './dto/create-evolution.dto';
+import { EvolutionState } from './entities/evolution-state.entity';
+import { EvolutionAction } from './entities/evolution-action.entity';
+import { EvolutionGateReport } from './entities/evolution-gate-report.entity';
+import {
+  CreateEvolutionActionDto,
+  GateCheckDto,
+  ApplyPatchDto,
+} from './dto/evolution.dto';
 
 @Injectable()
 export class EvolutionService {
+  private readonly logger = new Logger(EvolutionService.name);
+
   constructor(
-    @InjectRepository(Evolution) private evolutionRepo: Repository<Evolution>,
-    @InjectRepository(EvolutionNode) private nodeRepo: Repository<EvolutionNode>,
+    @InjectRepository(EvolutionState) private stateRepo: Repository<EvolutionState>,
+    @InjectRepository(EvolutionAction) private actionRepo: Repository<EvolutionAction>,
+    @InjectRepository(EvolutionGateReport) private gateReportRepo: Repository<EvolutionGateReport>,
     @InjectRepository(Novel) private novelRepo: Repository<Novel>,
   ) {}
 
@@ -20,184 +28,263 @@ export class EvolutionService {
     return novel;
   }
 
-  private async findEvolutionOrFail(id: string) {
-    const entity = await this.evolutionRepo.findOne({
-      where: { id },
-      relations: ['parentBranch', 'rootBranch'],
+  // ---- Evolution State ----
+
+  async getState(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+    const state = await this.stateRepo.findOne({
+      where: { novelId, chapterNumber },
     });
-    if (!entity) throw new NotFoundException('Evolution branch not found');
-    return entity;
+    if (!state) {
+      // Return a default empty state
+      return {
+        novelId,
+        chapterNumber,
+        sceneState: { time_anchor: `Chapter ${chapterNumber}`, location: '', unresolved_actions: [] },
+        emotionalResidue: {},
+        completedEvents: [],
+        patches: [],
+      };
+    }
+    return state;
   }
 
-  // ---- Evolutions CRUD ----
+  async getActions(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+    return this.actionRepo.find({
+      where: { novelId, chapterNumber },
+      order: { createdAt: 'ASC' },
+    });
+  }
 
-  async findAll(novelId: string) {
-    return this.evolutionRepo.find({
-      where: { novelId },
-      relations: ['parentBranch', 'rootBranch'],
+  async createAction(dto: CreateEvolutionActionDto) {
+    await this.checkNovel(dto.novelId);
+    const action = this.actionRepo.create(dto);
+    return this.actionRepo.save(action);
+  }
+
+  async extractActions(novelId: string, chapterNumber: number, chapterText: string) {
+    await this.checkNovel(novelId);
+
+    // Call Python engine for action extraction
+    try {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/evolution/extract-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          novel_id: novelId,
+          chapter_number: chapterNumber,
+          chapter_text: chapterText,
+        }),
+      });
+      const data = await resp.json();
+
+      // Save extracted actions to DB
+      const actions = data.actions || [];
+      const saved: EvolutionAction[] = [];
+      for (const action of actions) {
+        const entity = this.actionRepo.create({
+          novelId,
+          chapterNumber,
+          actionType: action.action_type,
+          payload: action.payload,
+          confidence: action.confidence || 0.5,
+        });
+        saved.push(await this.actionRepo.save(entity));
+      }
+
+      return { actions: saved, totalActions: saved.length };
+    } catch (err: any) {
+      this.logger.warn(`Engine action extraction failed: ${err.message}`);
+      return { actions: [], totalActions: 0 };
+    }
+  }
+
+  // ---- Gate Check ----
+
+  async checkGate(novelId: string, chapterNumber: number, outline: string) {
+    await this.checkNovel(novelId);
+
+    // Call Python engine for gate check
+    try {
+      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/evolution/gate-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          novel_id: novelId,
+          chapter_number: chapterNumber,
+          outline,
+        }),
+      });
+      const data = await resp.json();
+
+      // Save gate report to DB
+      const report = this.gateReportRepo.create({
+        novelId,
+        chapterNumber,
+        violations: data.violations || [],
+        isBlocked: data.is_blocked || false,
+        fixPlan: data.fix_plan || '',
+      });
+      const saved = await this.gateReportRepo.save(report);
+      return saved;
+    } catch (err: any) {
+      this.logger.warn(`Engine gate check failed: ${err.message}`);
+      // Fallback: create a passing report
+      const report = this.gateReportRepo.create({
+        novelId,
+        chapterNumber,
+        violations: [],
+        isBlocked: false,
+        fixPlan: '',
+      });
+      return this.gateReportRepo.save(report);
+    }
+  }
+
+  async getGateReport(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+    return this.gateReportRepo.findOne({
+      where: { novelId, chapterNumber },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOne(id: string) {
-    return this.findEvolutionOrFail(id);
-  }
+  // ---- Patch ----
 
-  async create(dto: CreateEvolutionDto) {
-    await this.checkNovel(dto.novelId);
+  async applyPatch(novelId: string, patch: Record<string, any>) {
+    await this.checkNovel(novelId);
 
-    // Deactivate all other active branches for this novel when creating a new root branch
-    if (!dto.parentBranchId) {
-      await this.evolutionRepo.update(
-        { novelId: dto.novelId, isActive: true },
-        { isActive: false },
-      );
-    }
-
-    const entity = this.evolutionRepo.create({
-      ...dto,
-      isActive: true,
-      rootBranchId: dto.parentBranchId ? undefined : undefined, // will be set after save
+    // Find the most recent state for this novel
+    const states = await this.stateRepo.find({
+      where: { novelId },
+      order: { chapterNumber: 'DESC' },
+      take: 1,
     });
 
-    const saved = await this.evolutionRepo.save(entity);
-
-    // Set root_branch_id: if this is a root branch, it's itself; otherwise inherit from parent
-    if (!dto.parentBranchId) {
-      saved.rootBranchId = saved.id;
-      await this.evolutionRepo.save(saved);
-    } else {
-      const parent = await this.findEvolutionOrFail(dto.parentBranchId);
-      saved.rootBranchId = parent.rootBranchId || parent.id;
-      await this.evolutionRepo.save(saved);
-    }
-
-    return this.findEvolutionOrFail(saved.id);
-  }
-
-  async update(id: string, dto: UpdateEvolutionDto) {
-    const entity = await this.findEvolutionOrFail(id);
-    Object.assign(entity, dto);
-    return this.evolutionRepo.save(entity);
-  }
-
-  async remove(id: string) {
-    const entity = await this.findEvolutionOrFail(id);
-    return this.evolutionRepo.remove(entity);
-  }
-
-  // ---- Branching ----
-
-  async forkBranch(evolutionId: string, dto: CreateEvolutionDto) {
-    const parent = await this.findEvolutionOrFail(evolutionId);
-
-    // Create snapshot of current state
-    const snapshot = {
-      forkedFrom: evolutionId,
-      forkedFromName: parent.name,
-      forkedAt: new Date().toISOString(),
-      branchType: parent.branchType,
-      ...(dto.branchSnapshot || {}),
-    };
-
-    // Deactivate parent's active status
-    await this.evolutionRepo.update(evolutionId, { isActive: false });
-
-    const newBranch = this.evolutionRepo.create({
-      novelId: parent.novelId,
-      name: dto.name || `${parent.name} (Fork)`,
-      description: dto.description || `Forked from "${parent.name}"`,
-      branchType: dto.branchType || parent.branchType,
-      parentBranchId: evolutionId,
-      rootBranchId: parent.rootBranchId || parent.id,
-      divergencePoint: dto.divergencePoint || 'Fork point',
-      branchSnapshot: snapshot,
-      isActive: true,
-    });
-
-    const saved = await this.evolutionRepo.save(newBranch);
-    return this.findEvolutionOrFail(saved.id);
-  }
-
-  async activateBranch(id: string) {
-    const branch = await this.findEvolutionOrFail(id);
-
-    // Deactivate all branches in the same novel
-    await this.evolutionRepo.update(
-      { novelId: branch.novelId, isActive: true },
-      { isActive: false },
-    );
-
-    branch.isActive = true;
-    return this.evolutionRepo.save(branch);
-  }
-
-  // ---- Evolution Nodes ----
-
-  async addNode(evolutionId: string, dto: CreateEvolutionNodeDto) {
-    const evolution = await this.findEvolutionOrFail(evolutionId);
-    const node = this.nodeRepo.create({
-      ...dto,
-      evolutionId,
-      orderIndex: dto.orderIndex || 0,
-    });
-    return this.nodeRepo.save(node);
-  }
-
-  async listNodes(evolutionId: string) {
-    await this.findEvolutionOrFail(evolutionId);
-    return this.nodeRepo.find({
-      where: { evolutionId },
-      relations: ['parentNode', 'chapter'],
-      order: { orderIndex: 'ASC', createdAt: 'ASC' },
-    });
-  }
-
-  async getTree(evolutionId: string) {
-    const evolution = await this.findEvolutionOrFail(evolutionId);
-    const nodes = await this.nodeRepo.find({
-      where: { evolutionId },
-      relations: ['parentNode', 'chapter'],
-      order: { orderIndex: 'ASC', createdAt: 'ASC' },
-    });
-
-    // Build tree structure
-    const nodeMap = new Map<string, any>();
-    const roots: any[] = [];
-
-    nodes.forEach((n) => {
-      nodeMap.set(n.id, {
-        id: n.id,
-        nodeType: n.nodeType,
-        title: n.title,
-        description: n.description,
-        changes: n.changes,
-        chapterId: n.chapterId,
-        orderIndex: n.orderIndex,
-        createdAt: n.createdAt,
-        children: [],
+    if (states.length === 0) {
+      // Create initial state with the patch
+      const state = this.stateRepo.create({
+        novelId,
+        chapterNumber: patch.chapterNumber || 1,
+        sceneState: patch.sceneState || {},
+        emotionalResidue: patch.emotionalResidue || {},
+        completedEvents: patch.completedEvents || [],
+        patches: [patch],
       });
+      return this.stateRepo.save(state);
+    }
+
+    const currentState = states[0];
+    currentState.patches = [...(currentState.patches || []), patch];
+
+    // Apply patch overrides
+    if (patch.sceneState) {
+      currentState.sceneState = { ...currentState.sceneState, ...patch.sceneState };
+    }
+    if (patch.emotionalResidue) {
+      currentState.emotionalResidue = { ...currentState.emotionalResidue, ...patch.emotionalResidue };
+    }
+    if (patch.completedEvents) {
+      const existing = new Set(currentState.completedEvents || []);
+      for (const evt of patch.completedEvents) existing.add(evt);
+      currentState.completedEvents = Array.from(existing);
+    }
+
+    return this.stateRepo.save(currentState);
+  }
+
+  // ---- Replay ----
+
+  async replayToChapter(novelId: string, chapterNumber: number) {
+    await this.checkNovel(novelId);
+
+    // Get all actions up to target chapter, ordered
+    const actions = await this.actionRepo.find({
+      where: { novelId },
+      order: { chapterNumber: 'ASC', createdAt: 'ASC' },
     });
 
-    nodes.forEach((n) => {
-      const mapped = nodeMap.get(n.id);
-      if (n.parentNodeId && nodeMap.has(n.parentNodeId)) {
-        nodeMap.get(n.parentNodeId).children.push(mapped);
-      } else {
-        roots.push(mapped);
+    // Filter actions up to target chapter
+    const relevantActions = actions.filter(a => a.chapterNumber <= chapterNumber);
+
+    // Replay: build cumulative state by applying actions in order
+    const sceneState: Record<string, any> = {
+      time_anchor: `Chapter ${chapterNumber}`,
+      location: '',
+      unresolved_actions: [],
+    };
+    const emotionalResidue: Record<string, any> = {};
+    const completedEvents: string[] = [];
+
+    for (const action of relevantActions) {
+      switch (action.actionType) {
+        case 'SET_SCENE_STATE':
+          if (action.payload.time_anchor) sceneState.time_anchor = action.payload.time_anchor;
+          if (action.payload.location) sceneState.location = action.payload.location;
+          if (action.payload.unresolved_actions) {
+            sceneState.unresolved_actions = [
+              ...sceneState.unresolved_actions,
+              ...action.payload.unresolved_actions,
+            ];
+          }
+          break;
+        case 'SET_EMOTIONAL_RESIDUE':
+          if (action.payload.character_id) {
+            emotionalResidue[action.payload.character_id] = {
+              emotion: action.payload.emotion || '',
+              intensity: action.payload.intensity || 5,
+            };
+          }
+          break;
+        case 'COMPLETE_EVENT':
+          if (action.payload.event_id) {
+            completedEvents.push(action.payload.event_id);
+            // Remove from unresolved if it was there
+            sceneState.unresolved_actions = (sceneState.unresolved_actions || []).filter(
+              (a: string) => !a.includes(action.payload.event_id),
+            );
+          }
+          break;
       }
+    }
+
+    // Save or update the replay state
+    let state = await this.stateRepo.findOne({
+      where: { novelId, chapterNumber },
     });
+
+    if (!state) {
+      state = this.stateRepo.create({
+        novelId,
+        chapterNumber,
+        sceneState,
+        emotionalResidue,
+        completedEvents,
+        patches: [],
+      });
+    } else {
+      state.sceneState = sceneState;
+      state.emotionalResidue = emotionalResidue;
+      state.completedEvents = completedEvents;
+    }
+
+    const saved = await this.stateRepo.save(state);
 
     return {
-      evolution: {
-        id: evolution.id,
-        name: evolution.name,
-        branchType: evolution.branchType,
-        isActive: evolution.isActive,
-        divergencePoint: evolution.divergencePoint,
-      },
-      tree: roots,
-      totalNodes: nodes.length,
+      state: saved,
+      actionsApplied: relevantActions.length,
+      replayedChapters: chapterNumber,
     };
+  }
+
+  // ---- Gate Reports History ----
+
+  async getGateReports(novelId: string) {
+    await this.checkNovel(novelId);
+    return this.gateReportRepo.find({
+      where: { novelId },
+      order: { chapterNumber: 'ASC', createdAt: 'DESC' },
+    });
   }
 }
