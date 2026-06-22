@@ -347,6 +347,11 @@ const subnavTabs = [
   { key: 'taxonomy', label: '分类', icon: '🗂️' },
   { key: 'narrative-facts', label: '叙事', icon: '📋' },
   { key: 'guardrails', label: '护栏', icon: '🛡️' },
+  { key: 'blueprint', label: '蓝图', icon: '🗺️' },
+  { key: 'audit', label: '审计', icon: '🔍' },
+  { key: 'world', label: '世界', icon: '🌏' },
+  { key: 'autopilot', label: '自动驾驶', icon: '🤖' },
+  { key: 'stats', label: '统计', icon: '📊' },
 ]
 
 const goToSubPage = (path: string) => {

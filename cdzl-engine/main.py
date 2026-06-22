@@ -41,6 +41,7 @@ from routers import llm, vector, narrative, manuscript, governance, onboarding, 
 from routers import worldline, trace, context, character_scheduler, narrative_engine
 from routers import evolution_router, governance_router, memory_router, narrative_router as ni_narrative_router
 from routers import guardrails_router
+from routers import runtime_router, blueprint_router, audit_router, world_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -61,6 +62,10 @@ app.include_router(governance_router.router)
 app.include_router(memory_router.router)
 app.include_router(ni_narrative_router.router)
 app.include_router(guardrails_router.router)
+app.include_router(runtime_router.router)
+app.include_router(blueprint_router.router)
+app.include_router(audit_router.router)
+app.include_router(world_router.router)
 
 
 @app.get("/health")
@@ -102,6 +107,10 @@ async def root():
             "memory_ni": "/api/v1/engine/memory",
             "narrative_ni": "/api/v1/engine/narrative",
             "guardrails": "/api/v1/engine/guardrails",
+            "runtime": "/api/v1/engine/runtime",
+            "blueprint": "/api/v1/engine/blueprint",
+            "audit": "/api/v1/engine/audit",
+            "world": "/api/v1/engine/world",
         },
     }
 

@@ -272,6 +272,36 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotGuardrails.vue'),
     meta: { requiresAuth: true, title: '质量护栏' },
   },
+  {
+    path: '/plot/novel/:novelId/blueprint',
+    name: 'PlotBlueprint',
+    component: () => import('@/views/plot/PlotBlueprint.vue'),
+    meta: { requiresAuth: true, title: '蓝图规划' },
+  },
+  {
+    path: '/plot/novel/:novelId/audit',
+    name: 'PlotAudit',
+    component: () => import('@/views/plot/PlotAudit.vue'),
+    meta: { requiresAuth: true, title: '质量审计' },
+  },
+  {
+    path: '/plot/novel/:novelId/world',
+    name: 'PlotWorld',
+    component: () => import('@/views/plot/PlotWorld.vue'),
+    meta: { requiresAuth: true, title: '世界观' },
+  },
+  {
+    path: '/plot/novel/:novelId/autopilot',
+    name: 'PlotAutopilot',
+    component: () => import('@/views/plot/PlotAutopilot.vue'),
+    meta: { requiresAuth: true, title: '自动驾驶' },
+  },
+  {
+    path: '/plot/novel/:novelId/stats',
+    name: 'PlotStats',
+    component: () => import('@/views/plot/PlotStats.vue'),
+    meta: { requiresAuth: true, title: '统计' },
+  },
 ]
 
 const router = createRouter({

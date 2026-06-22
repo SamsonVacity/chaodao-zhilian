@@ -1,0 +1,18 @@
+{
+  "name": "plotpilot-round2",
+  "leadAgentId": "f96b6a2c30bc47ad966cc49e53bc7f62",
+  "workspacePath": "c:/Users/30275/CodeBuddy/20260621141023",
+  "createdAt": "2026-06-22T04:34:24.151Z",
+  "options": {
+    "workspacePath": "c:/Users/30275/CodeBuddy/20260621141023",
+    "isAutoTeam": false
+  },
+  "members": [
+    {
+      "memberId": "team-lead@plotpilot-round2",
+      "name": "team-lead",
+      "role": "Team Lead - coordinates the team and interacts with the user"
+    }
+  ],
+  "isAutoTeam": false
+}

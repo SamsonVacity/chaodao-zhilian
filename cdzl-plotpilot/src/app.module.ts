@@ -27,6 +27,9 @@ import { SnapshotModule } from './modules/snapshot/snapshot.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { GovernanceModule } from './modules/governance/governance.module';
+import { BlueprintModule } from './modules/blueprint/blueprint.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { WorldModule } from './modules/world/world.module';
 
 @Module({
   imports: [
@@ -91,6 +94,9 @@ import { GovernanceModule } from './modules/governance/governance.module';
     WorkbenchModule,
     TaxonomyModule,
     GovernanceModule,
+    BlueprintModule,
+    AuditModule,
+    WorldModule,
   ],
 })
 export class AppModule {}
