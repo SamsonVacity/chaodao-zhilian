@@ -41,8 +41,8 @@
               <tbody>
                 <tr v-for="item in indices" :key="item.id">
                   <td class="td-name">{{ item.name }}</td>
-                  <td><n-tag size="tiny" :bordered="false" type="info">{{ item.dimension || item.dimensions || '--' }}</n-tag></td>
-                  <td>{{ item.docCount ?? item.doc_count ?? '--' }}</td>
+                  <td><n-tag size="tiny" :bordered="false" type="info">{{ item.dimensions || '--' }}</n-tag></td>
+                  <td>{{ item.documentCount ?? '--' }}</td>
                   <td class="td-actions">
                     <el-button size="small" text type="primary" @click="openIndexDialog(item)">编辑</el-button>
                     <el-button size="small" text type="danger" @click="handleDeleteIndex(item.id)">删除</el-button>
@@ -75,9 +75,9 @@
                 <tr v-for="item in documents" :key="item.id">
                   <td class="td-name">{{ item.title || '--' }}</td>
                   <td class="td-desc">{{ truncate(item.content, 80) }}</td>
-                  <td><n-tag size="tiny" :bordered="false" :type="item.embedded ? 'success' : 'warning'">{{ item.embedded ? '已向量化' : '待处理' }}</n-tag></td>
+                  <td><n-tag size="tiny" :bordered="false" :type="item.status === 'embedded' ? 'success' : item.status === 'failed' ? 'danger' : 'warning'">{{ item.status === 'embedded' ? '已向量化' : item.status === 'failed' ? '失败' : '待处理' }}</n-tag></td>
                   <td class="td-actions">
-                    <el-button size="small" text type="success" @click="embedDocument(item.id)" :disabled="item.embedded">向量化</el-button>
+                    <el-button size="small" text type="success" @click="embedDocument(item.id)" :disabled="item.status === 'embedded'">向量化</el-button>
                     <el-button size="small" text type="primary" @click="openDocumentDialog(item)">编辑</el-button>
                     <el-button size="small" text type="danger" @click="handleDeleteDocument(item.id)">删除</el-button>
                   </td>
@@ -93,13 +93,20 @@
             <h3 class="search-subtitle">语义搜索</h3>
             <div class="search-form">
               <el-input
+                v-model="searchIndexId"
+                placeholder="索引 ID"
+                size="large"
+                class="search-index-input"
+                style="max-width: 260px"
+              />
+              <el-input
                 v-model="searchQuery"
                 placeholder="输入搜索内容..."
                 size="large"
                 class="search-input"
                 @keyup.enter="doSearch"
               />
-              <el-button type="primary" size="large" @click="doSearch" :loading="searching">
+              <el-button type="primary" size="large" @click="doSearch" :loading="searching" :disabled="!searchIndexId">
                 <el-icon><Search /></el-icon>搜索
               </el-button>
             </div>
@@ -211,6 +218,7 @@ const docEditingId = ref<string | null>(null)
 const docFormData = reactive<Record<string, any>>({})
 
 // 搜索
+const searchIndexId = ref('')
 const searchQuery = ref('')
 const searching = ref(false)
 const searchResults = ref<any[]>([])
@@ -321,20 +329,18 @@ const embedDocument = async (id: string) => {
 
 // ===== 搜索 =====
 const doSearch = async () => {
-  if (!searchQuery.value.trim()) return
+  if (!searchQuery.value.trim() || !searchIndexId.value) return
   searching.value = true
   searchPerformed.value = true
   try {
-    const res = await plotVectorSearchApi.search({ query: searchQuery.value, novelId }) as any
+    const res = await plotVectorSearchApi.search({ indexId: searchIndexId.value, query: searchQuery.value, topK: 10 }) as any
     searchResults.value = Array.isArray(res) ? res : (res?.data || res?.results || [])
 
     // 同时获取日志
-    if (docIndexId.value) {
-      try {
-        const logRes = await plotVectorSearchApi.logsByIndex(docIndexId.value) as any
-        searchLogs.value = Array.isArray(logRes) ? logRes : (logRes?.data || [])
-      } catch { /* ignore */ }
-    }
+    try {
+      const logRes = await plotVectorSearchApi.logsByIndex(searchIndexId.value) as any
+      searchLogs.value = Array.isArray(logRes) ? logRes : (logRes?.data || [])
+    } catch { /* ignore */ }
   } catch { ElMessage.error('搜索失败') }
   finally { searching.value = false }
 }

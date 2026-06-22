@@ -55,13 +55,13 @@
           </div>
           <div v-else class="data-table-wrapper">
             <table class="data-table">
-              <thead><tr><th>名称</th><th>别名</th><th>类型</th><th>描述</th><th>操作</th></tr></thead>
+              <thead><tr><th>名称</th><th>角色定位</th><th>性格特征</th><th>背景</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="item in characters" :key="item.id">
                   <td class="td-name">{{ item.name }}</td>
-                  <td>{{ item.alias || '--' }}</td>
-                  <td><n-tag size="tiny" :bordered="false" type="info">{{ item.type || '未分类' }}</n-tag></td>
-                  <td class="td-desc">{{ truncate(item.description, 60) }}</td>
+                  <td><n-tag size="tiny" :bordered="false" type="info">{{ item.role || '未分类' }}</n-tag></td>
+                  <td class="td-desc">{{ truncate(item.personality, 40) }}</td>
+                  <td class="td-desc">{{ truncate(item.background, 40) }}</td>
                   <td class="td-actions">
                     <el-button size="small" text type="primary" @click="openCharacterDialog(item)">编辑</el-button>
                     <el-button size="small" text type="danger" @click="handleDeleteCharacter(item.id)">删除</el-button>
@@ -210,9 +210,12 @@
       <el-form :model="formData" label-position="top" class="dark-form">
         <template v-if="activeTab === 'characters'">
           <el-form-item label="名称"><el-input v-model="formData.name" placeholder="角色名称" /></el-form-item>
-          <el-form-item label="别名"><el-input v-model="formData.alias" placeholder="别名/绰号" /></el-form-item>
-          <el-form-item label="类型"><el-input v-model="formData.type" placeholder="如：主角、反派、配角" /></el-form-item>
-          <el-form-item label="描述"><el-input v-model="formData.description" type="textarea" :rows="4" placeholder="角色描述" /></el-form-item>
+          <el-form-item label="角色定位"><el-input v-model="formData.role" placeholder="如：主角、反派、配角" /></el-form-item>
+          <el-form-item label="性别"><el-input v-model="formData.gender" placeholder="如：男、女、未知" /></el-form-item>
+          <el-form-item label="年龄"><el-input v-model.number="formData.age" type="number" placeholder="年龄" /></el-form-item>
+          <el-form-item label="性格特征"><el-input v-model="formData.personality" type="textarea" :rows="3" placeholder="角色性格描述" /></el-form-item>
+          <el-form-item label="背景故事"><el-input v-model="formData.background" type="textarea" :rows="3" placeholder="角色背景故事" /></el-form-item>
+          <el-form-item label="动机"><el-input v-model="formData.motivation" placeholder="角色动机" /></el-form-item>
         </template>
         <template v-else-if="activeTab === 'relations'">
           <el-form-item label="源角色 ID"><el-input v-model="formData.source_id" placeholder="源角色 ID" /></el-form-item>

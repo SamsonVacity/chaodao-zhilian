@@ -10,6 +10,12 @@ import {
   RememberDto,
 } from './dto/memory.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class MemoryService {
   private readonly logger = new Logger(MemoryService.name);
@@ -89,7 +95,7 @@ export class MemoryService {
     })));
 
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/memory/build-projection', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/memory/build-projection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -176,7 +182,7 @@ export class MemoryService {
 
     // T2/T3: call engine for LLM-assisted compilation
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/memory/compile-context', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/memory/compile-context', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,7 +1,9 @@
 """
 向量嵌入/搜索服务
 使用 sentence-transformers 本地模型做嵌入，faiss 做向量索引
+支持索引持久化（容器重启不丢失）
 """
+import json
 import logging
 import os
 import uuid
@@ -20,8 +22,9 @@ logger = logging.getLogger(__name__)
 
 # 延迟导入，避免在模块加载时就加载模型
 _embedding_model = None
-_faiss_indexes: dict = {}  # indexId -> {"index": faiss.Index, "texts": list}
+_faiss_indexes: dict = {}  # indexId -> {"index": faiss.Index, "texts": list, "ids": list}
 _faiss = None
+_dirty_indexes: set = set()  # 标记需要持久化的索引
 
 
 def _get_faiss():
@@ -62,7 +65,7 @@ def _get_embedding_model():
 
 
 class VectorService:
-    """向量嵌入与搜索服务"""
+    """向量嵌入与搜索服务（支持磁盘持久化）"""
 
     def __init__(self):
         self.model_name = VECTOR_MODEL_NAME
@@ -70,13 +73,75 @@ class VectorService:
         self.index_dir = FAISS_INDEX_DIR
         os.makedirs(self.index_dir, exist_ok=True)
 
+    def _index_path(self, index_id: str) -> str:
+        """FAISS 索引文件路径"""
+        return os.path.join(self.index_dir, f"{index_id}.faiss")
+
+    def _meta_path(self, index_id: str) -> str:
+        """索引元数据（texts/ids）JSON 路径"""
+        return os.path.join(self.index_dir, f"{index_id}.meta.json")
+
+    def _load_index_from_disk(self, index_id: str, dimensions: int):
+        """从磁盘恢复 FAISS 索引"""
+        global _faiss_indexes
+        faiss = _get_faiss()
+        idx_path = self._index_path(index_id)
+        meta_path = self._meta_path(index_id)
+
+        if os.path.exists(idx_path) and os.path.exists(meta_path):
+            try:
+                index = faiss.read_index(idx_path)
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                _faiss_indexes[index_id] = {
+                    "index": index,
+                    "texts": meta.get("texts", []),
+                    "ids": meta.get("ids", []),
+                }
+                logger.info(
+                    f"Loaded FAISS index from disk: {index_id} "
+                    f"(ntotal={index.ntotal})"
+                )
+                return _faiss_indexes[index_id]
+            except Exception as e:
+                logger.warning(f"Failed to load index {index_id}: {e}")
+
+        return None
+
+    def _persist_index(self, index_id: str):
+        """将索引持久化到磁盘"""
+        global _faiss_indexes, _dirty_indexes
+        faiss = _get_faiss()
+
+        if index_id not in _faiss_indexes:
+            return
+        idx_data = _faiss_indexes[index_id]
+        idx_path = self._index_path(index_id)
+        meta_path = self._meta_path(index_id)
+
+        try:
+            faiss.write_index(idx_data["index"], idx_path)
+            with open(meta_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "texts": idx_data["texts"],
+                    "ids": idx_data["ids"],
+                }, f, ensure_ascii=False)
+            _dirty_indexes.discard(index_id)
+            logger.debug(f"Persisted index: {index_id}")
+        except Exception as e:
+            logger.error(f"Failed to persist index {index_id}: {e}")
+
     def _get_or_create_index(self, index_id: str, dimensions: int):
-        """获取或创建 FAISS 索引"""
+        """获取或创建 FAISS 索引（优先从磁盘加载）"""
         global _faiss_indexes
         faiss = _get_faiss()
 
         if index_id not in _faiss_indexes:
-            # 使用内积相似度（需配合归一化向量）
+            # 尝试从磁盘恢复
+            loaded = self._load_index_from_disk(index_id, dimensions)
+            if loaded:
+                return loaded
+            # 新建索引
             index = faiss.IndexFlatIP(dimensions)
             _faiss_indexes[index_id] = {
                 "index": index,
@@ -87,13 +152,19 @@ class VectorService:
 
         return _faiss_indexes[index_id]
 
-    async def embed(self, content: str, model: Optional[str] = None) -> dict:
+    async def embed(
+        self,
+        content: str,
+        model: Optional[str] = None,
+        index_id: str = "default",
+    ) -> dict:
         """
         将文本转换为向量并存储
 
         Args:
             content: 待向量化的文本
             model: 嵌入模型名称
+            index_id: 目标索引标识（按小说/业务隔离）
 
         Returns:
             {"vector_id": "...", "dimensions": 768}
@@ -102,20 +173,25 @@ class VectorService:
         embedding_model = _get_embedding_model()
 
         # 生成嵌入向量
-        logger.info(f"Embedding text: len={len(content)}, model={model}")
+        logger.info(f"Embedding text: len={len(content)}, model={model}, index={index_id}")
         vector = embedding_model.encode(content, normalize_embeddings=True)
         dimensions = len(vector)
 
         # 生成唯一 ID
         vector_id = f"v_{uuid.uuid4().hex[:12]}"
 
-        # 存入默认索引
-        index_data = self._get_or_create_index("default", dimensions)
+        # 存入指定索引
+        index_data = self._get_or_create_index(index_id, dimensions)
         index_data["index"].add(np.array([vector], dtype=np.float32))
         index_data["texts"].append(content)
         index_data["ids"].append(vector_id)
 
-        logger.info(f"Embedded: vector_id={vector_id}, dims={dimensions}")
+        # 标记后异步持久化
+        global _dirty_indexes
+        _dirty_indexes.add(index_id)
+        self._persist_index(index_id)
+
+        logger.info(f"Embedded: vector_id={vector_id}, dims={dimensions}, index={index_id}")
         return {
             "vector_id": vector_id,
             "dimensions": dimensions,

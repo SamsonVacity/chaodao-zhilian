@@ -39,14 +39,14 @@
             <div class="info-main">
               <h2 class="info-title">{{ novel.title }}</h2>
               <n-tag
-                :type="novel.status === 'completed' ? 'success' : novel.status === 'writing' ? 'warning' : 'info'"
+                :type="novel.currentStage === 'completed' ? 'success' : novel.currentStage === 'writing' ? 'warning' : 'info'"
                 size="small"
                 :bordered="false"
               >
-                {{ statusLabel(novel.status) }}
+                {{ statusLabel(novel.currentStage) }}
               </n-tag>
             </div>
-            <p class="info-desc">{{ novel.description || '暂无简介' }}</p>
+            <p class="info-desc">{{ novel.premise || '暂无简介' }}</p>
             <div class="info-meta">
               <span>创建于 {{ formatTime(novel.createdAt || novel.created_at) }}</span>
               <span class="meta-divider">|</span>
@@ -110,7 +110,7 @@
                   class="chapter-row"
                 >
                   <td class="col-index">
-                    <span class="index-badge">{{ chapter.order ?? index + 1 }}</span>
+                    <span class="index-badge">{{ chapter.number ?? index + 1 }}</span>
                   </td>
                   <td class="col-title">
                     <span class="chapter-title-text">{{ chapter.title || '未命名章节' }}</span>
@@ -125,7 +125,7 @@
                     </n-tag>
                   </td>
                   <td class="col-words">
-                    {{ formatWordCount(chapter.wordCount ?? chapter.word_count) }}
+                    {{ formatWordCount(chapter.content) }}
                   </td>
                   <td class="col-time">
                     {{ formatTime(chapter.updatedAt || chapter.updated_at) }}
@@ -244,8 +244,9 @@ const handleResize = () => initBg()
 interface Novel {
   id: string
   title: string
-  description?: string
-  status: string
+  premise?: string
+  currentStage: string
+  slug?: string
   createdAt?: string
   created_at?: string
   updatedAt?: string
@@ -255,10 +256,10 @@ interface Novel {
 interface Chapter {
   id: string
   title?: string
-  order?: number
+  number: number
   status: string
-  wordCount?: number
-  word_count?: number
+  content?: string
+  tensionScore?: number
   updatedAt?: string
   updated_at?: string
 }
@@ -268,14 +269,16 @@ const chapters = ref<Chapter[]>([])
 const loading = ref(true)
 const showExportDialog = ref(false)
 
-const statusLabel = (status: string) => {
+const statusLabel = (stage: string) => {
   const map: Record<string, string> = {
     planning: '规划中',
+    drafting: '草稿中',
     writing: '连载中',
+    revision: '修订中',
     completed: '已完结',
-    paused: '已暂停',
+    stopped: '已停止',
   }
-  return map[status] || status
+  return map[stage] || stage
 }
 
 const chapterStatusLabel = (status: string) => {
@@ -295,8 +298,9 @@ const formatTime = (dateStr?: string) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-const formatWordCount = (count?: number) => {
-  if (!count && count !== 0) return '--'
+const formatWordCount = (content?: string) => {
+  if (!content) return '--'
+  const count = content.replace(/\s/g, '').length
   if (count >= 10000) {
     return `${(count / 10000).toFixed(1)}万字`
   }

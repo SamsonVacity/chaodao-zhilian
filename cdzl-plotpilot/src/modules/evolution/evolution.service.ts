@@ -11,6 +11,12 @@ import {
   ApplyPatchDto,
 } from './dto/evolution.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class EvolutionService {
   private readonly logger = new Logger(EvolutionService.name);
@@ -68,7 +74,7 @@ export class EvolutionService {
 
     // Call Python engine for action extraction
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/evolution/extract-actions', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/evolution/extract-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -107,7 +113,7 @@ export class EvolutionService {
 
     // Call Python engine for gate check
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/evolution/gate-check', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/evolution/gate-check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

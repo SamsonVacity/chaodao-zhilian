@@ -51,6 +51,7 @@ class EmbedRequest(BaseModel):
     """文本向量化请求"""
     content: str = Field(..., description="待向量化的文本")
     model: str = Field(default="BAAI/bge-small-zh-v1.5", description="嵌入模型名称")
+    indexId: str = Field(default="default", description="目标索引标识")
 
 
 class EmbedResponse(BaseModel):

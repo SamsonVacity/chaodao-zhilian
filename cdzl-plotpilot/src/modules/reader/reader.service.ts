@@ -5,6 +5,12 @@ import { Novel } from '../novels/entities/novel.entity';
 import { ReaderFeedback } from './entities/reader-feedback.entity';
 import { CreateReaderFeedbackDto } from './dto/create-reader-feedback.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 const PERSONAS = ['hardcore', 'casual', 'nitpicker'];
 const PERSONA_LABELS: Record<string, string> = {
   hardcore: '硬核粉丝', casual: '休闲读者', nitpicker: '挑刺党',
@@ -31,7 +37,7 @@ export class ReaderService {
 
     for (const persona of PERSONAS) {
       try {
-        const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
+        const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

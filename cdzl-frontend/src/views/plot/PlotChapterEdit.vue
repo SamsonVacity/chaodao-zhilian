@@ -185,6 +185,7 @@ const loading = ref(true)
 const saving = ref(false)
 const novelTitle = ref('')
 const chapterTitle = ref('')
+const nextChapterNumber = ref(1)
 
 const form = ref({
   title: '',
@@ -205,6 +206,9 @@ const fetchTensionData = async () => {
   try {
     const res: any = await plotChaptersApi.list(novelId.value)
     const chapters = Array.isArray(res) ? res : (res?.data || [])
+    // Calculate next chapter number for new chapters
+    const maxNumber = chapters.reduce((max: number, ch: any) => Math.max(max, ch.number || 0), 0)
+    nextChapterNumber.value = maxNumber + 1
     tensionData.value = chapters.map((ch: any, i: number) => ({
       chapter: ch.title || `第${i + 1}章`,
       tension: ch.tension || ch.tension_value || Math.min(10, Math.max(1, 3 + (i % 7))),
@@ -260,13 +264,14 @@ const handleSave = async () => {
 
   saving.value = true
   try {
-    const payload = {
+    const payload: any = {
       title: form.value.title,
       outline: form.value.outline,
       content: form.value.content,
     }
 
     if (isNew.value) {
+      payload.number = nextChapterNumber.value
       await plotChaptersApi.create(novelId.value, payload)
       ElMessage.success('章节创建成功')
     } else {

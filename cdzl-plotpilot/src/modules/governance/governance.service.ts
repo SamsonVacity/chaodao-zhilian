@@ -11,6 +11,12 @@ import {
   CreateStorylineDto,
 } from './dto/governance.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class GovernanceService {
   private readonly logger = new Logger(GovernanceService.name);
@@ -77,7 +83,7 @@ export class GovernanceService {
     const totalChapters = novel?.targetChapters || 50;
 
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/governance/budget', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/governance/budget', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -136,7 +142,7 @@ export class GovernanceService {
     const contract = await this.contractRepo.findOneBy({ novelId });
 
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/governance/evaluate', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/governance/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -10,6 +10,12 @@ import { CreateGenerationPresetDto, UpdateGenerationPresetDto } from './dto/crea
 import { CreateGenerationTemplateDto, UpdateGenerationTemplateDto } from './dto/create-generation-template.dto';
 import { StoryPipelineService } from './pipeline/story-pipeline.service';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class GenerationService {
   private readonly logger = new Logger(GenerationService.name);
@@ -61,8 +67,13 @@ export class GenerationService {
 
     let chapterNumber: number;
     try {
-      const parsed = dto.inputParams ? JSON.parse(dto.inputParams) as Record<string, unknown> : {};
-      chapterNumber = (parsed.chapterNumber as number) || (runs.length + 1);
+      let inputObj: Record<string, unknown> = {};
+      if (dto.inputParams) {
+        inputObj = typeof dto.inputParams === 'string'
+          ? JSON.parse(dto.inputParams)
+          : (dto.inputParams as unknown as Record<string, unknown>);
+      }
+      chapterNumber = (inputObj.chapterNumber as number) || (runs.length + 1);
     } catch {
       chapterNumber = runs.length + 1;
     }
@@ -94,7 +105,7 @@ export class GenerationService {
       this.logger.warn(`Pipeline failed, falling back to direct LLM: ${err.message}`);
 
       try {
-        const response = await fetch('http://127.0.0.1:18006/api/v1/engine/llm/generate', {
+        const response = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/llm/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

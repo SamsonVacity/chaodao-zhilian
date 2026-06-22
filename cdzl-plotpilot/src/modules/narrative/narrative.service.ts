@@ -16,6 +16,12 @@ import {
   ReorderBeatsDto,
 } from './dto/narrative.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class NarrativeService {
   private readonly logger = new Logger(NarrativeService.name);
@@ -248,7 +254,7 @@ export class NarrativeService {
     await this.checkNovel(novelId);
 
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/narrative/extract-facts', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/narrative/extract-facts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -386,7 +392,7 @@ export class NarrativeService {
     })));
 
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/narrative/build-state-lock', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/narrative/build-state-lock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

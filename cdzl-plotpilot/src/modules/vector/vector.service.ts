@@ -42,16 +42,26 @@ export class VectorService {
   async updateDoc(id: string, userId: string, dto: UpdateVectorDocumentDto) { const e = await this.findOneDoc(id, userId); Object.assign(e, dto); return this.docRepo.save(e); }
   async removeDoc(id: string, userId: string) { return this.docRepo.remove(await this.findOneDoc(id, userId)); }
 
+  private async fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (!response.ok) throw new Error(`Engine responded ${response.status}`);
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async embedDocument(id: string, userId: string) {
     const doc = await this.findOneDoc(id, userId);
-    const startTime = Date.now();
     try {
-      const response = await fetch('http://127.0.0.1:18006/api/v1/engine/vector/embed', {
+      const data = await this.fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/vector/embed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: doc.content, model: 'BAAI/bge-small-zh-v1.5' }),
+        body: JSON.stringify({ content: doc.content, model: 'BAAI/bge-small-zh-v1.5', indexId: doc.indexId }),
       });
-      const data = await response.json();
       doc.vectorId = data.vector_id || 'v_' + Date.now();
       doc.status = 'embedded';
       const index = await this.indexRepo.findOneBy({ id: doc.indexId });
@@ -68,14 +78,14 @@ export class VectorService {
     let resultIds = '';
     let maxScore = 0;
     let durationMs = 0;
+    let results: any[] = [];
     try {
-      const response = await fetch('http://127.0.0.1:18006/api/v1/engine/vector/search', {
+      const data = await this.fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/vector/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: dto.query, topK: dto.topK || 5, indexId: dto.indexId }),
       });
-      const data = await response.json();
-      const results = data.results || [];
+      results = data.results || [];
       resultIds = JSON.stringify(results.map((r: any) => r.id));
       maxScore = results.length > 0 ? Math.max(...results.map((r: any) => r.score || 0)) : 0;
       durationMs = Date.now() - startTime;
@@ -84,7 +94,7 @@ export class VectorService {
       durationMs = Date.now() - startTime;
     }
     await this.logRepo.save(this.logRepo.create({ userId, indexId: dto.indexId, query: dto.query, topK: dto.topK || 5, resultIds, maxScore, durationMs }));
-    return { resultIds, maxScore, durationMs, status };
+    return { results, maxScore, durationMs, status };
   }
 
   // Search Logs

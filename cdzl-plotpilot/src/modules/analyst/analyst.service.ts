@@ -11,6 +11,12 @@ import {
   CreateVoiceSampleDto, ScoreChapterStyleDto,
 } from './dto/create-analyst.dto';
 
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 @Injectable()
 export class AnalystService {
   private readonly logger = new Logger(AnalystService.name);
@@ -94,7 +100,7 @@ export class AnalystService {
     let similarityScore = 0;
     let driftAlert = false;
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -162,7 +168,7 @@ export class AnalystService {
     await this.checkNovel(novelId);
     // Call LLM engine for narrative state analysis
     try {
-      const resp = await fetch('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
+      const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/llm/generate-raw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

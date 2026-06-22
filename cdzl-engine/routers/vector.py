@@ -29,12 +29,13 @@ async def embed(request: EmbedRequest):
     文本向量化
 
     - 使用 sentence-transformers 本地模型
-    - 向量自动存入 FAISS 索引
+    - 向量自动存入指定索引（按 indexId 隔离）
     """
     try:
         result = await vector_service.embed(
             content=request.content,
             model=request.model,
+            index_id=request.indexId,
         )
         return EmbedResponse(**result)
 

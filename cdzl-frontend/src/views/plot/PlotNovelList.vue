@@ -68,11 +68,11 @@
           >
             <div class="card-header">
               <h3 class="card-title">{{ novel.title }}</h3>
-              <n-tag :type="novel.status === 'completed' ? 'success' : novel.status === 'writing' ? 'warning' : 'info'" size="small" :bordered="false">
-                {{ statusLabel(novel.status) }}
+              <n-tag :type="novel.currentStage === 'completed' ? 'success' : novel.currentStage === 'writing' ? 'warning' : 'info'" size="small" :bordered="false">
+                {{ statusLabel(novel.currentStage) }}
               </n-tag>
             </div>
-            <p class="card-desc">{{ novel.description || '暂无简介' }}</p>
+            <p class="card-desc">{{ novel.premise || '暂无简介' }}</p>
             <div class="card-meta">
               <span class="meta-item">
                 <el-icon><Document /></el-icon>
@@ -117,9 +117,9 @@
         <el-form-item label="标题" prop="title">
           <el-input v-model="createForm.title" placeholder="请输入小说标题" maxlength="100" show-word-limit />
         </el-form-item>
-        <el-form-item label="简介" prop="description">
+        <el-form-item label="简介" prop="premise">
           <el-input
-            v-model="createForm.description"
+            v-model="createForm.premise"
             type="textarea"
             :rows="4"
             placeholder="请输入小说简介（可选）"
@@ -223,8 +223,9 @@ const sidebarTags = ['叙事引擎', '知识图谱', 'AI创作', '开源']
 interface Novel {
   id: string
   title: string
-  description?: string
-  status: string
+  premise?: string
+  currentStage: string
+  slug?: string
   chapterCount?: number
   _count?: { chapters: number }
   updatedAt?: string
@@ -236,14 +237,16 @@ interface Novel {
 const novels = ref<Novel[]>([])
 const loading = ref(true)
 
-const statusLabel = (status: string) => {
+const statusLabel = (stage: string) => {
   const map: Record<string, string> = {
     planning: '规划中',
+    drafting: '草稿中',
     writing: '连载中',
+    revision: '修订中',
     completed: '已完结',
-    paused: '已暂停',
+    stopped: '已停止',
   }
-  return map[status] || status
+  return map[stage] || stage
 }
 
 const formatTime = (dateStr?: string) => {
@@ -280,7 +283,7 @@ const creating = ref(false)
 const createFormRef = ref<any>(null)
 const createForm = ref({
   title: '',
-  description: '',
+  premise: '',
 })
 
 const createRules = {
@@ -296,13 +299,19 @@ const handleCreate = async () => {
 
   creating.value = true
   try {
+    const slug = createForm.value.title
+      .replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase() || `novel-${Date.now()}`
     await plotNovelsApi.create({
       title: createForm.value.title,
-      description: createForm.value.description || undefined,
+      slug,
+      premise: createForm.value.premise || undefined,
     })
     ElMessage.success('小说创建成功')
     showCreateDialog.value = false
-    createForm.value = { title: '', description: '' }
+    createForm.value = { title: '', premise: '' }
     await fetchNovels()
   } catch {
     ElMessage.error('创建小说失败')
