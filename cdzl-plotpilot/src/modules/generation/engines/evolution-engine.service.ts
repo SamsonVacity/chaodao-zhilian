@@ -18,8 +18,8 @@ export interface CharacterStateChange {
 }
 
 export interface RelationshipChange {
-  character1Id: string;
-  character2Id: string;
+  characterId: string;
+  targetCharacterId: string;
   beforeRelation: string;
   afterRelation: string;
   changeDescription: string;
@@ -169,8 +169,8 @@ export class EvolutionEngineService {
         chapter_content: chapter.content.substring(0, 4000),
         existingRelations: relations.map(r => ({
           id: r.id,
-          character1Id: r.character1Id,
-          character2Id: r.character2Id,
+          characterId: r.characterId,
+          targetCharacterId: r.targetCharacterId,
           relationType: r.relationType,
         })),
         characters: characters.map(c => ({ id: c.id, name: c.name })),
@@ -202,14 +202,14 @@ export class EvolutionEngineService {
         const c2 = characters.find(c => c.name.includes(rc.character2));
         if (c1 && c2) {
           const existingRel = relations.find(r =>
-            (r.character1Id === c1.id && r.character2Id === c2.id) ||
-            (r.character1Id === c2.id && r.character2Id === c1.id),
+            (r.characterId === c1.id && r.targetCharacterId === c2.id) ||
+            (r.characterId === c2.id && r.targetCharacterId === c1.id),
           );
 
           if (existingRel) {
             changes.push({
-              character1Id: c1.id,
-              character2Id: c2.id,
+              characterId: c1.id,
+              targetCharacterId: c2.id,
               beforeRelation: existingRel.relationType || '未知',
               afterRelation: rc.changeDescription || existingRel.relationType,
               changeDescription: rc.changeDescription || '',
