@@ -22,7 +22,7 @@
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { knowledgeApi } from '@/api/plot-knowledge'
-import { bibleApi } from '@/api/plot-bible'
+import { bibleApi } from '@/api/plot-bible-unified'
 import GraphChart from '../charts/GraphChart.vue'
 import { convertGraph, type VisNode, type VisEdge, type EChartsGraphData, type EChartsNode } from '@/utils/vis-to-echarts'
 import { tripleStringAttrs, characterImportanceZh } from '@/utils/knowledge-fact-display'
