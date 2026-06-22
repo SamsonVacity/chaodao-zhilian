@@ -48,7 +48,7 @@ import { WorldModule } from './modules/world/world.module';
         host: configService.get<string>('DB_HOST', '192.168.31.168'),
         port: configService.get<number>('DB_PORT', 5433),
         username: configService.get<string>('DB_USERNAME', 'superlink'),
-        password: configService.get<string>('DB_PASSWORD', 'Superlink@2026!'),
+        password: configService.get<string>('DB_PASSWORD', ''),
         database: configService.get<string>('DB_DATABASE', 'superlink'),
         autoLoadEntities: true,
         synchronize: false,
@@ -61,9 +61,9 @@ import { WorldModule } from './modules/world/world.module';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', 'superlink2026jwt'),
+        secret: configService.get<string>('JWT_SECRET') || '',
         signOptions: {
-          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '24h') as any,
+          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '24h'),
         },
       }),
     }),

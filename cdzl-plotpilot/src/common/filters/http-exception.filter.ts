@@ -26,7 +26,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message =
         typeof exceptionResponse === 'string'
           ? exceptionResponse
-          : (exceptionResponse as any).message || exception.message;
+          : (exceptionResponse as { message?: string | string[] }).message || exception.message;
     } else if (exception instanceof Error) {
       message = exception.message;
       this.logger.error(

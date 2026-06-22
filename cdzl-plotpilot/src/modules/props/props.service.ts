@@ -88,11 +88,11 @@ export class PropsService {
         break;
       case 'lost':
         prop.status = 'lost';
-        prop.ownerCharacterId = null as any;
+        prop.ownerCharacterId = null as unknown as string;
         break;
       case 'destroyed':
         prop.status = 'destroyed';
-        prop.ownerCharacterId = null as any;
+        prop.ownerCharacterId = null as unknown as string;
         break;
       case 'hidden':
         prop.status = 'hidden';

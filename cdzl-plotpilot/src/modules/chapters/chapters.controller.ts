@@ -9,6 +9,13 @@ import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
+/** 章节评审/风格分析所需的小说摘要引用 */
+interface NovelSummary {
+  id: string;
+  title: string;
+  premise: string;
+}
+
 @Controller('novels/:novelId/chapters')
 @UseGuards(JwtAuthGuard)
 export class ChaptersController {
@@ -73,21 +80,21 @@ export class ChaptersController {
   @Get(':id/review')
   async reviewChapter(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<ChapterReview> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
-    const novel = { id: novelId, title: '', premise: '' } as any;
+    const novel: NovelSummary = { id: novelId, title: '', premise: '' };
     return this.chapterReview.reviewChapter(chapter, novel);
   }
 
   @Get(':id/consistency')
   async checkConsistency(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<ConsistencyCheck> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
-    const novel = { id: novelId, title: '', premise: '' } as any;
+    const novel: NovelSummary = { id: novelId, title: '', premise: '' };
     return this.chapterReview.checkNarrativeConsistency(chapter, novel);
   }
 
   @Get(':id/revisions')
   async suggestRevisions(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<RevisionSuggestion[]> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
-    const novel = { id: novelId, title: '', premise: '' } as any;
+    const novel: NovelSummary = { id: novelId, title: '', premise: '' };
     const review = await this.chapterReview.reviewChapter(chapter, novel);
     return this.chapterReview.suggestRevisions(chapter, review);
   }

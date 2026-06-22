@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, FindOptionsWhere } from 'typeorm';
 import { Character } from '../../bible/entities/character.entity';
 import { CharacterRelation } from '../../bible/entities/character-relation.entity';
 import { WorldSetting } from '../../bible/entities/world-setting.entity';
@@ -154,7 +154,7 @@ export class EvolutionEngineService {
    */
   async evolveRelationships(novelId: string, chapter: Chapter): Promise<RelationshipChange[]> {
     const relations = await this.relationRepo.find({
-      where: { novelId: novelId as any },
+      where: { novelId } as FindOptionsWhere<typeof CharacterRelation.prototype>,
     });
 
     const characters = await this.characterRepo.find({

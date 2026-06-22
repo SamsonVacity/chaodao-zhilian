@@ -59,7 +59,13 @@ export class GenerationService {
       take: 1,
     });
 
-    const chapterNumber = (dto.inputParams as any)?.chapterNumber || (runs.length + 1);
+    let chapterNumber: number;
+    try {
+      const parsed = dto.inputParams ? JSON.parse(dto.inputParams) as Record<string, unknown> : {};
+      chapterNumber = (parsed.chapterNumber as number) || (runs.length + 1);
+    } catch {
+      chapterNumber = runs.length + 1;
+    }
 
     // 创建运行记录
     const run = this.runRepo.create({

@@ -8,6 +8,17 @@ import { CreatePlotArcDto, UpdatePlotArcDto } from './dto/create-plot-arc.dto';
 import { CreatePlotPointDto, UpdatePlotPointDto } from './dto/create-plot-point.dto';
 import { CreateForeshadowDto, UpdateForeshadowDto } from './dto/create-foreshadow.dto';
 
+/** 伏笔检测所需的章节引用 */
+interface ChapterSnapshot {
+  id: string;
+  novelId: string;
+  userId: string;
+  number: number;
+  title: string;
+  content: string;
+  tensionScore: number;
+}
+
 @Controller('planning')
 @UseGuards(JwtAuthGuard)
 export class PlanningController {
@@ -60,7 +71,7 @@ export class PlanningController {
     @Param('chapterId') chapterId: string,
     @CurrentUser('id') uid: string,
   ): Promise<ForeshadowReveal[]> {
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
+    const chapter: ChapterSnapshot = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
     return this.service.detectForeshadowReveals(chapter, novelId, uid);
   }
 
@@ -79,7 +90,7 @@ export class PlanningController {
     @Param('chapterId') chapterId: string,
     @CurrentUser('id') uid: string,
   ) {
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
+    const chapter: ChapterSnapshot = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
     return this.service.detectNewForeshadows(chapter, novelId, uid);
   }
 

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, FindOptionsWhere } from 'typeorm';
 import { Character } from '../../bible/entities/character.entity';
 import { CharacterRelation } from '../../bible/entities/character-relation.entity';
 import { Chapter } from '../../chapters/entities/chapter.entity';
@@ -71,7 +71,7 @@ export class MemoryEngineService {
     }
 
     const relations = await this.relationRepo.find({
-      where: { novelId: novelId as any },
+      where: { novelId } as FindOptionsWhere<CharacterRelation>,
     });
 
     const myRelations = relations.filter(
@@ -221,7 +221,7 @@ export class MemoryEngineService {
     if (!character) return [];
 
     const relations = await this.relationRepo.find({
-      where: { novelId: novelId as any },
+      where: { novelId } as FindOptionsWhere<CharacterRelation>,
     });
 
     const myRelations = relations.filter(

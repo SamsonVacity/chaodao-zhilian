@@ -7,6 +7,10 @@ import { TensionCardiogramService, TensionStats } from './tension-cardiogram.ser
 import { CreateAutoTaskDto, UpdateAutoTaskDto } from './dto/create-auto-task.dto';
 import { CreateAutoScheduleDto, UpdateAutoScheduleDto } from './dto/create-auto-schedule.dto';
 
+/** 章后管线所需的小说/章节引用 */
+interface PipelineNovelRef { id: string; userId: string; }
+interface PipelineChapterRef { id: string; novelId: string; userId: string; number: number; title: string; content: string; tensionScore: number; }
+
 @Controller('autopilot')
 @UseGuards(JwtAuthGuard)
 export class AutopilotController {
@@ -72,8 +76,8 @@ export class AutopilotController {
     @Param('chapterId') chapterId: string,
     @CurrentUser('id') uid: string,
   ): Promise<PipelineResult> {
-    const novel = { id: novelId, userId: uid } as any;
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
+    const novel: PipelineNovelRef = { id: novelId, userId: uid };
+    const chapter: PipelineChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
     return this.pipeline.execute(chapter, novel);
   }
 

@@ -10,6 +10,25 @@ import { CreateGenerationRunDto } from './dto/create-generation-run.dto';
 import { CreateGenerationPresetDto, UpdateGenerationPresetDto } from './dto/create-generation-preset.dto';
 import { CreateGenerationTemplateDto, UpdateGenerationTemplateDto } from './dto/create-generation-template.dto';
 
+/** 引擎管线所需的章节引用（仅传递必要字段） */
+interface ChapterRef {
+  id: string;
+  novelId: string;
+  userId: string;
+  number: number;
+  title: string;
+  content: string;
+  tensionScore: number;
+}
+
+/** 引擎管线所需的小说引用 */
+interface NovelRef {
+  id: string;
+  userId: string;
+  title: string;
+  premise: string;
+}
+
 @Controller('generation')
 @UseGuards(JwtAuthGuard)
 export class GenerationController {
@@ -54,21 +73,21 @@ export class GenerationController {
   // ======================== Evolution Engine ========================
   @Post('evolution/character-states/:novelId/:chapterId')
   async evolveCharacterStates(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string) {
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
+    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
     return this.evolution.evolveCharacterStates(novelId, chapter);
   }
 
   @Post('evolution/relationships/:novelId/:chapterId')
   async evolveRelationships(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string) {
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
+    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
     return this.evolution.evolveRelationships(novelId, chapter);
   }
 
   // ======================== Governance Engine ========================
   @Post('governance/check/:novelId/:chapterId')
   async checkContract(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string): Promise<ContractResult> {
-    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as any;
-    const novel = { id: novelId, userId: uid, title: '', premise: '' } as any;
+    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
+    const novel: NovelRef = { id: novelId, userId: uid, title: '', premise: '' };
     return this.governance.enforceContract(chapter, novel);
   }
 

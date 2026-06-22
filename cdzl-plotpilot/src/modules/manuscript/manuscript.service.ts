@@ -97,7 +97,7 @@ export class ManuscriptService {
 
     // Save all entries
     if (entries.length > 0) {
-      const created = this.manuscriptRepo.create(entries as any[]);
+      const created = this.manuscriptRepo.create(entries as Array<Partial<ManuscriptIndex>>);
       return this.manuscriptRepo.save(created);
     }
     return [];
