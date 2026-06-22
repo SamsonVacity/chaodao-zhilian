@@ -37,10 +37,17 @@ app.add_middleware(
 )
 
 # 注册路由
-from routers import llm, vector
+from routers import llm, vector, narrative, manuscript, governance, onboarding, evolution, character, plot
 
 app.include_router(llm.router)
 app.include_router(vector.router)
+app.include_router(narrative.router)
+app.include_router(manuscript.router)
+app.include_router(governance.router)
+app.include_router(onboarding.router)
+app.include_router(evolution.router)
+app.include_router(character.router)
+app.include_router(plot.router)
 
 
 @app.get("/health")
@@ -65,6 +72,13 @@ async def root():
         "endpoints": {
             "llm": "/api/v1/engine/llm",
             "vector": "/api/v1/engine/vector",
+            "narrative": "/api/v1/engine/narrative",
+            "manuscript": "/api/v1/engine/manuscript",
+            "governance": "/api/v1/engine/governance",
+            "onboarding": "/api/v1/engine/onboarding",
+            "evolution": "/api/v1/engine/evolution",
+            "character": "/api/v1/engine/character",
+            "plot": "/api/v1/engine/plot",
         },
     }
 

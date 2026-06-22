@@ -27,6 +27,22 @@
           </button>
         </div>
 
+        <!-- 知识图谱 -->
+        <template v-if="activeTab === 'graph'">
+          <div class="toolbar">
+            <span class="toolbar-title">实体关系图谱</span>
+            <el-button type="primary" size="small" @click="buildGraphData">刷新图谱</el-button>
+          </div>
+          <div v-if="graphLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="!graphData || graphData.nodes.length === 0" class="empty-area">
+            <div class="empty-icon">🔗</div>
+            <p>暂无实体数据，请先添加三元组、角色或地点</p>
+          </div>
+          <div v-else class="graph-wrapper">
+            <KnowledgeGraph :data="graphData" @node-click="onGraphNodeClick" />
+          </div>
+        </template>
+
         <!-- 三元组 -->
         <template v-if="activeTab === 'triples'">
           <div class="toolbar">
@@ -143,7 +159,11 @@ import {
   plotKnowledgeTriplesApi,
   plotKnowledgeChapterSummariesApi,
   plotKnowledgeNotesApi,
+  plotBibleCharactersApi,
+  plotBibleLocationsApi,
+  plotBibleRelationsApi,
 } from '@/api/plot'
+import KnowledgeGraph from '@/components/plot/KnowledgeGraph.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -152,13 +172,85 @@ const novelTitle = (route.query.title as string) || '小说详情'
 const { bgCanvas } = useStarfield()
 
 const tabs = [
+  { key: 'graph', label: '知识图谱' },
   { key: 'triples', label: '三元组' },
   { key: 'chapter-summaries', label: '章节摘要' },
   { key: 'knowledge-notes', label: '知识笔记' },
 ]
-const activeTab = ref('triples')
+const activeTab = ref('graph')
 const list = ref<any[]>([])
 const loading = ref(false)
+
+// Knowledge Graph data
+const graphLoading = ref(false)
+const graphData = ref<any>(null)
+
+const buildGraphData = async () => {
+  graphLoading.value = true
+  try {
+    const [chars, locs, rels, triples] = await Promise.all([
+      plotBibleCharactersApi.listByNovel(novelId) as any,
+      plotBibleLocationsApi.listByNovel(novelId) as any,
+      plotBibleRelationsApi.listByNovel(novelId) as any,
+      plotKnowledgeTriplesApi.listByNovel(novelId) as any,
+    ])
+
+    const charList = Array.isArray(chars) ? chars : (chars?.data || [])
+    const locList = Array.isArray(locs) ? locs : (locs?.data || [])
+    const relList = Array.isArray(rels) ? rels : (rels?.data || [])
+    const tripleList = Array.isArray(triples) ? triples : (triples?.data || [])
+
+    const nodes: any[] = []
+    const edges: any[] = []
+    const nodeIds = new Set<string>()
+
+    const addNode = (id: string, label: string, type: string, desc?: string) => {
+      if (!nodeIds.has(id)) {
+        nodeIds.add(id)
+        nodes.push({ id, label, type, description: desc })
+      }
+    }
+
+    charList.forEach((c: any) => addNode(c.id, c.name || c.id, 'character', c.description))
+    locList.forEach((l: any) => addNode(l.id, l.name || l.id, 'location', l.description))
+
+    relList.forEach((r: any) => {
+      edges.push({
+        sourceId: r.source_id || r.sourceId,
+        targetId: r.target_id || r.targetId,
+        type: r.type || r.relationType || 'related',
+      })
+    })
+
+    tripleList.forEach((t: any) => {
+      addNode(t.subject, t.subject, 'concept')
+      addNode(t.object, t.object, 'concept')
+      edges.push({
+        sourceId: t.subject,
+        targetId: t.object,
+        type: t.predicate || 'related',
+      })
+    })
+
+    graphData.value = { nodes, edges }
+  } catch {
+    // Silently fail - graph is optional
+    graphData.value = { nodes: [], edges: [] }
+  } finally {
+    graphLoading.value = false
+  }
+}
+
+const onGraphNodeClick = (node: any) => {
+  // Node click handled by KnowledgeGraph component internally
+}
+
+// Load graph data when tab is selected
+watch(activeTab, (tab) => {
+  if (tab === 'graph' && !graphData.value) {
+    buildGraphData()
+  }
+}, { immediate: true })
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const editingId = ref<string | null>(null)
@@ -234,4 +326,9 @@ const goToList = () => router.push('/plot')
 
 <style lang="scss" scoped>
 @use './plot-subpage-common.scss';
+
+.graph-wrapper {
+  height: 550px;
+  margin-top: 8px;
+}
 </style>

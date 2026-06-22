@@ -74,10 +74,15 @@
               章节列表
               <span class="chapter-count">（共 {{ chapters.length }} 章）</span>
             </h3>
-            <el-button type="primary" @click="goToChapterEdit('new')">
-              <el-icon class="mr-5"><Plus /></el-icon>
-              生成新章节
-            </el-button>
+            <div class="toolbar-actions">
+              <el-button type="default" plain @click="showExportDialog = true">
+                📤 导出小说
+              </el-button>
+              <el-button type="primary" @click="goToChapterEdit('new')">
+                <el-icon class="mr-5"><Plus /></el-icon>
+                生成新章节
+              </el-button>
+            </div>
           </div>
 
           <!-- 章节列表 -->
@@ -144,6 +149,13 @@
         </div>
       </main>
     </div>
+
+    <!-- 导出对话框 -->
+    <ExportDialog
+      v-model="showExportDialog"
+      :novel-id="novelId"
+      :novel-title="novel?.title || ''"
+    />
   </div>
 </template>
 
@@ -154,6 +166,7 @@ import { ElMessage } from 'element-plus'
 import { Loading, Plus } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
 import { plotNovelsApi, plotChaptersApi } from '@/api/plot'
+import ExportDialog from '@/components/plot/ExportDialog.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -253,6 +266,7 @@ interface Chapter {
 const novel = ref<Novel | null>(null)
 const chapters = ref<Chapter[]>([])
 const loading = ref(true)
+const showExportDialog = ref(false)
 
 const statusLabel = (status: string) => {
   const map: Record<string, string> = {
@@ -316,6 +330,16 @@ const subnavTabs = [
   { key: 'knowledge', label: '知识', icon: '🧠' },
   { key: 'vector', label: '向量', icon: '🔍' },
   { key: 'llm-config', label: 'LLM', icon: '⚙️' },
+  { key: 'checkpoint', label: '检查点', icon: '💾' },
+  { key: 'props', label: '道具', icon: '🎒' },
+  { key: 'evolution', label: '演化', icon: '🌳' },
+  { key: 'workflows', label: '工作流', icon: '⚙️' },
+  { key: 'governance', label: '治理', icon: '⚖️' },
+  { key: 'memory', label: '记忆', icon: '🧠' },
+  { key: 'onboarding', label: '向导', icon: '🚀' },
+  { key: 'codex', label: '法典', icon: '📖' },
+  { key: 'manuscript', label: '索引', icon: '📜' },
+  { key: 'narrative', label: '分析', icon: '📊' },
 ]
 
 const goToSubPage = (path: string) => {
@@ -603,6 +627,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
 
   .section-title {
     font-size: 18px;
@@ -615,6 +641,12 @@ onUnmounted(() => {
       font-weight: 400;
       color: rgba(255, 255, 255, 0.35);
     }
+  }
+
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 }
 

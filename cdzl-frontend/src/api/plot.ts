@@ -199,3 +199,55 @@ export const plotVectorSearchApi = {
   search: (data: any) => request.post('/api/v1/plot/vector/search', data),
   logsByIndex: (indexId: string) => request.get(`/api/v1/plot/vector/logs/index/${indexId}`),
 }
+
+// ============ LLM Profiles — LLM 模型配置 ============
+export const plotLlmProfilesApi = {
+  list: () => request.get('/api/v1/plot/llm-profiles'),
+  get: (id: string) => request.get(`/api/v1/plot/llm-profiles/${id}`),
+  create: (data: any) => request.post('/api/v1/plot/llm-profiles', data),
+  update: (id: string, data: any) => request.patch(`/api/v1/plot/llm-profiles/${id}`, data),
+  delete: (id: string) => request.delete(`/api/v1/plot/llm-profiles/${id}`),
+}
+
+// ============ LLM Config — LLM 全局配置 ============
+export const plotLlmConfigApi = {
+  getAllMeta: () => request.get('/api/v1/plot/llm-config/meta'),
+  getMeta: (key: string) => request.get(`/api/v1/plot/llm-config/meta/${key}`),
+  setMeta: (key: string, value: string) => request.post(`/api/v1/plot/llm-config/meta/${key}`, { value }),
+  deleteMeta: (key: string) => request.delete(`/api/v1/plot/llm-config/meta/${key}`),
+  getEmbeddingConfig: () => request.get('/api/v1/plot/llm-config/embedding'),
+  updateEmbeddingConfig: (data: any) => request.put('/api/v1/plot/llm-config/embedding', data),
+}
+
+// ============ LLM Prompts — 提示词模板 ============
+export const plotLlmPromptsApi = {
+  listTemplates: () => request.get('/api/v1/plot/prompts/templates'),
+  getTemplate: (id: string) => request.get(`/api/v1/plot/prompts/templates/${id}`),
+  createTemplate: (data: any) => request.post('/api/v1/plot/prompts/templates', data),
+  updateTemplate: (id: string, data: any) => request.patch(`/api/v1/plot/prompts/templates/${id}`, data),
+  deleteTemplate: (id: string) => request.delete(`/api/v1/plot/prompts/templates/${id}`),
+  listNodes: () => request.get('/api/v1/plot/prompts/nodes'),
+  listNodesByTemplate: (templateId: string) => request.get(`/api/v1/plot/prompts/nodes/by-template/${templateId}`),
+  getNode: (id: string) => request.get(`/api/v1/plot/prompts/nodes/${id}`),
+  createNode: (data: any) => request.post('/api/v1/plot/prompts/nodes', data),
+  updateNode: (id: string, data: any) => request.patch(`/api/v1/plot/prompts/nodes/${id}`, data),
+  deleteNode: (id: string) => request.delete(`/api/v1/plot/prompts/nodes/${id}`),
+  listVersions: (nodeId: string) => request.get(`/api/v1/plot/prompts/nodes/${nodeId}/versions`),
+  createVersion: (nodeId: string, data: any) => request.post(`/api/v1/plot/prompts/nodes/${nodeId}/versions`, data),
+  deleteVersion: (id: string) => request.delete(`/api/v1/plot/prompts/versions/${id}`),
+}
+
+// ============ LLM Variables — 变量注册表 ============
+export const plotLlmVariablesApi = {
+  list: () => request.get('/api/v1/plot/variables'),
+  get: (name: string) => request.get(`/api/v1/plot/variables/${name}`),
+  createOrUpdate: (name: string, data: any) => request.post(`/api/v1/plot/variables/${name}`, data),
+  delete: (name: string) => request.delete(`/api/v1/plot/variables/${name}`),
+}
+
+// ============ LLM Engine — LLM 调用与测试 ============
+export const plotLlmEngineApi = {
+  generate: (data: any) => request.post('/api/v1/engine/llm/generate', data),
+  health: () => request.get('/api/v1/engine/llm/health'),
+  test: (data: any) => request.post('/api/v1/engine/llm/generate', data), // 测试即调用 generate
+}

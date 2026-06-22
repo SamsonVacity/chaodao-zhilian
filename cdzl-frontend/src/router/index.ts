@@ -169,6 +169,67 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotLLMConfig.vue'),
     meta: { requiresAuth: true, title: 'LLM 配置' },
   },
+  // ========== PlotPilot 新模块页面 ==========
+  {
+    path: '/plot/novel/:novelId/checkpoint',
+    name: 'PlotCheckpoint',
+    component: () => import('@/views/plot/PlotCheckpoint.vue'),
+    meta: { requiresAuth: true, title: '检查点管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/props',
+    name: 'PlotProp',
+    component: () => import('@/views/plot/PlotProp.vue'),
+    meta: { requiresAuth: true, title: '道具管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/evolution',
+    name: 'PlotEvolution',
+    component: () => import('@/views/plot/PlotEvolution.vue'),
+    meta: { requiresAuth: true, title: '世界线演化' },
+  },
+  {
+    path: '/plot/novel/:novelId/workflows',
+    name: 'PlotWorkflow',
+    component: () => import('@/views/plot/PlotWorkflow.vue'),
+    meta: { requiresAuth: true, title: '工作流管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/governance',
+    name: 'PlotGovernance',
+    component: () => import('@/views/plot/PlotGovernance.vue'),
+    meta: { requiresAuth: true, title: '叙事治理' },
+  },
+  {
+    path: '/plot/novel/:novelId/memory',
+    name: 'PlotMemory',
+    component: () => import('@/views/plot/PlotMemory.vue'),
+    meta: { requiresAuth: true, title: '长期记忆' },
+  },
+  {
+    path: '/plot/novel/:novelId/onboarding',
+    name: 'PlotOnboarding',
+    component: () => import('@/views/plot/PlotOnboarding.vue'),
+    meta: { requiresAuth: true, title: '新书向导' },
+  },
+  {
+    path: '/plot/novel/:novelId/codex',
+    name: 'PlotCodex',
+    component: () => import('@/views/plot/PlotCodex.vue'),
+    meta: { requiresAuth: true, title: '叙事法典' },
+  },
+  {
+    path: '/plot/novel/:novelId/manuscript',
+    name: 'PlotManuscript',
+    component: () => import('@/views/plot/PlotManuscript.vue'),
+    meta: { requiresAuth: true, title: '手稿索引' },
+  },
+  {
+    path: '/plot/novel/:novelId/narrative',
+    name: 'PlotNarrative',
+    component: () => import('@/views/plot/PlotNarrative.vue'),
+    meta: { requiresAuth: true, title: '叙事分析' },
+  },
 ]
 
 const router = createRouter({

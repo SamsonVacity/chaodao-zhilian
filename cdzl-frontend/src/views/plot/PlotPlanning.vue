@@ -71,6 +71,21 @@
           </div>
           <ListTable :loading="loading" :list="list" :columns="foreshadowColumns" empty-icon="🔮" empty-text="暂无伏笔" @edit="openDialog" @delete="handleDelete" />
         </template>
+
+        <!-- 演化树 -->
+        <template v-if="activeTab === 'evolution-tree'">
+          <div class="toolbar">
+            <span class="toolbar-title">故事演化分支树</span>
+          </div>
+          <div v-if="evolutionLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
+          <div v-else-if="!evolutionData || evolutionData.nodes.length === 0" class="empty-area">
+            <div class="empty-icon">🌳</div>
+            <p>暂无演化数据，请先添加故事节点和故事线</p>
+          </div>
+          <div v-else class="evo-wrapper">
+            <EvolutionTree :data="evolutionData" @node-click="onEvoNodeClick" />
+          </div>
+        </template>
       </main>
     </div>
 
@@ -122,6 +137,7 @@ import {
   plotPlanningPlotPointsApi,
   plotPlanningForeshadowsApi,
 } from '@/api/plot'
+import EvolutionTree from '@/components/plot/EvolutionTree.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -130,15 +146,75 @@ const novelTitle = (route.query.title as string) || '小说详情'
 const { bgCanvas } = useStarfield()
 
 const tabs = [
+  { key: 'evolution-tree', label: '演化树' },
   { key: 'story-nodes', label: '故事节点' },
   { key: 'storylines', label: '故事线' },
   { key: 'plot-arcs', label: '情节弧' },
   { key: 'plot-points', label: '情节点' },
   { key: 'foreshadows', label: '伏笔' },
 ]
-const activeTab = ref('story-nodes')
+const activeTab = ref('evolution-tree')
 const list = ref<any[]>([])
 const loading = ref(false)
+
+// Evolution Tree data
+const evolutionLoading = ref(false)
+const evolutionData = ref<any>(null)
+
+const buildEvolutionData = async () => {
+  evolutionLoading.value = true
+  try {
+    const [nodes, lines] = await Promise.all([
+      plotPlanningStoryNodesApi.listByNovel(novelId) as any,
+      plotPlanningStorylinesApi.listByNovel(novelId) as any,
+    ])
+
+    const nodeList = Array.isArray(nodes) ? nodes : (nodes?.data || [])
+    const lineList = Array.isArray(lines) ? lines : (lines?.data || [])
+
+    const evoNodes = nodeList.map((n: any, i: number) => ({
+      id: n.id,
+      label: n.name || n.title || `节点${i + 1}`,
+      parentId: n.parent_id || n.parentId || undefined,
+      status: n.status === 'active' ? 'active' : n.status === 'dead' ? 'dead' : 'merged',
+      description: n.description || '',
+    }))
+
+    // If no parent relationships, create a linear tree from storylines
+    if (evoNodes.length > 0 && !evoNodes.some((n: any) => n.parentId)) {
+      // Use storylines to group nodes
+      if (lineList.length > 0) {
+        const rootNode = {
+          id: 'root-evo',
+          label: lineList[0].name || '故事主线',
+          status: 'active',
+          description: lineList[0].description || '',
+        }
+        evoNodes.unshift(rootNode)
+        nodeList.forEach((n: any) => {
+          n.parentId = 'root-evo'
+        })
+      }
+    }
+
+    evolutionData.value = { nodes: evoNodes }
+  } catch {
+    evolutionData.value = { nodes: [] }
+  } finally {
+    evolutionLoading.value = false
+  }
+}
+
+const onEvoNodeClick = (node: any) => {
+  // Node click handled by EvolutionTree component internally
+}
+
+// Load evolution data when tab is selected
+watch(activeTab, (tab) => {
+  if (tab === 'evolution-tree' && !evolutionData.value) {
+    buildEvolutionData()
+  }
+}, { immediate: true })
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const editingId = ref<string | null>(null)
@@ -301,4 +377,8 @@ const ListTable = defineComponent({
 
 <style lang="scss" scoped>
 @use './plot-subpage-common.scss';
+
+.evo-wrapper {
+  margin-top: 8px;
+}
 </style>

@@ -124,7 +124,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDataTable, NForm, NFormItem, NInput, NInputNumber, NSelect, NSlider, NModal, NBreadcrumb, NBreadcrumbItem, NEmpty } from 'naive-ui'
-import request from '@/api/request'
+import { plotNovelsApi, plotLlmProfilesApi, plotLlmConfigApi, plotLlmPromptsApi, plotLlmVariablesApi } from '@/api/plot'
 
 const route = useRoute()
 const router = useRouter()
@@ -185,32 +185,32 @@ const varTypeOptions = [
 
 async function loadProfiles() {
   loadingProfiles.value = true
-  try { profiles.value = await request.get('/api/v1/plot/llm/profiles') as any }
+  try { profiles.value = await plotLlmProfilesApi.list() as any }
   catch { profiles.value = [] }
   loadingProfiles.value = false
 }
 
 async function loadConfig() {
-  try { llmConfig.value = await request.get('/api/v1/plot/llm/config') as any }
+  try { llmConfig.value = await plotLlmConfigApi.getAllMeta() as any }
   catch { llmConfig.value = { defaultModel: '', baseUrl: '', apiKey: '', maxTokens: 4096, temperature: 0.7, timeout: 60, maxRetries: 3 } }
 }
 
 async function loadPrompts() {
   loadingPrompts.value = true
-  try { prompts.value = await request.get('/api/v1/plot/llm/prompts/nodes') as any }
+  try { prompts.value = await plotLlmPromptsApi.listNodes() as any }
   catch { prompts.value = [] }
   loadingPrompts.value = false
 }
 
 async function loadVariables() {
   loadingVars.value = true
-  try { variables.value = await request.get('/api/v1/plot/llm/variables') as any }
+  try { variables.value = await plotLlmVariablesApi.list() as any }
   catch { variables.value = [] }
   loadingVars.value = false
 }
 
 async function saveProfile() {
-  await request.post('/api/v1/plot/llm/profiles', profileForm.value)
+  await plotLlmProfilesApi.create(profileForm.value)
   showProfileDialog.value = false
   profileForm.value = { name: '', model: '', baseUrl: '', apiKey: '' }
   loadProfiles()
@@ -218,19 +218,28 @@ async function saveProfile() {
 
 async function saveConfig() {
   savingConfig.value = true
-  try { await request.put('/api/v1/plot/llm/config', llmConfig.value) } catch {}
+  try {
+    // 保存每个配置项为单独的 meta key
+    const config = llmConfig.value
+    const keys = ['defaultModel', 'baseUrl', 'apiKey', 'maxTokens', 'temperature', 'timeout', 'maxRetries']
+    for (const key of keys) {
+      if (config[key] !== undefined && config[key] !== null) {
+        await plotLlmConfigApi.setMeta(key, String(config[key]))
+      }
+    }
+  } catch {}
   savingConfig.value = false
 }
 
 async function savePrompt() {
-  await request.post('/api/v1/plot/llm/prompts/nodes', promptForm.value)
+  await plotLlmPromptsApi.createNode(promptForm.value)
   showPromptDialog.value = false
   promptForm.value = { nodeKey: '', name: '', category: 'generation', description: '' }
   loadPrompts()
 }
 
 async function saveVariable() {
-  await request.post('/api/v1/plot/llm/variables', varForm.value)
+  await plotLlmVariablesApi.createOrUpdate(varForm.value.name, varForm.value)
   showVarDialog.value = false
   varForm.value = { name: '', type: 'string', defaultValue: '' }
   loadVariables()
@@ -240,7 +249,7 @@ function goBack() { router.push(`/plot/novel/${novelId}`) }
 function goToList() { router.push('/plot') }
 
 onMounted(async () => {
-  try { const novel: any = await request.get(`/api/v1/plot/novels/${novelId}`); novelTitle.value = novel?.title || 'LLM 配置' } catch {}
+  try { const novel: any = await plotNovelsApi.get(novelId); novelTitle.value = novel?.title || 'LLM 配置' } catch {}
   loadProfiles()
   loadConfig()
   loadPrompts()

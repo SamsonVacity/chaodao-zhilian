@@ -12,6 +12,15 @@ import { PlanningModule } from './modules/planning/planning.module';
 import { GenerationModule } from './modules/generation/generation.module';
 import { AutopilotModule } from './modules/autopilot/autopilot.module';
 import { VectorModule } from './modules/vector/vector.module';
+import { WorkflowsModule } from './modules/workflows/workflows.module';
+import { PropsModule } from './modules/props/props.module';
+import { EvolutionModule } from './modules/evolution/evolution.module';
+import { MemoryModule } from './modules/memory/memory.module';
+import { CheckpointModule } from './modules/checkpoint/checkpoint.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
+import { CodexModule } from './modules/codex/codex.module';
+import { ManuscriptModule } from './modules/manuscript/manuscript.module';
+import { NarrativeModule } from './modules/narrative/narrative.module';
 
 @Module({
   imports: [
@@ -61,6 +70,15 @@ import { VectorModule } from './modules/vector/vector.module';
     GenerationModule,
     AutopilotModule,
     VectorModule,
+    PropsModule,
+    EvolutionModule,
+    MemoryModule,
+    CheckpointModule,
+    WorkflowsModule,
+    OnboardingModule,
+    CodexModule,
+    ManuscriptModule,
+    NarrativeModule,
   ],
 })
 export class AppModule {}

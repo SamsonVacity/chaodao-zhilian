@@ -63,35 +63,23 @@ class LLMService:
 
         return messages, temperature, max_tokens, response_format
 
-    async def generate(
+    async def _call_llm_api(
         self,
-        prompt_node_key: str,
-        input_params: dict,
-        model: Optional[str] = None,
+        model: str,
+        messages: list,
+        temperature: float,
+        max_tokens: int,
         response_format: Optional[dict] = None,
     ) -> dict:
         """
-        调用 LLM 生成文本
-
-        Args:
-            prompt_node_key: 提示词节点标识
-            input_params: 输入参数字典
-            model: 模型名称，默认使用配置中的默认模型
-
-        Returns:
-            {"text": "...", "usage": {...}, "model": "..."}
+        底层 LLM API 调用（带重试）
         """
-        model = model or self.default_model
-        messages, temperature, max_tokens, response_format = self._build_messages(prompt_node_key, input_params)
-
         payload = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-
-        # 支持结构化 JSON 输出（OpenAI 兼容）
         if response_format:
             payload["response_format"] = response_format
 
@@ -100,7 +88,7 @@ class LLMService:
             try:
                 logger.info(
                     f"LLM request attempt {attempt + 1}/{self.max_retries} "
-                    f"model={model} promptNodeKey={prompt_node_key}"
+                    f"model={model}"
                 )
                 async with httpx.AsyncClient(timeout=self.timeout) as client:
                     response = await client.post(
@@ -137,20 +125,89 @@ class LLMService:
             except httpx.HTTPStatusError as e:
                 last_error = f"HTTP {e.response.status_code}: {e.response.text[:200]}"
                 logger.error(f"LLM HTTP error (attempt {attempt + 1}): {last_error}")
-                # 4xx 错误不重试
                 if 400 <= e.response.status_code < 500:
                     raise RuntimeError(last_error)
             except Exception as e:
                 last_error = str(e)
                 logger.error(f"LLM unexpected error (attempt {attempt + 1}): {e}")
 
-            # 重试前等待
             if attempt < self.max_retries - 1:
-                wait_time = 2 ** attempt  # 指数退避
+                wait_time = 2 ** attempt
                 logger.info(f"Retrying in {wait_time}s...")
                 time.sleep(wait_time)
 
         raise RuntimeError(f"LLM request failed after {self.max_retries} attempts: {last_error}")
+
+    async def generate(
+        self,
+        prompt_node_key: str,
+        input_params: dict,
+        model: Optional[str] = None,
+        response_format: Optional[dict] = None,
+    ) -> dict:
+        """
+        调用 LLM 生成文本
+
+        Args:
+            prompt_node_key: 提示词节点标识
+            input_params: 输入参数字典
+            model: 模型名称，默认使用配置中的默认模型
+
+        Returns:
+            {"text": "...", "usage": {...}, "model": "..."}
+        """
+        model = model or self.default_model
+        messages, temperature, max_tokens, _rf = self._build_messages(prompt_node_key, input_params)
+
+        # 优先使用显式传入的 response_format，其次使用 input_params 中的
+        if response_format is None:
+            response_format = _rf
+
+        return await self._call_llm_api(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+        )
+
+    async def generate_raw(
+        self,
+        system_prompt: Optional[str] = None,
+        user_prompt: str = "",
+        temperature: float = 0.7,
+        max_tokens: int = 2048,
+        model: Optional[str] = None,
+        response_format: Optional[dict] = None,
+    ) -> dict:
+        """
+        直接使用 system/user prompt 调用 LLM，绕过 prompt node 查找
+
+        Args:
+            system_prompt: 系统提示词（可选）
+            user_prompt: 用户提示词
+            temperature: 温度参数
+            max_tokens: 最大 token 数
+            model: 模型名称
+            response_format: 响应格式（如 {"type": "json_object"}）
+
+        Returns:
+            {"text": "...", "usage": {...}, "model": "..."}
+        """
+        model = model or self.default_model
+
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": user_prompt})
+
+        return await self._call_llm_api(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+        )
 
     def health_check(self) -> dict:
         """同步健康检查（不调用 API，仅检查配置）"""
