@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 
-from ..services.llm_service import llm_service
+from services.llm_service import llm_service
 
 router = APIRouter(tags=["audit"])
 

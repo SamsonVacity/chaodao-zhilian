@@ -4,10 +4,10 @@ from fastapi import APIRouter, HTTPException
 from typing import Optional
 from pydantic import BaseModel
 
-from ..runtime.daemon_host import daemon, DaemonStatus
-from ..runtime.macro_planning_delegate import MacroPlanningDelegate
-from ..runtime.act_planning_delegate import ActPlanningDelegate
-from ..runtime.novel_lifecycle import _novel_lifecycle, LifecycleState
+from runtime.daemon_host import daemon, DaemonStatus
+from runtime.macro_planning_delegate import MacroPlanningDelegate
+from runtime.act_planning_delegate import ActPlanningDelegate
+from runtime.novel_lifecycle import _novel_lifecycle, LifecycleState
 
 router = APIRouter(tags=["runtime"])
 
