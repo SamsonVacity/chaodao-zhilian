@@ -107,26 +107,36 @@ const routes: RouteRecordRaw[] = [
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
   },
-  // 墨枢 PlotPilot — 叙事引擎
+  // ═══ 墨枢 PlotPilot — 叙事引擎 ═══
+  // 首页 — 小说列表 + 左侧 StatsSidebar
   {
     path: '/plot',
-    name: 'Plot',
-    component: () => import('@/views/plot/PlotNovelList.vue'),
+    name: 'PlotHome',
+    component: () => import('@/views/plot/PlotHome.vue'),
     meta: { requiresAuth: true, title: '墨枢 · 叙事引擎' },
   },
+  // 工作台 — StatsTopBar + 三栏（章节列表 | 编辑器 | 工具面板）
   {
-    path: '/plot/novel/:id',
-    name: 'PlotNovelDetail',
-    component: () => import('@/views/plot/PlotNovelDetail.vue'),
-    meta: { requiresAuth: true, title: '小说详情' },
+    path: '/plot/book/:novelId/workbench',
+    name: 'PlotWorkbench',
+    component: () => import('@/views/plot/PlotWorkbench.vue'),
+    meta: { requiresAuth: true, title: '创作工作台' },
   },
+  // 章节独立编辑器
   {
-    path: '/plot/novel/:novelId/chapter/:chapterId',
-    name: 'PlotChapterEdit',
-    component: () => import('@/views/plot/PlotChapterEdit.vue'),
+    path: '/plot/book/:novelId/chapter/:chapterId',
+    name: 'PlotChapter',
+    component: () => import('@/views/plot/PlotChapter.vue'),
     meta: { requiresAuth: true, title: '章节编辑器' },
   },
-  // PlotPilot 子页面
+  // 角色关系图
+  {
+    path: '/plot/book/:novelId/cast',
+    name: 'PlotCast',
+    component: () => import('@/views/plot/PlotCast.vue'),
+    meta: { requiresAuth: true, title: '人物关系网' },
+  },
+  // ========== PlotPilot 子页面（保持一致） ==========
   {
     path: '/plot/novel/:novelId/bible',
     name: 'PlotBible',
@@ -248,12 +258,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotSnapshot.vue'),
     meta: { requiresAuth: true, title: '快照管理' },
   },
-  {
-    path: '/plot/novel/:novelId/workbench',
-    name: 'PlotWorkbench',
-    component: () => import('@/views/plot/PlotWorkbench.vue'),
-    meta: { requiresAuth: true, title: '创作工作台' },
-  },
+
   {
     path: '/plot/novel/:novelId/taxonomy',
     name: 'PlotTaxonomy',

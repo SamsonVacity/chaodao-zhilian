@@ -1,0 +1,184 @@
+/**
+ * PlotPilot 暗色星空主题 CSS 变量体系
+ * 与首页星辰宇宙（#0a0a1a, #06b6d4 青色）统一
+ */
+
+/* ── 亮色模式（保留兼容，默认不启用） ── */
+[data-plot-theme='light'] {
+  --pp-bg: #f8f9fc;
+  --pp-surface: #ffffff;
+  --pp-surface-hover: #f1f3f6;
+  --pp-surface-raised: #ffffff;
+  --pp-border: rgba(15, 23, 42, 0.08);
+  --pp-divider: rgba(15, 23, 42, 0.05);
+  --pp-text-primary: #0f172a;
+  --pp-text-secondary: #475569;
+  --pp-text-tertiary: #94a3b8;
+  --pp-brand: #4f46e5;
+  --pp-brand-hover: #6366f1;
+  --pp-brand-pressed: #4338ca;
+  --pp-accent: #06b6d4;
+  --pp-success: #10b981;
+  --pp-warning: #f59e0b;
+  --pp-danger: #ef4444;
+  --pp-info: #3b82f6;
+  --pp-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --pp-shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
+  --pp-radius: 6px;
+  --pp-radius-sm: 4px;
+  --pp-radius-lg: 10px;
+  --pp-sidebar-bg: #1e293b;
+  --pp-sidebar-text: #e2e8f0;
+  --pp-topbar-bg: #ffffff;
+  --pp-topbar-border: rgba(15, 23, 42, 0.06);
+}
+
+/* ── 暗色模式（PlotPilot 默认） ── */
+[data-plot-theme='dark'],
+:root {
+  --pp-bg: #0a0a1a;
+  --pp-surface: rgba(255, 255, 255, 0.04);
+  --pp-surface-hover: rgba(255, 255, 255, 0.06);
+  --pp-surface-raised: rgba(255, 255, 255, 0.08);
+  --pp-border: rgba(255, 255, 255, 0.06);
+  --pp-divider: rgba(255, 255, 255, 0.04);
+  --pp-text-primary: rgba(255, 255, 255, 0.92);
+  --pp-text-secondary: rgba(255, 255, 255, 0.55);
+  --pp-text-tertiary: rgba(255, 255, 255, 0.35);
+  --pp-brand: #6366f1;
+  --pp-brand-hover: #818cf8;
+  --pp-brand-pressed: #4f46e5;
+  --pp-accent: #06b6d4;
+  --pp-accent-glow: rgba(6, 182, 212, 0.3);
+  --pp-success: #10b981;
+  --pp-warning: #f59e0b;
+  --pp-danger: #ef4444;
+  --pp-info: #60a5fa;
+  --pp-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --pp-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --pp-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --pp-radius: 6px;
+  --pp-radius-sm: 4px;
+  --pp-radius-lg: 10px;
+  --pp-sidebar-bg: rgba(10, 10, 26, 0.95);
+  --pp-sidebar-text: rgba(255, 255, 255, 0.85);
+  --pp-sidebar-border: rgba(255, 255, 255, 0.06);
+  --pp-sidebar-brand-bg: linear-gradient(135deg, #06b6d4 0%, #6366f1 100%);
+  --pp-topbar-bg: rgba(10, 10, 26, 0.8);
+  --pp-topbar-border: rgba(255, 255, 255, 0.06);
+  --pp-topbar-gradient: linear-gradient(90deg, rgba(6, 182, 212, 0.06) 0%, rgba(99, 102, 241, 0.06) 50%, rgba(6, 182, 212, 0.06) 100%);
+  --pp-editor-bg: rgba(255, 255, 255, 0.03);
+  --pp-editor-text: rgba(255, 255, 255, 0.85);
+  --pp-table-stripe: rgba(255, 255, 255, 0.02);
+  --pp-table-hover: rgba(6, 182, 212, 0.06);
+  --pp-input-bg: rgba(255, 255, 255, 0.05);
+  --pp-input-border: rgba(255, 255, 255, 0.08);
+  --pp-input-focus-border: #06b6d4;
+  --pp-scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --pp-scrollbar-track: transparent;
+}
+
+/* ── 全局重置 ── */
+#plotpilot-root,
+.plotpilot-app {
+  height: 100%;
+  background: var(--pp-bg);
+  color: var(--pp-text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── 滚动条 ── */
+#plotpilot-root ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+#plotpilot-root ::-webkit-scrollbar-track {
+  background: var(--pp-scrollbar-track);
+}
+#plotpilot-root ::-webkit-scrollbar-thumb {
+  background: var(--pp-scrollbar-thumb);
+  border-radius: 3px;
+}
+#plotpilot-root ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* ── 通用工具类 ── */
+.pp-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-flex { display: flex; }
+.pp-flex-col { flex-direction: column; }
+.pp-items-center { align-items: center; }
+.pp-justify-between { justify-content: space-between; }
+.pp-gap-xs { gap: 4px; }
+.pp-gap-sm { gap: 8px; }
+.pp-gap-md { gap: 16px; }
+.pp-gap-lg { gap: 24px; }
+
+/* ── 通用按钮样式 ── */
+.pp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--pp-radius);
+  border: 1px solid var(--pp-border);
+  background: var(--pp-surface);
+  color: var(--pp-text-primary);
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.pp-btn:hover {
+  background: var(--pp-surface-hover);
+  border-color: var(--pp-accent);
+}
+.pp-btn:active {
+  transform: scale(0.97);
+}
+.pp-btn-primary {
+  background: var(--pp-accent);
+  border-color: var(--pp-accent);
+  color: #fff;
+}
+.pp-btn-primary:hover {
+  background: #0891b2;
+  border-color: #0891b2;
+}
+.pp-btn-danger {
+  color: var(--pp-danger);
+  border-color: rgba(239, 68, 68, 0.2);
+}
+.pp-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: var(--pp-danger);
+}
+.pp-btn-sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.pp-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--pp-text-secondary);
+}
+.pp-btn-ghost:hover {
+  background: var(--pp-surface-hover);
+  color: var(--pp-text-primary);
+}
+
+/* ── 淡入动画 ── */
+@keyframes pp-fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.pp-fade-in {
+  animation: pp-fade-in 0.25s ease-out;
+}
