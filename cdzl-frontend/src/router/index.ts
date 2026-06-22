@@ -136,6 +136,20 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotCast.vue'),
     meta: { requiresAuth: true, title: '人物关系网' },
   },
+  // 人物关系图谱（ECharts）
+  {
+    path: '/plot/book/:novelId/character-graph',
+    name: 'PlotCharacterGraph',
+    component: () => import('@/views/plot/PlotCharacterGraph.vue'),
+    meta: { requiresAuth: true, title: '人物关系图' },
+  },
+  // 地点关系图谱（ECharts）
+  {
+    path: '/plot/book/:novelId/location-graph',
+    name: 'PlotLocationGraph',
+    component: () => import('@/views/plot/PlotLocationGraph.vue'),
+    meta: { requiresAuth: true, title: '地点关系图' },
+  },
   // ========== PlotPilot 子页面（保持一致） ==========
   {
     path: '/plot/novel/:novelId/bible',

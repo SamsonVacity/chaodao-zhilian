@@ -12,7 +12,8 @@ import type { DropdownOption } from 'naive-ui'
 import {
   ArrowBackOutline, FlashOutline, DownloadOutline,
   SettingsOutline, CodeSlashOutline, LibraryOutline,
-  DocumentTextOutline
+  DocumentTextOutline, GitNetworkOutline,
+  MapOutline
 } from '@vicons/ionicons5'
 
 const props = defineProps<{
@@ -49,9 +50,26 @@ const aiToolsOptions: DropdownOption[] = [
   }
 ]
 
+const graphOptions: DropdownOption[] = [
+  {
+    key: 'character-graph',
+    label: '人物关系图',
+    icon: () => h(NIcon, null, () => h(GitNetworkOutline))
+  },
+  {
+    key: 'location-graph',
+    label: '地点关系图',
+    icon: () => h(NIcon, null, () => h(MapOutline))
+  }
+]
+
 const handleAiToolSelect = (key: string) => {
   if (key === 'ai-console') emit('ai-console')
   if (key === 'prompt-plaza') emit('prompt-plaza')
+}
+
+const handleGraphSelect = (key: string) => {
+  router.push(`/plot/book/${props.novelId}/${key}`)
 }
 
 const completeness = computed(() => {
@@ -117,6 +135,12 @@ const completeness = computed(() => {
 
     <!-- 右侧操作 -->
     <div class="topbar-right">
+      <NDropdown trigger="click" :options="graphOptions" @select="handleGraphSelect">
+        <NButton quaternary size="small">
+          <template #icon><NIcon><GitNetworkOutline /></NIcon></template>
+          图谱
+        </NButton>
+      </NDropdown>
       <NButton quaternary size="small" @click="emit('export')">
         <template #icon><NIcon><DownloadOutline /></NIcon></template>
         导出
