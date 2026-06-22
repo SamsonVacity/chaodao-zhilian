@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build
+RUN npx vite build
 
 # Stage 2: Serve with nginx
 FROM nginx:alpine
