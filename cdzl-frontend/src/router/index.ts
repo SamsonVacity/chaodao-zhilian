@@ -230,6 +230,36 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotNarrative.vue'),
     meta: { requiresAuth: true, title: '叙事分析' },
   },
+  {
+    path: '/plot/novel/:novelId/analyst',
+    name: 'PlotAnalyst',
+    component: () => import('@/views/plot/PlotAnalyst.vue'),
+    meta: { requiresAuth: true, title: '叙事分析' },
+  },
+  {
+    path: '/plot/novel/:novelId/reader',
+    name: 'PlotReader',
+    component: () => import('@/views/plot/PlotReader.vue'),
+    meta: { requiresAuth: true, title: '读者模拟' },
+  },
+  {
+    path: '/plot/novel/:novelId/snapshots',
+    name: 'PlotSnapshot',
+    component: () => import('@/views/plot/PlotSnapshot.vue'),
+    meta: { requiresAuth: true, title: '快照管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/workbench',
+    name: 'PlotWorkbench',
+    component: () => import('@/views/plot/PlotWorkbench.vue'),
+    meta: { requiresAuth: true, title: '创作工作台' },
+  },
+  {
+    path: '/plot/novel/:novelId/taxonomy',
+    name: 'PlotTaxonomy',
+    component: () => import('@/views/plot/PlotTaxonomy.vue'),
+    meta: { requiresAuth: true, title: '分类体系' },
+  },
 ]
 
 const router = createRouter({

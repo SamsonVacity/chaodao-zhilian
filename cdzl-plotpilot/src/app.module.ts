@@ -21,6 +21,11 @@ import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { CodexModule } from './modules/codex/codex.module';
 import { ManuscriptModule } from './modules/manuscript/manuscript.module';
 import { NarrativeModule } from './modules/narrative/narrative.module';
+import { AnalystModule } from './modules/analyst/analyst.module';
+import { ReaderModule } from './modules/reader/reader.module';
+import { SnapshotModule } from './modules/snapshot/snapshot.module';
+import { WorkbenchModule } from './modules/workbench/workbench.module';
+import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 
 @Module({
   imports: [
@@ -79,6 +84,11 @@ import { NarrativeModule } from './modules/narrative/narrative.module';
     CodexModule,
     ManuscriptModule,
     NarrativeModule,
+    AnalystModule,
+    ReaderModule,
+    SnapshotModule,
+    WorkbenchModule,
+    TaxonomyModule,
   ],
 })
 export class AppModule {}

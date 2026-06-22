@@ -785,6 +785,363 @@ class SuggestPlotPointsResponse(BaseModel):
         extra = "allow"
 
 
+# ==================== Worldline 路由模型 ====================
+
+class CheckpointNodeDTO(BaseModel):
+    """世界线图中的节点（checkpoint）"""
+    id: str = Field(default="")
+    novel_id: str = Field(default="")
+    label: str = Field(default="")
+    chapter: Optional[int] = None
+    summary: str = Field(default="")
+    branch_id: Optional[str] = None
+    parent_checkpoint_id: Optional[str] = None
+    created_at: Optional[str] = None
+    is_deleted: bool = Field(default=False)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+class CheckpointEdgeDTO(BaseModel):
+    """世界线图中的边"""
+    id: str = Field(default="")
+    source_checkpoint_id: str = Field(default="")
+    target_checkpoint_id: str = Field(default="")
+    label: str = Field(default="")
+    branch_id: Optional[str] = None
+    transition_type: str = Field(default="linear")
+
+    class Config:
+        extra = "allow"
+
+
+class BranchInfoDTO(BaseModel):
+    """分支信息"""
+    id: str = Field(default="")
+    novel_id: str = Field(default="")
+    name: str = Field(default="")
+    description: str = Field(default="")
+    storyline_id: Optional[str] = None
+    parent_branch_id: Optional[str] = None
+    root_checkpoint_id: Optional[str] = None
+    is_active: bool = Field(default=True)
+    is_merged: bool = Field(default=False)
+    merged_into_branch_id: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+    class Config:
+        extra = "allow"
+
+
+class WorldlineGraphDTO(BaseModel):
+    """世界线图完整数据"""
+    novel_id: str = Field(default="")
+    nodes: List[CheckpointNodeDTO] = Field(default_factory=list)
+    edges: List[CheckpointEdgeDTO] = Field(default_factory=list)
+    branches: List[BranchInfoDTO] = Field(default_factory=list)
+    current_checkpoint_id: Optional[str] = None
+    current_branch_id: Optional[str] = None
+    total_checkpoints: int = Field(default=0)
+    total_branches: int = Field(default=0)
+
+    class Config:
+        extra = "allow"
+
+
+class CreateCheckpointRequest(BaseModel):
+    """创建 checkpoint 请求"""
+    label: str = Field(..., description="checkpoint 标签")
+    chapter: Optional[int] = Field(default=None, description="章节号")
+    summary: str = Field(default="", description="摘要")
+    branch_id: Optional[str] = Field(default=None, description="所属分支 ID")
+    parent_checkpoint_id: Optional[str] = Field(default=None, description="父 checkpoint ID")
+    metadata: Optional[Dict[str, Any]] = Field(default=None, description="附加元数据")
+
+
+class CreateCheckpointResponse(BaseModel):
+    """创建 checkpoint 响应"""
+    checkpoint: CheckpointNodeDTO = Field(default_factory=CheckpointNodeDTO)
+    message: str = Field(default="checkpoint 已创建")
+
+    class Config:
+        extra = "allow"
+
+
+class CreateBranchRequest(BaseModel):
+    """创建分支请求"""
+    name: str = Field(..., description="分支名称")
+    description: str = Field(default="", description="分支描述")
+    storyline_id: Optional[str] = Field(default=None, description="关联的故事线 ID")
+    parent_branch_id: Optional[str] = Field(default=None, description="父分支 ID")
+    root_checkpoint_id: Optional[str] = Field(default=None, description="根 checkpoint ID")
+
+
+class CreateBranchResponse(BaseModel):
+    """创建分支响应"""
+    branch: BranchInfoDTO = Field(default_factory=BranchInfoDTO)
+    created_at: Optional[str] = None
+
+    class Config:
+        extra = "allow"
+
+
+class UpdateBranchRequest(BaseModel):
+    """更新分支请求"""
+    name: Optional[str] = Field(default=None, description="新分支名称")
+    description: Optional[str] = Field(default=None, description="新分支描述")
+    storyline_id: Optional[str] = Field(default=None, description="关联的故事线 ID")
+
+
+class MergeBranchRequest(BaseModel):
+    """合并分支请求"""
+    target_branch_name: str = Field(default="main", description="目标分支名称")
+    name: Optional[str] = Field(default=None, description="合并 checkpoint 名称")
+    description: Optional[str] = Field(default=None, description="合并 checkpoint 描述")
+
+
+class CheckoutResponse(BaseModel):
+    """checkout 响应"""
+    stash_id: str = Field(default="")
+    restored_chapters: int = Field(default=0)
+    deleted_chapters: int = Field(default=0)
+    message: str = Field(default="checkout 完成")
+
+
+class HardResetResponse(BaseModel):
+    """hard reset 响应"""
+    stash_id: str = Field(default="")
+    restored_chapters: int = Field(default=0)
+    deleted_chapters: int = Field(default=0)
+    message: str = Field(default="hard_reset 完成")
+
+
+# ==================== Trace 路由模型 ====================
+
+class TraceDTO(BaseModel):
+    trace_id: str = Field(default="")
+    node_type: str = Field(default="")
+    operation: str = Field(default="")
+    input_summary: str = Field(default="")
+    output_summary: str = Field(default="")
+    score: Optional[float] = None
+    violations: List[str] = Field(default_factory=list)
+    duration_ms: int = Field(default=0)
+    timestamp: str = Field(default="")
+
+
+class TraceListResponse(BaseModel):
+    traces: List[TraceDTO] = Field(default_factory=list)
+    total: int = Field(default=0)
+
+
+class TraceStatsDTO(BaseModel):
+    total_traces: int = Field(default=0)
+    by_node_type: Dict[str, int] = Field(default_factory=dict)
+    by_operation: Dict[str, int] = Field(default_factory=dict)
+    avg_score: Optional[float] = None
+    avg_duration_ms: float = Field(default=0.0)
+
+
+class AiTraceSummaryDTO(BaseModel):
+    trace_id: str = Field(default="")
+    novel_id: str = Field(default="")
+    operation: str = Field(default="ai_call")
+    started_at: str = Field(default="")
+    last_at: str = Field(default="")
+    span_count: int = Field(default=0)
+    error_count: int = Field(default=0)
+
+
+class AiTraceListResponse(BaseModel):
+    traces: List[AiTraceSummaryDTO] = Field(default_factory=list)
+    total: int = Field(default=0)
+
+
+class AiTraceSpanDTO(BaseModel):
+    trace_id: str = Field(default="")
+    span_id: str = Field(default="")
+    parent_span_id: Optional[str] = None
+    novel_id: str = Field(default="")
+    operation: str = Field(default="ai_call")
+    phase: str = Field(default="")
+    node_id: Optional[str] = None
+    node_type: Optional[str] = None
+    contract_key: Optional[str] = None
+    contract_version: Optional[str] = None
+    source: Optional[str] = None
+    model: Optional[str] = None
+    generation_profile: Optional[str] = None
+    variables_hash: Optional[str] = None
+    variables_preview: Any = None
+    prompt_hash: Optional[str] = None
+    prompt_preview: Any = None
+    response_hash: Optional[str] = None
+    response_preview: Any = None
+    token_input: Optional[int] = None
+    token_output: Optional[int] = None
+    latency_ms: Optional[int] = None
+    error: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    created_at: str = Field(default="")
+
+
+class AiTraceTimelineResponse(BaseModel):
+    trace_id: str = Field(default="")
+    spans: List[AiTraceSpanDTO] = Field(default_factory=list)
+    total: int = Field(default=0)
+
+
+class AiStageDTO(BaseModel):
+    stage: str = Field(default="")
+    stage_label: str = Field(default="")
+    cnt: int = Field(default=0)
+
+
+class AiStageListResponse(BaseModel):
+    stages: List[AiStageDTO] = Field(default_factory=list)
+    total: int = Field(default=0)
+
+
+class StageDefDTO(BaseModel):
+    key: str = Field(default="")
+    label: str = Field(default="")
+    domain: str = Field(default="")
+    semantic: str = Field(default="")
+
+
+class StageTaxonomyResponse(BaseModel):
+    stages: List[StageDefDTO] = Field(default_factory=list)
+
+
+# ==================== Context 路由模型 ====================
+
+class SceneDirectorAnalyzeRequest(BaseModel):
+    """场景导演分析请求"""
+    outline: str = Field(..., description="章节大纲")
+    chapter_number: Optional[int] = Field(default=None, description="章节号")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class SceneDirectorAnalyzeResponse(BaseModel):
+    """场景导演分析响应"""
+    scenes: List[Dict[str, Any]] = Field(default_factory=list)
+    scene_count: int = Field(default=0)
+    suggested_pacing: str = Field(default="")
+    key_moments: List[str] = Field(default_factory=list)
+    _raw_text: Optional[str] = None
+
+    class Config:
+        extra = "allow"
+
+
+class ContextRetrieveRequest(BaseModel):
+    """上下文检索请求"""
+    outline: str = Field(..., description="章节大纲")
+    chapter_number: int = Field(default=1, description="章节号")
+    max_tokens: int = Field(default=3000, ge=500, le=15000, description="Token上限")
+    scene_director_result: Optional[Dict[str, Any]] = Field(default=None, description="场景分析结果")
+    model: Optional[str] = Field(default=None, description="模型名称")
+
+
+class ContextRetrieveResponse(BaseModel):
+    """上下文检索响应"""
+    layer1: Dict[str, Any] = Field(default_factory=dict)
+    layer2: Dict[str, Any] = Field(default_factory=dict)
+    layer3: Dict[str, Any] = Field(default_factory=dict)
+    token_usage: Dict[str, Any] = Field(default_factory=dict)
+
+
+# ==================== Character Scheduler 路由模型 ====================
+
+class CharacterInput(BaseModel):
+    """角色输入模型"""
+    id: str = Field(..., description="角色ID")
+    name: str = Field(..., description="角色名称")
+    importance: str = Field(..., description="重要性: protagonist/major/minor/background")
+    activity_count: int = Field(default=0, description="出场次数")
+    last_appearance_chapter: int = Field(default=0, description="最后出场章节")
+    mental_state: str = Field(default="NORMAL", description="心理状态")
+    mental_state_reason: str = Field(default="", description="心理状态原因")
+    verbal_tic: str = Field(default="", description="口头禅")
+    idle_behavior: str = Field(default="", description="待机动作")
+
+
+class ScheduleRequest(BaseModel):
+    """调度请求"""
+    novel_id: Optional[str] = Field(default=None, description="小说ID")
+    outline: str = Field(..., description="章节大纲")
+    characters: List[CharacterInput] = Field(..., description="可用角色列表")
+    max_characters: int = Field(default=7, ge=1, le=15, description="最大角色数")
+    current_chapter: int = Field(default=1, ge=1, description="当前章节号")
+    max_tokens: int = Field(default=5000, ge=500, le=15000, description="Token预算上限")
+    mentioned_names: List[str] = Field(default_factory=list, description="大纲中明确提到的角色名")
+
+
+class CharacterOutput(BaseModel):
+    """角色输出模型"""
+    id: str = Field(default="")
+    name: str = Field(default="")
+    importance: str = Field(default="")
+    activity_count: int = Field(default=0)
+    mental_state: str = Field(default="")
+    verbal_tic: str = Field(default="")
+    idle_behavior: str = Field(default="")
+    is_mentioned: bool = Field(default=False)
+    is_selected: bool = Field(default=False)
+    is_recently_appeared: bool = Field(default=False)
+    reject_reason: Optional[str] = Field(default=None)
+
+
+class ScheduleResponse(BaseModel):
+    """调度响应"""
+    selected_characters: List[CharacterOutput] = Field(default_factory=list)
+    rejected_characters: List[CharacterOutput] = Field(default_factory=list)
+    generated_context: str = Field(default="")
+    total_tokens: int = Field(default=0)
+    scheduling_log: List[str] = Field(default_factory=list)
+
+
+# ==================== Narrative Engine 路由模型 ====================
+
+class SurfaceCatalogResponse(BaseModel):
+    """API 能力族目录响应"""
+    version: str = Field(default="1.0.0")
+    modules: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+class StoryEvolutionResponse(BaseModel):
+    """故事演进读模型响应"""
+    novel_id: str = Field(default="")
+    lifecycle: Dict[str, Any] = Field(default_factory=dict)
+    storylines: List[Dict[str, Any]] = Field(default_factory=list)
+    arcs: List[Dict[str, Any]] = Field(default_factory=list)
+    chronicles: List[Dict[str, Any]] = Field(default_factory=list)
+    chapter_digests: List[Dict[str, Any]] = Field(default_factory=list)
+    foreshadow_status: Dict[str, int] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
+class PersonaVoiceResponse(BaseModel):
+    """角色声线响应"""
+    character_id: str = Field(default="")
+    novel_id: str = Field(default="")
+    voice_anchor: Dict[str, Any] = Field(default_factory=dict)
+    dialogue_stats: Dict[str, Any] = Field(default_factory=dict)
+    emotion_range: List[str] = Field(default_factory=list)
+    relationship_voices: Dict[str, Any] = Field(default_factory=dict)
+
+    class Config:
+        extra = "allow"
+
+
 # ==================== 通用模型 ====================
 
 class HealthResponse(BaseModel):

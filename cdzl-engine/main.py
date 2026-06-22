@@ -38,6 +38,7 @@ app.add_middleware(
 
 # 注册路由
 from routers import llm, vector, narrative, manuscript, governance, onboarding, evolution, character, plot
+from routers import worldline, trace, context, character_scheduler, narrative_engine
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -48,6 +49,11 @@ app.include_router(onboarding.router)
 app.include_router(evolution.router)
 app.include_router(character.router)
 app.include_router(plot.router)
+app.include_router(worldline.router)
+app.include_router(trace.router)
+app.include_router(context.router)
+app.include_router(character_scheduler.router)
+app.include_router(narrative_engine.router)
 
 
 @app.get("/health")
@@ -79,6 +85,11 @@ async def root():
             "evolution": "/api/v1/engine/evolution",
             "character": "/api/v1/engine/character",
             "plot": "/api/v1/engine/plot",
+            "worldline": "/api/v1/engine/worldline",
+            "trace": "/api/v1/engine/trace",
+            "context": "/api/v1/engine/context",
+            "character_scheduler": "/api/v1/engine/character-scheduler",
+            "narrative_engine": "/api/v1/engine/narrative-engine",
         },
     }
 

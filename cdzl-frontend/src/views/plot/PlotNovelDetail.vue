@@ -340,6 +340,11 @@ const subnavTabs = [
   { key: 'codex', label: '法典', icon: '📖' },
   { key: 'manuscript', label: '索引', icon: '📜' },
   { key: 'narrative', label: '分析', icon: '📊' },
+  { key: 'analyst', label: '分析师', icon: '🔍' },
+  { key: 'reader', label: '读者', icon: '👥' },
+  { key: 'snapshots', label: '快照', icon: '📸' },
+  { key: 'workbench', label: '工作台', icon: '🛠️' },
+  { key: 'taxonomy', label: '分类', icon: '🗂️' },
 ]
 
 const goToSubPage = (path: string) => {
