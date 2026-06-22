@@ -311,7 +311,8 @@ const goToList = () => router.push('/plot')
 </script>
 
 <script lang="ts">
-import { defineComponent, PropType } from 'vue'
+import { defineComponent } from 'vue'
+import type { PropType } from 'vue'
 
 // 通用列表表格子组件
 const ListTable = defineComponent({

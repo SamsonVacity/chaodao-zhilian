@@ -35,7 +35,7 @@
                 <el-option v-for="ch in chapters" :key="ch.id" :label="`第${ch.order ?? ch.chapterNumber}章 ${ch.title || ''}`" :value="ch.id" />
               </el-select>
               <el-button type="primary" :loading="extracting" @click="extractFacts" :disabled="!extractChapter">
-                <el-icon><Magic /></el-icon>提取事实
+                <el-icon><MagicStick /></el-icon>提取事实
               </el-button>
             </div>
             <div class="filter-row">
@@ -189,7 +189,7 @@
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Loading, Magic } from '@element-plus/icons-vue'
+import { Loading, MagicStick } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
 import { plotNovelsApi, plotChaptersApi } from '@/api/plot'
 import { plotFactsApi, plotDebtsApi, plotStateLockApi } from '@/api/plot/narrative'
