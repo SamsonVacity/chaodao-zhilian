@@ -1,4 +1,4 @@
-<!--
+﻿﻿<!--
   星辰宇宙主组件
 
   视觉层次（从底到顶）：
@@ -124,7 +124,7 @@ function handleListSelect(product: Product) {
 
 function handleProductAction(product: Product) {
   if (!isLoggedIn.value) {
-    const target = product.id === 'cloudweave' ? '/cloudweave' : product.id === 'plotpilot' ? '/plot' : `/star/${product.id}`
+    const target = product.id === 'cloudweave' ? '/cloudweave' : product.id === 'plotpilot' ? '/moshu' : `/star/${product.id}`
     localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
@@ -133,7 +133,7 @@ function handleProductAction(product: Product) {
   if (product.id === 'cloudweave') {
     window.location.href = '/cloudweave/'
   } else if (product.id === 'plotpilot') {
-    router.push('/plot')
+    router.push('/moshu')
   } else if (product.id === 'webssh') {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'drama-workshop') {
@@ -373,3 +373,4 @@ defineExpose({ showListView })
   .center-title h1 { font-size: 52px; letter-spacing: 14px; }
 }
 </style>
+
