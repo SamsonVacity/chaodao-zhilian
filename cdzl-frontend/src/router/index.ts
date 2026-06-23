@@ -111,8 +111,8 @@ const routes: RouteRecordRaw[] = [
   // 首页 — 小说列表 + 左侧 StatsSidebar
   {
     path: '/plot',
-    name: 'PlotHome',
-    component: () => import('@/views/plot/PlotHome.vue'),
+    name: 'PlotNovelList',
+    component: () => import('@/views/plot/PlotNovelList.vue'),
     meta: { requiresAuth: true, title: '墨枢 · 叙事引擎' },
   },
   // 工作台 — StatsTopBar + 三栏（章节列表 | 编辑器 | 工具面板）
