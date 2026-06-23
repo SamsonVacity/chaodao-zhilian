@@ -57,7 +57,7 @@ import GraphChart from '@/components/plot/charts/GraphChart.vue'
 import KnowledgeTriplesTableEditor from './KnowledgeTriplesTableEditor.vue'
 import { knowledgeApi, type ChapterSummary, type KnowledgeTriple } from '@/api/plot-knowledge'
 import { convertGraph, type VisNode, type VisEdge, type EChartsGraphData } from '@/utils/vis-to-echarts'
-import { formatApiError } from '@/utils/api-error'
+import { formatApiError } from '@/utils/plot-api-error'
 
 const props = defineProps<{ novelId: string }>()
 const message = useMessage()
