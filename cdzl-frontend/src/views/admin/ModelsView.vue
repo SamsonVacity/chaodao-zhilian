@@ -70,6 +70,21 @@
       <el-tab-pane label="API 文档" name="apidocs">
         <ApiDocsView />
       </el-tab-pane>
+
+      <!-- 费率管理 -->
+      <el-tab-pane label="费率管理" name="rates">
+        <RatesView />
+      </el-tab-pane>
+
+      <!-- Webhook 管理 -->
+      <el-tab-pane label="Webhook" name="webhooks">
+        <WebhooksView />
+      </el-tab-pane>
+
+      <!-- 系统设置 -->
+      <el-tab-pane label="设置" name="settings">
+        <SettingsView />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -90,6 +105,9 @@ const QuotaView = defineAsyncComponent(() => import('./models/QuotaView.vue'))
 const CouponsView = defineAsyncComponent(() => import('./models/CouponsView.vue'))
 const InvitesView = defineAsyncComponent(() => import('./models/InvitesView.vue'))
 const ApiDocsView = defineAsyncComponent(() => import('./models/ApiDocsView.vue'))
+const RatesView = defineAsyncComponent(() => import('./models/RatesView.vue'))
+const WebhooksView = defineAsyncComponent(() => import('./models/WebhooksView.vue'))
+const SettingsView = defineAsyncComponent(() => import('./models/SettingsView.vue'))
 
 const activeTab = ref('dashboard')
 </script>

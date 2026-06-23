@@ -47,6 +47,77 @@
       </el-card>
     </div>
 
+    <!-- 今日统计 + 系统概览 -->
+    <div class="stats-grid stats-grid-small" v-loading="adminStatsLoading" element-loading-background="transparent">
+      <el-card class="stats-card stats-card-compact today-card" shadow="hover">
+        <template #header>
+          <div class="compact-header">
+            <el-icon :size="14" color="#10B981"><Timer /></el-icon>
+            <span>今日概览</span>
+          </div>
+        </template>
+        <div class="today-grid">
+          <div class="today-item">
+            <span class="today-label">请求数</span>
+            <span class="today-value">{{ formatNumber(adminStats.todayRequests) }}</span>
+          </div>
+          <div class="today-item">
+            <span class="today-label">成功率</span>
+            <span class="today-value" :class="adminStats.todayRequests > 0 && adminStats.todaySuccess / adminStats.todayRequests > 0.95 ? 'text-success' : 'text-warning'">
+              {{ adminStats.todayRequests > 0 ? Math.round(adminStats.todaySuccess / adminStats.todayRequests * 100) + '%' : '—' }}
+            </span>
+          </div>
+          <div class="today-item">
+            <span class="today-label">Token 消耗</span>
+            <span class="today-value">{{ formatNumber(adminStats.todayTokens) }}</span>
+          </div>
+          <div class="today-item">
+            <span class="today-label">今日成本</span>
+            <span class="today-value text-cost">${{ adminStats.todayCost.toFixed(4) }}</span>
+          </div>
+          <div class="today-item">
+            <span class="today-label">平均延迟</span>
+            <span class="today-value">{{ adminStats.avgLatency > 0 ? Math.round(adminStats.avgLatency) + 'ms' : '—' }}</span>
+          </div>
+        </div>
+      </el-card>
+
+      <el-card class="stats-card stats-card-compact" shadow="hover">
+        <template #header>
+          <div class="compact-header">
+            <el-icon :size="14" color="#A5B4FC"><Monitor /></el-icon>
+            <span>系统概览</span>
+          </div>
+        </template>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <div class="system-stat">
+              <div class="system-stat-value">{{ adminStats.channelsTotal }}</div>
+              <div class="system-stat-label">渠道 ({{ adminStats.channelsActive }} 活跃)</div>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="system-stat">
+              <div class="system-stat-value">{{ adminStats.tokensTotal }}</div>
+              <div class="system-stat-label">令牌 ({{ adminStats.tokensActive }} 活跃)</div>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="system-stat">
+              <div class="system-stat-value">{{ adminStats.modelsTotal }}</div>
+              <div class="system-stat-label">模型费率</div>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="system-stat">
+              <div class="system-stat-value">{{ adminStats.webhooksActive }}/{{ adminStats.webhooksTotal }}</div>
+              <div class="system-stat-label">Webhooks</div>
+            </div>
+          </el-col>
+        </el-row>
+      </el-card>
+    </div>
+
     <!-- 趋势图表 -->
     <el-card class="chart-card" shadow="hover">
       <template #header>
@@ -105,7 +176,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { DataLine, Coin, User, Connection, Refresh, Timer } from '@element-plus/icons-vue'
+import { DataLine, Coin, User, Connection, Refresh, Timer, Monitor } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 
@@ -129,6 +200,49 @@ const rankingLoading = ref(false)
 const autoRefresh = ref(false)
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
 const AUTO_REFRESH_INTERVAL = 30000 // 30秒
+
+// 管理员统计
+const adminStats = reactive({
+  channelsTotal: 0,
+  channelsActive: 0,
+  tokensTotal: 0,
+  tokensActive: 0,
+  modelsTotal: 0,
+  webhooksTotal: 0,
+  webhooksActive: 0,
+  todayRequests: 0,
+  todaySuccess: 0,
+  todayTokens: 0,
+  todayCost: 0,
+  avgLatency: 0,
+})
+const adminStatsLoading = ref(false)
+
+const fetchAdminStats = async () => {
+  adminStatsLoading.value = true
+  try {
+    const res = await request.get('/models/admin/stats')
+    const data = res
+    if (data) {
+      adminStats.channelsTotal = data.channels?.total || 0
+      adminStats.channelsActive = data.channels?.active || 0
+      adminStats.tokensTotal = data.tokens?.total || 0
+      adminStats.tokensActive = data.tokens?.active || 0
+      adminStats.modelsTotal = data.models || 0
+      adminStats.webhooksTotal = data.webhooks?.total || 0
+      adminStats.webhooksActive = data.webhooks?.active || 0
+      adminStats.todayRequests = data.today?.requests || 0
+      adminStats.todaySuccess = data.today?.success || 0
+      adminStats.todayTokens = data.today?.tokens || 0
+      adminStats.todayCost = data.today?.cost || 0
+      adminStats.avgLatency = data.today?.avgLatency || 0
+    }
+  } catch {
+    // 静默处理
+  } finally {
+    adminStatsLoading.value = false
+  }
+}
 
 const toggleAutoRefresh = () => {
   autoRefresh.value = !autoRefresh.value
@@ -309,6 +423,7 @@ const refreshAll = () => {
   fetchStats()
   fetchRanking()
   fetchTrend()
+  fetchAdminStats()
 }
 
 let resizeHandler: (() => void) | null = null
@@ -317,6 +432,7 @@ let resizeHandler: (() => void) | null = null
 onMounted(async () => {
   fetchStats()
   fetchRanking()
+  fetchAdminStats()
 
   // 初始化图表
   if (trendChartRef.value) {
@@ -447,6 +563,91 @@ onUnmounted(() => {
 
   .chart-container {
     height: 200px !important;
+  }
+}
+
+// ===== 今日统计 + 系统概览 =====
+.stats-grid-small {
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.stats-card-compact {
+  :deep(.el-card__header) {
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  :deep(.el-card__body) {
+    padding: 16px;
+  }
+}
+
+.compact-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.today-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.today-item {
+  flex: 1;
+  min-width: 80px;
+  text-align: center;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+
+  .today-label {
+    display: block;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    margin-bottom: 4px;
+  }
+
+  .today-value {
+    font-size: 16px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    font-variant-numeric: tabular-nums;
+
+    &.text-success { color: #10B981; }
+    &.text-warning { color: #F59E0B; }
+    &.text-cost { color: #F59E0B; font-size: 14px; }
+  }
+}
+
+.system-stat {
+  text-align: center;
+  padding: 12px 8px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+
+  .system-stat-value {
+    font-size: 20px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .system-stat-label {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 767px) {
+  .stats-grid-small {
+    grid-template-columns: 1fr;
   }
 }
 
