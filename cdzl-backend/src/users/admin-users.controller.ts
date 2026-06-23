@@ -39,7 +39,12 @@ export class AdminUsersController {
   @Get()
   @ApiOperation({ summary: '用户列表（分页、筛选、搜索）' })
   @ApiResponse({ status: 200, description: '返回用户列表及分页信息' })
-  findAll(@Query() query: QueryUsersDto) { return this.svc.findAll(query); }
+  findAll(@Query() query: QueryUsersDto, @Req() req: any) {
+    const user = req.user;
+    const isAdmin = user?.role === 'admin' || user?.role === 'maintainer';
+    // 非管理员只能看到自己（用于令牌创建等场景的关联用户下拉框）
+    return this.svc.findAll({ ...query, selfUserId: isAdmin ? undefined : user?.id });
+  }
 
   @Get('stats')
   @ApiOperation({ summary: '用户统计' })

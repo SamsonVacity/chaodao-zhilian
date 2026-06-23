@@ -636,9 +636,10 @@ const usersLoading = ref(false)
 const fetchUsers = async () => {
   usersLoading.value = true
   try {
-    const res = await request.get('/admin/users', { params: { pageSize: 200 } })
-    const data = res
-    usersList.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const res = await request.get('/admin/users', { params: { limit: 200 } })
+    // TransformInterceptor 包装 → service 返回 { data, total, ... } → data 是用户数组
+    const data = res?.data?.data
+    usersList.value = Array.isArray(data) ? data : []
   } catch (error) {
     handleApiError(error, '获取用户列表失败')
   } finally {
