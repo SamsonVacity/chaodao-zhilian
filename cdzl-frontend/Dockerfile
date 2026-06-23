@@ -11,4 +11,5 @@ FROM nginx:alpine
 COPY --from=builder /app/dist/ /usr/share/nginx/html/
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 18000
+CMD ["nginx", "-g", "daemon off;"]
 HEALTHCHECK --interval=30s --timeout=3s CMD wget --spider -q http://localhost:18000/ || exit 1
