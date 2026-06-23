@@ -3,7 +3,6 @@ import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger'
 import { TokensService } from './tokens.service';
 import { LogsService } from '../logs/logs.service';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
-import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 
 @ApiTags('令牌管理')
 @Controller('api/v1/models/tokens')
