@@ -14,6 +14,7 @@
           </Transition>
         </router-view>
         <MobileTabBar />
+        <AppSettingsModal />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
@@ -28,6 +29,7 @@ import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
 import GlobalStarfieldBg from './components/GlobalStarfieldBg.vue'
 import MobileTabBar from './components/MobileTabBar.vue'
+import AppSettingsModal from './components/settings/AppSettingsModal.vue'
 import { applyPerformanceDowngrade } from './utils/performance'
 
 const appStore = useAppStore()
