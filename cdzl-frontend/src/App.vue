@@ -3,17 +3,20 @@
   路由出口 + 全局初始化（主题、登录态）+ 页面过渡动画
 -->
 <template>
-  <GlobalStarfieldBg />
-  <router-view v-slot="{ Component }">
-    <Transition name="page-fade" mode="out-in">
-      <component :is="Component" />
-    </Transition>
-  </router-view>
-  <MobileTabBar />
+  <n-message-provider>
+    <GlobalStarfieldBg />
+    <router-view v-slot="{ Component }">
+      <Transition name="page-fade" mode="out-in">
+        <component :is="Component" />
+      </Transition>
+    </router-view>
+    <MobileTabBar />
+  </n-message-provider>
 </template>
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { NMessageProvider } from 'naive-ui'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
