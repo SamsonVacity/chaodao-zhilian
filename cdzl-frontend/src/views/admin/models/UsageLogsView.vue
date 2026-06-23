@@ -179,7 +179,7 @@ const fetchModels = async () => {
   try {
     const res = await request.get('/models/custom', { params: { pageSize: 500 } })
     const data = res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const list = Array.isArray(data) ? data : (data?.items || [])
     models.value = list.map((m: any) => m.name)
   } catch (error) {
     ElMessage.error('获取模型列表失败')
@@ -252,7 +252,7 @@ const fetchLogs = async () => {
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
     const data = res
-    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    logs.value = Array.isArray(data) ? data : (data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
     ElMessage.error('获取日志失败')
@@ -300,7 +300,7 @@ const handleExport = async () => {
       }
     })
     const data = res
-    const logsData = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    const logsData = Array.isArray(data) ? data : (data?.list || [])
     
     if (!logsData.length) {
       ElMessage.warning('没有可导出的数据')

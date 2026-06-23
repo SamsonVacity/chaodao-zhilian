@@ -638,7 +638,7 @@ const fetchUsers = async () => {
   try {
     const res = await request.get('/admin/users', { params: { pageSize: 200 } })
     const data = res
-    usersList.value = Array.isArray(data) ? data : (data?.data || data?.list || data?.items || [])
+    usersList.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
   } catch (error) {
     handleApiError(error, '获取用户列表失败')
   } finally {

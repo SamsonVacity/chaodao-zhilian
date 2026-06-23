@@ -343,6 +343,7 @@ const handleToggle = async (row: Webhook) => {
     await request.put(`/models/webhooks/${row.id}`, { enabled: !row.enabled })
     row.enabled = !row.enabled
     ElMessage.success(row.enabled ? '已启用' : '已禁用')
+    logAudit({ module: 'webhooks', action: 'toggle', targetName: row.name, targetId: row.id })
   } catch { ElMessage.error('状态切换失败') }
 }
 

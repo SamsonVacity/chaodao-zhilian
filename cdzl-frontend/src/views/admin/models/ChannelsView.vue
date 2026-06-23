@@ -531,7 +531,7 @@ const fetchModelsByType = async (type: string) => {
     // ModelsController 已废弃，统一走 /models/custom
     const customRes = await request.get('/models/custom', { params: { pageSize: 500 } })
     const customData = customRes
-    const customList = Array.isArray(customData) ? customData : (customData?.data || [])
+    const customList = Array.isArray(customData) ? customData : []
     allModelsCache.value = customList.filter((m: any) => m.name)
     // 按渠道类型过滤：匹配模型的 channelType 或 provider
     if (type) {
@@ -1040,7 +1040,7 @@ const fetchHealthHistory = async (page?: number) => {
       params: { page: healthPage.value, pageSize: showAllHealth.value ? 20 : 5 }
     })
     const data = res
-    healthRecords.value = data?.data || []
+    healthRecords.value = Array.isArray(data) ? data : []
     healthTotal.value = data?.total || 0
   } catch (error) {
     healthRecords.value = []

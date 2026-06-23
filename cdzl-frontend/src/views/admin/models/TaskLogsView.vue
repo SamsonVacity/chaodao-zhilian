@@ -275,7 +275,7 @@ const fetchLogs = async () => {
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
     const data = res
-    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
+    logs.value = Array.isArray(data) ? data : (data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
     ElMessage.error('获取日志失败')
