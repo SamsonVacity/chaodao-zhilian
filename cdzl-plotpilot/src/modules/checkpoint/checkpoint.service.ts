@@ -35,7 +35,7 @@ interface SnapshotDataPayload {
   };
 }
 
-interface CompareResult {
+export interface CompareResult {
   added: string[];
   removed: string[];
   changed: { field: string; from: any; to: any }[];

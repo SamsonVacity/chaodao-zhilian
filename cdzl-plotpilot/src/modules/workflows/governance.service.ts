@@ -696,7 +696,7 @@ export class GovernanceService {
 
   private estimateDialogueRatio(text: string): number {
     // Rough estimate based on Chinese dialogue markers
-    const dialogueMatches = text.match(/["""「『].*?[""」』]/g) || [];
+    const dialogueMatches: string[] = text.match(/["""「『].*?[""」』]/g) || [];
     const dialogueChars = dialogueMatches.reduce(
       (sum, m) => sum + m.length,
       0,

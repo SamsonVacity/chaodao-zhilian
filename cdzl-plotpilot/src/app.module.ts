@@ -30,6 +30,14 @@ import { GovernanceModule } from './modules/governance/governance.module';
 import { BlueprintModule } from './modules/blueprint/blueprint.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { WorldModule } from './modules/world/world.module';
+import { VoiceModule } from './modules/voice/voice.module';
+import { StructureModule } from './modules/structure/structure.module';
+import { AntiAiModule } from './modules/anti-ai/anti-ai.module';
+import { ConfluenceModule } from './modules/confluence/confluence.module';
+import { SandboxModule } from './modules/sandbox/sandbox.module';
+import { WorldlineModule } from './modules/worldline/worldline.module';
+import { ChroniclesModule } from './modules/chronicles/chronicles.module';
+import { ChapterElementModule } from './modules/chapter-element/chapter-element.module';
 
 @Module({
   imports: [
@@ -63,9 +71,9 @@ import { WorldModule } from './modules/world/world.module';
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET') || '',
         signOptions: {
-          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '24h'),
+          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '24h') || '24h',
         },
-      }),
+      } as any),
     }),
 
     // 业务模块
@@ -97,6 +105,14 @@ import { WorldModule } from './modules/world/world.module';
     BlueprintModule,
     AuditModule,
     WorldModule,
+    VoiceModule,
+    StructureModule,
+    ConfluenceModule,
+    SandboxModule,
+    WorldlineModule,
+    AntiAiModule,
+    ChroniclesModule,
+    ChapterElementModule,
   ],
 })
 export class AppModule {}
