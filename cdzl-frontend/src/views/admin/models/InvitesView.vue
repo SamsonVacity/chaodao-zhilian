@@ -196,6 +196,7 @@ import { Promotion, Search, CopyDocument, Delete, Key, UserFilled, Present, Refr
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 列表数据
 const invites = ref([])
@@ -266,7 +267,7 @@ const fetchInvites = async () => {
         query: searchQuery.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     invites.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? invites.value.length
   } catch (error) {
@@ -280,7 +281,7 @@ const fetchInvites = async () => {
 const fetchStats = async () => {
   try {
     const res = await request.get('/models/invites/stats')
-    const data = res?.data ?? res
+    const data = res
     if (data) {
       stats.totalCodes = data.totalCodes || 0
       stats.totalInvited = data.totalInvited || 0
@@ -325,6 +326,7 @@ const handleGenerateSubmit = async () => {
     try {
       await request.post('/models/invites/generate', generateForm)
       ElMessage.success(`成功生成 ${generateForm.count} 个邀请码`)
+      logAudit({ module: 'invites', action: 'create', targetName: `批量生成 x${generateForm.count}` })
       generateVisible.value = false
       fetchInvites()
       fetchStats()
@@ -342,6 +344,7 @@ const handleDelete = async (row: any) => {
     await ElMessageBox.confirm('确定要删除该邀请码吗？', '提示', { type: 'warning' })
     await request.delete(`/models/invites/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'invites', action: 'delete', targetName: row.code, targetId: row.id })
     fetchInvites()
     fetchStats()
   } catch (error) {

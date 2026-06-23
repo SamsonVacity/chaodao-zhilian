@@ -137,16 +137,59 @@ async function seed() {
     }
   }
 
-  // Create default services
+  // Create default services — 8 颗星辰
   const { ServicesService } = await import('./services/services.service');
   const servicesService = app.get(ServicesService);
   const serviceData = [
-    { name: 'superlink-main', displayName: '超导智联主站', url: 'https://www.cdzl.cloud', status: 'active' },
-    { name: 'superlink-admin', displayName: '管理后台', url: 'https://www.cdzl.cloud/admin', status: 'active' },
+    {
+      name: 'cloud-forge', displayName: '云锻造', description: '一键部署全球基础设施。从代码到上线只需 90 秒。自动扩缩容、多云编排，成本优化一站搞定。',
+      url: 'https://www.cdzl.cloud/cloud-forge', status: 'active', showOnStar: true,
+      starIcon: '🔥', starColor: '#7C3AED', starColor2: '#6D28D9', starSubtitle: 'Cloud Forge Platform', sortOrder: 1,
+    },
+    {
+      name: 'mirror-world', displayName: '镜像世界', description: '企业数字孪生平台，1:1 映射物理世界。实时监控、模拟预测、智能决策，让每个选择都有据可依。',
+      url: 'https://www.cdzl.cloud/mirror-world', status: 'active', showOnStar: true,
+      starIcon: '🪞', starColor: '#06B6D4', starColor2: '#0891B2', starSubtitle: 'Mirror World Digital Twin', sortOrder: 2,
+    },
+    {
+      name: 'voice-soul', displayName: '声魂', description: '超高拟真语音合成与识别引擎。支持 50+ 语言、情感表达、方言适配。让机器开口说话，让声音变为指令。',
+      url: 'https://www.cdzl.cloud/voice-soul', status: 'active', showOnStar: true,
+      starIcon: '🎵', starColor: '#F59E0B', starColor2: '#D97706', starSubtitle: 'Voice Soul TTS/STT', sortOrder: 3,
+    },
+    {
+      name: 'code-genie', displayName: '码灵', description: 'AI 原生开发助手。理解需求、生成代码、自动测试、持续优化。不是补全，是真正的编程伙伴。',
+      url: 'https://www.cdzl.cloud/code-genie', status: 'active', showOnStar: true,
+      starIcon: '✨', starColor: '#7C3AED', starColor2: '#A855F7', starSubtitle: 'Code Genie AI Assistant', sortOrder: 4,
+    },
+    {
+      name: 'flow-market', displayName: '流市场', description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。',
+      url: 'https://www.cdzl.cloud/flow-market', status: 'active', showOnStar: true,
+      starIcon: '📊', starColor: '#F59E0B', starColor2: '#EF4444', starSubtitle: 'Flow Market Data Exchange', sortOrder: 5,
+    },
+    {
+      name: 'plotpilot', displayName: '墨枢', description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。',
+      url: 'https://www.cdzl.cloud/moshu', status: 'active', showOnStar: true,
+      starIcon: '📖', starColor: '#06B6D4', starColor2: '#0EA5E9', starSubtitle: 'PlotPilot Narrative Engine', sortOrder: 6,
+    },
+    {
+      name: 'webssh', displayName: '远程终端', description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。',
+      url: 'https://www.cdzl.cloud/webssh', status: 'active', showOnStar: true,
+      starIcon: '🖥️', starColor: '#7C3AED', starColor2: '#6366F1', starSubtitle: 'WebSSH Terminal', sortOrder: 7,
+    },
+    {
+      name: 'drama-workshop', displayName: '短剧工坊', description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。',
+      url: 'https://www.cdzl.cloud/drama-workshop', status: 'active', showOnStar: true,
+      starIcon: '🎬', starColor: '#F59E0B', starColor2: '#DC2626', starSubtitle: 'Drama Workshop', sortOrder: 8,
+    },
   ];
   for (const svc of serviceData) {
-    await servicesService.create(svc as any);
-    console.log(`✅ Service "${svc.displayName}" created`);
+    const exists = await servicesService.findByName(svc.name);
+    if (exists) {
+      console.log(`ℹ️  Service "${svc.displayName}" already exists`);
+    } else {
+      await servicesService.create(svc as any);
+      console.log(`✅ Service "${svc.displayName}" created`);
+    }
   }
 
   console.log('\n🎉 Seed complete!');

@@ -161,11 +161,15 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link size="small" @click="showDetail(row)">
               <el-icon><View /></el-icon>
               详情
+            </el-button>
+            <el-button type="success" link size="small" @click="handleRecharge(row)">
+              <el-icon><Coin /></el-icon>
+              充值
             </el-button>
             <el-button type="primary" link size="small" @click="handleEdit(row)">
               <el-icon><Edit /></el-icon>
@@ -527,6 +531,52 @@
         <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
       </template>
     </el-dialog>
+
+    <!-- 充值对话框 -->
+    <el-dialog
+      v-model="rechargeVisible"
+      title="令牌充值"
+      width="480px"
+    >
+      <div v-if="rechargeToken" class="recharge-content">
+        <div class="recharge-info">
+          <div class="recharge-info-item">
+            <span class="recharge-label">令牌名称</span>
+            <span class="recharge-name">{{ rechargeToken.name }}</span>
+          </div>
+          <div class="recharge-info-item">
+            <span class="recharge-label">当前额度</span>
+            <span class="recharge-value">{{ rechargeToken.unlimitedQuota ? '无限' : formatQuota(rechargeToken.remainQuota) }}</span>
+          </div>
+          <div class="recharge-info-item">
+            <span class="recharge-label">已使用</span>
+            <span class="recharge-value used">{{ formatQuota(rechargeToken.usedQuota) }}</span>
+          </div>
+        </div>
+
+        <el-form :model="rechargeForm" label-width="100px" style="margin-top: 20px;">
+          <el-form-item label="充值金额" required>
+            <el-input-number
+              v-model="rechargeForm.amount"
+              :min="1"
+              :max="10000000"
+              :step="1000"
+              style="width: 200px;"
+            />
+            <span class="form-hint-inline">额度单位</span>
+          </el-form-item>
+          <el-form-item label="备注">
+            <el-input v-model="rechargeForm.remark" placeholder="可选" />
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="rechargeVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleRechargeSubmit" :loading="recharging">
+          确认充值
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -586,9 +636,10 @@ const usersLoading = ref(false)
 const fetchUsers = async () => {
   usersLoading.value = true
   try {
-    const res = await request.get('/admin/users', { params: { pageSize: 200 } })
-    const data = res?.data ?? res
-    usersList.value = Array.isArray(data) ? data : (data?.data || data?.list || data?.items || [])
+    const res = await request.get('/admin/users', { params: { limit: 200 } })
+    // TransformInterceptor 包装 → service 返回 { data, total, ... } → data 是用户数组
+    const data = res?.data?.data
+    usersList.value = Array.isArray(data) ? data : []
   } catch (error) {
     handleApiError(error, '获取用户列表失败')
   } finally {
@@ -642,7 +693,7 @@ const channelTypeNames: Record<string, string> = {
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
-    const data = res?.data ?? res
+    const data = res
     const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
     const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
@@ -800,7 +851,7 @@ const fetchTokens = async () => {
         query: searchQuery.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
   } catch (error) {
@@ -917,7 +968,7 @@ const handleSubmit = async () => {
         logAudit({ module: 'tokens', action: 'create', targetName: formData.name })
         dialogVisible.value = false
         // 展示创建的 Key
-        const newKey = (res as any)?.key || (res as any)?.data?.key
+        const newKey = (res as any)?.key
         if (newKey) {
           createdTokenKey.value = newKey
           createdDialogVisible.value = true
@@ -978,6 +1029,45 @@ const handleDelete = async (row: any) => {
     if (error !== 'cancel') {
       handleApiError(error, '删除失败')
     }
+  }
+}
+
+// 充值
+const rechargeVisible = ref(false)
+const rechargeToken = ref<Token | null>(null)
+const recharging = ref(false)
+const rechargeForm = reactive({
+  amount: 10000,
+  remark: ''
+})
+
+const handleRecharge = (row: Token) => {
+  rechargeToken.value = row
+  rechargeForm.amount = 10000
+  rechargeForm.remark = ''
+  rechargeVisible.value = true
+}
+
+const handleRechargeSubmit = async () => {
+  if (!rechargeToken.value) return
+  if (rechargeForm.amount <= 0) {
+    ElMessage.warning('请输入有效的充值金额')
+    return
+  }
+  recharging.value = true
+  try {
+    await request.post(`/models/tokens/${rechargeToken.value.id}/recharge`, {
+      amount: rechargeForm.amount,
+      remark: rechargeForm.remark || undefined,
+    })
+    ElMessage.success(`成功为 "${rechargeToken.value.name}" 充值 ${formatQuota(rechargeForm.amount)} 额度`)
+    logAudit({ module: 'tokens', action: 'recharge', targetName: rechargeToken.value.name, targetId: rechargeToken.value.id })
+    rechargeVisible.value = false
+    fetchTokens()
+  } catch (error) {
+    handleApiError(error, '充值失败')
+  } finally {
+    recharging.value = false
   }
 }
 
@@ -1392,5 +1482,52 @@ const handleKeydown = (e: KeyboardEvent) => {
       width: 100%;
     }
   }
+}
+
+// ===== 充值对话框 =====
+.recharge-content {
+  .recharge-info {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .recharge-info-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    .recharge-label {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    .recharge-name {
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.85);
+    }
+
+    .recharge-value {
+      font-size: 16px;
+      font-weight: 600;
+      color: #10B981;
+      font-variant-numeric: tabular-nums;
+
+      &.used {
+        color: #F59E0B;
+      }
+    }
+  }
+}
+
+.form-hint-inline {
+  margin-left: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
 }
 </style>

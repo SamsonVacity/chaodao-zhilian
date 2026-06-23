@@ -59,6 +59,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { getStarfieldServices } from '@/api/admin'
 
 interface StarInfo {
   id: string
@@ -78,26 +79,13 @@ interface SubProject {
   description: string
 }
 
-const products: StarInfo[] = [
-  { id: 'trust-chain', name: '信任链', subtitle: 'Trust Chain Protocol', icon: '🔗', color: '#f472b6', color2: '#ec4899', description: '企业级零信任安全架构。', tags: ['零信任', '区块链', '可审计'] },
-  { id: 'cloud-forge', name: '云锻造', subtitle: 'Cloud Forge Platform', icon: '🔥', color: '#fb923c', color2: '#f97316', description: '一键部署全球基础设施。', tags: ['一键部署', '90秒上线', '多云'] },
-  { id: 'mirror-world', name: '镜像世界', subtitle: 'Mirror World Digital Twin', icon: '🪞', color: '#818cf8', color2: '#6366f1', description: '企业数字孪生平台。', tags: ['数字孪生', '实时监控'] },
-  { id: 'voice-soul', name: '声魂', subtitle: 'Voice Soul TTS/STT', icon: '🎵', color: '#fbbf24', color2: '#f59e0b', description: '超高拟真语音合成与识别引擎。', tags: ['TTS', 'STT', '50+语言'] },
-  { id: 'vision-gate', name: '视觉之门', subtitle: 'Vision Gate CV Platform', icon: '👁️', color: '#34d399', color2: '#10b981', description: '计算机视觉全流程平台。', tags: ['计算机视觉', '目标检测'] },
-  { id: 'code-genie', name: '码灵', subtitle: 'Code Genie AI Assistant', icon: '✨', color: '#c084fc', color2: '#a855f7', description: 'AI 原生开发助手。', tags: ['AI编程', '代码生成'] },
-  { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#f87171', color2: '#ef4444', description: '数据资产交易市场。', tags: ['数据交易', '隐私计算'] },
-  { id: 'webssh', name: '远程终端', subtitle: 'WebSSH Terminal', icon: '🖥️', color: '#22c55e', color2: '#16a34a', description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。', tags: ['SSH', '终端', '远程管理', '运维'] },
-  { id: 'drama-workshop', name: '短剧工坊', subtitle: 'Drama Workshop', icon: '🎬', color: '#ef4444', color2: '#dc2626', description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。', tags: ['AI短剧', '分镜生成', '视频制作', '自动化'] },
-  { id: 'plotpilot', name: '墨枢', subtitle: 'AI 叙事引擎', icon: '📖', color: '#f59e0b', color2: '#d97706', description: '持久记忆、知识图谱、自动推进——长篇 AI 创作的基础设施基石。', tags: ['叙事引擎', '知识图谱', 'AI创作', '开源'] }
-]
+const products = ref<StarInfo[]>([])
+const productsLoading = ref(true)
 
 // 子项目配置：每个星辰可以挂载的子项目
 const subProjectMap: Record<string, SubProject[]> = {
   'cloud-forge': [
     { name: '云锻造', path: '/lumenx', icon: '🔥', description: 'AI 驱动的漫画视频化生产流水线' }
-  ],
-  'quantum-core': [
-    { name: '分布式调度', path: '/scheduler', icon: '⚡', description: '量子启发式任务调度器' }
   ],
   'code-genie': [
     { name: '智能编程', path: '/copilot', icon: '💡', description: 'AI 原生编程伴侣' }
@@ -108,7 +96,7 @@ const router = useRouter()
 const route = useRoute()
 
 const starId = computed(() => route.params.starId as string)
-const starInfo = computed(() => products.find(p => p.id === starId.value) || null)
+const starInfo = computed(() => products.value.find(p => p.id === starId.value) || null)
 const subProjects = computed(() => subProjectMap[starId.value] || [])
 const bgCanvas = ref<HTMLCanvasElement | null>(null)
 
@@ -192,7 +180,29 @@ const handleResize = () => {
   initBg()
 }
 
+const fetchStarData = async () => {
+  try {
+    const res = await getStarfieldServices() as any
+    const services = Array.isArray(res) ? res : []
+    products.value = services.map((s: any) => ({
+      id: s.name,
+      name: s.displayName || s.name,
+      subtitle: s.starSubtitle || s.name,
+      icon: s.starIcon || '✨',
+      color: s.starColor || '#60a5fa',
+      color2: s.starColor2 || '#3b82f6',
+      description: s.description || '',
+      tags: [],
+    }))
+  } catch (err) {
+    console.warn('[StarDetail] 获取服务数据失败', err)
+  } finally {
+    productsLoading.value = false
+  }
+}
+
 onMounted(() => {
+  fetchStarData()
   initBg()
   animFrame = requestAnimationFrame(animate)
   window.addEventListener('resize', handleResize)

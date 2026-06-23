@@ -23,13 +23,15 @@ export class UsersService {
    * 分页查询用户（管理后台）
    * 支持按角色、启用状态筛选，关键词搜索（用户名/邮箱/昵称）
    */
-  async findAll(query: { page?: number; limit?: number; role?: string; roleId?: string; isActive?: boolean; search?: string }) {
-    const { page = 1, limit = 20, role, roleId, isActive, search } = query;
+  async findAll(query: { page?: number; limit?: number; role?: string; roleId?: string; isActive?: boolean; search?: string; selfUserId?: string }) {
+    const { page = 1, limit = 20, role, roleId, isActive, search, selfUserId } = query;
     const qb = this.repo.createQueryBuilder('user');
     qb.leftJoinAndSelect('user.roleRef', 'roleRef');
     qb.where('user.deletedAt IS NULL');
 
-    if (roleId) qb.andWhere('user.roleId = :roleId', { roleId });
+    // 非管理员只能看到自己（用于令牌下拉框等场景）
+    if (selfUserId) qb.andWhere('user.id = :selfUserId', { selfUserId });
+    else if (roleId) qb.andWhere('user.roleId = :roleId', { roleId });
     else if (role) qb.andWhere('user.role = :role', { role });
     if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive });
     if (search) qb.andWhere('(user.username ILIKE :s OR user.email ILIKE :s OR user.nickname ILIKE :s)', { s: `%${search}%` });

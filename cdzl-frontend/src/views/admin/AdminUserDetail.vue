@@ -260,8 +260,8 @@ const userLoading = ref(false)
 const modelNameMap = ref<Record<string, string>>({})
 const fetchAllModels = async () => {
   try {
-    const res = await request.get('/models/models', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
+    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const data = res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     const map: Record<string, string> = {}
     for (const m of list) {

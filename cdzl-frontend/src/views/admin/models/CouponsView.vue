@@ -245,6 +245,7 @@ import { Tickets, Search, CopyDocument, Delete, Refresh } from '@element-plus/ic
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 列表数据
 const coupons = ref([])
@@ -352,7 +353,7 @@ const fetchCoupons = async () => {
         status: statusFilter.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     coupons.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? coupons.value.length
   } catch (error) {
@@ -366,7 +367,7 @@ const fetchCoupons = async () => {
 const fetchStats = async () => {
   try {
     const res = await request.get('/models/coupons/stats')
-    const data = res?.data ?? res
+    const data = res
     if (data) {
       stats.total = data.total || 0
       stats.unused = data.unused || 0
@@ -425,7 +426,7 @@ const handleGenerateSubmit = async () => {
         remark: generateForm.remark,
       }
       const res = await request.post('/models/coupons/batch', payload)
-      const data = res?.data ?? res
+      const data = res
       const codes = data?.codes || []
       
       if (codes.length > 0) {
@@ -437,6 +438,7 @@ const handleGenerateSubmit = async () => {
       }
       
       generateVisible.value = false
+      logAudit({ module: 'coupons', action: 'create', targetName: `批量生成 x${generateForm.count}` })
       fetchCoupons()
       fetchStats()
     } catch (error) {
@@ -453,6 +455,7 @@ const handleDelete = async (row: any) => {
     await ElMessageBox.confirm('确定要删除该优惠券吗？', '提示', { type: 'warning' })
     await request.delete(`/models/coupons/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'coupons', action: 'delete', targetName: row.code, targetId: row.id })
     fetchCoupons()
     fetchStats()
   } catch (error) {

@@ -135,6 +135,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { TrendCharts, DataLine, Wallet, Present, DataAnalysis } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 当前余额
 const currentBalance = ref(0)
@@ -180,7 +181,7 @@ const formatNumber = (val: number) => {
 const fetchBalance = async () => {
   try {
     const res = await request.get('/models/tokens/balance')
-    const data = res?.data ?? res
+    const data = res
     currentBalance.value = data?.totalRemain || 0
     maxQuota.value = data?.maxQuota || 0
     unlimitedQuota.value = data?.unlimitedQuota || false
@@ -193,7 +194,7 @@ const fetchBalance = async () => {
 const fetchUsage = async () => {
   try {
     const res = await request.get('/models/tokens/usage')
-    const data = res?.data ?? res
+    const data = res
     todayUsage.value = data?.todayUsage || 0
     monthUsage.value = data?.monthUsage || 0
   } catch {
@@ -207,7 +208,7 @@ const fetchUsageHistory = async () => {
     const res = await request.get('/models/tokens/usage-history', {
       params: { range: chartRange.value }
     })
-    const data = res?.data ?? res
+    const data = res
     usageHistory.value = Array.isArray(data) ? data : (data?.list || [])
   } catch {
     // 静默处理
@@ -224,6 +225,7 @@ const handleRedeem = async () => {
   try {
     await request.post('/models/coupons/redeem', { code: couponCode.value.trim() })
     ElMessage.success('兑换成功')
+    logAudit({ module: 'quota', action: 'redeem', targetName: couponCode.value.trim() })
     couponCode.value = ''
     fetchBalance()
     fetchUsage()
