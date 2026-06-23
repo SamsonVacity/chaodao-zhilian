@@ -1,205 +1,199 @@
-/**
- * 工作台核心状态管理器
- * 原版 PlotPilot 4.6.0 useWorkbench 移植
- *
- * 管理：书名、章节列表、当前章节、加载状态、右栏面板
- */
-import { ref, computed, shallowRef } from 'vue'
-import type { Ref, ComputedRef } from 'vue'
-import { novelApi, type Novel } from '@/api/plot-novel'
-import { chapterApi, type Chapter } from '@/api/plot-chapter'
-import { useWorkbenchRefreshStore } from '@/stores/workbenchRefreshStore'
-import { WORKBENCH_CHAPTER_DESK_CHANGE_EVENT } from '@/workbench/deskEvents'
+import { ref, computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMessage } from 'naive-ui'
+import { novelApi, type GenerationPrefsDTO } from '../api/novel'
+import { chapterApi } from '../api/chapter'
+import { useStatsStore } from '../stores/statsStore'
+import { formatApiError, getHttpStatus } from '../utils/apiError'
 
-export interface ChapterItem {
-  id: string
-  chapterNumber: number
-  title: string
-  status?: string
-  wordCount?: number
+// Constants
+const STATS_DAYS = 30
+
+// Type definitions
+export interface BookMeta {
+  has_bible?: boolean
+  has_outline?: boolean
 }
 
-export interface UseWorkbenchReturn {
-  // 状态
-  bookTitle: ComputedRef<string>
-  chapters: Ref<ChapterItem[]>
-  currentChapterId: Ref<string | null>
-  currentChapterNumber: Ref<number | null>
-  chapterContent: Ref<string>
-  chapterLoading: Ref<boolean>
-  pageLoading: Ref<boolean>
-  rightPanel: Ref<string>
-  rightCollapsed: Ref<boolean>
-  bookMeta: Ref<{ has_bible: boolean; has_outline: boolean }>
-
-  // 方法
-  loadDesk: () => Promise<void>
-  goToChapter: (id: string, chapterNumber?: number) => Promise<void>
-  handleChapterSelect: (item: ChapterItem) => Promise<void>
-  createChapter: () => Promise<void>
-  setRightPanel: (panel: string) => void
-  toggleRight: () => void
-  refreshChapters: () => Promise<void>
+export interface UseWorkbenchOptions {
+  /** 支持 `computed(() => route.params.slug)`，换书时 API 始终用当前 slug */
+  slug: MaybeRefOrGetter<string>
 }
 
-export function useWorkbench(novelId: Ref<string>): UseWorkbenchReturn {
-  const novel = shallowRef<Novel | null>(null)
-  const chapters = ref<ChapterItem[]>([])
-  const currentChapterId = ref<string | null>(null)
-  const currentChapterNumber = ref<number | null>(null)
+export function useWorkbench(options: UseWorkbenchOptions) {
+  const { slug } = options
+  const router = useRouter()
+  const message = useMessage()
+  const statsStore = useStatsStore()
+
+  // State - Business logic only, no UI state
+  const bookTitle = ref('')
+  const chapters = ref<{ id: number; number: number; title: string; word_count: number }[]>([])
+  const bookMeta = ref<BookMeta>({})
+  /** 本书展示偏好（阶段/章标签等），与 NovelDTO.generation_prefs 对齐 */
+  const generationPrefs = ref<GenerationPrefsDTO>({})
+  const pageLoading = ref(true)
+  const currentChapterId = ref<number | null>(null)
   const chapterContent = ref('')
   const chapterLoading = ref(false)
-  const pageLoading = ref(true)
-  const rightPanel = ref('context')
-  const rightCollapsed = ref(
-    localStorage.getItem('plotpilot.rightPanel.collapsed') === 'true',
-  )
-  const bookMeta = ref({ has_bible: false, has_outline: false })
+  const currentJobId = ref<string | null>(null)
 
-  const bookTitle = computed(() => novel.value?.title || '')
+  /** 右栏子面板 id，与 SettingsPanel 中 foundation / narrative / tactical 的 tab name 一致 */
+  const rightPanel = ref<string>('bible')
 
-  const refreshStore = useWorkbenchRefreshStore()
+  const hasStructure = computed(() => {
+    return bookMeta.value.has_bible || bookMeta.value.has_outline
+  })
 
-  async function loadDesk() {
+  const setRightPanel = (panel: string) => {
+    rightPanel.value = panel
+  }
+
+  const loadDesk = async () => {
+    const novelId = toValue(slug)
+    // Use new novelApi and chapterApi instead of bookApi.getDesk
+    const [novelData, chaptersData] = await Promise.all([
+      novelApi.getNovel(novelId),
+      chapterApi.listChapters(novelId)
+    ])
+
+    bookTitle.value = novelData.title || novelId
+
+    // Map ChapterDTO[] to the format expected by the UI
+    chapters.value = chaptersData.map(ch => ({
+      id: ch.number,
+      number: ch.number,
+      title: ch.title,
+      word_count: ch.word_count || 0
+    }))
+
+    // Use metadata from NovelDTO
+    bookMeta.value = {
+      has_bible: novelData.has_bible,
+      has_outline: novelData.has_outline,
+    }
+
+    const gp = novelData.generation_prefs
+    generationPrefs.value =
+      gp && typeof gp === 'object' ? (gp as GenerationPrefsDTO) : {}
+  }
+
+  const loadData = async (includeStats = false) => {
     pageLoading.value = true
     try {
-      const [novelData, chapterList] = await Promise.all([
-        novelApi.get(novelId.value),
-        chapterApi.list(novelId.value),
-      ])
-      novel.value = novelData
-      bookMeta.value = {
-        has_bible: !!(novelData as any).has_bible,
-        has_outline: !!(novelData as any).has_outline,
+      const promises: Promise<unknown>[] = [loadDesk()]
+      if (includeStats) {
+        promises.push(statsStore.loadBookAllStats(toValue(slug), STATS_DAYS, true))
       }
-
-      chapters.value = chapterList.map(ch => ({
-        id: ch.id,
-        chapterNumber: ch.chapterNumber,
-        title: ch.title,
-        status: ch.status,
-        wordCount: ch.wordCount,
-      }))
-
-      refreshStore.bumpAfterChapterDeskChange()
-    } catch {
-      console.error('Failed to load desk')
+      await Promise.all(promises)
     } finally {
       pageLoading.value = false
     }
   }
 
-  async function goToChapter(id: string, chapterNumber?: number) {
-    chapterLoading.value = true
-    currentChapterId.value = id
-    if (chapterNumber !== undefined) currentChapterNumber.value = chapterNumber
+  const handleJobCompleted = async () => {
+    // Notify stats store to invalidate cache and reload
+    statsStore.onJobCompleted(toValue(slug))
+    // Refresh workbench data
+    await loadDesk()
+    // 作品设定页若已挂载：软刷新 Bible（避免整组件 :key 重建导致闪烁）
+    if (rightPanel.value === 'bible') {
+      window.dispatchEvent(new CustomEvent('plotpilot:bible-panel:soft-reload'))
+    }
+  }
 
+  const restoreJobState = () => {
+    // Note: localStorage recovery not currently used in the architecture
+    // Job state is managed through API polling and component lifecycle
+    // This method is a no-op but preserved for future expansion
+  }
+
+
+  const goHome = () => {
+    router.push('/')
+  }
+
+  /**
+   * 判断错误是否为 404（后端 EntityNotFoundError / HTTP 404）
+   */
+  function is404(error: unknown): boolean {
+    if (getHttpStatus(error) === 404) return true
+    const detail = formatApiError(error)
+    return /not\s*found|不存在/i.test(detail)
+  }
+
+  const goToChapter = async (id: number, nodeTitle?: string) => {
+    if (!Number.isFinite(id) || id < 1) {
+      message.error('无效的章节号')
+      return
+    }
+
+    chapterLoading.value = true
+    const novelId = toValue(slug)
     try {
-      const ch = await chapterApi.get(novelId.value, id)
-      chapterContent.value = ch.content || ''
-      if (chapterNumber === undefined) {
-        currentChapterNumber.value = ch.chapterNumber
+      let chapter = await chapterApi.getChapter(novelId, id).catch(async (err) => {
+        if (!is404(err)) throw err
+        // 章节正文不存在：静默创建空白记录（对应结构树手动添加的节点）
+        await chapterApi.ensureChapter(novelId, id, nodeTitle ?? '')
+        return chapterApi.getChapter(novelId, id)
+      })
+      currentChapterId.value = id
+      chapterContent.value = chapter.content || ''
+      // 若刚刚是新建的空白章节，刷新侧栏章节列表
+      const existed = chapters.value.some((c) => c.number === id)
+      if (!existed) {
+        await loadDesk()
       }
-    } catch {
-      // 404: 自动创建空章节
-      try {
-        const ensured = await chapterApi.ensure(
-          novelId.value,
-          chapterNumber || 1,
-          { title: `第 ${chapterNumber || 1} 章` },
-        )
-        if (ensured) {
-          currentChapterId.value = ensured.id
-          chapterContent.value = ensured.content || ''
-          currentChapterNumber.value = ensured.chapterNumber
-          await refreshChapters()
-        }
-      } catch {
-        chapterContent.value = ''
-      }
+    } catch (error) {
+      const detail = formatApiError(error)
+      currentChapterId.value = null
+      chapterContent.value = ''
+      message.error(
+        detail
+          ? `加载第 ${id} 章失败：${detail}`
+          : `加载第 ${id} 章失败，请确认后端已启动。`
+      )
     } finally {
       chapterLoading.value = false
     }
   }
 
-  async function handleChapterSelect(item: ChapterItem) {
-    await goToChapter(item.id, item.chapterNumber)
+  /** 路由换书：清空当前章视图后重载 desk（由 Workbench watch slug 调用） */
+  const reloadDeskForSlugChange = async () => {
+    currentChapterId.value = null
+    chapterContent.value = ''
+    await loadDesk()
   }
 
-  async function createChapter() {
-    const nextNum =
-      chapters.value.length > 0
-        ? Math.max(...chapters.value.map(c => c.chapterNumber)) + 1
-        : 1
-    try {
-      const ch = await chapterApi.create(novelId.value, {
-        title: `第 ${nextNum} 章`,
-        chapterNumber: nextNum,
-      })
-      await refreshChapters()
-      await handleChapterSelect({
-        id: ch.id,
-        chapterNumber: ch.chapterNumber,
-        title: ch.title,
-      })
-    } catch {
-      console.error('Failed to create chapter')
-    }
+  const handleChapterSelect = async (chapterId: number, title = '') => {
+    await goToChapter(chapterId, title)
   }
 
-  function setRightPanel(panel: string) {
-    rightPanel.value = panel
-  }
-
-  function toggleRight() {
-    rightCollapsed.value = !rightCollapsed.value
-    localStorage.setItem(
-      'plotpilot.rightPanel.collapsed',
-      String(rightCollapsed.value),
-    )
-  }
-
-  async function refreshChapters() {
-    try {
-      const list = await chapterApi.list(novelId.value)
-      chapters.value = list.map(ch => ({
-        id: ch.id,
-        chapterNumber: ch.chapterNumber,
-        title: ch.title,
-        status: ch.status,
-        wordCount: ch.wordCount,
-      }))
-
-      // 触发软刷新
-      refreshStore.bumpAfterChapterDeskChange()
-
-      // 广播桌面变更事件
-      window.dispatchEvent(
-        new CustomEvent(WORKBENCH_CHAPTER_DESK_CHANGE_EVENT),
-      )
-    } catch {
-      console.error('Failed to refresh chapters')
-    }
+  const handleUpdateSettings = async (_settings: Record<string, unknown>) => {
+    // Settings are managed by child components (BiblePanel, KnowledgePanel)
+    // This method provides a consistent interface for future use
+    // Current architecture uses delegation pattern
   }
 
   return {
+    // State
     bookTitle,
     chapters,
+    generationPrefs,
+    rightPanel,
+    pageLoading,
+    bookMeta,
+    currentJobId,
     currentChapterId,
-    currentChapterNumber,
     chapterContent,
     chapterLoading,
-    pageLoading,
-    rightPanel,
-    rightCollapsed,
-    bookMeta,
 
-    loadDesk,
-    goToChapter,
-    handleChapterSelect,
-    createChapter,
+    // Methods
     setRightPanel,
-    toggleRight,
-    refreshChapters,
+    loadDesk,
+    reloadDeskForSlugChange,
+    handleChapterSelect,
+    goHome,
+    goToChapter,
   }
 }

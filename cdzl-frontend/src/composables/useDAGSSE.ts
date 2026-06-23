@@ -1,153 +1,451 @@
 /**
- * useDAGSSE — PlotPilot DAG SSE real-time push composable
- * Connects to SSE endpoint for live DAG workflow updates
+ * DAG SSE 事件 composable — 性能优化版本
+ *
+ * 核心优化：
+ * 1. 消息节流：按运行配置批量处理，避免高频更新
+ * 2. 批量处理：合并多个事件，减少渲染次数
+ * 3. 连接重试集中在 dagRunStore，避免多层重连互相放大
+ * 4. 性能监控：记录指标，自动告警
  */
-import { ref, onUnmounted } from 'vue'
-import { useDagStore } from '@/stores/dagStore'
+import { computed, onMounted, onUnmounted, watch, type Ref } from 'vue'
+import { useDAGStore } from '@/stores/dagStore'
+import { useDAGRunStore } from '@/stores/dagRunStore'
+import { runtimePerformance } from '@/config/performance'
+import type { NodeEvent, NodeStatus } from '@/types/dag'
+import { resolveAutopilotLogToNodeType } from '@/policies/autopilotDagLogBridge'
 
-export interface DAGSSEEvent {
-  type: 'node_update' | 'edge_update' | 'run_progress' | 'run_complete' | 'run_error' | 'heartbeat'
-  data: any
-  timestamp: string
+// ─── 性能配置 ───
+
+const DAG_SSE_PERFORMANCE = runtimePerformance.dagSse
+
+/** 消息节流间隔（ms）*/
+const MESSAGE_THROTTLE_MS = DAG_SSE_PERFORMANCE.messageThrottleMs
+
+/** 批量处理最大队列长度 */
+const MAX_QUEUE_SIZE = DAG_SSE_PERFORMANCE.maxQueueSize
+
+/** 性能监控阈值 */
+const PERF_THRESHOLDS = {
+  queueOverflow: MAX_QUEUE_SIZE,
 }
 
-export interface UseDAGSSEOptions {
-  onNodeUpdate?: (nodeId: string, status: string, data?: any) => void
-  onRunComplete?: (runId: string) => void
-  onRunError?: (runId: string, error: string) => void
-  onError?: (error: Event) => void
-}
+export function useDAGSSE(novelId: Ref<string>, enabled?: Ref<boolean>) {
+  const dagStore = useDAGStore()
+  const runStore = useDAGRunStore()
+  const isDev = import.meta.env.DEV
+  const shouldConnect = computed(() => enabled?.value ?? true)
 
-export function useDAGSSE(novelId: string, dagId: string, options: UseDAGSSEOptions = {}) {
-  const connected = ref(false)
-  const lastEvent = ref<DAGSSEEvent | null>(null)
-  const eventCount = ref(0)
-  const reconnectAttempts = ref(0)
+  /** DAG 版本变化时重建 type→id，避免每条日志 O(n) 扫描 nodes */
+  let typeToIdCacheVersion = -1
+  let typeToIdCache: Map<string, string> | null = null
 
-  let eventSource: EventSource | null = null
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  const MAX_RECONNECT_DELAY = 30000
+  // ─── 消息队列与节流处理 ───
 
-  function getSSEUrl(): string {
-    // Build SSE URL from API base
-    const base = import.meta.env.VITE_API_URL || window.location.origin
-    return `${base}/api/v1/plot/engine/sse/dag/${novelId}/${dagId}`
+  /** 消息队列 */
+  const messageQueue: NodeEvent[] = []
+
+  /** 节流定时器 */
+  let throttleTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** 性能指标 */
+  const perfMetrics = {
+    eventsReceived: 0,
+    eventsProcessed: 0,
+    eventsDropped: 0,
+    batchCount: 0,
+    avgBatchSize: 0,
+    maxQueueSize: 0,
   }
 
-  function connect() {
-    if (eventSource) return
-    
-    const dagStore = useDagStore()
-    dagStore.setSSEConnected(false)
+  /**
+   * 推入消息到队列
+   */
+  function enqueueEvent(event: NodeEvent) {
+    perfMetrics.eventsReceived++
 
-    try {
-      const url = getSSEUrl()
-      eventSource = new EventSource(url)
+    // 队列溢出保护
+    if (messageQueue.length >= MAX_QUEUE_SIZE) {
+      perfMetrics.eventsDropped++
 
-      eventSource.onopen = () => {
-        connected.value = true
-        reconnectAttempts.value = 0
-        dagStore.setSSEConnected(true)
+      // 丢弃最旧的消息
+      messageQueue.shift()
+
+      // 记录告警
+      if (isDev && perfMetrics.eventsDropped % 10 === 0) {
+        console.warn(`[SSE] 消息队列溢出，已丢弃 ${perfMetrics.eventsDropped} 条消息`)
       }
+    }
 
-      eventSource.addEventListener('node_update', (e: MessageEvent) => {
-        try {
-          const payload = JSON.parse(e.data)
-          lastEvent.value = { type: 'node_update', data: payload, timestamp: new Date().toISOString() }
-          eventCount.value++
-          dagStore.updateNodeStatus(payload.nodeId, payload.status, payload.error)
-          options.onNodeUpdate?.(payload.nodeId, payload.status, payload)
-        } catch {}
-      })
+    messageQueue.push(event)
+    perfMetrics.maxQueueSize = Math.max(perfMetrics.maxQueueSize, messageQueue.length)
 
-      eventSource.addEventListener('run_progress', (e: MessageEvent) => {
-        try {
-          const payload = JSON.parse(e.data)
-          lastEvent.value = { type: 'run_progress', data: payload, timestamp: new Date().toISOString() }
-          eventCount.value++
-          if (payload.currentNodeId) {
-            dagStore.selectNode(payload.currentNodeId)
-          }
-        } catch {}
-      })
+    // 触发节流处理
+    scheduleFlush()
+  }
 
-      eventSource.addEventListener('run_complete', (e: MessageEvent) => {
-        try {
-          const payload = JSON.parse(e.data)
-          lastEvent.value = { type: 'run_complete', data: payload, timestamp: new Date().toISOString() }
-          eventCount.value++
-          dagStore.setSSEConnected(false)
-          options.onRunComplete?.(payload.runId)
-        } catch {}
-      })
+  /**
+   * 调度队列刷新（节流）
+   */
+  function scheduleFlush() {
+    if (throttleTimer) return
 
-      eventSource.addEventListener('run_error', (e: MessageEvent) => {
-        try {
-          const payload = JSON.parse(e.data)
-          lastEvent.value = { type: 'run_error', data: payload, timestamp: new Date().toISOString() }
-          eventCount.value++
-          dagStore.setSSEConnected(false)
-          options.onRunError?.(payload.runId, payload.error)
-        } catch {}
-      })
+    throttleTimer = setTimeout(() => {
+      flushQueue()
+      throttleTimer = null
+    }, MESSAGE_THROTTLE_MS)
+  }
 
-      eventSource.addEventListener('heartbeat', () => {
-        // Keep alive, no action needed
-      })
+  /**
+   * 刷新队列（批量处理）
+   */
+  function flushQueue() {
+    if (messageQueue.length === 0) return
 
-      eventSource.onerror = (err: Event) => {
-        connected.value = false
-        dagStore.setSSEConnected(false)
-        disconnect()
-        attemptReconnect()
-        options.onError?.(err)
+    const batchSize = messageQueue.length
+    perfMetrics.batchCount++
+    perfMetrics.avgBatchSize =
+      (perfMetrics.avgBatchSize * (perfMetrics.batchCount - 1) + batchSize) /
+      perfMetrics.batchCount
+
+    // 批量处理消息
+    const batch = messageQueue.splice(0, messageQueue.length)
+
+    // 合并同类事件（优化）
+    const mergedEvents = mergeEvents(batch)
+
+    // 批量更新 store
+    for (const event of mergedEvents) {
+      try {
+        dagStore.handleSSEEvent(event)
+        perfMetrics.eventsProcessed++
+      } catch (error) {
+        console.error('[SSE] 处理事件失败:', error, event)
       }
-    } catch (err) {
-      console.error('[useDAGSSE] Connection failed:', err)
-      attemptReconnect()
+    }
+
+    // 性能监控
+    if (isDev && batchSize > PERF_THRESHOLDS.queueOverflow) {
+      console.warn(`[SSE] 批量处理 ${batchSize} 条消息，超过阈值 ${PERF_THRESHOLDS.queueOverflow}`)
     }
   }
 
-  function disconnect() {
-    if (eventSource) {
-      eventSource.close()
-      eventSource = null
+  /**
+   * 合并同类事件（优化渲染）
+   */
+  function mergeEvents(events: NodeEvent[]): NodeEvent[] {
+    const eventMap = new Map<string, NodeEvent>()
+
+    for (const event of events) {
+      const key = `${event.type}:${event.node_id}`
+
+      // 只保留最新的事件
+      eventMap.set(key, event)
     }
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer)
-      reconnectTimer = null
-    }
-    connected.value = false
+
+    return Array.from(eventMap.values())
   }
 
-  function attemptReconnect() {
-    if (reconnectTimer) return
-    const delayMs = Math.min(1000 * Math.pow(2, reconnectAttempts.value), MAX_RECONNECT_DELAY)
-    reconnectAttempts.value++
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null
-      connect()
-    }, delayMs)
-  }
+  // ─── 注册回调（使用优化的批量处理）───
 
-  function send(message: any) {
-    if (eventSource && eventSource.readyState === EventSource.OPEN) {
-      // SSE is one-way; use separate fetch for sending
-      const base = import.meta.env.VITE_API_URL || window.location.origin
-      fetch(`${base}/api/v1/plot/engine/sse/dag/${novelId}/${dagId}/message`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-      }).catch(() => {})
-    }
-  }
-
-  onUnmounted(() => {
-    disconnect()
+  const stopNodeStatus = runStore.onNodeStatusChange((event) => {
+    enqueueEvent(event)
   })
 
+  const stopNodeOutput = runStore.onNodeOutput((event) => {
+    enqueueEvent(event)
+  })
+
+  const stopEdgeFlow = runStore.onEdgeFlow((event) => {
+    enqueueEvent(event)
+  })
+
+  const stopRunComplete = runStore.onRunComplete(() => {
+    // 立即刷新队列
+    flushQueue()
+    dagStore.resetNodeStates()
+  })
+
+  // SSE 连接状态监控
+  watch(() => runStore.sseConnected, (connected) => {
+    if (connected) {
+      // 连接成功，重置重连计数
+      if (isDev) {
+        console.log('[SSE] 连接成功')
+      }
+    } else {
+      // 连接断开，尝试重连
+      if (isDev) {
+        console.warn('[SSE] 连接断开')
+      }
+    }
+  })
+
+  // ─── 生命周期 ───
+
+  function connectCurrentNovel() {
+    if (!shouldConnect.value || !novelId.value) return
+    runStore.connectSSE(novelId.value)
+    runStore.connectAutopilotLog(novelId.value, handleAutopilotLogEvent)
+    syncFromAutopilotStatus(novelId.value)
+  }
+
+  function disconnectCurrentNovel() {
+    runStore.disconnectSSE()
+    runStore.disconnectAutopilotLog()
+  }
+
+  onMounted(() => {
+    connectCurrentNovel()
+  })
+
+  onUnmounted(() => {
+    // 清理定时器
+    if (throttleTimer) {
+      clearTimeout(throttleTimer)
+      throttleTimer = null
+    }
+
+    // 刷新剩余消息
+    flushQueue()
+
+    disconnectCurrentNovel()
+    stopNodeStatus()
+    stopNodeOutput()
+    stopEdgeFlow()
+    stopRunComplete()
+
+    // 输出性能指标（仅开发环境，避免生产控制台噪音）
+    if (isDev && perfMetrics.eventsReceived > 0) {
+      console.log('[SSE] 性能指标:', {
+        ...perfMetrics,
+        dropRate: `${((perfMetrics.eventsDropped / perfMetrics.eventsReceived) * 100).toFixed(2)}%`,
+        avgBatchSize: perfMetrics.avgBatchSize.toFixed(2),
+      })
+    }
+  })
+
+  // novelId 变化时重新连接
+  watch(novelId, (newId, oldId) => {
+    if (newId !== oldId) {
+      // 刷新队列
+      flushQueue()
+
+      disconnectCurrentNovel()
+
+      if (newId && shouldConnect.value) {
+        runStore.connectSSE(newId)
+        runStore.connectAutopilotLog(newId, handleAutopilotLogEvent)
+        syncFromAutopilotStatus(newId)
+      }
+    }
+  })
+
+  watch(shouldConnect, (active) => {
+    flushQueue()
+    if (active) {
+      connectCurrentNovel()
+    } else {
+      disconnectCurrentNovel()
+    }
+  })
+
+  /** DAG 定义异步到手后补一次权威状态，避免先进卡片页时 sync 跳过导致画布全灰/卡住 */
+  watch(
+    () => dagStore.dagDefinition?.version,
+    (v) => {
+      if (v != null && novelId.value) {
+        void syncFromAutopilotStatus(novelId.value)
+      }
+    },
+  )
+
+  // ─── 托管模式日志流 → DAG 节点状态桥接（保持原有逻辑）───
+
+  function handleAutopilotLogEvent(data: {
+    type: string
+    message: string
+    metadata?: Record<string, unknown>
+  }) {
+    const meta = data.metadata || ({} as Record<string, unknown>)
+    const stage = String(meta.stage || meta.current_stage || '')
+    const substep = String(meta.writing_substep || '')
+    const novelIdVal = novelId.value
+
+    const subNorm = substep && substep !== 'undefined' ? substep : ''
+    if (subNorm) {
+      const nodeType = resolveAutopilotLogToNodeType(stage, subNorm)
+      if (nodeType) {
+        const nodeId = findNodeIdByType(nodeType)
+        if (nodeId) {
+          enqueueEvent({
+            type: 'node_status_change',
+            novel_id: novelIdVal,
+            node_id: nodeId,
+            timestamp: new Date().toISOString(),
+            status: 'running' as NodeStatus,
+            metrics: {
+              progress: 0.5,
+              ...(meta.accumulated_words ? { word_count: Number(meta.accumulated_words) } : {}),
+              ...(meta.chapter_target_words ? { target_words: Number(meta.chapter_target_words) } : {}),
+            },
+          } as NodeEvent)
+        }
+      }
+      return
+    }
+
+    if (stage && stage !== 'undefined') {
+      const nodeType = resolveAutopilotLogToNodeType(stage, '')
+      if (nodeType) {
+        markPreviousRunningAsComplete()
+
+        const nodeId = findNodeIdByType(nodeType)
+        if (nodeId) {
+          enqueueEvent({
+            type: 'node_status_change',
+            novel_id: novelIdVal,
+            node_id: nodeId,
+            timestamp: new Date().toISOString(),
+            status: 'running' as NodeStatus,
+          } as NodeEvent)
+        }
+      } else if (stage === 'completed') {
+        markAllNodesComplete()
+      }
+    }
+
+    if (meta.current_beat_index_1based && meta.total_beats) {
+      const writerNodeId = findNodeIdByType('exec_writer')
+      if (writerNodeId) {
+        const beatIdx = Number(meta.current_beat_index_1based)
+        const totalBeats = Number(meta.total_beats)
+        const accWords = Number(meta.accumulated_words || 0)
+        const targetWords = Number(meta.chapter_target_words || 0)
+
+        enqueueEvent({
+          type: 'node_status_change',
+          novel_id: novelIdVal,
+          node_id: writerNodeId,
+          timestamp: new Date().toISOString(),
+          status: 'running' as NodeStatus,
+          metrics: {
+            progress: beatIdx / totalBeats,
+            word_count: accWords,
+            target_words: targetWords,
+            beat_index: beatIdx,
+            total_beats: totalBeats,
+          },
+        } as NodeEvent)
+      }
+    }
+
+    if (data.type === 'log' && data.message) {
+      const msg = data.message
+      if (msg.includes('审计完成') || msg.includes('audit_complete')) {
+        markValidationNodesComplete()
+      }
+      if (msg.includes('章节完成') || msg.includes('chapter_complete')) {
+        markAllNodesComplete()
+      }
+    }
+  }
+
+  function findNodeIdByType(nodeType: string): string | null {
+    const dag = dagStore.dagDefinition
+    if (!dag) return null
+    const ver = dag.version ?? 0
+    if (typeToIdCache === null || ver !== typeToIdCacheVersion) {
+      const m = new Map<string, string>()
+      for (const n of dag.nodes) {
+        if (!m.has(n.type)) m.set(n.type, n.id)
+      }
+      typeToIdCache = m
+      typeToIdCacheVersion = ver
+    }
+    return typeToIdCache.get(nodeType) ?? null
+  }
+
+  function markPreviousRunningAsComplete() {
+    const states = dagStore.nodeStates
+    const dag = dagStore.dagDefinition
+    if (!dag) return
+    for (const [nodeId, state] of states.entries()) {
+      if (state.status === 'running') {
+        enqueueEvent({
+          type: 'node_status_change',
+          novel_id: novelId.value,
+          node_id: nodeId,
+          timestamp: new Date().toISOString(),
+          status: 'success' as NodeStatus,
+          duration_ms: state.duration_ms,
+        } as NodeEvent)
+      }
+    }
+  }
+
+  function markValidationNodesComplete() {
+    const dag = dagStore.dagDefinition
+    if (!dag) return
+    for (const node of dag.nodes) {
+      if (node.type.startsWith('val_')) {
+        const currentState = dagStore.nodeStates.get(node.id)
+        if (currentState?.status === 'running') {
+          enqueueEvent({
+            type: 'node_status_change',
+            novel_id: novelId.value,
+            node_id: node.id,
+            timestamp: new Date().toISOString(),
+            status: 'success' as NodeStatus,
+          } as NodeEvent)
+        }
+      }
+    }
+  }
+
+  function markAllNodesComplete() {
+    const dag = dagStore.dagDefinition
+    if (!dag) return
+    for (const node of dag.nodes) {
+      if (node.enabled) {
+        enqueueEvent({
+          type: 'node_status_change',
+          novel_id: novelId.value,
+          node_id: node.id,
+          timestamp: new Date().toISOString(),
+          status: 'success' as NodeStatus,
+        } as NodeEvent)
+      }
+    }
+  }
+
+  async function syncFromAutopilotStatus(nId: string) {
+    try {
+      const { dagApi } = await import('@/api/dag')
+      const status = await dagApi.getStatus(nId)
+      const dag = dagStore.dagDefinition
+      if (!dag || !status.node_states) return
+
+      for (const node of dag.nodes) {
+        const nodeState = status.node_states[node.id]
+        if (nodeState) {
+          enqueueEvent({
+            type: 'node_status_change',
+            novel_id: nId,
+            node_id: node.id,
+            timestamp: new Date().toISOString(),
+            status: nodeState.status as NodeStatus,
+          } as NodeEvent)
+        }
+      }
+
+    } catch {
+      // 静默失败
+    }
+  }
+
   return {
-    connected, lastEvent, eventCount,
-    connect, disconnect, send,
+    connected: runStore.sseConnected,
+    error: runStore.sseError,
+    perfMetrics,  // 暴露性能指标
   }
 }

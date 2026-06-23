@@ -1,9 +1,17 @@
-/**
- * API 统一导出入口
- * 集中管理所有后端接口模块的导出
- */
-export * from './auth'
-export * from './products'
-export * from './users'
-export * from './admin'
-export * from './plot-engine'
+// New RESTful API exports (v1)
+export * from './config'
+export * from './llmControl'
+export * from './novel'
+export { chapterApi } from './chapter'
+export type {
+  UpdateChapterRequest,
+  ChapterReviewDTO,
+  ChapterStructureDTO,
+  ChapterReviewAiResponse,
+} from './chapter'
+export * from './bible'
+export * from './workflow'
+export * from './chronicles'
+export * from './narrativeEngine'
+
+export * from './stats'

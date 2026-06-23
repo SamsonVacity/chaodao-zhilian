@@ -1,5 +1,10 @@
 import { use } from 'echarts/core'
-import { BarChart, LineChart, PieChart, GraphChart } from 'echarts/charts'
+import {
+  BarChart,
+  LineChart,
+  PieChart,
+  GraphChart,
+} from 'echarts/charts'
 import {
   TitleComponent,
   TooltipComponent,
@@ -9,6 +14,7 @@ import {
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
+// Keep the registry aligned with actual chart usage to avoid shipping unused ECharts modules.
 use([
   TitleComponent,
   TooltipComponent,
@@ -19,5 +25,6 @@ use([
   LineChart,
   PieChart,
   GraphChart,
-  CanvasRenderer,
+  CanvasRenderer
 ])
+

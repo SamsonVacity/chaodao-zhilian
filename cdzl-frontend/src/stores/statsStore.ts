@@ -1,123 +1,263 @@
-/**
- * Stats Store — PlotPilot statistics aggregation
- * Centralized stats for novels, chapters, generation, and quality
- */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { statsApi } from '../api/stats'
+import { novelApi } from '../api/novel'
+import type { GlobalStats, BookStats, ChapterStats, WritingProgress } from '../types/api'
 
-export interface NovelStats {
-  novelId: string
-  totalChapters: number
-  completedChapters: number
-  totalWords: number
-  avgWordsPerChapter: number
-  completionRate: number
-  totalCharacters: number
-  totalLocations: number
-  totalTriples: number
-  totalForeshadows: number
-  fulfilledForeshadows: number
-}
+export const useStatsStore = defineStore('stats', () => {
+  // ============================================================================
+  // State
+  // ============================================================================
 
-export interface GenerationStats {
-  novelId: string
-  totalRuns: number
-  successRuns: number
-  failedRuns: number
-  totalTokens: number
-  avgTokensPerRun: number
-  avgDurationMs: number
-}
+  const globalStats = ref<GlobalStats | null>(null)
+  const bookStatsCache = ref<Map<string, BookStats>>(new Map())
+  const chapterStatsCache = ref<Map<string, ChapterStats>>(new Map())
+  const progressCache = ref<Map<string, WritingProgress[]>>(new Map())
+  const loading = ref(false)
+  const error = ref<string | null>(null)
 
-export interface QualityStats {
-  novelId: string
-  consistencyScore: number
-  governancePassRate: number
-  styleDriftScore: number
-  aiDetectionScore: number
-  lastCheckedAt?: string
-}
+  // ============================================================================
+  // Getters
+  // ============================================================================
 
-export interface DashboardStats {
-  totalNovels: number
-  totalChapters: number
-  totalWords: number
-  activeWritings: number
-  todayGenerated: number
-  todayTokens: number
-  systemHealth: 'healthy' | 'degraded' | 'unhealthy'
-}
+  const hasGlobalStats = computed(() => globalStats.value !== null)
 
-export const useStatsStore = defineStore('plot-stats', () => {
-  const dashboard = ref<DashboardStats>({
-    totalNovels: 0,
-    totalChapters: 0,
-    totalWords: 0,
-    activeWritings: 0,
-    todayGenerated: 0,
-    todayTokens: 0,
-    systemHealth: 'healthy',
+  const getBookStats = computed(() => (slug: string) => {
+    return bookStatsCache.value.get(slug) || null
   })
 
-  const novelStats = ref<Map<string, NovelStats>>(new Map())
-  const generationStats = ref<Map<string, GenerationStats>>(new Map())
-  const qualityStats = ref<Map<string, QualityStats>>(new Map())
-
-  const overallCompletionRate = computed(() => {
-    const stats = Array.from(novelStats.value.values())
-    if (stats.length === 0) return 0
-    return Math.round(stats.reduce((s, n) => s + n.completionRate, 0) / stats.length)
+  const getChapterStats = computed(() => (key: string) => {
+    return chapterStatsCache.value.get(key) || null
   })
 
-  const overallSuccessRate = computed(() => {
-    const stats = Array.from(generationStats.value.values())
-    if (stats.length === 0) return 100
-    const total = stats.reduce((s, g) => s + g.totalRuns, 0)
-    const success = stats.reduce((s, g) => s + g.successRuns, 0)
-    return total > 0 ? Math.round((success / total) * 100) : 100
+  const getProgress = computed(() => (slug: string) => {
+    return progressCache.value.get(slug) || null
   })
 
-  function setDashboard(s: DashboardStats) {
-    dashboard.value = s
-  }
-
-  function setNovelStats(novelId: string, stats: NovelStats) {
-    novelStats.value.set(novelId, stats)
-  }
-
-  function setGenerationStats(novelId: string, stats: GenerationStats) {
-    generationStats.value.set(novelId, stats)
-  }
-
-  function setQualityStats(novelId: string, stats: QualityStats) {
-    qualityStats.value.set(novelId, stats)
-  }
-
-  function getNovelStats(novelId: string): NovelStats | undefined {
-    return novelStats.value.get(novelId)
-  }
-
-  function clearNovel(novelId: string) {
-    novelStats.value.delete(novelId)
-    generationStats.value.delete(novelId)
-    qualityStats.value.delete(novelId)
-  }
-
-  function reset() {
-    dashboard.value = {
-      totalNovels: 0, totalChapters: 0, totalWords: 0,
-      activeWritings: 0, todayGenerated: 0, todayTokens: 0,
-      systemHealth: 'healthy',
+  const isCached = computed(() => (type: 'global' | 'book' | 'chapter' | 'progress', key?: string) => {
+    switch (type) {
+      case 'global':
+        return globalStats.value !== null
+      case 'book':
+        return key ? bookStatsCache.value.has(key) : false
+      case 'chapter':
+        return key ? chapterStatsCache.value.has(key) : false
+      case 'progress':
+        return key ? progressCache.value.has(key) : false
+      default:
+        return false
     }
-    novelStats.value.clear()
-    generationStats.value.clear()
-    qualityStats.value.clear()
+  })
+
+  // ============================================================================
+  // Actions
+  // ============================================================================
+
+  /**
+   * Load global statistics
+   * @param force - Force refresh even if cached
+   */
+  async function loadGlobalStats(force = false) {
+    if (!force && globalStats.value !== null) {
+      return globalStats.value
+    }
+
+    loading.value = true
+    error.value = null
+
+    try {
+      const data = await statsApi.getGlobal()
+      globalStats.value = data
+      return data
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Failed to load global stats'
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Load statistics for a specific book
+   * @param slug - Book slug
+   * @param force - Force refresh even if cached
+   */
+  async function loadBookStats(slug: string, force = false) {
+    if (!force && bookStatsCache.value.has(slug)) {
+      return bookStatsCache.value.get(slug)!
+    }
+
+    loading.value = true
+    error.value = null
+
+    try {
+      const data = await novelApi.getNovelStatistics(slug)
+      bookStatsCache.value.set(slug, data)
+      return data
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : `Failed to load book stats for ${slug}`
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Load statistics for a specific chapter
+   * @param slug - Book slug
+   * @param chapterId - Chapter ID
+   * @param force - Force refresh even if cached
+   */
+  async function loadChapterStats(slug: string, chapterId: number, force = false) {
+    const cacheKey = `${slug}:${chapterId}`
+
+    if (!force && chapterStatsCache.value.has(cacheKey)) {
+      return chapterStatsCache.value.get(cacheKey)!
+    }
+
+    loading.value = true
+    error.value = null
+
+    try {
+      const data = await statsApi.getChapter(slug, chapterId)
+      chapterStatsCache.value.set(cacheKey, data)
+      return data
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : `Failed to load chapter stats for ${slug}:${chapterId}`
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Load writing progress for a book
+   * @param slug - Book slug
+   * @param days - Number of days to retrieve (default: 30)
+   * @param force - Force refresh even if cached
+   */
+  async function loadProgress(slug: string, days = 30, force = false) {
+    const cacheKey = `${slug}:${days}`
+
+    if (!force && progressCache.value.has(cacheKey)) {
+      return progressCache.value.get(cacheKey)!
+    }
+
+    loading.value = true
+    error.value = null
+
+    try {
+      const data = await statsApi.getProgress(slug, days)
+      progressCache.value.set(cacheKey, data)
+      return data
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : `Failed to load progress for ${slug}`
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Load book stats and progress in parallel
+   * @param slug - Book slug
+   * @param days - Number of days for progress (default: 30)
+   * @param force - Force refresh even if cached
+   */
+  async function loadBookAllStats(slug: string, days = 30, force = false) {
+    const bookCached = bookStatsCache.value.has(slug)
+    const progressCacheKey = `${slug}:${days}`
+    const progressCached = progressCache.value.has(progressCacheKey)
+
+    if (!force && bookCached && progressCached) {
+      return {
+        bookStats: bookStatsCache.value.get(slug)!,
+        progress: progressCache.value.get(progressCacheKey)!,
+      }
+    }
+
+    loading.value = true
+    error.value = null
+
+    try {
+      const { bookStats, progress } = await statsApi.getBookAllStats(slug, days)
+      bookStatsCache.value.set(slug, bookStats)
+      progressCache.value.set(progressCacheKey, progress)
+      return { bookStats, progress }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : `Failed to load all stats for ${slug}`
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Clear all caches
+   */
+  function clearCache() {
+    globalStats.value = null
+    bookStatsCache.value.clear()
+    chapterStatsCache.value.clear()
+    progressCache.value.clear()
+  }
+
+  /**
+   * Clear error state
+   */
+  function clearError() {
+    error.value = null
+  }
+
+  /**
+   * Handle job completion - invalidate cache and reload stats
+   * @param slug - Book slug
+   */
+  function onJobCompleted(slug: string) {
+    if (bookStatsCache.value.has(slug)) {
+      bookStatsCache.value.delete(slug)
+    }
+    loadBookStats(slug, true)
+    loadGlobalStats(true)
+  }
+
+  /**
+   * Handle chapter save - invalidate cache and reload book stats
+   * @param slug - Book slug
+   * @param chapterId - Chapter ID
+   */
+  function onChapterSaved(slug: string, chapterId: number) {
+    if (bookStatsCache.value.has(slug)) {
+      bookStatsCache.value.delete(slug)
+    }
+    loadBookStats(slug, true)
   }
 
   return {
-    dashboard, novelStats, generationStats, qualityStats,
-    overallCompletionRate, overallSuccessRate,
-    setDashboard, setNovelStats, setGenerationStats, setQualityStats,
-    getNovelStats, clearNovel, reset,
+    // State
+    globalStats,
+    bookStatsCache,
+    chapterStatsCache,
+    progressCache,
+    loading,
+    error,
+
+    // Getters
+    hasGlobalStats,
+    getBookStats,
+    getChapterStats,
+    getProgress,
+    isCached,
+
+    // Actions
+    loadGlobalStats,
+    loadBookStats,
+    loadChapterStats,
+    loadProgress,
+    loadBookAllStats,
+    clearCache,
+    clearError,
+    onJobCompleted,
+    onChapterSaved,
   }
 })

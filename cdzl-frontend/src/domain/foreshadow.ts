@@ -1,61 +1,86 @@
-/** Foreshadow domain types & constants — PlotPilot planting/payoff system */
+export type ForeshadowImportance = 'low' | 'medium' | 'high' | 'critical'
+export type ForeshadowTagType = 'default' | 'info' | 'warning' | 'error'
 
-/** Foreshadow entry — a planted clue awaiting payoff */
-export interface ForeshadowEntry {
-  id: string
-  novelId: string
-  title: string
-  description: string
-  plantChapter: number
-  payoffChapter?: number
-  status: ForeshadowStatus
-  importance: ForeshadowImportance
-  type: ForeshadowType
-  tags?: string[]
-  payoffDescription?: string
-  autoDetected?: boolean
-  confidence?: number
-  createdAt?: string
-  updatedAt?: string
-  payoffAt?: string
+export interface ForeshadowImportanceOption {
+  label: string
+  value: ForeshadowImportance
 }
 
-export type ForeshadowStatus = 'planted' | 'partially_fulfilled' | 'fulfilled' | 'abandoned'
-export type ForeshadowImportance = 'major' | 'minor' | 'texture'
-export type ForeshadowType = 'character_backstory' | 'object_clue' | 'mystery_hook' | 'relationship_hint' | 'world_rule' | 'other'
+const FORESHADOW_IMPORTANCE_META: Record<ForeshadowImportance, {
+  label: string
+  order: number
+  chipClass: string
+  accentColor: string
+  tagType: ForeshadowTagType
+}> = {
+  critical: {
+    label: '危急',
+    order: 4,
+    chipClass: 'pp-chip--danger',
+    accentColor: 'var(--color-danger)',
+    tagType: 'error',
+  },
+  high: {
+    label: '重要',
+    order: 3,
+    chipClass: 'pp-chip--warning',
+    accentColor: 'var(--color-warning)',
+    tagType: 'warning',
+  },
+  medium: {
+    label: '一般',
+    order: 2,
+    chipClass: 'pp-chip--brand',
+    accentColor: 'var(--color-brand)',
+    tagType: 'info',
+  },
+  low: {
+    label: '次要',
+    order: 1,
+    chipClass: 'pp-chip--muted',
+    accentColor: 'var(--app-border)',
+    tagType: 'default',
+  },
+}
 
-/** Foreshadow status options */
-export const FORESHADOW_STATUS_OPTIONS: { label: string; value: ForeshadowStatus }[] = [
-  { label: '已埋设', value: 'planted' },
-  { label: '部分回收', value: 'partially_fulfilled' },
-  { label: '已回收', value: 'fulfilled' },
-  { label: '已废弃', value: 'abandoned' },
+export const FORESHADOW_IMPORTANCE_OPTIONS: ForeshadowImportanceOption[] = [
+  { label: FORESHADOW_IMPORTANCE_META.critical.label, value: 'critical' },
+  { label: FORESHADOW_IMPORTANCE_META.high.label, value: 'high' },
+  { label: FORESHADOW_IMPORTANCE_META.medium.label, value: 'medium' },
+  { label: FORESHADOW_IMPORTANCE_META.low.label, value: 'low' },
 ]
 
-/** Foreshadow importance options */
-export const FORESHADOW_IMPORTANCE_OPTIONS: { label: string; value: ForeshadowImportance }[] = [
-  { label: '重大伏笔', value: 'major' },
-  { label: '次要伏笔', value: 'minor' },
-  { label: '氛围铺设', value: 'texture' },
-]
+export function normalizeForeshadowImportance(importance?: string | null): ForeshadowImportance {
+  const key = String(importance || '').trim().toLowerCase()
+  if (key === 'critical' || key === 'high' || key === 'medium' || key === 'low') {
+    return key
+  }
+  return 'medium'
+}
 
-/** Foreshadow type options */
-export const FORESHADOW_TYPE_OPTIONS: { label: string; value: ForeshadowType }[] = [
-  { label: '角色背景', value: 'character_backstory' },
-  { label: '物品线索', value: 'object_clue' },
-  { label: '谜题钩子', value: 'mystery_hook' },
-  { label: '关系暗示', value: 'relationship_hint' },
-  { label: '世界规则', value: 'world_rule' },
-  { label: '其他', value: 'other' },
-]
+export function getForeshadowImportanceLabel(importance?: string | null): string {
+  return FORESHADOW_IMPORTANCE_META[normalizeForeshadowImportance(importance)].label
+}
 
-/** Foreshadow register — aggregated view for a novel */
-export interface ForeshadowRegister {
-  novelId: string
-  totalPlanted: number
-  totalFulfilled: number
-  totalAbandoned: number
-  entries: ForeshadowEntry[]
-  unfulfilledCount: number
-  fulfillmentRate: number
+export function getForeshadowImportanceOrder(importance?: string | null): number {
+  return FORESHADOW_IMPORTANCE_META[normalizeForeshadowImportance(importance)].order
+}
+
+export function getForeshadowImportanceChipClass(importance?: string | null): string {
+  return FORESHADOW_IMPORTANCE_META[normalizeForeshadowImportance(importance)].chipClass
+}
+
+export function getForeshadowImportanceAccentColor(importance?: string | null): string {
+  return FORESHADOW_IMPORTANCE_META[normalizeForeshadowImportance(importance)].accentColor
+}
+
+export function getForeshadowImportanceTagType(importance?: string | null): ForeshadowTagType {
+  return FORESHADOW_IMPORTANCE_META[normalizeForeshadowImportance(importance)].tagType
+}
+
+export function compareForeshadowImportanceDesc(
+  left?: string | null,
+  right?: string | null,
+): number {
+  return getForeshadowImportanceOrder(right) - getForeshadowImportanceOrder(left)
 }

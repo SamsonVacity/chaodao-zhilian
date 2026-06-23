@@ -1,61 +1,54 @@
-/** Trace domain types & constants — PlotPilot debug/tracing */
+import { STAGE_BY_KEY } from '@/constants/aiCallStages'
 
-/** Trace record */
-export interface TraceRecord {
-  id: string
-  novelId: string
-  chapter?: number
-  step: string
-  input: any
-  output: any
-  durationMs: number
-  status: 'success' | 'error' | 'warning'
-  error?: string
-  metadata?: Record<string, any>
-  createdAt?: string
+export type TraceTagType = 'default' | 'info' | 'success' | 'warning' | 'error'
+
+export interface TraceSelectOption {
+  label: string
+  value: string
 }
 
-/** Trace step types */
-export type TraceStep =
-  | 'generation_chapter'
-  | 'generation_outline'
-  | 'autopilot_evaluate'
-  | 'autopilot_decide'
-  | 'engine_evolution'
-  | 'engine_governance'
-  | 'engine_memory_recall'
-  | 'style_check'
-  | 'quality_check'
-  | 'llm_call'
-
-/** Trace filter */
-export interface TraceFilter {
-  step?: TraceStep
-  status?: 'success' | 'error' | 'warning'
-  chapter?: number
-  limit?: number
-  offset?: number
+const TRACE_NODE_TYPE_META: Record<string, { label: string; tagType: TraceTagType }> = {
+  dag_node: { label: 'DAG', tagType: 'info' },
+  guardrail: { label: '护栏', tagType: 'warning' },
+  checkpoint: { label: '快照', tagType: 'success' },
+  character_psyche: { label: '心理画像', tagType: 'error' },
 }
 
-/** Trace summary statistics */
-export interface TraceSummary {
-  totalCalls: number
-  successCount: number
-  errorCount: number
-  avgDurationMs: number
-  byStep: Record<string, { count: number; avgMs: number }>
-}
-
-/** Trace step display options */
-export const TRACE_STEP_OPTIONS: { label: string; value: TraceStep }[] = [
-  { label: '章节生成', value: 'generation_chapter' },
-  { label: '大纲生成', value: 'generation_outline' },
-  { label: '自动评估', value: 'autopilot_evaluate' },
-  { label: '自动决策', value: 'autopilot_decide' },
-  { label: '世界演化', value: 'engine_evolution' },
-  { label: '叙事治理', value: 'engine_governance' },
-  { label: '记忆召回', value: 'engine_memory_recall' },
-  { label: '风格检查', value: 'style_check' },
-  { label: '质量检查', value: 'quality_check' },
-  { label: 'LLM调用', value: 'llm_call' },
+export const TRACE_NODE_TYPE_OPTIONS: TraceSelectOption[] = [
+  { label: 'DAG 节点', value: 'dag_node' },
+  { label: '质量护栏', value: 'guardrail' },
+  { label: 'Checkpoint', value: 'checkpoint' },
+  { label: '角色心理', value: 'character_psyche' },
 ]
+
+const AI_STAGE_SEMANTIC_TAG_TYPES: Record<string, TraceTagType> = {
+  plan: 'info',
+  write: 'success',
+  audit: 'warning',
+  sync: 'default',
+  review: 'error',
+  generate: 'info',
+}
+
+export function getTraceNodeTypeLabel(type?: string | null): string {
+  const key = String(type || '')
+  return TRACE_NODE_TYPE_META[key]?.label ?? key
+}
+
+export function getTraceNodeTypeTagType(type?: string | null): TraceTagType {
+  const key = String(type || '')
+  return TRACE_NODE_TYPE_META[key]?.tagType ?? 'default'
+}
+
+export function getAiStageTagType(stage?: string | null): TraceTagType {
+  const key = String(stage || '')
+  const semantic = STAGE_BY_KEY[key]?.semantic
+  return semantic ? AI_STAGE_SEMANTIC_TAG_TYPES[semantic] ?? 'default' : 'default'
+}
+
+export function getScoreColor(score: number | null | undefined): string {
+  if (score == null) return 'inherit'
+  if (score >= 0.75) return '#10b981'
+  if (score >= 0.5) return '#f59e0b'
+  return '#ef4444'
+}
