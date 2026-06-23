@@ -6,7 +6,7 @@ import {
   Param,
   Body,
 } from '@nestjs/common';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { VariablesService, VariableContext } from './variables.service';
 
 @Controller('variables')

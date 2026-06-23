@@ -17,8 +17,8 @@ export class MemoryController {
   @Get('memories')
   findAll(
     @Query('novelId') novelId: string,
-    @Query('memoryType') memoryType?: string,
-    @Query('minImportance') minImportance?: string,
+    @Query('memoryType') memoryType: string,
+    @Query('minImportance') minImportance: string,
     @CurrentUser('id') uid: string,
   ) {
     return this.memoryService.getAtoms(novelId, undefined, undefined, memoryType, uid);

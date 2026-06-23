@@ -7,7 +7,7 @@ import {
   Param,
   Body,
 } from '@nestjs/common';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { LlmProfilesService } from './profiles.service';
 import { CreateLlmProfileDto } from './dto/create-profile.dto';
 import { UpdateLlmProfileDto } from './dto/update-profile.dto';

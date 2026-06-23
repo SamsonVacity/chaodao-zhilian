@@ -131,7 +131,7 @@ export class GovernanceService {
         chapterNumber,
         ...config,
         phase,
-      });
+      } as any);
       return this.budgetRepo.save(budget);
     }
   }
