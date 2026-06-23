@@ -46,14 +46,10 @@ onMounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 1010;
+  z-index: 5;
   pointer-events: none;
   overflow-y: auto;
   padding: 80px 32px 120px;
-
-  > * {
-    pointer-events: auto;
-  }
 }
 
 .welcome-section {
@@ -62,22 +58,26 @@ onMounted(() => {
   left: 0;
   right: 0;
   text-align: center;
-  z-index: 1010;
-  pointer-events: auto;
+  z-index: 5;
+  pointer-events: none;
 }
 
 .welcome-greeting {
   display: inline-flex;
   align-items: baseline;
   gap: 0;
-  opacity: 0;
+
+  .greeting-word,
+  .greeting-comma,
+  .greeting-name {
+    opacity: 0;
+  }
 
   &.visible {
     .greeting-word,
     .greeting-comma,
     .greeting-name {
       animation: greetReveal 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-      opacity: 0;
     }
   }
 }
@@ -87,19 +87,11 @@ onMounted(() => {
   font-size: 32px;
   font-weight: 200;
   letter-spacing: 6px;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(167, 139, 250, 0.9) 40%,
-    rgba(96, 165, 250, 0.85) 70%,
-    rgba(255, 255, 255, 0.9) 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  filter: drop-shadow(0 0 20px rgba(139, 92, 246, 0.3));
-  animation: greetShimmer 6s ease-in-out infinite;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow:
+    0 0 20px rgba(167, 139, 250, 0.5),
+    0 0 40px rgba(96, 165, 250, 0.25);
+  animation: greetShimmerColor 6s ease-in-out infinite;
 }
 
 .greeting-comma {
@@ -111,18 +103,11 @@ onMounted(() => {
   font-size: 32px;
   font-weight: 300;
   letter-spacing: 6px;
-  background: linear-gradient(
-    90deg,
-    #A5B4FC 0%,
-    #22D3EE 50%,
-    #A5B4FC 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  filter: drop-shadow(0 0 16px rgba(34, 211, 238, 0.25));
-  animation: greetShimmer 5s ease-in-out infinite;
+  color: #22D3EE;
+  text-shadow:
+    0 0 16px rgba(34, 211, 238, 0.5),
+    0 0 32px rgba(34, 211, 238, 0.2);
+  animation: greetShimmerName 5s ease-in-out infinite;
 }
 
 @keyframes greetReveal {
@@ -134,18 +119,33 @@ onMounted(() => {
   100% {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0) drop-shadow(0 0 20px rgba(139, 92, 246, 0.3));
+    filter: blur(0);
   }
 }
 
-@keyframes greetShimmer {
+@keyframes greetShimmerColor {
   0%, 100% {
-    background-position: 200% center;
-    filter: drop-shadow(0 0 20px rgba(139, 92, 246, 0.3));
+    text-shadow:
+      0 0 20px rgba(167, 139, 250, 0.5),
+      0 0 40px rgba(96, 165, 250, 0.25);
   }
   50% {
-    background-position: -200% center;
-    filter: drop-shadow(0 0 30px rgba(96, 165, 250, 0.4));
+    text-shadow:
+      0 0 30px rgba(96, 165, 250, 0.6),
+      0 0 60px rgba(167, 139, 250, 0.35);
+  }
+}
+
+@keyframes greetShimmerName {
+  0%, 100% {
+    text-shadow:
+      0 0 16px rgba(34, 211, 238, 0.5),
+      0 0 32px rgba(34, 211, 238, 0.2);
+  }
+  50% {
+    text-shadow:
+      0 0 24px rgba(34, 211, 238, 0.7),
+      0 0 48px rgba(34, 211, 238, 0.35);
   }
 }
 
