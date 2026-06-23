@@ -1,8 +1,8 @@
-<template>
+﻿﻿<template>
   <aside class="stats-sidebar" :class="{ 'is-collapsed': collapsed }">
     <!-- Brand Header -->
     <header class="sidebar-brand">
-      <div class="brand-logo">
+      <div class="brand-logo" role="button" tabindex="0" aria-label="返回超导智联首页" @click="goHome" @keydown.enter="goHome" @keydown.space.prevent="goHome">
         <span class="logo-icon">✦</span>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
@@ -151,15 +151,7 @@
           </span>
           {{ updateTimeText }}
         </span>
-        <a href="/architecture.html" target="_blank" class="footer-link">
-          <span class="link-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M6.5 5.5h8.5a3 3 0 0 1 3 3v10H9.5a3 3 0 0 0-3 3V5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-              <path d="M6.5 5.5v16M9.5 21.5h8.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
-          </span>
-          架构文档
-        </a>
+
       </div>
     </footer>
   </aside>
@@ -167,6 +159,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { NSkeleton } from 'naive-ui'
 import StatCard from './StatCard.vue'
@@ -182,6 +175,12 @@ const emit = defineEmits<{
   (e: 'refresh-list'): void
   (e: 'collapsed-change', collapsed: boolean): void
 }>()
+
+const router = useRouter()
+
+function goHome() {
+  router.push('/')
+}
 
 const collapsed = ref(readStorageBoolean(storageKeys.statsSidebarCollapsed))
 
@@ -362,6 +361,13 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   display: flex;
   align-items: center;
   gap: 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.18s ease;
+}
+
+.brand-logo:hover {
+  opacity: 0.85;
 }
 
 .logo-icon {
@@ -705,3 +711,4 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   height: 14px;
 }
 </style>
+

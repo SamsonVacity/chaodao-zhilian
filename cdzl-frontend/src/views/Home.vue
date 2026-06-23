@@ -1,4 +1,4 @@
-<template>
+﻿﻿<template>
   <div class="home">
     <StatsSidebar
       @create-book="focusCreateInput"
@@ -283,18 +283,6 @@
             </div>
           </template>
         </section>
-
-        <!-- 底部版权 -->
-        <footer class="home-footer">
-          <span class="footer-brand">PlotPilot</span>
-          <span class="footer-sep">·</span>
-          <span class="footer-sub">墨枢</span>
-          <span class="footer-text">由 PlotPilot（墨枢）团队倾力开发</span>
-          <a class="footer-link" href="https://www.douyin.com/user/MS4wLjABAAAA91472902104" target="_blank" rel="noopener noreferrer">
-            抖音：林亦 91472902104
-          </a>
-          <span class="footer-text">每晚 9 点随缘直播</span>
-        </footer>
       </div>
     </div>
 
@@ -1250,59 +1238,6 @@ onMounted(() => {
 
 }
 
-/* ── 底部版权 ──────────────────────────────── */
-.home-footer {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-  padding: 28px 20px 32px;
-  margin-top: 40px;
-  border-top: 1px solid var(--app-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--app-text-muted);
-  line-height: 1.6;
-}
-
-.footer-brand {
-  font-weight: 700;
-  color: var(--color-gold);
-  letter-spacing: 0.03em;
-}
-
-.footer-sep {
-  opacity: 0.4;
-}
-
-.footer-sub {
-  font-weight: 600;
-  color: var(--color-gold-light);
-  opacity: 0.8;
-}
-
-.footer-text {
-  color: var(--app-text-muted);
-}
-
-.footer-link {
-  color: var(--color-gold);
-  text-decoration: none;
-  font-weight: 600;
-  border-bottom: 1px dashed var(--color-gold-border);
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
-
-.footer-link:hover {
-  color: var(--color-gold-light);
-  border-bottom-style: solid;
-  box-shadow: 0 0 8px var(--color-glow-gold);
-}
-
 @media (max-width: 768px) {
   .home-content {
     margin-left: 0;
@@ -1353,3 +1288,4 @@ onMounted(() => {
   gap: 12px;
 }
 </style>
+
