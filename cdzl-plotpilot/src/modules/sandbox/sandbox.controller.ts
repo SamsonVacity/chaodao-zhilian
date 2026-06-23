@@ -21,7 +21,7 @@ import {
 
 @ApiTags('Sandbox - 对话沙盒')
 @ApiBearerAuth()
-@Controller('api/v1/novels')
+@Controller('novels')
 @UseGuards(JwtAuthGuard)
 export class SandboxController {
   constructor(private readonly sandboxService: SandboxService) {}

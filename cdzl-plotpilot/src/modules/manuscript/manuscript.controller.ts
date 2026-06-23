@@ -12,7 +12,7 @@ import { EntityLexiconResponseDto } from './dto/entity-lexicon-response.dto';
 import { ChapterMentionDto, ReindexMentionsDto } from './dto/chapter-mention.dto';
 
 @ApiTags('Manuscript — 手稿实体管理')
-@Controller('api/v1/novels')
+@Controller('novels')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ManuscriptController {

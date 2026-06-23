@@ -14,7 +14,7 @@ import { CreateSampleDto } from './dto/create-sample.dto';
 import { GenerateFingerprintDto } from './dto/generate-fingerprint.dto';
 import { ScoreDriftDto } from './dto/score-drift.dto';
 
-@Controller('api/v1/novels/:novelId')
+@Controller('novels/:novelId')
 @UseGuards(JwtAuthGuard)
 export class VoiceController {
   constructor(private readonly voiceService: VoiceService) {}

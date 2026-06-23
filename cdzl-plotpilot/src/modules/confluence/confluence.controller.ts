@@ -15,7 +15,7 @@ import { CreateConfluenceDto } from './dto/create-confluence.dto';
 import { UpdateConfluenceDto } from './dto/update-confluence.dto';
 import { ResolveConfluenceDto } from './dto/resolve-confluence.dto';
 
-@Controller('api/v1/novels/:novelId/confluence')
+@Controller('novels/:novelId/confluence')
 @UseGuards(JwtAuthGuard)
 export class ConfluenceController {
   constructor(private readonly confluenceService: ConfluenceService) {}

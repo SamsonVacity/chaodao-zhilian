@@ -14,7 +14,7 @@ import { CreateStructureNodeDto } from './dto/create-structure-node.dto';
 import { UpdateStructureNodeDto } from './dto/update-structure-node.dto';
 import { ReorderNodesDto } from './dto/reorder-nodes.dto';
 
-@Controller('api/v1/novels/:novelId/structure')
+@Controller('novels/:novelId/structure')
 @UseGuards(JwtAuthGuard)
 export class StructureController {
   constructor(private readonly structureService: StructureService) {}

@@ -7,7 +7,7 @@ import { ChroniclesService } from './chronicles.service';
 import { CreateEventDto, UpdateEventDto } from './dto/create-event.dto';
 import { CreateSnapshotDto } from './dto/create-snapshot.dto';
 
-@Controller('api/v1/novels/:novelId')
+@Controller('novels/:novelId')
 @UseGuards(JwtAuthGuard)
 export class ChroniclesController {
   constructor(private readonly service: ChroniclesService) {}

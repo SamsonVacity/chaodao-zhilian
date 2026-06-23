@@ -15,7 +15,7 @@ import { CheckoutDto } from './dto/checkout.dto';
 import { MergeDto } from './dto/merge.dto';
 import { HardResetDto } from './dto/hard-reset.dto';
 
-@Controller('api/v1/novels/:novelId/worldline')
+@Controller('novels/:novelId/worldline')
 @UseGuards(JwtAuthGuard)
 export class WorldlineController {
   constructor(private readonly worldlineService: WorldlineService) {}

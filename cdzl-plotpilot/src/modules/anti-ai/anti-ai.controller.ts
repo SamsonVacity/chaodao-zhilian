@@ -16,7 +16,7 @@ import { UpdateRuleDto } from './dto/update-rule.dto';
 import { CreateWhitelistEntryDto } from './dto/whitelist-entry.dto';
 import { ScanRequestDto } from './dto/scan-request.dto';
 
-@Controller('api/v1/novels/:novelId')
+@Controller('novels/:novelId')
 @UseGuards(JwtAuthGuard)
 export class AntiAiController {
   constructor(private readonly antiAiService: AntiAiService) {}
