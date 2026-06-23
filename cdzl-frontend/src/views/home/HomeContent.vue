@@ -1,4 +1,4 @@
-<!--
+﻿﻿<!--
   首页内容层
   悬浮在 StarfieldUniverse 之上，包含：问候语（带特效）
 -->
@@ -46,7 +46,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 10;
+  z-index: 1010;
   pointer-events: none;
   overflow-y: auto;
   padding: 80px 32px 120px;
@@ -62,7 +62,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   text-align: center;
-  z-index: 10;
+  z-index: 1010;
   pointer-events: auto;
 }
 
@@ -176,3 +176,4 @@ onMounted(() => {
   }
 }
 </style>
+
