@@ -7,18 +7,15 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
 import { NovelsService, NovelStatistics } from './novels.service';
 import { CreateNovelDto } from './dto/create-novel.dto';
 import { UpdateNovelDto } from './dto/update-novel.dto';
 import { UpdateStageDto } from './dto/update-stage.dto';
 import { UpdateAutoApproveDto } from './dto/update-auto-approve.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('novels')
-@UseGuards(JwtAuthGuard)
 export class NovelsController {
   constructor(private readonly novelsService: NovelsService) {}
 

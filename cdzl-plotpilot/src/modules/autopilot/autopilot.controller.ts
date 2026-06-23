@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Sse } from '@nestjs/common';
+import { Observable, map } from 'rxjs';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AutopilotService, AutopilotConfig, AutopilotStatus } from './autopilot.service';
 import { PostChapterPipelineService, PipelineResult } from './post-chapter-pipeline.service';
@@ -12,7 +12,6 @@ interface PipelineNovelRef { id: string; userId: string; }
 interface PipelineChapterRef { id: string; novelId: string; userId: string; number: number; title: string; content: string; tensionScore: number; }
 
 @Controller('autopilot')
-@UseGuards(JwtAuthGuard)
 export class AutopilotController {
   constructor(
     private readonly service: AutopilotService,
@@ -95,5 +94,49 @@ export class AutopilotController {
   @Get('tension/anomalies/:novelId')
   async getTensionAnomalies(@Param('novelId') novelId: string) {
     return this.tension.detectAnomalies(novelId);
+  }
+
+  // ======================== P2 补强：独立审阅闸门 API ========================
+
+  @Post('review/gate/:novelId/:chapterId')
+  async reviewGate(
+    @Param('novelId') novelId: string,
+    @Param('chapterId') chapterId: string,
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.service.reviewGate(novelId, uid, chapterId);
+  }
+
+  @Get('review/chapter/:novelId/:chapterId')
+  async reviewChapter(
+    @Param('novelId') novelId: string,
+    @Param('chapterId') chapterId: string,
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.service.reviewChapter(novelId, uid, chapterId);
+  }
+
+  @Get('continue-gate/:novelId')
+  async continueGate(
+    @Param('novelId') novelId: string,
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.service.continueGate(novelId, uid);
+  }
+
+  @Get('quality/:chapterId')
+  async checkChapterQuality(@Param('chapterId') chapterId: string) {
+    return this.service.checkChapterQuality(chapterId);
+  }
+
+  // ======================== SSE 流式推送（对标原始 StreamingBus）========================
+
+  @Sse('stream/:taskId')
+  streamAutopilot(@Param('taskId') taskId: string): Observable<MessageEvent> {
+    return this.service.subscribeToStream(taskId).pipe(
+      map((event) => ({
+        data: JSON.stringify(event),
+      } as MessageEvent)),
+    );
   }
 }

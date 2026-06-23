@@ -4,12 +4,24 @@ import {
   PrimaryColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  ManyToOne,
+  JoinColumn,
+  Index,
 } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_embedding_config')
 export class EmbeddingConfig {
   @PrimaryColumn({ type: 'varchar', length: 100, default: 'default' })
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'varchar', length: 50, default: 'local' })
   mode: string;

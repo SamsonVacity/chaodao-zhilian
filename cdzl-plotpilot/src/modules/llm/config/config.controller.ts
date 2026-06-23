@@ -6,51 +6,87 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { LlmConfigService } from './config.service';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 
 @Controller('llm-config')
-@UseGuards(JwtAuthGuard)
 export class LlmConfigController {
   constructor(private readonly configService: LlmConfigService) {}
 
   // ========== Config Meta ==========
 
   @Get('meta')
-  async getAllMeta() {
-    return this.configService.getAllMeta();
+  async getAllMeta(@CurrentUser('id') uid: string) {
+    return this.configService.getAllMeta(uid);
+  }
+
+  @Get('meta/map')
+  async getAllMetaAsMap(@CurrentUser('id') uid: string) {
+    return this.configService.getAllMetaAsMap(uid);
+  }
+
+  @Get('meta/prefix/:prefix')
+  async getMetaByPrefix(@Param('prefix') prefix: string, @CurrentUser('id') uid: string) {
+    return this.configService.getMetaByPrefix(uid, prefix);
   }
 
   @Get('meta/:key')
-  async getMeta(@Param('key') key: string) {
-    return this.configService.getMeta(key);
+  async getMeta(@Param('key') key: string, @CurrentUser('id') uid: string) {
+    return this.configService.getMeta(uid, key);
   }
 
   @Post('meta/:key')
   async setMeta(
     @Param('key') key: string,
     @Body() body: { value: string },
+    @CurrentUser('id') uid: string,
   ) {
-    return this.configService.setMeta(key, body.value);
+    return this.configService.setMeta(uid, key, body.value);
+  }
+
+  @Post('meta/batch')
+  async setMetaBatch(@Body() body: Record<string, string>, @CurrentUser('id') uid: string) {
+    return this.configService.setMetaBatch(uid, body);
   }
 
   @Delete('meta/:key')
-  async deleteMeta(@Param('key') key: string) {
-    await this.configService.deleteMeta(key);
+  async deleteMeta(@Param('key') key: string, @CurrentUser('id') uid: string) {
+    await this.configService.deleteMeta(uid, key);
     return { message: `Config meta key "${key}" deleted` };
   }
 
   // ========== Embedding Config ==========
 
   @Get('embedding')
-  async getEmbeddingConfig() {
-    return this.configService.getEmbeddingConfig();
+  async getEmbeddingConfig(@CurrentUser('id') uid: string) {
+    return this.configService.getEmbeddingConfig(uid);
   }
 
   @Put('embedding')
-  async updateEmbeddingConfig(@Body() dto: any) {
-    return this.configService.updateEmbeddingConfig(dto);
+  async updateEmbeddingConfig(@Body() dto: any, @CurrentUser('id') uid: string) {
+    return this.configService.updateEmbeddingConfig(uid, dto);
+  }
+
+  // ========== P1 补强 API ==========
+
+  @Get('llm-call')
+  async getLlmCallConfig(@CurrentUser('id') uid: string) {
+    return this.configService.getLlmCallConfig(uid);
+  }
+
+  @Get('writing')
+  async getWritingConfig(@CurrentUser('id') uid: string) {
+    return this.configService.getWritingConfig(uid);
+  }
+
+  @Get('export')
+  async exportConfig(@CurrentUser('id') uid: string) {
+    return this.configService.exportConfig(uid);
+  }
+
+  @Post('import')
+  async importConfig(@Body() config: any, @CurrentUser('id') uid: string) {
+    return this.configService.importConfig(uid, config);
   }
 }

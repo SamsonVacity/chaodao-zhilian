@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { User } from '../users/entities/user.entity';
 
 // Entities
 import { LlmProfile } from './entities/llm-profile.entity';
@@ -31,6 +32,7 @@ import { VariablesService } from './variables/variables.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      User,
       LlmProfile,
       LlmConfigMeta,
       EmbeddingConfig,

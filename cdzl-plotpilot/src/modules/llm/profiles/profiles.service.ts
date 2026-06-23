@@ -12,33 +12,34 @@ export class LlmProfilesService {
     private readonly profileRepository: Repository<LlmProfile>,
   ) {}
 
-  async findAll(): Promise<LlmProfile[]> {
+  async findAll(userId: string): Promise<LlmProfile[]> {
     return this.profileRepository.find({
+      where: { userId },
       order: { sortOrder: 'ASC', updatedAt: 'DESC' },
     });
   }
 
-  async findOne(id: string): Promise<LlmProfile> {
-    const profile = await this.profileRepository.findOne({ where: { id } });
+  async findOne(userId: string, id: string): Promise<LlmProfile> {
+    const profile = await this.profileRepository.findOne({ where: { userId, id } });
     if (!profile) {
       throw new NotFoundException(`LLM profile with id ${id} not found`);
     }
     return profile;
   }
 
-  async create(dto: CreateLlmProfileDto): Promise<LlmProfile> {
-    const profile = this.profileRepository.create(dto);
+  async create(userId: string, dto: CreateLlmProfileDto): Promise<LlmProfile> {
+    const profile = this.profileRepository.create({ ...dto, userId });
     return this.profileRepository.save(profile);
   }
 
-  async update(id: string, dto: UpdateLlmProfileDto): Promise<LlmProfile> {
-    const profile = await this.findOne(id);
+  async update(userId: string, id: string, dto: UpdateLlmProfileDto): Promise<LlmProfile> {
+    const profile = await this.findOne(userId, id);
     Object.assign(profile, dto);
     return this.profileRepository.save(profile);
   }
 
-  async remove(id: string): Promise<void> {
-    const profile = await this.findOne(id);
+  async remove(userId: string, id: string): Promise<void> {
+    const profile = await this.findOne(userId, id);
     await this.profileRepository.remove(profile);
   }
 }

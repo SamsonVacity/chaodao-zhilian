@@ -1,8 +1,9 @@
 import {
   Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn,
-  ManyToOne, JoinColumn,
+  ManyToOne, JoinColumn, Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 /** 文风样本（AI原文 + 作者改稿对） */
 @Entity('plot_voice_samples')
@@ -16,6 +17,14 @@ export class VoiceSample {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'int', name: 'chapter_number' })
   chapterNumber: number;

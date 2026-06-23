@@ -8,11 +8,20 @@ import {
   Index,
 } from 'typeorm';
 import { PromptNode } from './prompt-node.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_prompt_versions')
 export class PromptVersion {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ name: 'node_id', type: 'uuid' })
   @Index()

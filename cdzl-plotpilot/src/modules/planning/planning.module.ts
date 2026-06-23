@@ -9,9 +9,10 @@ import { PlotPoint } from './entities/plot-point.entity';
 import { Foreshadow } from './entities/foreshadow.entity';
 import { Novel } from '../novels/entities/novel.entity';
 import { Chapter } from '../chapters/entities/chapter.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([StoryNode, Storyline, PlotArc, PlotPoint, Foreshadow, Novel, Chapter])],
+  imports: [TypeOrmModule.forFeature([StoryNode, Storyline, PlotArc, PlotPoint, Foreshadow, Novel, Chapter, User])],
   controllers: [PlanningController],
   providers: [PlanningService],
   exports: [PlanningService],

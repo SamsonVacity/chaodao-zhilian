@@ -37,51 +37,51 @@ export class AnalystService {
 
   // ---- Foreshadow Ledger ----
 
-  async createEntry(dto: CreateSubtextEntryDto) {
+  async createEntry(userId: string, dto: CreateSubtextEntryDto) {
     await this.checkNovel(dto.novelId);
-    const entity = this.entryRepo.create(dto);
+    const entity = this.entryRepo.create({ ...dto, userId });
     return this.entryRepo.save(entity);
   }
 
-  async listEntries(novelId: string, status?: string) {
-    const where: any = { novelId };
+  async listEntries(userId: string, novelId: string, status?: string) {
+    const where: any = { novelId, userId };
     if (status) where.status = status;
     return this.entryRepo.find({ where, order: { chapter: 'ASC' } });
   }
 
-  async getEntry(novelId: string, entryId: string) {
-    const entry = await this.entryRepo.findOneBy({ id: entryId, novelId });
+  async getEntry(userId: string, novelId: string, entryId: string) {
+    const entry = await this.entryRepo.findOneBy({ id: entryId, novelId, userId });
     if (!entry) throw new NotFoundException('Entry not found');
     return entry;
   }
 
-  async updateEntry(novelId: string, entryId: string, dto: UpdateSubtextEntryDto) {
-    const entry = await this.getEntry(novelId, entryId);
+  async updateEntry(userId: string, novelId: string, entryId: string, dto: UpdateSubtextEntryDto) {
+    const entry = await this.getEntry(userId, novelId, entryId);
     Object.assign(entry, dto);
     return this.entryRepo.save(entry);
   }
 
-  async deleteEntry(novelId: string, entryId: string) {
-    const entry = await this.getEntry(novelId, entryId);
+  async deleteEntry(userId: string, novelId: string, entryId: string) {
+    const entry = await this.getEntry(userId, novelId, entryId);
     await this.entryRepo.remove(entry);
     return { message: 'Entry deleted' };
   }
 
   // ---- Voice Samples ----
 
-  async createVoiceSample(dto: CreateVoiceSampleDto) {
+  async createVoiceSample(userId: string, dto: CreateVoiceSampleDto) {
     await this.checkNovel(dto.novelId);
-    const entity = this.sampleRepo.create(dto);
+    const entity = this.sampleRepo.create({ ...dto, userId });
     const saved = await this.sampleRepo.save(entity);
 
     // Update fingerprint stats
-    await this.updateFingerprint(dto.novelId);
+    await this.updateFingerprint(userId, dto.novelId);
 
     return saved;
   }
 
-  async getVoiceFingerprint(novelId: string, povCharacterId?: string) {
-    const where: any = { novelId };
+  async getVoiceFingerprint(userId: string, novelId: string, povCharacterId?: string) {
+    const where: any = { novelId, userId };
     if (povCharacterId) where.povCharacterId = povCharacterId;
     const fp = await this.fingerprintRepo.findOneBy(where);
     if (!fp) {
@@ -93,7 +93,7 @@ export class AnalystService {
     return fp;
   }
 
-  async scoreChapterStyle(dto: ScoreChapterStyleDto) {
+  async scoreChapterStyle(userId: string, dto: ScoreChapterStyleDto) {
     await this.checkNovel(dto.novelId);
 
     // Call LLM engine for style analysis
@@ -121,6 +121,7 @@ export class AnalystService {
 
     const score = this.styleScoreRepo.create({
       novelId: dto.novelId,
+      userId,
       chapterNumber: dto.chapterNumber,
       similarityScore,
       driftAlert,
@@ -133,9 +134,9 @@ export class AnalystService {
     return saved;
   }
 
-  async getDriftReport(novelId: string) {
+  async getDriftReport(userId: string, novelId: string) {
     const scores = await this.styleScoreRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'ASC' },
     });
     const consecutiveDrifts = scores.reduce((acc, s, i) => {
@@ -164,7 +165,7 @@ export class AnalystService {
 
   // ---- Narrative State ----
 
-  async getEntityState(novelId: string, entityId: string, chapter: number) {
+  async getEntityState(userId: string, novelId: string, entityId: string, chapter: number) {
     await this.checkNovel(novelId);
     // Call LLM engine for narrative state analysis
     try {
@@ -189,8 +190,8 @@ export class AnalystService {
 
   // ---- Private helpers ----
 
-  private async updateFingerprint(novelId: string) {
-    const samples = await this.sampleRepo.findBy({ novelId });
+  private async updateFingerprint(userId: string, novelId: string) {
+    const samples = await this.sampleRepo.findBy({ novelId, userId });
     if (samples.length === 0) return;
 
     let totalAdjDensity = 0, totalSentLen = 0, totalSentCount = 0;
@@ -204,9 +205,9 @@ export class AnalystService {
     const avgAdjDensity = totalAdjDensity / samples.length;
     const avgSentLen = totalSentLen / samples.length;
 
-    let fp = await this.fingerprintRepo.findOneBy({ novelId });
+    let fp = await this.fingerprintRepo.findOneBy({ novelId, userId });
     if (!fp) {
-      fp = this.fingerprintRepo.create({ novelId, adjectiveDensity: 0, avgSentenceLength: 0, sentenceCount: 0, sampleCount: 0 });
+      fp = this.fingerprintRepo.create({ novelId, userId, adjectiveDensity: 0, avgSentenceLength: 0, sentenceCount: 0, sampleCount: 0 });
     }
     fp.adjectiveDensity = avgAdjDensity;
     fp.avgSentenceLength = avgSentLen;

@@ -36,10 +36,10 @@ export class EvolutionService {
 
   // ---- Evolution State ----
 
-  async getState(novelId: string, chapterNumber: number) {
+  async getState(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
     const state = await this.stateRepo.findOne({
-      where: { novelId, chapterNumber },
+      where: { userId, novelId, chapterNumber },
     });
     if (!state) {
       // Return a default empty state
@@ -55,21 +55,21 @@ export class EvolutionService {
     return state;
   }
 
-  async getActions(novelId: string, chapterNumber: number) {
+  async getActions(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
     return this.actionRepo.find({
-      where: { novelId, chapterNumber },
+      where: { userId, novelId, chapterNumber },
       order: { createdAt: 'ASC' },
     });
   }
 
-  async createAction(dto: CreateEvolutionActionDto) {
+  async createAction(userId: string, dto: CreateEvolutionActionDto) {
     await this.checkNovel(dto.novelId);
-    const action = this.actionRepo.create(dto);
+    const action = this.actionRepo.create({ ...dto, userId });
     return this.actionRepo.save(action);
   }
 
-  async extractActions(novelId: string, chapterNumber: number, chapterText: string) {
+  async extractActions(userId: string, novelId: string, chapterNumber: number, chapterText: string) {
     await this.checkNovel(novelId);
 
     // Call Python engine for action extraction
@@ -90,6 +90,7 @@ export class EvolutionService {
       const saved: EvolutionAction[] = [];
       for (const action of actions) {
         const entity = this.actionRepo.create({
+          userId,
           novelId,
           chapterNumber,
           actionType: action.action_type,
@@ -108,7 +109,7 @@ export class EvolutionService {
 
   // ---- Gate Check ----
 
-  async checkGate(novelId: string, chapterNumber: number, outline: string) {
+  async checkGate(userId: string, novelId: string, chapterNumber: number, outline: string) {
     await this.checkNovel(novelId);
 
     // Call Python engine for gate check
@@ -126,6 +127,7 @@ export class EvolutionService {
 
       // Save gate report to DB
       const report = this.gateReportRepo.create({
+        userId,
         novelId,
         chapterNumber,
         violations: data.violations || [],
@@ -138,6 +140,7 @@ export class EvolutionService {
       this.logger.warn(`Engine gate check failed: ${err.message}`);
       // Fallback: create a passing report
       const report = this.gateReportRepo.create({
+        userId,
         novelId,
         chapterNumber,
         violations: [],
@@ -148,22 +151,22 @@ export class EvolutionService {
     }
   }
 
-  async getGateReport(novelId: string, chapterNumber: number) {
+  async getGateReport(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
     return this.gateReportRepo.findOne({
-      where: { novelId, chapterNumber },
+      where: { userId, novelId, chapterNumber },
       order: { createdAt: 'DESC' },
     });
   }
 
   // ---- Patch ----
 
-  async applyPatch(novelId: string, patch: Record<string, any>) {
+  async applyPatch(userId: string, novelId: string, patch: Record<string, any>) {
     await this.checkNovel(novelId);
 
     // Find the most recent state for this novel
     const states = await this.stateRepo.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { chapterNumber: 'DESC' },
       take: 1,
     });
@@ -171,6 +174,7 @@ export class EvolutionService {
     if (states.length === 0) {
       // Create initial state with the patch
       const state = this.stateRepo.create({
+        userId,
         novelId,
         chapterNumber: patch.chapterNumber || 1,
         sceneState: patch.sceneState || {},
@@ -202,12 +206,12 @@ export class EvolutionService {
 
   // ---- Replay ----
 
-  async replayToChapter(novelId: string, chapterNumber: number) {
+  async replayToChapter(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
 
     // Get all actions up to target chapter, ordered
     const actions = await this.actionRepo.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { chapterNumber: 'ASC', createdAt: 'ASC' },
     });
 
@@ -257,11 +261,12 @@ export class EvolutionService {
 
     // Save or update the replay state
     let state = await this.stateRepo.findOne({
-      where: { novelId, chapterNumber },
+      where: { userId, novelId, chapterNumber },
     });
 
     if (!state) {
       state = this.stateRepo.create({
+        userId,
         novelId,
         chapterNumber,
         sceneState,
@@ -286,10 +291,10 @@ export class EvolutionService {
 
   // ---- Gate Reports History ----
 
-  async getGateReports(novelId: string) {
+  async getGateReports(userId: string, novelId: string) {
     await this.checkNovel(novelId);
     return this.gateReportRepo.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { chapterNumber: 'ASC', createdAt: 'DESC' },
     });
   }

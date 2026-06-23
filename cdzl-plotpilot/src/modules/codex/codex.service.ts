@@ -18,58 +18,61 @@ export class CodexService {
     return novel;
   }
 
-  private async findOneOrFail(id: string): Promise<CodexEntry> {
-    const entry = await this.codexRepo.findOneBy({ id });
+  private async findOneOrFail(userId: string, id: string): Promise<CodexEntry> {
+    const entry = await this.codexRepo.findOneBy({ id, userId });
     if (!entry) throw new NotFoundException('Codex entry not found');
     return entry;
   }
 
   /** Create a new codex entry */
-  async create(dto: CreateCodexEntryDto): Promise<CodexEntry> {
+  async create(userId: string, dto: CreateCodexEntryDto): Promise<CodexEntry> {
     await this.checkNovel(dto.novelId);
-    const entry = this.codexRepo.create(dto);
+    const entry = this.codexRepo.create({ ...dto, userId });
     return this.codexRepo.save(entry);
   }
 
   /** List codex entries, optionally filtered by novelId */
-  async findAll(novelId?: string): Promise<CodexEntry[]> {
-    const where: any = {};
+  async findAll(userId: string, novelId?: string): Promise<CodexEntry[]> {
+    const where: any = { userId };
     if (novelId) where.novelId = novelId;
     return this.codexRepo.find({ where, order: { priority: 'DESC', createdAt: 'DESC' } });
   }
 
   /** Get a single codex entry */
-  async findOne(id: string): Promise<CodexEntry> {
-    return this.findOneOrFail(id);
+  async findOne(userId: string, id: string): Promise<CodexEntry> {
+    return this.findOneOrFail(userId, id);
   }
 
   /** Update a codex entry */
-  async update(id: string, dto: UpdateCodexEntryDto): Promise<CodexEntry> {
-    const entry = await this.findOneOrFail(id);
+  async update(userId: string, id: string, dto: UpdateCodexEntryDto): Promise<CodexEntry> {
+    const entry = await this.findOneOrFail(userId, id);
     Object.assign(entry, dto);
     return this.codexRepo.save(entry);
   }
 
   /** Delete a codex entry */
-  async remove(id: string): Promise<void> {
-    const entry = await this.findOneOrFail(id);
+  async remove(userId: string, id: string): Promise<void> {
+    const entry = await this.findOneOrFail(userId, id);
     await this.codexRepo.remove(entry);
   }
 
   /** List distinct categories for a novel */
-  async getCategories(novelId: string): Promise<string[]> {
+  async getCategories(userId: string, novelId: string): Promise<string[]> {
     const result = await this.codexRepo
       .createQueryBuilder('entry')
       .select('DISTINCT entry.category', 'category')
       .where('entry.novelId = :novelId', { novelId })
+      .andWhere('entry.userId = :userId', { userId })
       .andWhere('entry.category IS NOT NULL')
       .getRawMany();
     return result.map(r => r.category);
   }
 
   /** Search codex entries by query text, type, category, or tags */
-  async search(dto: SearchCodexDto): Promise<CodexEntry[]> {
-    const qb = this.codexRepo.createQueryBuilder('entry').where('entry.novelId = :novelId', { novelId: dto.novelId });
+  async search(userId: string, dto: SearchCodexDto): Promise<CodexEntry[]> {
+    const qb = this.codexRepo.createQueryBuilder('entry')
+      .where('entry.novelId = :novelId', { novelId: dto.novelId })
+      .andWhere('entry.userId = :userId', { userId });
 
     if (dto.query) {
       qb.andWhere('(entry.title ILIKE :q OR entry.content ILIKE :q)', { q: `%${dto.query}%` });

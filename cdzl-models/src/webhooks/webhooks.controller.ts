@@ -1,12 +1,11 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { WebhooksService } from './webhooks.service';
 import { Webhook } from './webhook.entity';
-import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('Webhook 管理')
 @Controller('api/v1/models/webhooks')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 @Roles('admin')
 export class WebhooksController {

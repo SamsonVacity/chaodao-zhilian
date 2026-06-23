@@ -28,18 +28,21 @@ export class MemoryService {
     @InjectRepository(Novel) private novelRepo: Repository<Novel>,
   ) {}
 
-  private async checkNovel(novelId: string) {
-    const novel = await this.novelRepo.findOneBy({ id: novelId });
+  private async checkNovel(novelId: string, userId?: string) {
+    const where: any = { id: novelId };
+    if (userId) where.userId = userId;
+    const novel = await this.novelRepo.findOneBy(where);
     if (!novel) throw new NotFoundException('Novel not found');
     return novel;
   }
 
   // ---- Memory Atoms ----
 
-  async remember(dto: RememberDto) {
-    await this.checkNovel(dto.novelId);
+  async remember(dto: RememberDto, userId: string) {
+    await this.checkNovel(dto.novelId, userId);
     const atom = this.atomRepo.create({
       novelId: dto.novelId,
+      userId,
       entityId: dto.entityId,
       entityType: dto.entityType,
       chapterNumber: dto.chapterNumber,
@@ -55,9 +58,11 @@ export class MemoryService {
     entityId?: string,
     chapterNumber?: number,
     kind?: string,
+    userId?: string,
   ) {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
     const where: any = { novelId };
+    if (userId) where.userId = userId;
     if (entityId) where.entityId = entityId;
     if (chapterNumber) where.chapterNumber = chapterNumber;
     if (kind) where.kind = kind;
@@ -70,18 +75,18 @@ export class MemoryService {
 
   // ---- Character Projection ----
 
-  async getProjection(novelId: string, characterId: string, chapterNumber: number) {
-    await this.checkNovel(novelId);
+  async getProjection(novelId: string, characterId: string, chapterNumber: number, userId: string) {
+    await this.checkNovel(novelId, userId);
 
     // Try to find existing projection
     let projection = await this.projectionRepo.findOne({
-      where: { novelId, characterId, chapterNumber },
+      where: { novelId, characterId, chapterNumber, userId },
     });
     if (projection) return projection;
 
     // Build projection from atoms using engine
     const atoms = await this.atomRepo.find({
-      where: { novelId, entityId: characterId },
+      where: { novelId, entityId: characterId, userId },
       order: { chapterNumber: 'ASC' },
     });
 
@@ -109,6 +114,7 @@ export class MemoryService {
 
       projection = this.projectionRepo.create({
         novelId,
+        userId,
         characterId,
         chapterNumber,
         publicFace: data.public_face || '',
@@ -126,6 +132,7 @@ export class MemoryService {
       // Return a minimal projection
       projection = this.projectionRepo.create({
         novelId,
+        userId,
         characterId,
         chapterNumber,
         publicFace: `Character ${characterId} at chapter ${chapterNumber}`,
@@ -143,12 +150,12 @@ export class MemoryService {
 
   // ---- Context Compilation ----
 
-  async compileContext(novelId: string, chapterNumber: number, characterIds: string[]) {
-    await this.checkNovel(novelId);
+  async compileContext(novelId: string, chapterNumber: number, characterIds: string[], userId: string) {
+    await this.checkNovel(novelId, userId);
 
     // Build T0: immutable facts from atoms of kind 'fact' with importance >= 7
     const t0Atoms = await this.atomRepo.find({
-      where: { novelId, kind: 'fact' },
+      where: { novelId, kind: 'fact', userId },
       order: { importance: 'DESC' },
     });
     const t0Lock: Record<string, any> = {};
@@ -165,7 +172,7 @@ export class MemoryService {
 
     // Build T1: current state (atoms from the last 3 chapters)
     const t1Atoms = await this.atomRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'DESC' },
     });
     const recentAtoms = t1Atoms.filter(a => a.chapterNumber >= chapterNumber - 3 && a.chapterNumber <= chapterNumber);
@@ -198,6 +205,7 @@ export class MemoryService {
       // Save compilation
       const compilation = this.contextCompilationRepo.create({
         novelId,
+        userId,
         chapterNumber,
         t0Lock: data.t0_lock || t0Lock,
         t1Context: data.t1_context || t1Context,
@@ -212,6 +220,7 @@ export class MemoryService {
       // Fallback: save with T0/T1 only
       const compilation = this.contextCompilationRepo.create({
         novelId,
+        userId,
         chapterNumber,
         t0Lock,
         t1Context,
@@ -222,21 +231,21 @@ export class MemoryService {
     }
   }
 
-  async getCompilation(novelId: string, chapterNumber: number) {
-    await this.checkNovel(novelId);
+  async getCompilation(novelId: string, chapterNumber: number, userId: string) {
+    await this.checkNovel(novelId, userId);
     return this.contextCompilationRepo.findOne({
-      where: { novelId, chapterNumber },
+      where: { novelId, chapterNumber, userId },
     });
   }
 
   // ---- Legacy Import ----
 
-  async importLegacy(novelId: string) {
-    await this.checkNovel(novelId);
+  async importLegacy(novelId: string, userId: string) {
+    await this.checkNovel(novelId, userId);
 
     // Import legacy Memory records as MemoryAtoms
     const legacyMemories = await this.memoryRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'ASC' },
     });
 
@@ -246,6 +255,7 @@ export class MemoryService {
       const existing = await this.atomRepo.findOne({
         where: {
           novelId,
+          userId,
           entityId: mem.id,
           chapterNumber: mem.sourceChapterId ? 1 : 1, // Legacy might not have chapter info
         },
@@ -254,6 +264,7 @@ export class MemoryService {
 
       const atom = this.atomRepo.create({
         novelId,
+        userId,
         entityId: mem.id,
         entityType: 'legacy_memory',
         chapterNumber: 1, // Default chapter for legacy imports
@@ -274,10 +285,10 @@ export class MemoryService {
 
   // ---- Atom Stats ----
 
-  async getAtomStats(novelId: string) {
-    await this.checkNovel(novelId);
+  async getAtomStats(novelId: string, userId: string) {
+    await this.checkNovel(novelId, userId);
 
-    const atoms = await this.atomRepo.find({ where: { novelId } });
+    const atoms = await this.atomRepo.find({ where: { novelId, userId } });
 
     const byKind: Record<string, number> = {};
     const byEntityType: Record<string, number> = {};

@@ -9,11 +9,19 @@ import {
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
 import { Chapter } from '../../chapters/entities/chapter.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_memories')
 export class Memory {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'uuid', name: 'novel_id' })
   novelId: string;

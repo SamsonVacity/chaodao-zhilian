@@ -1,11 +1,10 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
-import { JwtAuthGuard, Roles, Public } from '../common/guards/jwt-auth.guard';
+import { Roles, Public } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('管理 API')
 @Controller('api/v1/models/admin')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}

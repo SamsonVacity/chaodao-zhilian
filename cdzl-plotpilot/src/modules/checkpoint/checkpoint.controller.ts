@@ -6,16 +6,13 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import { CheckpointService } from './checkpoint.service';
 import { CreateCheckpointDto } from './dto/create-checkpoint.dto';
 import { CreateSnapshotDto } from './dto/create-snapshot.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('api/v1/plot/checkpoints')
-@UseGuards(JwtAuthGuard)
 export class CheckpointController {
   constructor(private readonly checkpointService: CheckpointService) {}
 

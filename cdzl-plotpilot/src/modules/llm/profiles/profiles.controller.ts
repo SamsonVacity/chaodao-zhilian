@@ -6,41 +6,39 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { LlmProfilesService } from './profiles.service';
 import { CreateLlmProfileDto } from './dto/create-profile.dto';
 import { UpdateLlmProfileDto } from './dto/update-profile.dto';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 
 @Controller('llm-profiles')
-@UseGuards(JwtAuthGuard)
 export class LlmProfilesController {
   constructor(private readonly profilesService: LlmProfilesService) {}
 
   @Get()
-  async findAll() {
-    return this.profilesService.findAll();
+  async findAll(@CurrentUser('id') uid: string) {
+    return this.profilesService.findAll(uid);
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    return this.profilesService.findOne(id);
+  async findOne(@Param('id') id: string, @CurrentUser('id') uid: string) {
+    return this.profilesService.findOne(uid, id);
   }
 
   @Post()
-  async create(@Body() dto: CreateLlmProfileDto) {
-    return this.profilesService.create(dto);
+  async create(@Body() dto: CreateLlmProfileDto, @CurrentUser('id') uid: string) {
+    return this.profilesService.create(uid, dto);
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateLlmProfileDto) {
-    return this.profilesService.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: UpdateLlmProfileDto, @CurrentUser('id') uid: string) {
+    return this.profilesService.update(uid, id, dto);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    await this.profilesService.remove(id);
+  async remove(@Param('id') id: string, @CurrentUser('id') uid: string) {
+    await this.profilesService.remove(uid, id);
     return { message: 'LLM profile deleted successfully' };
   }
 }

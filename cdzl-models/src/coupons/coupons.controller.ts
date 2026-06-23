@@ -1,15 +1,14 @@
-import { Controller, Get, Post, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CouponsService } from './coupons.service';
 import { Coupon, CouponStatus } from './coupon.entity';
 import { CreateCouponDto, BatchCreateCouponDto, RedeemCouponDto } from './dto/coupon.dto';
-import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('优惠券管理')
 @Controller('api/v1/models/coupons')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 @Roles('admin', 'maintainer')
 export class CouponsController {

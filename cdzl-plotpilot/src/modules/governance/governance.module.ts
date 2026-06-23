@@ -6,12 +6,13 @@ import { NarrativeContract } from './entities/narrative-contract.entity';
 import { NarrativeBudget } from './entities/narrative-budget.entity';
 import { Storyline } from './entities/storyline.entity';
 import { Novel } from '../novels/entities/novel.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       NarrativeContract, NarrativeBudget, Storyline,
-      Novel,
+      Novel, User,
     ]),
   ],
   controllers: [GovernanceController],

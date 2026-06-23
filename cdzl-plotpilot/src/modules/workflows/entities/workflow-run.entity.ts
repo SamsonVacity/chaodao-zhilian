@@ -5,15 +5,25 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { Workflow } from './workflow.entity';
 import { Novel } from '../../novels/entities/novel.entity';
 import { Chapter } from '../../chapters/entities/chapter.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_workflow_runs')
 export class WorkflowRun {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'uuid', name: 'workflow_id' })
   workflowId: string;

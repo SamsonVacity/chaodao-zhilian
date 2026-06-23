@@ -9,6 +9,7 @@ import {
   Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 /** AI 防御白名单 */
 @Entity('anti_ai_whitelist')
@@ -24,6 +25,14 @@ export class AntiAiWhitelist {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   /** 白名单匹配模式 */
   @Column({ type: 'text', name: 'pattern' })

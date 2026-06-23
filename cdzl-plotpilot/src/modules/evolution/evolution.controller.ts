@@ -1,7 +1,7 @@
 import {
-  Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards,
+  Controller, Get, Post, Put, Delete, Param, Body, Query,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { EvolutionService } from './evolution.service';
 import { CreateEvolutionDto, UpdateEvolutionDto, CreateEvolutionNodeDto } from './dto/create-evolution.dto';
 import {
@@ -9,15 +9,14 @@ import {
 } from './dto/evolution.dto';
 
 @Controller('api/v1/plot/novels')
-@UseGuards(JwtAuthGuard)
 export class EvolutionController {
   constructor(private readonly evolutionService: EvolutionService) {}
 
   // ======================== Legacy Evolution Endpoints (kept for backward compat) ========================
 
   @Get('evolutions')
-  findAll(@Query('novelId') novelId: string) {
-    return this.evolutionService.getActions(novelId, 0);
+  findAll(@CurrentUser('id') uid: string, @Query('novelId') novelId: string) {
+    return this.evolutionService.getActions(uid, novelId, 0);
   }
 
   @Get('evolutions/:id')
@@ -68,62 +67,63 @@ export class EvolutionController {
   // ======================== NI: Evolution State ========================
 
   @Get(':novelId/evolution/state')
-  getState(@Param('novelId') novelId: string, @Query('chapter') chapter: string) {
-    return this.evolutionService.getState(novelId, parseInt(chapter));
+  getState(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Query('chapter') chapter: string) {
+    return this.evolutionService.getState(uid, novelId, parseInt(chapter));
   }
 
   // ======================== NI: Evolution Actions ========================
 
   @Get(':novelId/evolution/actions')
-  getActions(@Param('novelId') novelId: string, @Query('chapter') chapter: string) {
-    return this.evolutionService.getActions(novelId, parseInt(chapter));
+  getActions(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Query('chapter') chapter: string) {
+    return this.evolutionService.getActions(uid, novelId, parseInt(chapter));
   }
 
   @Post(':novelId/evolution/actions')
-  createAction(@Param('novelId') novelId: string, @Body() dto: CreateEvolutionActionDto) {
+  createAction(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Body() dto: CreateEvolutionActionDto) {
     dto.novelId = novelId;
-    return this.evolutionService.createAction(dto);
+    return this.evolutionService.createAction(uid, dto);
   }
 
   @Post(':novelId/evolution/actions/extract')
   extractActions(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Body() body: { chapterNumber: number; chapterText: string },
   ) {
-    return this.evolutionService.extractActions(novelId, body.chapterNumber, body.chapterText);
+    return this.evolutionService.extractActions(uid, novelId, body.chapterNumber, body.chapterText);
   }
 
   // ======================== NI: Gate Check ========================
 
   @Post(':novelId/evolution/gate-check')
-  checkGate(@Param('novelId') novelId: string, @Body() dto: GateCheckDto) {
+  checkGate(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Body() dto: GateCheckDto) {
     dto.novelId = novelId;
-    return this.evolutionService.checkGate(novelId, dto.chapterNumber, dto.outline);
+    return this.evolutionService.checkGate(uid, novelId, dto.chapterNumber, dto.outline);
   }
 
   @Get(':novelId/evolution/gate-reports')
-  getGateReports(@Param('novelId') novelId: string) {
-    return this.evolutionService.getGateReports(novelId);
+  getGateReports(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.evolutionService.getGateReports(uid, novelId);
   }
 
   @Get(':novelId/evolution/gate-report')
-  getGateReport(@Param('novelId') novelId: string, @Query('chapter') chapter: string) {
-    return this.evolutionService.getGateReport(novelId, parseInt(chapter));
+  getGateReport(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Query('chapter') chapter: string) {
+    return this.evolutionService.getGateReport(uid, novelId, parseInt(chapter));
   }
 
   // ======================== NI: Patch ========================
 
   @Post(':novelId/evolution/patch')
-  applyPatch(@Param('novelId') novelId: string, @Body() dto: ApplyPatchDto) {
+  applyPatch(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Body() dto: ApplyPatchDto) {
     dto.novelId = novelId;
-    return this.evolutionService.applyPatch(novelId, dto.patch);
+    return this.evolutionService.applyPatch(uid, novelId, dto.patch);
   }
 
   // ======================== NI: Replay ========================
 
   @Post(':novelId/evolution/replay')
-  replay(@Param('novelId') novelId: string, @Body() dto: ReplayDto) {
+  replay(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Body() dto: ReplayDto) {
     dto.novelId = novelId;
-    return this.evolutionService.replayToChapter(novelId, dto.chapterNumber);
+    return this.evolutionService.replayToChapter(uid, novelId, dto.chapterNumber);
   }
 }

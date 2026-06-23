@@ -1,11 +1,10 @@
-import { Controller, Get, Post, Delete, Param, Body, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, Query, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { InvitesService } from './invites.service';
-import { JwtAuthGuard, Roles } from '../common/guards/jwt-auth.guard';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('邀请管理')
 @Controller('api/v1/models/invites')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 @Roles('admin', 'maintainer')
 export class InvitesController {

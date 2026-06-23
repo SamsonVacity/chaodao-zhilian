@@ -1,9 +1,7 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Param } from '@nestjs/common';
 import { TaxonomyService } from './taxonomy.service';
 
 @Controller('api/v1/plot/taxonomy')
-@UseGuards(JwtAuthGuard)
 export class TaxonomyController {
   constructor(private readonly taxonomyService: TaxonomyService) {}
 

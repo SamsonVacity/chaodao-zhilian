@@ -1,11 +1,9 @@
-import { Controller, Get, Post, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { ChannelHealthService } from './channel-health.service';
 
 @ApiTags('渠道健康历史')
 @Controller('api/v1/models/channels/:channelId/health')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ChannelHealthController {
   constructor(private readonly healthService: ChannelHealthService) {}

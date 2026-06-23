@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GenerationService } from './generation.service';
 import { StoryPipelineService, GenerationResult } from './pipeline/story-pipeline.service';
@@ -30,7 +29,6 @@ interface NovelRef {
 }
 
 @Controller('generation')
-@UseGuards(JwtAuthGuard)
 export class GenerationController {
   constructor(
     private readonly service: GenerationService,

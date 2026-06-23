@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Post, Put, Delete, Param, Body, Query } from '@nestjs/common';
 import { NarrativeService } from './narrative.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   CreateNarrativeAnalysisDto,
   CreateBeatDto,
@@ -10,132 +10,148 @@ import {
 } from './dto/narrative.dto';
 
 @Controller('api/v1/plot/novels')
-@UseGuards(JwtAuthGuard)
 export class NarrativeController {
   constructor(private readonly narrativeService: NarrativeService) {}
 
   // ======================== Narrative Analysis (Existing) ========================
 
   @Post('narrative/analyze')
-  analyze(@Body() dto: CreateNarrativeAnalysisDto) {
-    return this.narrativeService.analyze(dto);
+  analyze(@CurrentUser('id') uid: string, @Body() dto: CreateNarrativeAnalysisDto) {
+    return this.narrativeService.analyze(uid, dto);
   }
 
   @Get('narrative/analyses')
-  findAnalyses(@Query('novelId') novelId?: string, @Query('chapterId') chapterId?: string) {
-    return this.narrativeService.findAnalyses(novelId, chapterId);
+  findAnalyses(
+    @CurrentUser('id') uid: string,
+    @Query('novelId') novelId?: string,
+    @Query('chapterId') chapterId?: string,
+  ) {
+    return this.narrativeService.findAnalyses(uid, novelId, chapterId);
   }
 
   @Get('narrative/analyses/:id')
-  findOneAnalysis(@Param('id') id: string) {
-    return this.narrativeService.findOneAnalysis(id);
+  findOneAnalysis(@CurrentUser('id') uid: string, @Param('id') id: string) {
+    return this.narrativeService.findOneAnalysis(uid, id);
   }
 
   // ======================== Narrative Beats (Existing) ========================
 
   @Post('narrative/beats')
-  createBeat(@Body() dto: CreateBeatDto) {
-    return this.narrativeService.createBeat(dto);
+  createBeat(@CurrentUser('id') uid: string, @Body() dto: CreateBeatDto) {
+    return this.narrativeService.createBeat(uid, dto);
   }
 
   @Get('narrative/beats')
-  findBeats(@Query('novelId') novelId?: string, @Query('chapterId') chapterId?: string) {
-    return this.narrativeService.findBeats(novelId, chapterId);
+  findBeats(
+    @CurrentUser('id') uid: string,
+    @Query('novelId') novelId?: string,
+    @Query('chapterId') chapterId?: string,
+  ) {
+    return this.narrativeService.findBeats(uid, novelId, chapterId);
   }
 
   @Put('narrative/beats/:id')
-  updateBeat(@Param('id') id: string, @Body() dto: UpdateBeatDto) {
-    return this.narrativeService.updateBeat(id, dto);
+  updateBeat(@CurrentUser('id') uid: string, @Param('id') id: string, @Body() dto: UpdateBeatDto) {
+    return this.narrativeService.updateBeat(uid, id, dto);
   }
 
   @Delete('narrative/beats/:id')
-  deleteBeat(@Param('id') id: string) {
-    return this.narrativeService.deleteBeat(id);
+  deleteBeat(@CurrentUser('id') uid: string, @Param('id') id: string) {
+    return this.narrativeService.deleteBeat(uid, id);
   }
 
   @Post('narrative/beats/generate')
-  generateBeats(@Body() dto: GenerateBeatsDto) {
-    return this.narrativeService.generateBeats(dto);
+  generateBeats(@CurrentUser('id') uid: string, @Body() dto: GenerateBeatsDto) {
+    return this.narrativeService.generateBeats(uid, dto);
   }
 
   @Post('narrative/beats/reorder')
-  reorderBeats(@Body() dto: ReorderBeatsDto) {
-    return this.narrativeService.reorderBeats(dto);
+  reorderBeats(@CurrentUser('id') uid: string, @Body() dto: ReorderBeatsDto) {
+    return this.narrativeService.reorderBeats(uid, dto);
   }
 
   @Get('narrative/tension/:novelId')
-  getTensionCurve(@Param('novelId') novelId: string) {
-    return this.narrativeService.getTensionCurve(novelId);
+  getTensionCurve(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.narrativeService.getTensionCurve(uid, novelId);
   }
 
   // ======================== NI: Narrative Facts ========================
 
   @Post(':novelId/narrative/facts/extract')
   extractFacts(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Body() body: { chapterNumber: number; content: string },
   ) {
-    return this.narrativeService.extractFacts(novelId, body.chapterNumber, body.content);
+    return this.narrativeService.extractFacts(uid, novelId, body.chapterNumber, body.content);
   }
 
   @Get(':novelId/narrative/facts')
   getFacts(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Query('chapter') chapter?: string,
   ) {
-    return this.narrativeService.getFacts(novelId, chapter ? parseInt(chapter) : undefined);
+    return this.narrativeService.getFacts(uid, novelId, chapter ? parseInt(chapter) : undefined);
   }
 
   @Get(':novelId/narrative/facts/stats')
-  getFactStats(@Param('novelId') novelId: string) {
-    return this.narrativeService.getFactStats(novelId);
+  getFactStats(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.narrativeService.getFactStats(uid, novelId);
   }
 
   // ======================== NI: Narrative Debts ========================
 
   @Get(':novelId/narrative/debts')
-  getDebts(@Param('novelId') novelId: string) {
-    return this.narrativeService.getDebts(novelId);
+  getDebts(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.narrativeService.getDebts(uid, novelId);
   }
 
   @Get(':novelId/narrative/debts/open')
-  getOpenDebts(@Param('novelId') novelId: string) {
-    return this.narrativeService.getOpenDebts(novelId);
+  getOpenDebts(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.narrativeService.getOpenDebts(uid, novelId);
   }
 
   @Post(':novelId/narrative/debts/:debtId/close')
-  closeDebt(@Param('novelId') novelId: string, @Param('debtId') debtId: string) {
-    return this.narrativeService.closeDebt(novelId, debtId);
+  closeDebt(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Param('debtId') debtId: string,
+  ) {
+    return this.narrativeService.closeDebt(uid, novelId, debtId);
   }
 
   @Post(':novelId/narrative/debts')
   createDebt(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Body() body: { chapterNumber: number; description: string; deadline?: number; priority?: string },
   ) {
-    return this.narrativeService.createDebt(novelId, body.chapterNumber, body.description, body.deadline, body.priority);
+    return this.narrativeService.createDebt(uid, novelId, body.chapterNumber, body.description, body.deadline, body.priority);
   }
 
   @Get(':novelId/narrative/debts/stats')
-  getDebtStats(@Param('novelId') novelId: string) {
-    return this.narrativeService.getDebtStats(novelId);
+  getDebtStats(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.narrativeService.getDebtStats(uid, novelId);
   }
 
   // ======================== NI: Narrative State Lock ========================
 
   @Get(':novelId/narrative/state-lock')
   getStateLock(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Query('chapter') chapter: string,
   ) {
-    return this.narrativeService.getStateLock(novelId, parseInt(chapter));
+    return this.narrativeService.getStateLock(uid, novelId, parseInt(chapter));
   }
 
   @Post(':novelId/narrative/state-lock/build')
   buildStateLock(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Body() body: { chapterNumber: number },
   ) {
-    return this.narrativeService.buildStateLock(novelId, body.chapterNumber);
+    return this.narrativeService.buildStateLock(uid, novelId, body.chapterNumber);
   }
 }

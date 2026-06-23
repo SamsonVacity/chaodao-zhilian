@@ -31,7 +31,7 @@ export class ReaderService {
     return novel;
   }
 
-  async simulateReaders(dto: CreateReaderFeedbackDto) {
+  async simulateReaders(userId: string, dto: CreateReaderFeedbackDto) {
     await this.checkNovel(dto.novelId);
     const feedbacks: ReaderFeedback[] = [];
 
@@ -59,6 +59,7 @@ export class ReaderService {
 
         const feedback = this.feedbackRepo.create({
           novelId: dto.novelId,
+          userId,
           chapterNumber: dto.chapterNumber,
           persona,
           suspenseRetention: Math.min(100, Math.max(0, parsed.suspenseRetention || 50)),
@@ -83,8 +84,8 @@ export class ReaderService {
     return feedbacks;
   }
 
-  async listFeedbacks(novelId: string, chapterNumber?: number) {
-    const where: any = { novelId };
+  async listFeedbacks(userId: string, novelId: string, chapterNumber?: number) {
+    const where: any = { userId, novelId };
     if (chapterNumber) where.chapterNumber = chapterNumber;
     return this.feedbackRepo.find({ where, order: { chapterNumber: 'DESC', createdAt: 'DESC' } });
   }

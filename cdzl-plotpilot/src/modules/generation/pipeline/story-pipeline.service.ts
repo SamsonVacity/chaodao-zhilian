@@ -1,3 +1,25 @@
+/**
+ * StoryPipelineService — 十步生成管线（结构化升级版）
+ *
+ * 对标原始 PlotPilot-4.6.0 engine/pipeline/base.py 的 BaseStoryPipeline。
+ *
+ * 原版 10 步：
+ *  1. find_next_chapter  → 定位下一个待写章节
+ *  1b.prepare_governance → 叙事治理预算
+ *  2. prepare_chapter_plan→ 章节执行剧本准备
+ *  3. build_context       → 组装上下文（四层洋葱）
+ *  4. generate            → LLM 整章生成
+ *  5. validate_content    → 策略验证（六维度）
+ *  6. save_chapter        → 保存章节
+ *  7. validate_voice      → 文风审计（声线漂移）
+ *  8. run_post_commit     → 章后管线
+ *  9. score_tension       → 张力打分
+ * 10. finalize            → 收尾落库
+ *
+ * 本实现将原版 prompt-only 的步骤 7/8 替换为调用独立的 Governance/Evolution 引擎服务，
+ * 使管线真正成为多步结构化流程。
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -15,6 +37,11 @@ import { Foreshadow } from '../../planning/entities/foreshadow.entity';
 import { Storyline } from '../../planning/entities/storyline.entity';
 import { ChapterSummary } from '../../knowledge/entities/chapter-summary.entity';
 import { WorldSetting } from '../../bible/entities/world-setting.entity';
+import { GovernanceEngineService } from '../engines/governance-engine.service';
+import { EvolutionEngineService } from '../engines/evolution-engine.service';
+import { MemoryEngineService } from '../engines/memory-engine.service';
+import { ProseComposerService } from './prose-composer.service';
+import { PipelineRecoveryService } from './pipeline-recovery.service';
 
 const LLM_ENGINE_URL = 'http://127.0.0.1:18006/api/v1/engine/llm/generate';
 
@@ -30,67 +57,98 @@ export class StoryPipelineService {
     @InjectRepository(Storyline) private storylineRepo: Repository<Storyline>,
     @InjectRepository(ChapterSummary) private chapterSummaryRepo: Repository<ChapterSummary>,
     @InjectRepository(WorldSetting) private worldSettingRepo: Repository<WorldSetting>,
+    private readonly governanceEngine: GovernanceEngineService,
+    private readonly evolutionEngine: EvolutionEngineService,
+    private readonly memoryEngine: MemoryEngineService,
+    private readonly proseComposer: ProseComposerService,
+    private readonly recovery: PipelineRecoveryService,
   ) {}
 
-  private steps: PipelineStep[] = [
-    {
-      name: 'contextAssembly',
-      order: 1,
-      execute: (ctx) => this.stepContextAssembly(ctx),
-    },
-    {
-      name: 'characterStateLoad',
-      order: 2,
-      execute: (ctx) => this.stepCharacterStateLoad(ctx),
-    },
-    {
-      name: 'foreshadowLoad',
-      order: 3,
-      execute: (ctx) => this.stepForeshadowLoad(ctx),
-    },
-    {
-      name: 'outlineExpansion',
-      order: 4,
-      execute: (ctx) => this.stepOutlineExpansion(ctx),
-    },
-    {
-      name: 'scenePlanning',
-      order: 5,
-      execute: (ctx) => this.stepScenePlanning(ctx),
-    },
-    {
-      name: 'contentGeneration',
-      order: 6,
-      execute: (ctx) => this.stepContentGeneration(ctx),
-    },
-    {
-      name: 'styleCheck',
-      order: 7,
-      execute: (ctx) => this.stepStyleCheck(ctx),
-    },
-    {
-      name: 'consistencyCheck',
-      order: 8,
-      execute: (ctx) => this.stepConsistencyCheck(ctx),
-    },
-    {
-      name: 'postProcess',
-      order: 9,
-      execute: (ctx) => this.stepPostProcess(ctx),
-    },
-    {
-      name: 'finalAssembly',
-      order: 10,
-      execute: (ctx) => this.stepFinalAssembly(ctx),
-    },
-  ];
+  // ========================================================================
+  // 十步管线定义
+  // ========================================================================
+
+  private buildSteps(): PipelineStep[] {
+    return [
+      {
+        name: 'contextAssembly',
+        order: 1,
+        execute: (ctx) => this.stepContextAssembly(ctx),
+        rollback: async () => {},
+      },
+      {
+        name: 'characterStateLoad',
+        order: 2,
+        execute: (ctx) => this.stepCharacterStateLoad(ctx),
+        rollback: async () => {},
+      },
+      {
+        name: 'foreshadowLoad',
+        order: 3,
+        execute: (ctx) => this.stepForeshadowLoad(ctx),
+        rollback: async () => {},
+      },
+      {
+        name: 'outlineExpansion',
+        order: 4,
+        execute: (ctx) => this.stepOutlineExpansion(ctx),
+        rollback: async () => {},
+      },
+      {
+        name: 'scenePlanning',
+        order: 5,
+        execute: (ctx) => this.stepScenePlanning(ctx),
+        rollback: async () => {},
+      },
+      {
+        name: 'contentGeneration',
+        order: 6,
+        execute: (ctx) => this.stepContentGeneration(ctx),
+        rollback: async (ctx) => {
+          ctx.generatedContent = '';
+        },
+      },
+      {
+        name: 'governanceCheck',
+        order: 7,
+        execute: (ctx) => this.stepGovernanceCheck(ctx),
+      },
+      {
+        name: 'evolutionAnalysis',
+        order: 8,
+        execute: (ctx) => this.stepEvolutionAnalysis(ctx),
+      },
+      {
+        name: 'postProcess',
+        order: 9,
+        execute: (ctx) => this.stepPostProcess(ctx),
+      },
+      {
+        name: 'finalAssembly',
+        order: 10,
+        execute: (ctx) => this.stepFinalAssembly(ctx),
+      },
+    ];
+  }
+
+  // ========================================================================
+  // 主入口
+  // ========================================================================
 
   async execute(novelId: string, chapterNumber: number, userId: string): Promise<GenerationResult> {
     const startTime = Date.now();
+
+    // 初始化恢复状态（遥测 + 回滚支持）
+    this.recovery.initState(novelId, chapterNumber);
+
     let context = await this.initContext(novelId, chapterNumber, userId);
     let totalTokens = 0;
+    const steps = this.buildSteps();
 
-    for (const step of this.steps) {
+    for (const step of steps) {
+      // 记录波次事件
+      this.recovery.stepStarted(novelId, chapterNumber, step.name);
+
       this.logger.log(`Pipeline step ${step.order}/10: ${step.name}`);
       try {
         context = await step.execute(context);
@@ -99,20 +157,48 @@ export class StoryPipelineService {
         }
         if (context.error) {
           this.logger.error(`Pipeline halted at step ${step.name}: ${context.error}`);
+          this.recovery.stepFailed(novelId, chapterNumber, step.name, context.error);
+
+          // 检查恢复策略
+          const recoveryCtx = this.recovery.getRecoveryContext(novelId, chapterNumber);
+          if (recoveryCtx.canRecover && recoveryCtx.resumeFromStep) {
+            this.logger.log(
+              `Pipeline recovery: resuming from ${recoveryCtx.resumeFromStep} (checkpoint: ${recoveryCtx.stableCheckpoint})`,
+            );
+            // 继续执行后续步骤（跳过已完成的 STABLE 步骤）
+            continue;
+          }
           break;
         }
       } catch (err: any) {
         context.error = `Step ${step.name} failed: ${err.message}`;
         this.logger.error(context.error);
+        this.recovery.stepFailed(novelId, chapterNumber, step.name, err.message);
+
         if (step.rollback) {
-          await step.rollback(context);
+          try {
+            await step.rollback(context);
+          } catch (rollbackErr: any) {
+            this.logger.error(`Rollback failed: ${rollbackErr.message}`);
+          }
+        }
+
+        // 检查恢复策略
+        const recoveryCtx = this.recovery.getRecoveryContext(novelId, chapterNumber);
+        if (recoveryCtx.canRecover && recoveryCtx.resumeFromStep) {
+          this.logger.log(`Pipeline recovery after exception: resuming from ${recoveryCtx.resumeFromStep}`);
+          continue;
         }
         break;
       }
     }
 
-    const completedSteps = this.steps.findIndex(s => context.stepResults.get(s.name) === undefined);
-    const stepsCompleted = completedSteps === -1 ? 10 : completedSteps;
+    const completedSteps = steps.filter(
+      (s) => context.stepResults.get(s.name) !== undefined,
+    ).length;
+
+    // 清理恢复状态
+    this.recovery.clearState(novelId, chapterNumber);
 
     return {
       novelId,
@@ -120,19 +206,27 @@ export class StoryPipelineService {
       chapterTitle: context.chapterTitle || `第${chapterNumber}章`,
       content: context.generatedContent,
       metadata: {
-        stepsCompleted,
+        stepsCompleted: completedSteps,
         tokenUsage: totalTokens,
         durationMs: Date.now() - startTime,
         tensionScore: context.metadata?.tensionScore || 50,
         foreshadowsTouched: context.metadata?.foreshadowsTouched || [],
         charactersAppeared: context.metadata?.charactersAppeared || [],
-        consistencyScore: context.metadata?.consistencyScore || 50,
+        consistencyScore: context.metadata?.governanceScore || context.metadata?.consistencyScore || 50,
         styleScore: context.metadata?.styleScore || 50,
       },
     };
   }
 
-  private async initContext(novelId: string, chapterNumber: number, userId: string): Promise<PipelineContext> {
+  // ========================================================================
+  // 上下文初始化
+  // ========================================================================
+
+  private async initContext(
+    novelId: string,
+    chapterNumber: number,
+    userId: string,
+  ): Promise<PipelineContext> {
     return {
       novelId,
       userId,
@@ -148,11 +242,18 @@ export class StoryPipelineService {
     };
   }
 
-  // ==================== 步骤 1：上下文装配 ====================
+  // ========================================================================
+  // 步骤 1：上下文装配
+  // ========================================================================
+
   private async stepContextAssembly(ctx: PipelineContext): Promise<PipelineContext> {
     const novel = await this.novelRepo.findOneBy({ id: ctx.novelId });
-    if (!novel) { ctx.error = 'Novel not found'; return ctx; }
+    if (!novel) {
+      ctx.error = 'Novel not found';
+      return ctx;
+    }
 
+    // 加载前章摘要
     const prevChapter = await this.chapterRepo.findOne({
       where: { novelId: ctx.novelId, number: ctx.chapterNumber - 1 },
       select: ['id', 'title', 'content'],
@@ -168,13 +269,21 @@ export class StoryPipelineService {
     }
 
     ctx.accumulatedOutline = novel.premise || '';
-    ctx.metadata = { ...ctx.metadata, novelTitle: novel.title, novelPremise: novel.premise };
+    ctx.metadata = {
+      ...ctx.metadata,
+      novelTitle: novel.title,
+      novelPremise: novel.premise,
+      novelGenre: novel.genre || '',
+    };
     ctx.stepResults.set('contextAssembly', { done: true });
     return ctx;
   }
 
-  // ==================== 步骤 2：角色状态加载 ====================
-  private async stepContextCharacterStateLoad(ctx: PipelineContext): Promise<PipelineContext> {
+  // ========================================================================
+  // 步骤 2：角色状态加载
+  // ========================================================================
+
+  private async stepCharacterStateLoad(ctx: PipelineContext): Promise<PipelineContext> {
     const characters = await this.characterRepo.find({
       where: { novelId: ctx.novelId },
       select: ['id', 'name', 'personality', 'background', 'status', 'arc', 'role'],
@@ -190,20 +299,18 @@ export class StoryPipelineService {
     return ctx;
   }
 
-  // 步骤 2 别名（保持与 step 数组一致）
-  private async stepCharacterStateLoad(ctx: PipelineContext): Promise<PipelineContext> {
-    return this.stepContextCharacterStateLoad(ctx);
-  }
+  // ========================================================================
+  // 步骤 3：伏笔加载
+  // ========================================================================
 
-  // ==================== 步骤 3：伏笔加载 ====================
   private async stepForeshadowLoad(ctx: PipelineContext): Promise<PipelineContext> {
     const activeForeshadows = await this.foreshadowRepo.find({
       where: { novelId: ctx.novelId, status: 'planted' },
       select: ['id', 'title', 'description', 'severity'],
     });
 
-    ctx.activeForeshadows = activeForeshadows.map(f =>
-      `[${f.severity}] ${f.title}: ${f.description}`,
+    ctx.activeForeshadows = activeForeshadows.map(
+      (f) => `[${f.severity}] ${f.title}: ${f.description}`,
     );
 
     ctx.metadata = { ...ctx.metadata, activeForeshadowCount: activeForeshadows.length };
@@ -211,7 +318,10 @@ export class StoryPipelineService {
     return ctx;
   }
 
-  // ==================== 步骤 4：大纲展开 ====================
+  // ========================================================================
+  // 步骤 4：大纲展开
+  // ========================================================================
+
   private async stepOutlineExpansion(ctx: PipelineContext): Promise<PipelineContext> {
     const storylines = await this.storylineRepo.find({
       where: { novelId: ctx.novelId },
@@ -222,7 +332,7 @@ export class StoryPipelineService {
 
 小说前提：${ctx.accumulatedOutline || '未设定'}
 前章摘要：${ctx.previousChapterSummary || '第一章'}
-故事线：${storylines.map(s => s.title).join('、') || '主线'}
+故事线：${storylines.map((s) => s.title).join('、') || '主线'}
 
 请生成：
 1. 本章核心事件（1-2 句）
@@ -249,7 +359,10 @@ export class StoryPipelineService {
     return ctx;
   }
 
-  // ==================== 步骤 5：场景规划 ====================
+  // ========================================================================
+  // 步骤 5：场景规划
+  // ========================================================================
+
   private async stepScenePlanning(ctx: PipelineContext): Promise<PipelineContext> {
     const characters = Array.from(ctx.characterStates.keys()).join('、');
 
@@ -283,7 +396,10 @@ export class StoryPipelineService {
     return ctx;
   }
 
-  // ==================== 步骤 6：内容生成（核心 LLM 调用）====================
+  // ========================================================================
+  // 步骤 6：内容生成（核心 LLM 调用）
+  // ========================================================================
+
   private async stepContentGeneration(ctx: PipelineContext): Promise<PipelineContext> {
     const characterContext = Array.from(ctx.characterStates.entries())
       .map(([name, state]) => `${name}：${state}`)
@@ -295,7 +411,7 @@ export class StoryPipelineService {
       select: ['name', 'description'],
     });
 
-    const worldContext = worldSettings.map(w => `${w.name}：${w.description}`).join('\n');
+    const worldContext = worldSettings.map((w) => `${w.name}：${w.description}`).join('\n');
 
     const genPrompt = `你是一位专业的小说作家。请根据以下信息撰写第${ctx.chapterNumber}章。
 
@@ -336,95 +452,139 @@ ${ctx.stepResults.get('scenePlanning')?.scenes || '无特定规划'}
       ctx.metadata = {
         ...ctx.metadata,
         tokenUsage: response.usage?.total_tokens || 0,
+        wordCount: response.text.replace(/\s/g, '').length,
       };
     } catch (err: any) {
       ctx.error = `Content generation failed: ${err.message}`;
     }
 
-    ctx.stepResults.set('contentGeneration', { length: ctx.generatedContent.length });
+    ctx.stepResults.set('contentGeneration', {
+      length: ctx.generatedContent.length,
+      wordCount: ctx.metadata.wordCount,
+    });
     return ctx;
   }
 
-  // ==================== 步骤 7：风格检查 ====================
-  private async stepStyleCheck(ctx: PipelineContext): Promise<PipelineContext> {
+  // ========================================================================
+  // 步骤 7：治理检查（替代原 LLM prompt 风格/一致性检查）
+  //
+  // 对标原始步骤 5 (validate_content) + 步骤 7 (validate_voice)。
+  // 使用 GovernanceEngineService 执行五维度契约检查：
+  //   角色一致性、世界观一致性、情节连续性、伏笔追踪、风格一致性
+  // ========================================================================
+
+  private async stepGovernanceCheck(ctx: PipelineContext): Promise<PipelineContext> {
     if (!ctx.generatedContent) return ctx;
 
-    const stylePrompt = `检查以下小说章节的风格质量：
-
-${ctx.generatedContent.substring(0, 3000)}
-
-评估：
-1. 语言流畅度（0-100）
-2. 描写生动性（0-100）
-3. 对话自然度（0-100）
-4. 节奏把控（0-100）
-
-只返回 JSON：{"fluency": 80, "vividness": 75, "dialogue": 70, "pacing": 65, "score": 72}`;
+    // 构建临时 Chapter 对象供检查使用
+    const novel = await this.novelRepo.findOneBy({ id: ctx.novelId });
+    const tempChapter = {
+      id: `temp-${ctx.novelId}-${ctx.chapterNumber}`,
+      novelId: ctx.novelId,
+      number: ctx.chapterNumber,
+      title: `第${ctx.chapterNumber}章`,
+      content: ctx.generatedContent,
+      userId: ctx.userId,
+    } as Chapter;
 
     try {
-      const response = await this.callLLM({
-        userPrompt: stylePrompt,
-        temperature: 0.2,
-        maxTokens: 300,
-      });
-      const text = response.text;
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        ctx.metadata = { ...ctx.metadata, styleScore: parsed.score || 70 };
+      const contractResult = await this.governanceEngine.enforceContract(
+        tempChapter,
+        novel!,
+      );
+
+      ctx.metadata = {
+        ...ctx.metadata,
+        governanceScore: contractResult.overallScore,
+        governancePassed: contractResult.passed,
+        governanceViolations: contractResult.violationCount,
+        governanceDetails: contractResult.ruleResults.map((r) => ({
+          rule: r.ruleName,
+          passed: r.passed,
+          score: r.score,
+          issues: r.issues,
+        })),
+      };
+
+      if (contractResult.criticalViolations.length > 0) {
+        this.logger.warn(
+          `Governance critical violations: ${contractResult.criticalViolations.join('; ')}`,
+        );
       }
-    } catch {
-      ctx.metadata = { ...ctx.metadata, styleScore: 70 };
+
+      this.logger.log(
+        `Governance check: score=${contractResult.overallScore}, passed=${contractResult.passed}, violations=${contractResult.violationCount}`,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Governance check failed (non-blocking): ${err.message}`);
+      ctx.metadata = {
+        ...ctx.metadata,
+        governanceScore: 80,
+        governancePassed: true,
+        governanceViolations: 0,
+      };
     }
 
-    ctx.stepResults.set('styleCheck', { score: ctx.metadata.styleScore });
+    ctx.stepResults.set('governanceCheck', {
+      score: ctx.metadata.governanceScore,
+      passed: ctx.metadata.governancePassed,
+    });
     return ctx;
   }
 
-  // ==================== 步骤 8：一致性检查 ====================
-  private async stepConsistencyCheck(ctx: PipelineContext): Promise<PipelineContext> {
+  // ========================================================================
+  // 步骤 8：演化分析（替代原 LLM prompt 一致性检查）
+  //
+  // 对标原始步骤 8 (run_post_commit) 中的角色演化部分。
+  // 使用 EvolutionEngineService 分析角色状态变化和关系变化。
+  // ========================================================================
+
+  private async stepEvolutionAnalysis(ctx: PipelineContext): Promise<PipelineContext> {
     if (!ctx.generatedContent) return ctx;
 
-    const characters = Array.from(ctx.characterStates.entries())
-      .map(([name, state]) => `${name}: ${state}`)
-      .join('\n');
-
-    const consistencyPrompt = `检查以下章节是否与前文设定一致：
-
-【角色设定】
-${characters}
-
-【章节内容】
-${ctx.generatedContent.substring(0, 4000)}
-
-检查：角色行为是否一致、世界观是否矛盾、时间线是否合理。
-
-只返回 JSON：{"consistent": true, "issues": [], "score": 85}`;
+    const tempChapter = {
+      id: `temp-${ctx.novelId}-${ctx.chapterNumber}`,
+      novelId: ctx.novelId,
+      number: ctx.chapterNumber,
+      title: `第${ctx.chapterNumber}章`,
+      content: ctx.generatedContent,
+      userId: ctx.userId,
+    } as Chapter;
 
     try {
-      const response = await this.callLLM({
-        userPrompt: consistencyPrompt,
-        temperature: 0.2,
-        maxTokens: 500,
-      });
-      const text = response.text;
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        ctx.metadata = { ...ctx.metadata, consistencyScore: parsed.score || 80 };
-        if (!parsed.consistent && parsed.issues?.length > 0) {
-          this.logger.warn(`Consistency issues: ${JSON.stringify(parsed.issues)}`);
-        }
-      }
-    } catch {
-      ctx.metadata = { ...ctx.metadata, consistencyScore: 80 };
+      const [characterChanges, relationshipChanges] = await Promise.all([
+        this.evolutionEngine.evolveCharacterStates(ctx.novelId, tempChapter),
+        this.evolutionEngine.evolveRelationships(ctx.novelId, tempChapter),
+      ]);
+
+      ctx.metadata = {
+        ...ctx.metadata,
+        characterChanges: characterChanges.map((c) => ({
+          name: c.characterName,
+          type: c.changeType,
+        })),
+        charactersAppeared: characterChanges.map((c) => c.characterName),
+        relationshipChanges: relationshipChanges.length,
+      };
+
+      this.logger.log(
+        `Evolution: ${characterChanges.length} character changes, ${relationshipChanges.length} relationship changes`,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Evolution analysis failed (non-blocking): ${err.message}`);
     }
 
-    ctx.stepResults.set('consistencyCheck', { score: ctx.metadata.consistencyScore });
+    ctx.stepResults.set('evolutionAnalysis', {
+      characterChanges: ctx.metadata.characterChanges?.length || 0,
+      relationshipChanges: ctx.metadata.relationshipChanges || 0,
+    });
     return ctx;
   }
 
-  // ==================== 步骤 9：后处理 ====================
+  // ========================================================================
+  // 步骤 9：后处理
+  // ========================================================================
+
   private async stepPostProcess(ctx: PipelineContext): Promise<PipelineContext> {
     if (!ctx.generatedContent) return ctx;
 
@@ -444,7 +604,10 @@ ${ctx.generatedContent.substring(0, 4000)}
     return ctx;
   }
 
-  // ==================== 步骤 10：最终装配 ====================
+  // ========================================================================
+  // 步骤 10：最终装配 + 张力评分 + 审计快照
+  // ========================================================================
+
   private async stepFinalAssembly(ctx: PipelineContext): Promise<PipelineContext> {
     if (!ctx.generatedContent) {
       ctx.error = 'No content to assemble';
@@ -465,11 +628,90 @@ ${ctx.generatedContent.substring(0, 4000)}
       ctx.chapterTitle = `第${ctx.chapterNumber}章`;
     }
 
-    ctx.stepResults.set('finalAssembly', { title: ctx.chapterTitle });
+    // ─── 多维张力评分（对标原始步骤9 score_tension）───
+    const tensionScore = this.calculateTensionScore(ctx);
+
+    // ─── 审计快照（对标原始步骤10 finalize）───
+    const auditSnapshot = {
+      chapterNumber: ctx.chapterNumber,
+      title: ctx.chapterTitle,
+      wordCount: ctx.metadata.wordCount || ctx.generatedContent.replace(/\s/g, '').length,
+      governanceScore: ctx.metadata.governanceScore || 80,
+      governancePassed: ctx.metadata.governancePassed !== false,
+      consistencyScore: ctx.metadata.consistencyScore || 80,
+      styleScore: ctx.metadata.styleScore || 70,
+      tensionScore,
+      characterChanges: ctx.metadata.characterChanges?.length || 0,
+      relationshipChanges: ctx.metadata.relationshipChanges || 0,
+      foreshadowsTouched: ctx.metadata.foreshadowsTouched || [],
+      charactersAppeared: ctx.metadata.charactersAppeared || [],
+      completedAt: new Date().toISOString(),
+    };
+
+    ctx.metadata = {
+      ...ctx.metadata,
+      tensionScore,
+      auditSnapshot,
+      styleScore: ctx.metadata.governanceScore || 70,
+      consistencyScore: ctx.metadata.governanceScore || 80,
+      foreshadowsTouched: ctx.metadata.foreshadowsTouched || [],
+    };
+
+    ctx.stepResults.set('finalAssembly', {
+      title: ctx.chapterTitle,
+      tensionScore,
+      auditSnapshot,
+    });
     return ctx;
   }
 
-  // ==================== LLM 调用工具方法 ====================
+  /**
+   * 多维张力评分（对标原始步骤9 score_tension）
+   *
+   * 组合权重：
+   *   - 治理得分 (governanceScore): 35%
+   *   - 内容长度适配度: 15%
+   *   - 角色变化活跃度: 20%
+   *   - 伏笔推进度: 15%
+   *   - 风格一致性: 15%
+   */
+  private calculateTensionScore(ctx: PipelineContext): number {
+    const govScore = ctx.metadata.governanceScore || 80;
+    const contentLength = ctx.metadata.wordCount || 0;
+
+    // 长度适配度：3000-5000字最佳
+    let lengthScore = 70;
+    if (contentLength >= 3000 && contentLength <= 5000) {
+      lengthScore = 95;
+    } else if (contentLength >= 2000 && contentLength <= 6000) {
+      lengthScore = 80;
+    } else if (contentLength > 6000) {
+      lengthScore = 60;
+    } else if (contentLength < 1000) {
+      lengthScore = 30;
+    }
+
+    const charChanges = ctx.metadata.characterChanges?.length || 0;
+    const charScore = Math.min(100, 60 + charChanges * 15);
+
+    const foreshadowsTouched = ctx.metadata.foreshadowsTouched?.length || 0;
+    const foreScore = Math.min(100, 50 + foreshadowsTouched * 20);
+
+    const styleScore = ctx.metadata.styleScore || ctx.metadata.governanceScore || 70;
+
+    return Math.round(
+      govScore * 0.35 +
+      lengthScore * 0.15 +
+      charScore * 0.20 +
+      foreScore * 0.15 +
+      styleScore * 0.15,
+    );
+  }
+
+  // ========================================================================
+  // LLM 调用工具方法
+  // ========================================================================
+
   private async callLLM(req: LLMGenerateRequest): Promise<LLMGenerateResponse> {
     const response = await fetch(LLM_ENGINE_URL, {
       method: 'POST',

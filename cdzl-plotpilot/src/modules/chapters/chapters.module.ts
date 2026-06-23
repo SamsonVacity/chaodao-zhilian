@@ -11,12 +11,13 @@ import { Novel } from '../novels/entities/novel.entity';
 import { Foreshadow } from '../planning/entities/foreshadow.entity';
 import { Character } from '../bible/entities/character.entity';
 import { WorldSetting } from '../bible/entities/world-setting.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Chapter, ChapterDraft, ChapterMicroBeat, Novel,
-      Foreshadow, Character, WorldSetting,
+      Foreshadow, Character, WorldSetting, User,
     ]),
   ],
   controllers: [ChaptersController],

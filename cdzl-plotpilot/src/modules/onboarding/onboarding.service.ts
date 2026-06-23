@@ -28,36 +28,36 @@ export class OnboardingService {
   }
 
   /** Ensure default stages exist for a novel */
-  async ensureStages(novelId: string): Promise<void> {
+  async ensureStages(userId: string, novelId: string): Promise<void> {
     await this.checkNovel(novelId);
     for (const def of DEFAULT_STAGES) {
-      const existing = await this.stageRepo.findOneBy({ novelId, stageKey: def.stageKey });
+      const existing = await this.stageRepo.findOneBy({ novelId, userId, stageKey: def.stageKey });
       if (!existing) {
-        const stage = this.stageRepo.create({ novelId, ...def });
+        const stage = this.stageRepo.create({ novelId, userId, ...def });
         await this.stageRepo.save(stage);
       }
     }
   }
 
   /** Get all stages for a novel */
-  async getStages(novelId: string): Promise<OnboardingStage[]> {
+  async getStages(userId: string, novelId: string): Promise<OnboardingStage[]> {
     await this.checkNovel(novelId);
-    await this.ensureStages(novelId);
-    return this.stageRepo.find({ where: { novelId }, order: { stageOrder: 'ASC' } });
+    await this.ensureStages(userId, novelId);
+    return this.stageRepo.find({ where: { novelId, userId }, order: { stageOrder: 'ASC' } });
   }
 
   /** Get a specific stage */
-  async getStage(novelId: string, stageKey: string): Promise<OnboardingStage> {
+  async getStage(userId: string, novelId: string, stageKey: string): Promise<OnboardingStage> {
     await this.checkNovel(novelId);
-    await this.ensureStages(novelId);
-    const stage = await this.stageRepo.findOneBy({ novelId, stageKey });
+    await this.ensureStages(userId, novelId);
+    const stage = await this.stageRepo.findOneBy({ novelId, userId, stageKey });
     if (!stage) throw new NotFoundException(`Stage ${stageKey} not found`);
     return stage;
   }
 
   /** Submit or update stage data */
-  async updateStageData(novelId: string, stageKey: string, dto: UpdateStageDataDto): Promise<OnboardingStage> {
-    const stage = await this.getStage(novelId, stageKey);
+  async updateStageData(userId: string, novelId: string, stageKey: string, dto: UpdateStageDataDto): Promise<OnboardingStage> {
+    const stage = await this.getStage(userId, novelId, stageKey);
     if (dto.inputData !== undefined) {
       stage.inputData = { ...stage.inputData, ...dto.inputData };
     }
@@ -68,8 +68,8 @@ export class OnboardingService {
   }
 
   /** AI-generate content for a stage */
-  async generateStage(novelId: string, stageKey: string, dto: StageGenerateDto): Promise<OnboardingStage> {
-    const stage = await this.getStage(novelId, stageKey);
+  async generateStage(userId: string, novelId: string, stageKey: string, dto: StageGenerateDto): Promise<OnboardingStage> {
+    const stage = await this.getStage(userId, novelId, stageKey);
     const novel = await this.checkNovel(novelId);
 
     // Build prompt context from stage input data
@@ -141,16 +141,16 @@ export class OnboardingService {
   }
 
   /** Skip a stage */
-  async skipStage(novelId: string, stageKey: string): Promise<OnboardingStage> {
-    const stage = await this.getStage(novelId, stageKey);
+  async skipStage(userId: string, novelId: string, stageKey: string): Promise<OnboardingStage> {
+    const stage = await this.getStage(userId, novelId, stageKey);
     stage.isSkipped = true;
     stage.isCompleted = false;
     return this.stageRepo.save(stage);
   }
 
   /** Mark a stage as completed */
-  async completeStage(novelId: string, stageKey: string, outputData?: Record<string, any>): Promise<OnboardingStage> {
-    const stage = await this.getStage(novelId, stageKey);
+  async completeStage(userId: string, novelId: string, stageKey: string, outputData?: Record<string, any>): Promise<OnboardingStage> {
+    const stage = await this.getStage(userId, novelId, stageKey);
     stage.isCompleted = true;
     stage.isSkipped = false;
     stage.completedAt = new Date();
@@ -161,7 +161,7 @@ export class OnboardingService {
   }
 
   /** Get overall onboarding progress */
-  async getProgress(novelId: string): Promise<{
+  async getProgress(userId: string, novelId: string): Promise<{
     total: number;
     completed: number;
     skipped: number;
@@ -170,8 +170,8 @@ export class OnboardingService {
     stages: Array<{ stageKey: string; stageName: string; isCompleted: boolean; isSkipped: boolean }>;
   }> {
     await this.checkNovel(novelId);
-    await this.ensureStages(novelId);
-    const stages = await this.stageRepo.find({ where: { novelId }, order: { stageOrder: 'ASC' } });
+    await this.ensureStages(userId, novelId);
+    const stages = await this.stageRepo.find({ where: { novelId, userId }, order: { stageOrder: 'ASC' } });
 
     const completed = stages.filter(s => s.isCompleted).length;
     const skipped = stages.filter(s => s.isSkipped).length;

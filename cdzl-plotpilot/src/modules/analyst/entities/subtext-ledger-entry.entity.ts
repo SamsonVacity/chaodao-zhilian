@@ -1,8 +1,9 @@
 import {
   Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn,
-  ManyToOne, JoinColumn,
+  ManyToOne, JoinColumn, Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 /** 伏笔账本条目（潜台词账本） */
 @Entity('plot_subtext_ledger_entries')
@@ -16,6 +17,14 @@ export class SubtextLedgerEntry {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'int', default: 1 })
   chapter: number;

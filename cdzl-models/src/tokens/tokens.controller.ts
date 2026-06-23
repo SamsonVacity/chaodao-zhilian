@@ -1,13 +1,12 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query, NotFoundException, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, Query, NotFoundException, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { TokensService } from './tokens.service';
 import { LogsService } from '../logs/logs.service';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
 
 @ApiTags('令牌管理')
 @Controller('api/v1/models/tokens')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class TokensController {
   constructor(

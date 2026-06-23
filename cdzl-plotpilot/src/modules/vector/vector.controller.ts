@@ -1,12 +1,10 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { VectorService } from './vector.service';
 import { CreateVectorIndexDto, UpdateVectorIndexDto } from './dto/create-vector-index.dto';
 import { CreateVectorDocumentDto, UpdateVectorDocumentDto, VectorSearchDto } from './dto/create-vector-document.dto';
 
 @Controller('vector')
-@UseGuards(JwtAuthGuard)
 export class VectorController {
   constructor(private readonly service: VectorService) {}
 

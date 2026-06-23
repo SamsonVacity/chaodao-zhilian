@@ -6,9 +6,11 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
 import { Character } from '../../bible/entities/character.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('bible_props')
 export class BibleProp {
@@ -21,6 +23,14 @@ export class BibleProp {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'text' })
   name: string;

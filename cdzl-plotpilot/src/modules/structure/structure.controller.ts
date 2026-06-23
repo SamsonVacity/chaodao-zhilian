@@ -6,44 +6,43 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { StructureService } from './structure.service';
 import { CreateStructureNodeDto } from './dto/create-structure-node.dto';
 import { UpdateStructureNodeDto } from './dto/update-structure-node.dto';
 import { ReorderNodesDto } from './dto/reorder-nodes.dto';
 
 @Controller('novels/:novelId/structure')
-@UseGuards(JwtAuthGuard)
 export class StructureController {
   constructor(private readonly structureService: StructureService) {}
 
   @Get('tree')
-  getTree(@Param('novelId') novelId: string) {
-    return this.structureService.getTree(novelId);
+  getTree(@Param('novelId') novelId: string, @CurrentUser('id') uid: string) {
+    return this.structureService.getTree(uid, novelId);
   }
 
   @Post('nodes')
-  createNode(@Body() dto: CreateStructureNodeDto) {
-    return this.structureService.createNode(dto);
+  createNode(@CurrentUser('id') uid: string, @Body() dto: CreateStructureNodeDto) {
+    return this.structureService.createNode(uid, dto);
   }
 
   @Patch('nodes/:nodeId')
   updateNode(
+    @CurrentUser('id') uid: string,
     @Param('nodeId') nodeId: string,
     @Body() dto: UpdateStructureNodeDto,
   ) {
-    return this.structureService.updateNode(nodeId, dto);
+    return this.structureService.updateNode(uid, nodeId, dto);
   }
 
   @Delete('nodes/:nodeId')
-  deleteNode(@Param('nodeId') nodeId: string) {
-    return this.structureService.deleteNode(nodeId);
+  deleteNode(@CurrentUser('id') uid: string, @Param('nodeId') nodeId: string) {
+    return this.structureService.deleteNode(uid, nodeId);
   }
 
   @Patch('nodes/reorder')
-  reorderNodes(@Body() dto: ReorderNodesDto) {
-    return this.structureService.reorderNodes(dto);
+  reorderNodes(@CurrentUser('id') uid: string, @Body() dto: ReorderNodesDto) {
+    return this.structureService.reorderNodes(uid, dto);
   }
 }

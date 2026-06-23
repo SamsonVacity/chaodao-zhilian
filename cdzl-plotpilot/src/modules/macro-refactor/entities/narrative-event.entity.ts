@@ -9,6 +9,7 @@ import {
   Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('narrative_events')
 @Index(['novelId', 'chapterNumber'])
@@ -22,6 +23,14 @@ export class NarrativeEvent {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ name: 'chapter_number', type: 'integer' })
   chapterNumber: number;

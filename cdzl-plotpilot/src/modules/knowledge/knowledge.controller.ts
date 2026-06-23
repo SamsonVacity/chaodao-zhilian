@@ -1,7 +1,6 @@
 import {
-  Controller, Get, Post, Patch, Delete, Param, Body, UseGuards,
+  Controller, Get, Post, Patch, Delete, Param, Body,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { KnowledgeService } from './knowledge.service';
 import { CreateTripleDto, UpdateTripleDto } from './dto/create-triple.dto';
@@ -9,7 +8,6 @@ import { CreateChapterSummaryDto, UpdateChapterSummaryDto } from './dto/create-c
 import { CreateKnowledgeNoteDto, UpdateKnowledgeNoteDto } from './dto/create-knowledge-note.dto';
 
 @Controller('knowledge')
-@UseGuards(JwtAuthGuard)
 export class KnowledgeController {
   constructor(private readonly service: KnowledgeService) {}
 

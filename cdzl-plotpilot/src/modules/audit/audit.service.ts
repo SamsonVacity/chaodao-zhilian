@@ -19,7 +19,7 @@ export class AuditService {
     @InjectRepository(ConflictDiagnostic) private conflictRepo: Repository<ConflictDiagnostic>,
   ) {}
 
-  async runAudit(novelId: string, data: any) {
+  async runAudit(userId: string, novelId: string, data: any) {
     try {
       const resp = await fetch(`${ENGINE_URL}/run`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -28,21 +28,21 @@ export class AuditService {
       const result = await resp.json();
       const auditData = result.data || result;
       const report = this.reportRepo.create({
-        novelId, chapterNumber: data.chapterNumber, auditType: data.auditType || 'FULL',
+        userId, novelId, chapterNumber: data.chapterNumber, auditType: data.auditType || 'FULL',
         score: auditData.overall_score || 0, issues: auditData, suggestions: auditData.suggestions || [],
       });
       return this.reportRepo.save(report);
     } catch (e) {
-      const report = this.reportRepo.create({ novelId, chapterNumber: data.chapterNumber, score: 70 });
+      const report = this.reportRepo.create({ userId, novelId, chapterNumber: data.chapterNumber, score: 70 });
       return this.reportRepo.save(report);
     }
   }
 
-  async getAuditReport(novelId: string, chapterNumber: number) {
-    return this.reportRepo.findOne({ where: { novelId, chapterNumber }, order: { createdAt: 'DESC' } });
+  async getAuditReport(userId: string, novelId: string, chapterNumber: number) {
+    return this.reportRepo.findOne({ where: { userId, novelId, chapterNumber }, order: { createdAt: 'DESC' } });
   }
 
-  async scanForAI(novelId: string, data: any) {
+  async scanForAI(userId: string, novelId: string, data: any) {
     try {
       const resp = await fetch(`${ENGINE_URL}/anti-ai`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -51,7 +51,7 @@ export class AuditService {
       const result = await resp.json();
       const aiData = result.data || result;
       const report = this.aiRepo.create({
-        novelId, chapterNumber: data.chapterNumber,
+        userId, novelId, chapterNumber: data.chapterNumber,
         aiProbability: aiData.ai_probability || 0,
         flaggedPhrases: aiData.flagged_phrases || [],
         styleMarkers: aiData.style_markers || {},
@@ -59,12 +59,12 @@ export class AuditService {
       });
       return this.aiRepo.save(report);
     } catch (e) {
-      const report = this.aiRepo.create({ novelId, chapterNumber: data.chapterNumber });
+      const report = this.aiRepo.create({ userId, novelId, chapterNumber: data.chapterNumber });
       return this.aiRepo.save(report);
     }
   }
 
-  async scanCliches(novelId: string, data: any) {
+  async scanCliches(userId: string, novelId: string, data: any) {
     try {
       const resp = await fetch(`${ENGINE_URL}/cliches`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -73,17 +73,17 @@ export class AuditService {
       const result = await resp.json();
       const scanData = result.data || result;
       const scan = this.clicheRepo.create({
-        novelId, chapterNumber: data.chapterNumber,
+        userId, novelId, chapterNumber: data.chapterNumber,
         cliches: scanData.cliches || [],
         clicheDensity: scanData.cliche_density || 'low',
       });
       return this.clicheRepo.save(scan);
     } catch (e) {
-      return this.clicheRepo.create({ novelId, chapterNumber: data.chapterNumber });
+      return this.clicheRepo.create({ userId, novelId, chapterNumber: data.chapterNumber });
     }
   }
 
-  async diagnoseConflicts(novelId: string, data: any) {
+  async diagnoseConflicts(userId: string, novelId: string, data: any) {
     try {
       const resp = await fetch(`${ENGINE_URL}/conflicts`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -92,22 +92,22 @@ export class AuditService {
       const result = await resp.json();
       const diagData = result.data || result;
       const diag = this.conflictRepo.create({
-        novelId, chapterNumber: data.chapterNumber,
+        userId, novelId, chapterNumber: data.chapterNumber,
         conflicts: diagData.conflicts_found || [],
         resolutionQuality: diagData.resolution_quality || 0,
         tensionScore: diagData.tension_score || 0,
       });
       return this.conflictRepo.save(diag);
     } catch (e) {
-      return this.conflictRepo.create({ novelId, chapterNumber: data.chapterNumber });
+      return this.conflictRepo.create({ userId, novelId, chapterNumber: data.chapterNumber });
     }
   }
 
-  async getAuditHistory(novelId: string) {
-    return this.reportRepo.find({ where: { novelId }, order: { createdAt: 'DESC' } });
+  async getAuditHistory(userId: string, novelId: string) {
+    return this.reportRepo.find({ where: { userId, novelId }, order: { createdAt: 'DESC' } });
   }
 
-  async getImprovementPlan(novelId: string, chapterContent: string) {
+  async getImprovementPlan(userId: string, novelId: string, chapterContent: string) {
     try {
       const resp = await fetch(`${ENGINE_URL}/improvement`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },

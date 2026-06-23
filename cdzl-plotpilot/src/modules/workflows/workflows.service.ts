@@ -45,16 +45,16 @@ export class WorkflowsService {
   // Workflows CRUD
   // ================================
 
-  async findByNovel(novelId: string): Promise<Workflow[]> {
+  async findByNovel(userId: string, novelId: string): Promise<Workflow[]> {
     return this.workflowRepository.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOne(id: string): Promise<Workflow> {
+  async findOne(userId: string, id: string): Promise<Workflow> {
     const workflow = await this.workflowRepository.findOne({
-      where: { id },
+      where: { userId, id },
     });
     if (!workflow) {
       throw new NotFoundException(`Workflow with id ${id} not found`);
@@ -62,22 +62,23 @@ export class WorkflowsService {
     return workflow;
   }
 
-  async create(novelId: string, dto: CreateWorkflowDto): Promise<Workflow> {
+  async create(userId: string, novelId: string, dto: CreateWorkflowDto): Promise<Workflow> {
     const workflow = this.workflowRepository.create({
       ...dto,
+      userId,
       novelId,
     });
     return this.workflowRepository.save(workflow);
   }
 
-  async update(id: string, dto: UpdateWorkflowDto): Promise<Workflow> {
-    const workflow = await this.findOne(id);
+  async update(userId: string, id: string, dto: UpdateWorkflowDto): Promise<Workflow> {
+    const workflow = await this.findOne(userId, id);
     Object.assign(workflow, dto);
     return this.workflowRepository.save(workflow);
   }
 
-  async remove(id: string): Promise<void> {
-    const workflow = await this.findOne(id);
+  async remove(userId: string, id: string): Promise<void> {
+    const workflow = await this.findOne(userId, id);
     await this.workflowRepository.remove(workflow);
   }
 
@@ -86,10 +87,11 @@ export class WorkflowsService {
   // ================================
 
   async executeWorkflow(
+    userId: string,
     workflowId: string,
     dto: RunWorkflowDto,
   ): Promise<WorkflowRun> {
-    const workflow = await this.findOne(workflowId);
+    const workflow = await this.findOne(userId, workflowId);
 
     if (!workflow.isActive) {
       throw new BadRequestException('Workflow is not active');
@@ -140,17 +142,17 @@ export class WorkflowsService {
     return this.runRepository.save(savedRun);
   }
 
-  async getWorkflowRuns(workflowId: string): Promise<WorkflowRun[]> {
+  async getWorkflowRuns(userId: string, workflowId: string): Promise<WorkflowRun[]> {
     return this.runRepository.find({
-      where: { workflowId },
+      where: { userId, workflowId },
       order: { createdAt: 'DESC' },
       relations: ['chapter'],
     });
   }
 
-  async getRunDetail(runId: string): Promise<WorkflowRun> {
+  async getRunDetail(userId: string, runId: string): Promise<WorkflowRun> {
     const run = await this.runRepository.findOne({
-      where: { id: runId },
+      where: { userId, id: runId },
       relations: ['workflow', 'chapter'],
     });
     if (!run) {
@@ -163,15 +165,15 @@ export class WorkflowsService {
   // Governance Rules CRUD
   // ================================
 
-  async findRulesByNovel(novelId: string): Promise<GovernanceRule[]> {
+  async findRulesByNovel(userId: string, novelId: string): Promise<GovernanceRule[]> {
     return this.ruleRepository.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { priority: 'ASC' },
     });
   }
 
-  async findRuleById(id: string): Promise<GovernanceRule> {
-    const rule = await this.ruleRepository.findOne({ where: { id } });
+  async findRuleById(userId: string, id: string): Promise<GovernanceRule> {
+    const rule = await this.ruleRepository.findOne({ where: { userId, id } });
     if (!rule) {
       throw new NotFoundException(`Governance rule with id ${id} not found`);
     }
@@ -179,24 +181,26 @@ export class WorkflowsService {
   }
 
   async createRule(
+    userId: string,
     novelId: string,
     dto: CreateGovernanceRuleDto,
   ): Promise<GovernanceRule> {
-    const rule = this.ruleRepository.create({ ...dto, novelId });
+    const rule = this.ruleRepository.create({ ...dto, userId, novelId });
     return this.ruleRepository.save(rule);
   }
 
   async updateRule(
+    userId: string,
     id: string,
     dto: UpdateGovernanceRuleDto,
   ): Promise<GovernanceRule> {
-    const rule = await this.findRuleById(id);
+    const rule = await this.findRuleById(userId, id);
     Object.assign(rule, dto);
     return this.ruleRepository.save(rule);
   }
 
-  async deleteRule(id: string): Promise<void> {
-    const rule = await this.findRuleById(id);
+  async deleteRule(userId: string, id: string): Promise<void> {
+    const rule = await this.findRuleById(userId, id);
     await this.ruleRepository.remove(rule);
   }
 
@@ -205,6 +209,7 @@ export class WorkflowsService {
   // ================================
 
   async runGovernanceCheck(
+    userId: string,
     novelId: string,
     dto: RunGovernanceCheckDto,
   ): Promise<GovernanceCheck[]> {
@@ -221,10 +226,10 @@ export class WorkflowsService {
     // Get applicable rules
     let rules: GovernanceRule[];
     if (dto.ruleId) {
-      const rule = await this.findRuleById(dto.ruleId);
+      const rule = await this.findRuleById(userId, dto.ruleId);
       rules = [rule];
     } else {
-      rules = await this.findRulesByNovel(novelId);
+      rules = await this.findRulesByNovel(userId, novelId);
     }
 
     const activeRules = rules.filter((r) => r.isActive);
@@ -245,10 +250,11 @@ export class WorkflowsService {
   }
 
   async findChecks(
+    userId: string,
     novelId: string,
     chapterId?: string,
   ): Promise<GovernanceCheck[]> {
-    const where: any = { novelId };
+    const where: any = { userId, novelId };
     if (chapterId) {
       where.chapterId = chapterId;
     }
@@ -265,10 +271,11 @@ export class WorkflowsService {
   // ================================
 
   async getBudget(
+    userId: string,
     novelId: string,
     chapterId?: string,
   ): Promise<ChapterBudget | null> {
-    const where: any = { novelId };
+    const where: any = { userId, novelId };
     if (chapterId) {
       where.chapterId = chapterId;
     }
@@ -276,6 +283,7 @@ export class WorkflowsService {
   }
 
   async createBudget(
+    userId: string,
     novelId: string,
     dto: CreateChapterBudgetDto,
   ): Promise<ChapterBudget> {
@@ -291,15 +299,16 @@ export class WorkflowsService {
       }
     }
 
-    const budget = this.budgetRepository.create({ ...dto, novelId });
+    const budget = this.budgetRepository.create({ ...dto, userId, novelId });
     return this.budgetRepository.save(budget);
   }
 
   async updateBudget(
+    userId: string,
     id: string,
     dto: UpdateChapterBudgetDto,
   ): Promise<ChapterBudget> {
-    const budget = await this.budgetRepository.findOne({ where: { id } });
+    const budget = await this.budgetRepository.findOne({ where: { userId, id } });
     if (!budget) {
       throw new NotFoundException(`Chapter budget with id ${id} not found`);
     }

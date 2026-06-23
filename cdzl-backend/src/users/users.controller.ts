@@ -8,12 +8,10 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
   ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { UsersService } from './users.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from './entities/user.entity';
 import { PaginationDto, paginate, PaginatedResult } from '../common/dto/pagination.dto';
@@ -35,7 +33,6 @@ class CreateUserDto {
 
 @ApiTags('用户管理')
 @Controller('users')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class UsersController {
   constructor(private usersService: UsersService) {}

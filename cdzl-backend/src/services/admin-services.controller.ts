@@ -10,10 +10,9 @@
  *   PATCH  /admin/services/:id/status         — 更新服务状态
  *   DELETE /admin/services/:id                — 删除服务
  */
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ServicesService } from './services.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { AuditService } from '../audit/audit.service';
 import { getClientIp } from '../common/utils/ip.util';
@@ -21,7 +20,6 @@ import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dt
 
 @ApiTags('管理后台 - 服务管理')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller('admin/services')
 export class AdminServicesController {
   constructor(private svc: ServicesService, private audit: AuditService) {}

@@ -4,7 +4,6 @@ import {
   Get,
   Put,
   Body,
-  UseGuards,
   HttpCode,
   HttpStatus,
   Req,
@@ -15,7 +14,6 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { getClientIp } from '../common/utils/ip.util';
@@ -41,7 +39,6 @@ export class AuthController {
   }
 
   @Post('logout')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '用户登出' })
@@ -59,7 +56,6 @@ export class AuthController {
   }
 
   @Get('profile')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取当前用户信息' })
   async getProfile(@CurrentUser('id') userId: string) {
@@ -67,7 +63,6 @@ export class AuthController {
   }
 
   @Put('profile')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '更新当前用户信息' })
   async updateProfile(
@@ -78,7 +73,6 @@ export class AuthController {
   }
 
   @Put('password')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '修改密码' })

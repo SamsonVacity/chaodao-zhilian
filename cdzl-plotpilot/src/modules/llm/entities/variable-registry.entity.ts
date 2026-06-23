@@ -1,9 +1,18 @@
-import { Entity, Column, PrimaryColumn } from 'typeorm';
+import { Entity, Column, PrimaryColumn, ManyToOne, JoinColumn, Index } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_variable_registry')
 export class VariableRegistry {
   @PrimaryColumn({ type: 'varchar', length: 200 })
   name: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ name: 'display_name', type: 'varchar', length: 500, default: '' })
   displayName: string;

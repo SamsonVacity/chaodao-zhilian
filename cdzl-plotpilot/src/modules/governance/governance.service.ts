@@ -36,9 +36,9 @@ export class GovernanceService {
 
   // ---- Narrative Contract ----
 
-  async getContract(novelId: string) {
+  async getContract(userId: string, novelId: string) {
     await this.checkNovel(novelId);
-    const contract = await this.contractRepo.findOneBy({ novelId });
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
     if (!contract) {
       return {
         novelId,
@@ -52,12 +52,12 @@ export class GovernanceService {
     return contract;
   }
 
-  async upsertContract(novelId: string, dto: UpsertContractDto) {
+  async upsertContract(userId: string, novelId: string, dto: UpsertContractDto) {
     await this.checkNovel(novelId);
 
-    let contract = await this.contractRepo.findOneBy({ novelId });
+    let contract = await this.contractRepo.findOneBy({ novelId, userId });
     if (!contract) {
-      contract = this.contractRepo.create({ novelId });
+      contract = this.contractRepo.create({ novelId, userId });
     }
 
     if (dto.bookPromise !== undefined) contract.bookPromise = dto.bookPromise;
@@ -71,11 +71,11 @@ export class GovernanceService {
 
   // ---- Narrative Budget ----
 
-  async getBudget(novelId: string, chapterNumber: number) {
+  async getBudget(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
 
     // Check if budget already exists
-    let budget = await this.budgetRepo.findOneBy({ novelId, chapterNumber });
+    let budget = await this.budgetRepo.findOneBy({ novelId, chapterNumber, userId });
     if (budget) return budget;
 
     // Calculate phase and budget from engine
@@ -97,6 +97,7 @@ export class GovernanceService {
       const budgetData = data.budget || {};
 
       budget = this.budgetRepo.create({
+        userId,
         novelId,
         chapterNumber,
         maxNewStorylines: budgetData.max_new_storylines || 2,
@@ -125,6 +126,7 @@ export class GovernanceService {
       const config = phaseConfigs[phase] || phaseConfigs.development;
 
       budget = this.budgetRepo.create({
+        userId,
         novelId,
         chapterNumber,
         ...config,
@@ -136,10 +138,10 @@ export class GovernanceService {
 
   // ---- Chapter Evaluation ----
 
-  async evaluateChapter(novelId: string, chapterNumber: number, chapterContent?: string) {
+  async evaluateChapter(userId: string, novelId: string, chapterNumber: number, chapterContent?: string) {
     await this.checkNovel(novelId);
 
-    const contract = await this.contractRepo.findOneBy({ novelId });
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
 
     try {
       const resp = await fetchWithTimeout('http://127.0.0.1:18006/api/v1/engine/governance/evaluate', {
@@ -170,21 +172,21 @@ export class GovernanceService {
 
   // ---- Storylines ----
 
-  async getStorylines(novelId: string) {
+  async getStorylines(userId: string, novelId: string) {
     await this.checkNovel(novelId);
     return this.storylineRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { startChapter: 'ASC' },
     });
   }
 
-  async createStoryline(dto: CreateStorylineDto) {
+  async createStoryline(userId: string, dto: CreateStorylineDto) {
     await this.checkNovel(dto.novelId);
-    const entity = this.storylineRepo.create(dto);
+    const entity = this.storylineRepo.create({ ...dto, userId });
     return this.storylineRepo.save(entity);
   }
 
-  async mergeStorylines(novelId: string, storylineIds: string[]) {
+  async mergeStorylines(userId: string, novelId: string, storylineIds: string[]) {
     await this.checkNovel(novelId);
 
     if (storylineIds.length < 2) {
@@ -221,14 +223,14 @@ export class GovernanceService {
 
   // ---- Review Actions ----
 
-  async getReviewActions(novelId: string) {
+  async getReviewActions(userId: string, novelId: string) {
     await this.checkNovel(novelId);
 
     // Collect pending governance review items
-    const contract = await this.contractRepo.findOneBy({ novelId });
-    const storylines = await this.storylineRepo.find({ where: { novelId } });
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
+    const storylines = await this.storylineRepo.find({ where: { novelId, userId } });
     const budgets = await this.budgetRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'DESC' },
       take: 5,
     });
@@ -276,6 +278,216 @@ export class GovernanceService {
       novelId,
       pendingActions: actions,
       totalActions: actions.length,
+    };
+  }
+
+  // ========================================================================
+  // P2 补强：治理规则检查
+  // ========================================================================
+
+  /**
+   * 叙事契约合规检查：检查章节内容是否偏离契约
+   */
+  async narrativeContractCheck(userId: string, novelId: string, chapterContent: string): Promise<{
+    passed: boolean;
+    violations: Array<{ rule: string; severity: string; description: string; snippet?: string }>;
+    score: number;
+  }> {
+    await this.checkNovel(novelId);
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
+
+    const violations: Array<{ rule: string; severity: string; description: string; snippet?: string }> = [];
+
+    if (!contract) {
+      return { passed: true, violations, score: 100 };
+    }
+
+    // 检查禁止提前揭示的线索
+    if (contract.forbiddenEarlyResolutions && contract.forbiddenEarlyResolutions.length > 0) {
+      for (const forbidden of contract.forbiddenEarlyResolutions) {
+        const lowerContent = chapterContent.toLowerCase();
+        const lowerForbidden = forbidden.toLowerCase();
+        if (lowerContent.includes(lowerForbidden)) {
+          // 提取上下文片段
+          const idx = lowerContent.indexOf(lowerForbidden);
+          const snippet = chapterContent.substring(Math.max(0, idx - 40), Math.min(chapterContent.length, idx + forbidden.length + 40));
+          violations.push({
+            rule: 'forbidden_early_resolution',
+            severity: 'critical',
+            description: `过早揭示禁项: "${forbidden}"`,
+            snippet,
+          });
+        }
+      }
+    }
+
+    // 检查主题锚点是否偏离
+    if (contract.themeAnchors && contract.themeAnchors.length > 0) {
+      const anchoredCount = contract.themeAnchors.filter((anchor: string) =>
+        chapterContent.toLowerCase().includes(anchor.toLowerCase()),
+      ).length;
+      if (anchoredCount === 0 && chapterContent.length > 500) {
+        violations.push({
+          rule: 'theme_anchor_missing',
+          severity: 'warning',
+          description: `章节未提及任何主题锚点: ${contract.themeAnchors.join(', ')}`,
+        });
+      }
+    }
+
+    // 计算违规扣分
+    const criticalCount = violations.filter(v => v.severity === 'critical').length;
+    const warningCount = violations.filter(v => v.severity === 'warning').length;
+    const score = Math.max(0, 100 - criticalCount * 30 - warningCount * 10);
+
+    return {
+      passed: criticalCount === 0,
+      violations,
+      score,
+    };
+  }
+
+  /**
+   * 治理规则检查：多维度治理规则校验
+   */
+  async governanceRuleCheck(userId: string, novelId: string, chapterNumber: number): Promise<{
+    passed: boolean;
+    checks: Array<{ rule: string; status: string; message: string; details?: any }>;
+  }> {
+    await this.checkNovel(novelId);
+
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
+    const budget = await this.budgetRepo.findOneBy({ novelId, chapterNumber, userId });
+    const storylines = await this.storylineRepo.find({ where: { novelId, userId } });
+    const checks: Array<{ rule: string; status: string; message: string; details?: any }> = [];
+
+    // 规则 1: 契约存在性
+    if (!contract || !contract.bookPromise) {
+      checks.push({ rule: 'contract_defined', status: 'fail', message: '叙事契约未定义，建议先设定 book promise 和 core question' });
+    } else {
+      checks.push({ rule: 'contract_defined', status: 'pass', message: '叙事契约已定义' });
+    }
+
+    // 规则 2: 预算合规
+    if (budget) {
+      const activeStorylines = storylines.filter(s => s.status === 'active');
+      if (activeStorylines.length > budget.maxNewStorylines + 1) {
+        checks.push({
+          rule: 'storyline_budget',
+          status: 'fail',
+          message: `活跃故事线 (${activeStorylines.length}) 超过预算上限 (${budget.maxNewStorylines + 1})`,
+          details: { active: activeStorylines.length, max: budget.maxNewStorylines + 1 },
+        });
+      } else {
+        checks.push({ rule: 'storyline_budget', status: 'pass', message: `活跃故事线 ${activeStorylines.length}，在预算内` });
+      }
+    } else {
+      checks.push({ rule: 'storyline_budget', status: 'skip', message: '无章节预算数据，跳过' });
+    }
+
+    // 规则 3: 故事线健康度
+    const activeStorylines = storylines.filter(s => s.status === 'active');
+    const stalledStorylines = activeStorylines.filter(
+      s => s.startChapter && s.startChapter < chapterNumber - 5,
+    );
+    if (stalledStorylines.length > 0) {
+      checks.push({
+        rule: 'storyline_health',
+        status: 'warning',
+        message: `${stalledStorylines.length} 条故事线可能停滞（超过 5 章未推进）`,
+        details: { stalled: stalledStorylines.map(s => s.title) },
+      });
+    } else {
+      checks.push({ rule: 'storyline_health', status: 'pass', message: '故事线健康度正常' });
+    }
+
+    // 规则 4: 揭示预算
+    if (contract?.revealBudget && typeof contract.revealBudget === 'object') {
+      const revealKeys = Object.keys(contract.revealBudget);
+      checks.push({
+        rule: 'reveal_budget',
+        status: 'pass',
+        message: `揭示预算已设定: ${revealKeys.join(', ')}`,
+        details: contract.revealBudget,
+      });
+    } else {
+      checks.push({ rule: 'reveal_budget', status: 'info', message: '未设定揭示预算，建议为关键线索规划揭示节奏' });
+    }
+
+    const failCount = checks.filter(c => c.status === 'fail').length;
+    return { passed: failCount === 0, checks };
+  }
+
+  /**
+   * 检查主题锚点是否偏离
+   */
+  async checkThemeAnchors(userId: string, novelId: string, chapterContent: string): Promise<{
+    aligned: boolean;
+    anchoredThemes: string[];
+    missingThemes: string[];
+    driftScore: number;
+  }> {
+    await this.checkNovel(novelId);
+    const contract = await this.contractRepo.findOneBy({ novelId, userId });
+
+    if (!contract?.themeAnchors || contract.themeAnchors.length === 0) {
+      return { aligned: true, anchoredThemes: [], missingThemes: [], driftScore: 0 };
+    }
+
+    const lowerContent = chapterContent.toLowerCase();
+    const anchoredThemes: string[] = [];
+    const missingThemes: string[] = [];
+
+    for (const anchor of contract.themeAnchors) {
+      if (lowerContent.includes(anchor.toLowerCase())) {
+        anchoredThemes.push(anchor);
+      } else {
+        missingThemes.push(anchor);
+      }
+    }
+
+    const driftScore = contract.themeAnchors.length > 0
+      ? Math.round((missingThemes.length / contract.themeAnchors.length) * 100)
+      : 0;
+
+    return {
+      aligned: missingThemes.length === 0,
+      anchoredThemes,
+      missingThemes,
+      driftScore,
+    };
+  }
+
+  /**
+   * 获取叙事预算汇总（趋势分析）
+   */
+  async getBudgetSummary(userId: string, novelId: string): Promise<{
+    totalChapters: number;
+    budgets: Array<{ chapter: number; phase: string; maxStorylines: number; debtClosures: number; revealLevel: number }>;
+    phaseDistribution: Record<string, number>;
+  }> {
+    await this.checkNovel(novelId);
+    const budgets = await this.budgetRepo.find({
+      where: { novelId, userId },
+      order: { chapterNumber: 'ASC' },
+    });
+
+    const phaseDistribution: Record<string, number> = {};
+    const summary = budgets.map(b => {
+      phaseDistribution[b.phase] = (phaseDistribution[b.phase] || 0) + 1;
+      return {
+        chapter: b.chapterNumber,
+        phase: b.phase,
+        maxStorylines: b.maxNewStorylines,
+        debtClosures: b.debtClosuresAllowed,
+        revealLevel: b.allowedRevealLevel,
+      };
+    });
+
+    return {
+      totalChapters: budgets.length,
+      budgets: summary,
+      phaseDistribution,
     };
   }
 

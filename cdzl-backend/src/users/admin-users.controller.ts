@@ -13,19 +13,17 @@
  *   PATCH  /admin/users/:id/status — 启用/禁用用户
  *   DELETE /admin/users/:id        — 删除用户
  */
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards, Req, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Req, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users.service';
 import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
 import { getClientIp } from '../common/utils/ip.util';
 
 @ApiTags('管理后台 - 用户管理')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller('admin/users')
 export class AdminUsersController {
   private readonly logger = new Logger(AdminUsersController.name);

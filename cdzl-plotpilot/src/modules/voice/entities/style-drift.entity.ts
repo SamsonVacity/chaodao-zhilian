@@ -8,6 +8,7 @@ import {
   Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_style_drifts')
 @Index(['novelId', 'chapterNumber'])
@@ -21,6 +22,14 @@ export class StyleDrift {
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })
   novel: Novel;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'int', name: 'chapter_number' })
   chapterNumber: number;

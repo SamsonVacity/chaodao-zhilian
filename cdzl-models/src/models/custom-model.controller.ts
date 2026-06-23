@@ -1,12 +1,10 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, HttpCode } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CustomModelService } from './custom-model.service';
 import { CustomModel } from './custom-model.entity';
 
 @ApiTags('自定义模型管理')
 @Controller('api/v1/models/custom')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class CustomModelController {
   constructor(private readonly customModelService: CustomModelService) {}

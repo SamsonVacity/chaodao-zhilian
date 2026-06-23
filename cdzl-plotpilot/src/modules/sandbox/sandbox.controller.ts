@@ -6,10 +6,8 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { SandboxService } from './sandbox.service';
 import { DialogueEntryDto } from './dto/dialogue-entry.dto';
@@ -22,7 +20,6 @@ import {
 @ApiTags('Sandbox - 对话沙盒')
 @ApiBearerAuth()
 @Controller('novels')
-@UseGuards(JwtAuthGuard)
 export class SandboxController {
   constructor(private readonly sandboxService: SandboxService) {}
 

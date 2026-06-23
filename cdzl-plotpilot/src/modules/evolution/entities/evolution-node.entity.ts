@@ -3,12 +3,14 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  Index,
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
 import { Evolution } from './evolution.entity';
 import { Chapter } from '../../chapters/entities/chapter.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_evolution_nodes')
 export class EvolutionNode {
@@ -21,6 +23,14 @@ export class EvolutionNode {
   @ManyToOne(() => Evolution, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'evolution_id' })
   evolution: Evolution;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'uuid', name: 'novel_id' })
   novelId: string;

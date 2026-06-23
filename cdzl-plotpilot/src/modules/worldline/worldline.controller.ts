@@ -4,9 +4,7 @@ import {
   Post,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { WorldlineService } from './worldline.service';
 import { CreateCheckpointDto } from './dto/create-checkpoint.dto';
@@ -16,7 +14,6 @@ import { MergeDto } from './dto/merge.dto';
 import { HardResetDto } from './dto/hard-reset.dto';
 
 @Controller('novels/:novelId/worldline')
-@UseGuards(JwtAuthGuard)
 export class WorldlineController {
   constructor(private readonly worldlineService: WorldlineService) {}
 

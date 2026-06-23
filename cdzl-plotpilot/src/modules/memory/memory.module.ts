@@ -7,12 +7,13 @@ import { MemoryAtom } from './entities/memory-atom.entity';
 import { CharacterProjection } from './entities/character-projection.entity';
 import { ContextCompilation } from './entities/context-compilation.entity';
 import { Novel } from '../novels/entities/novel.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Memory, MemoryAtom, CharacterProjection, ContextCompilation,
-      Novel,
+      Novel, User,
     ]),
   ],
   controllers: [MemoryController],

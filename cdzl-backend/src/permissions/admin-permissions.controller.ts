@@ -9,15 +9,13 @@
  *   DELETE /admin/permissions/:id                       — 删除权限
  *   DELETE /admin/permissions/revoke/:userId/:serviceId  — 撤销权限
  */
-import { Controller, Get, Post, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { UpsertPermissionDto, BatchUpsertPermissionDto, QueryPermissionDto } from './dto/permission.dto';
 
 @ApiTags('管理后台 - 权限管理')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller('admin/permissions')
 export class AdminPermissionsController {
   constructor(private svc: PermissionsService) {}

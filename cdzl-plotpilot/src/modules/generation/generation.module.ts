@@ -3,6 +3,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { GenerationService } from './generation.service';
 import { GenerationController } from './generation.controller';
 import { StoryPipelineService } from './pipeline/story-pipeline.service';
+import { PipelineRegistryService } from './pipeline/pipeline-registry.service';
+import { ProseComposerService } from './pipeline/prose-composer.service';
+import { PipelineRecoveryService } from './pipeline/pipeline-recovery.service';
 import { EvolutionEngineService } from './engines/evolution-engine.service';
 import { GovernanceEngineService } from './engines/governance-engine.service';
 import { MemoryEngineService } from './engines/memory-engine.service';
@@ -33,6 +36,9 @@ import { ChapterSummary } from '../knowledge/entities/chapter-summary.entity';
   providers: [
     GenerationService,
     StoryPipelineService,
+    PipelineRegistryService,
+    ProseComposerService,
+    PipelineRecoveryService,
     EvolutionEngineService,
     GovernanceEngineService,
     MemoryEngineService,
@@ -40,6 +46,9 @@ import { ChapterSummary } from '../knowledge/entities/chapter-summary.entity';
   exports: [
     GenerationService,
     StoryPipelineService,
+    PipelineRegistryService,
+    ProseComposerService,
+    PipelineRecoveryService,
     EvolutionEngineService,
     GovernanceEngineService,
     MemoryEngineService,

@@ -5,12 +5,14 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
 import { Prop } from './prop.entity';
 import { Character } from '../../bible/entities/character.entity';
 import { Location } from '../../bible/entities/location.entity';
 import { Chapter } from '../../chapters/entities/chapter.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_prop_events')
 export class PropEvent {
@@ -26,6 +28,14 @@ export class PropEvent {
 
   @Column({ type: 'uuid', name: 'novel_id' })
   novelId: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'novel_id' })

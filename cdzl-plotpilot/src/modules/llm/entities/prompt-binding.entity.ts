@@ -9,11 +9,20 @@ import {
   Index,
 } from 'typeorm';
 import { PromptWorkflow } from './prompt-workflow.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_prompt_bindings')
 export class PromptBinding {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ name: 'workflow_id', type: 'uuid' })
   @Index()

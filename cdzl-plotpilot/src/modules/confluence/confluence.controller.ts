@@ -6,9 +6,7 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ConfluenceService } from './confluence.service';
 import { CreateConfluenceDto } from './dto/create-confluence.dto';
@@ -16,7 +14,6 @@ import { UpdateConfluenceDto } from './dto/update-confluence.dto';
 import { ResolveConfluenceDto } from './dto/resolve-confluence.dto';
 
 @Controller('novels/:novelId/confluence')
-@UseGuards(JwtAuthGuard)
 export class ConfluenceController {
   constructor(private readonly confluenceService: ConfluenceService) {}
 

@@ -44,7 +44,7 @@ export class NarrativeService {
 
   // ======================== Narrative Analysis (Existing) ========================
 
-  async analyze(dto: CreateNarrativeAnalysisDto): Promise<NarrativeAnalysis> {
+  async analyze(userId: string, dto: CreateNarrativeAnalysisDto): Promise<NarrativeAnalysis> {
     await this.checkNovel(dto.novelId);
     if (dto.chapterId) {
       const chapter = await this.chapterRepo.findOneBy({ id: dto.chapterId });
@@ -99,6 +99,7 @@ export class NarrativeService {
     }
 
     const analysis = this.analysisRepo.create({
+      userId,
       novelId: dto.novelId,
       chapterId: dto.chapterId,
       analysisType: dto.analysisType,
@@ -111,57 +112,57 @@ export class NarrativeService {
     return this.analysisRepo.save(analysis);
   }
 
-  async findAnalyses(novelId?: string, chapterId?: string): Promise<NarrativeAnalysis[]> {
-    const where: any = {};
+  async findAnalyses(userId: string, novelId?: string, chapterId?: string): Promise<NarrativeAnalysis[]> {
+    const where: any = { userId };
     if (novelId) where.novelId = novelId;
     if (chapterId) where.chapterId = chapterId;
     return this.analysisRepo.find({ where, order: { createdAt: 'DESC' } });
   }
 
-  async findOneAnalysis(id: string): Promise<NarrativeAnalysis> {
-    const analysis = await this.analysisRepo.findOneBy({ id });
+  async findOneAnalysis(userId: string, id: string): Promise<NarrativeAnalysis> {
+    const analysis = await this.analysisRepo.findOneBy({ id, userId });
     if (!analysis) throw new NotFoundException('Narrative analysis not found');
     return analysis;
   }
 
   // ======================== Narrative Beats (Existing) ========================
 
-  async createBeat(dto: CreateBeatDto): Promise<NarrativeBeat> {
+  async createBeat(userId: string, dto: CreateBeatDto): Promise<NarrativeBeat> {
     await this.checkNovel(dto.novelId);
     if (dto.chapterId) {
       const chapter = await this.chapterRepo.findOneBy({ id: dto.chapterId });
       if (!chapter) throw new NotFoundException('Chapter not found');
     }
-    const beat = this.beatRepo.create(dto);
+    const beat = this.beatRepo.create({ ...dto, userId });
     return this.beatRepo.save(beat);
   }
 
-  async findBeats(novelId?: string, chapterId?: string): Promise<NarrativeBeat[]> {
-    const where: any = {};
+  async findBeats(userId: string, novelId?: string, chapterId?: string): Promise<NarrativeBeat[]> {
+    const where: any = { userId };
     if (novelId) where.novelId = novelId;
     if (chapterId) where.chapterId = chapterId;
     return this.beatRepo.find({ where, order: { orderIndex: 'ASC' } });
   }
 
-  async updateBeat(id: string, dto: UpdateBeatDto): Promise<NarrativeBeat> {
-    const beat = await this.beatRepo.findOneBy({ id });
+  async updateBeat(userId: string, id: string, dto: UpdateBeatDto): Promise<NarrativeBeat> {
+    const beat = await this.beatRepo.findOneBy({ id, userId });
     if (!beat) throw new NotFoundException('Narrative beat not found');
     Object.assign(beat, dto);
     return this.beatRepo.save(beat);
   }
 
-  async deleteBeat(id: string): Promise<void> {
-    const beat = await this.beatRepo.findOneBy({ id });
+  async deleteBeat(userId: string, id: string): Promise<void> {
+    const beat = await this.beatRepo.findOneBy({ id, userId });
     if (!beat) throw new NotFoundException('Narrative beat not found');
     await this.beatRepo.remove(beat);
   }
 
-  async generateBeats(dto: GenerateBeatsDto): Promise<NarrativeBeat[]> {
+  async generateBeats(userId: string, dto: GenerateBeatsDto): Promise<NarrativeBeat[]> {
     await this.checkNovel(dto.novelId);
     const chapter = await this.chapterRepo.findOneBy({ id: dto.chapterId });
     if (!chapter) throw new NotFoundException('Chapter not found');
 
-    await this.beatRepo.delete({ chapterId: dto.chapterId, isGenerated: true });
+    await this.beatRepo.delete({ chapterId: dto.chapterId, isGenerated: true, userId });
 
     const beatTemplates = [
       { beatType: 'hook', title: '开篇钩子', description: '吸引读者注意力的开场', orderIndex: 0, emotionalTone: 'mysterious', intensity: 7 },
@@ -175,6 +176,7 @@ export class NarrativeService {
     const beats: NarrativeBeat[] = [];
     for (const template of beatTemplates) {
       const beat = this.beatRepo.create({
+        userId,
         novelId: dto.novelId,
         chapterId: dto.chapterId,
         ...template,
@@ -187,8 +189,8 @@ export class NarrativeService {
     return beats;
   }
 
-  async reorderBeats(dto: ReorderBeatsDto): Promise<NarrativeBeat[]> {
-    const beats = await this.beatRepo.find({ where: { chapterId: dto.chapterId }, order: { orderIndex: 'ASC' } });
+  async reorderBeats(userId: string, dto: ReorderBeatsDto): Promise<NarrativeBeat[]> {
+    const beats = await this.beatRepo.find({ where: { chapterId: dto.chapterId, userId }, order: { orderIndex: 'ASC' } });
     const beatMap = new Map(beats.map(b => [b.id, b]));
     const updated: NarrativeBeat[] = [];
 
@@ -203,14 +205,14 @@ export class NarrativeService {
     return this.beatRepo.save(updated);
   }
 
-  async getTensionCurve(novelId: string): Promise<{
+  async getTensionCurve(userId: string, novelId: string): Promise<{
     novelId: string;
     beats: Array<{ chapterId: string; chapterTitle: string; chapterNumber: number; tension: number; emotionalTone: string }>;
     overallCurve: number[];
   }> {
     await this.checkNovel(novelId);
     const chapters = await this.chapterRepo.find({ where: { novelId }, order: { number: 'ASC' } });
-    const beats = await this.beatRepo.find({ where: { novelId }, order: { orderIndex: 'ASC' } });
+    const beats = await this.beatRepo.find({ where: { novelId, userId }, order: { orderIndex: 'ASC' } });
 
     const chapterBeats = new Map<string, NarrativeBeat[]>();
     for (const beat of beats) {
@@ -250,7 +252,7 @@ export class NarrativeService {
 
   // ======================== Narrative Facts (New) ========================
 
-  async extractFacts(novelId: string, chapterNumber: number, content: string) {
+  async extractFacts(userId: string, novelId: string, chapterNumber: number, content: string) {
     await this.checkNovel(novelId);
 
     try {
@@ -270,6 +272,7 @@ export class NarrativeService {
       const saved: NarrativeFact[] = [];
       for (const fact of facts) {
         const entity = this.factRepo.create({
+          userId,
           novelId,
           chapterNumber,
           factType: fact.fact_type || 'event',
@@ -288,9 +291,9 @@ export class NarrativeService {
     }
   }
 
-  async getFacts(novelId: string, chapterNumber?: number) {
+  async getFacts(userId: string, novelId: string, chapterNumber?: number) {
     await this.checkNovel(novelId);
-    const where: any = { novelId };
+    const where: any = { novelId, userId };
     if (chapterNumber) where.chapterNumber = chapterNumber;
     return this.factRepo.find({
       where,
@@ -300,34 +303,35 @@ export class NarrativeService {
 
   // ======================== Narrative Debts (New) ========================
 
-  async getDebts(novelId: string) {
+  async getDebts(userId: string, novelId: string) {
     await this.checkNovel(novelId);
     return this.debtRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { priority: 'ASC', deadline: 'ASC' },
     });
   }
 
-  async getOpenDebts(novelId: string) {
+  async getOpenDebts(userId: string, novelId: string) {
     await this.checkNovel(novelId);
     return this.debtRepo.find({
-      where: { novelId, status: 'open' },
+      where: { novelId, userId, status: 'open' },
       order: { priority: 'ASC', deadline: 'ASC' },
     });
   }
 
-  async closeDebt(novelId: string, debtId: string) {
+  async closeDebt(userId: string, novelId: string, debtId: string) {
     await this.checkNovel(novelId);
-    const debt = await this.debtRepo.findOneBy({ id: debtId, novelId });
+    const debt = await this.debtRepo.findOneBy({ id: debtId, novelId, userId });
     if (!debt) throw new NotFoundException('Narrative debt not found');
 
     debt.status = 'closed';
     return this.debtRepo.save(debt);
   }
 
-  async createDebt(novelId: string, chapterNumber: number, description: string, deadline?: number, priority?: string) {
+  async createDebt(userId: string, novelId: string, chapterNumber: number, description: string, deadline?: number, priority?: string) {
     await this.checkNovel(novelId);
     const debt = this.debtRepo.create({
+      userId,
       novelId,
       chapterNumber,
       description,
@@ -340,10 +344,10 @@ export class NarrativeService {
 
   // ======================== Narrative State Lock (New) ========================
 
-  async getStateLock(novelId: string, chapterNumber: number) {
+  async getStateLock(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
     const lock = await this.stateLockRepo.findOne({
-      where: { novelId, chapterNumber },
+      where: { novelId, chapterNumber, userId },
     });
     if (!lock) {
       return {
@@ -357,18 +361,18 @@ export class NarrativeService {
     return lock;
   }
 
-  async buildStateLock(novelId: string, chapterNumber: number) {
+  async buildStateLock(userId: string, novelId: string, chapterNumber: number) {
     await this.checkNovel(novelId);
 
     // Gather all facts up to this chapter
     const facts = await this.factRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'ASC' },
     });
 
     // Gather all open debts up to this chapter
     const debts = await this.debtRepo.find({
-      where: { novelId, status: 'open' },
+      where: { novelId, userId, status: 'open' },
       order: { deadline: 'ASC' },
     });
 
@@ -406,11 +410,12 @@ export class NarrativeService {
 
       // Save or update state lock
       let lock = await this.stateLockRepo.findOne({
-        where: { novelId, chapterNumber },
+        where: { novelId, chapterNumber, userId },
       });
 
       if (!lock) {
         lock = this.stateLockRepo.create({
+          userId,
           novelId,
           chapterNumber,
           lockedFacts: data.locked_facts || [],
@@ -429,6 +434,7 @@ export class NarrativeService {
 
       // Fallback: build basic state lock from DB data
       const lock = this.stateLockRepo.create({
+        userId,
         novelId,
         chapterNumber,
         lockedFacts: facts.map(f => ({
@@ -447,9 +453,9 @@ export class NarrativeService {
 
   // ---- Fact Stats ----
 
-  async getFactStats(novelId: string) {
+  async getFactStats(userId: string, novelId: string) {
     await this.checkNovel(novelId);
-    const facts = await this.factRepo.find({ where: { novelId } });
+    const facts = await this.factRepo.find({ where: { novelId, userId } });
 
     const byType: Record<string, number> = {};
     const byChapter: Record<string, number> = {};
@@ -471,9 +477,9 @@ export class NarrativeService {
     };
   }
 
-  async getDebtStats(novelId: string) {
+  async getDebtStats(userId: string, novelId: string) {
     await this.checkNovel(novelId);
-    const debts = await this.debtRepo.find({ where: { novelId } });
+    const debts = await this.debtRepo.find({ where: { novelId, userId } });
 
     const open = debts.filter(d => d.status === 'open');
     const closed = debts.filter(d => d.status === 'closed');

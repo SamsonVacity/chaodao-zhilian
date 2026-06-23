@@ -6,18 +6,15 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
   Req,
   ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { UpsertPermissionDto, BatchUpsertPermissionDto } from './dto/upsert-permission.dto';
 
 @ApiTags('权限管理')
 @Controller('permissions')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class PermissionsController {
   constructor(private readonly permissionsService: PermissionsService) {}

@@ -8,13 +8,14 @@ import { EvolutionState } from './entities/evolution-state.entity';
 import { EvolutionAction } from './entities/evolution-action.entity';
 import { EvolutionGateReport } from './entities/evolution-gate-report.entity';
 import { Novel } from '../novels/entities/novel.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Evolution, EvolutionNode,
       EvolutionState, EvolutionAction, EvolutionGateReport,
-      Novel,
+      Novel, User,
     ]),
   ],
   controllers: [EvolutionController],

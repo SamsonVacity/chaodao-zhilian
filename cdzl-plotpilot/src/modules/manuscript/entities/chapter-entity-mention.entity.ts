@@ -2,7 +2,11 @@ import {
   Entity,
   Column,
   UpdateDateColumn,
+  Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('chapter_entity_mentions')
 export class ChapterEntityMention {
@@ -17,6 +21,14 @@ export class ChapterEntityMention {
 
   @Column({ type: 'text', name: 'entity_id', primary: true })
   entityId: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'text', name: 'display_label' })
   displayLabel: string;

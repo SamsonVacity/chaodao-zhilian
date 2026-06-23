@@ -5,10 +5,9 @@
  *   GET /admin/audit — 操作日志列表（分页）
  *   GET /admin/audit/stats — 统计聚合数据
  */
-import { Controller, Get, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Query, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiPropertyOptional } from '@nestjs/swagger';
 import { AuditService } from './audit.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { QueryAuditDto } from './dto/audit.dto';
 
 class StatsQueryDto {
@@ -21,7 +20,6 @@ class StatsQueryDto {
 
 @ApiTags('操作审计')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller('admin/audit')
 export class AuditController {
   constructor(private svc: AuditService) {}

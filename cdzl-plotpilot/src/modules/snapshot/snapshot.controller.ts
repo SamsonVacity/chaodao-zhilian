@@ -1,38 +1,37 @@
 import {
-  Controller, Get, Post, Delete, Param, Body, UseGuards,
+  Controller, Get, Post, Delete, Param, Body,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { SnapshotService } from './snapshot.service';
 import { CreateUnifiedSnapshotDto } from './dto/create-snapshot.dto';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 
 @Controller('api/v1/plot/novels')
-@UseGuards(JwtAuthGuard)
 export class SnapshotController {
   constructor(private readonly snapshotService: SnapshotService) {}
 
   @Get(':novelId/snapshots')
-  listSnapshots(@Param('novelId') novelId: string) {
-    return this.snapshotService.listSnapshots(novelId);
+  listSnapshots(@CurrentUser('id') uid: string, @Param('novelId') novelId: string) {
+    return this.snapshotService.listSnapshots(uid, novelId);
   }
 
   @Get(':novelId/snapshots/:snapshotId')
-  getSnapshot(@Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
-    return this.snapshotService.getSnapshot(novelId, snapshotId);
+  getSnapshot(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
+    return this.snapshotService.getSnapshot(uid, novelId, snapshotId);
   }
 
   @Post(':novelId/snapshots')
-  createSnapshot(@Param('novelId') novelId: string, @Body() dto: CreateUnifiedSnapshotDto) {
+  createSnapshot(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Body() dto: CreateUnifiedSnapshotDto) {
     dto.novelId = novelId;
-    return this.snapshotService.createSnapshot(dto);
+    return this.snapshotService.createSnapshot(uid, dto);
   }
 
   @Post(':novelId/snapshots/:snapshotId/rollback')
-  rollback(@Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
-    return this.snapshotService.rollbackToSnapshot(novelId, snapshotId);
+  rollback(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
+    return this.snapshotService.rollbackToSnapshot(uid, novelId, snapshotId);
   }
 
   @Delete(':novelId/snapshots/:snapshotId')
-  deleteSnapshot(@Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
-    return this.snapshotService.deleteSnapshot(novelId, snapshotId);
+  deleteSnapshot(@CurrentUser('id') uid: string, @Param('novelId') novelId: string, @Param('snapshotId') snapshotId: string) {
+    return this.snapshotService.deleteSnapshot(uid, novelId, snapshotId);
   }
 }

@@ -14,6 +14,7 @@ import { Chapter } from '../chapters/entities/chapter.entity';
 import { Character } from '../bible/entities/character.entity';
 import { Foreshadow } from '../planning/entities/foreshadow.entity';
 import { WorldSetting } from '../bible/entities/world-setting.entity';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { WorldSetting } from '../bible/entities/world-setting.entity';
       Character,
       Foreshadow,
       WorldSetting,
+      User,
     ]),
   ],
   controllers: [WorkflowsController],

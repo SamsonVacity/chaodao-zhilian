@@ -5,13 +5,11 @@ import {
   Param,
   Query,
   Body,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { MetricsService } from './metrics.service';
 import { RecordMetricDto } from './dto/record-metric.dto';
 import { QueryMetricDto } from './dto/query-metric.dto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 
 @ApiTags('服务器监控')
@@ -27,7 +25,6 @@ export class MetricsController {
   }
 
   @Get('servers')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取所有服务器列表' })
   async getServers() {
@@ -35,7 +32,6 @@ export class MetricsController {
   }
 
   @Get('latest/:serverId')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取服务器最新指标' })
   async getLatest(@Param('serverId') serverId: string) {
@@ -43,7 +39,6 @@ export class MetricsController {
   }
 
   @Get('history/:serverId')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取服务器历史指标' })
   async getHistory(
@@ -54,7 +49,6 @@ export class MetricsController {
   }
 
   @Get('stats/:serverId')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取服务器统计概览' })
   async getStats(

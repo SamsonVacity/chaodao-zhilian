@@ -8,17 +8,15 @@
  *   PUT    /admin/roles/:id  — 更新角色
  *   DELETE /admin/roles/:id  — 删除角色
  */
-import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { RolesService } from './roles.service';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 import { AuditService } from '../audit/audit.service';
 import { getClientIp } from '../common/utils/ip.util';
 
 @ApiTags('角色管理')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller('admin/roles')
 export class RolesController {
   constructor(private svc: RolesService, private audit: AuditService) {}

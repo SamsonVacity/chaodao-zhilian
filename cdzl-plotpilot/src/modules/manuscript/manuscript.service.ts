@@ -32,8 +32,8 @@ export class ManuscriptService {
     @InjectRepository(Location) private locationRepo: Repository<Location>,
   ) {}
 
-  private async checkNovel(novelId: string) {
-    const novel = await this.novelRepo.findOneBy({ id: novelId });
+  private async checkNovel(novelId: string, userId: string) {
+    const novel = await this.novelRepo.findOneBy({ id: novelId, userId });
     if (!novel) throw new NotFoundException('Novel not found');
     return novel;
   }
@@ -42,13 +42,13 @@ export class ManuscriptService {
   // Entity Lexicon
   // ============================================================
 
-  async getEntityLexicon(novelId: string): Promise<EntityLexiconResponseDto> {
-    await this.checkNovel(novelId);
+  async getEntityLexicon(userId: string, novelId: string): Promise<EntityLexiconResponseDto> {
+    await this.checkNovel(novelId, userId);
 
     const [characters, locations, props] = await Promise.all([
-      this.characterRepo.find({ where: { novelId }, order: { createdAt: 'DESC' } }),
-      this.locationRepo.find({ where: { novelId }, order: { createdAt: 'DESC' } }),
-      this.biblePropRepo.find({ where: { novelId }, order: { createdAt: 'DESC' } }),
+      this.characterRepo.find({ where: { novelId, userId }, order: { createdAt: 'DESC' } }),
+      this.locationRepo.find({ where: { novelId, userId }, order: { createdAt: 'DESC' } }),
+      this.biblePropRepo.find({ where: { novelId, userId }, order: { createdAt: 'DESC' } }),
     ]);
 
     return {
@@ -82,28 +82,30 @@ export class ManuscriptService {
   // ============================================================
 
   async getChapterEntityMentions(
+    userId: string,
     novelId: string,
     chapterNumber: number,
   ): Promise<ChapterEntityMention[]> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
     return this.mentionRepo.find({
-      where: { novelId, chapterNumber },
+      where: { novelId, chapterNumber, userId },
       order: { entityKind: 'ASC', entityId: 'ASC' },
     });
   }
 
   async reindexChapterMentions(
+    userId: string,
     novelId: string,
     chapterNumber: number,
     content: string,
   ): Promise<ChapterEntityMention[]> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
     // Gather known entities from bible + props
     const [characters, locations, props] = await Promise.all([
-      this.characterRepo.find({ where: { novelId } }),
-      this.locationRepo.find({ where: { novelId } }),
-      this.biblePropRepo.find({ where: { novelId } }),
+      this.characterRepo.find({ where: { novelId, userId } }),
+      this.locationRepo.find({ where: { novelId, userId } }),
+      this.biblePropRepo.find({ where: { novelId, userId } }),
     ]);
 
     // Build entity map: key = display label, value = { kind, id }
@@ -200,7 +202,7 @@ export class ManuscriptService {
     }
 
     // Atomic replace: DELETE then INSERT
-    await this.mentionRepo.delete({ novelId, chapterNumber });
+    await this.mentionRepo.delete({ novelId, chapterNumber, userId });
 
     const mentionEntities: Partial<ChapterEntityMention>[] = [];
     for (const [key, agg] of aggregationMap) {
@@ -208,6 +210,7 @@ export class ManuscriptService {
       mentionEntities.push({
         novelId,
         chapterNumber,
+        userId,
         entityKind: kind,
         entityId: id,
         displayLabel: agg.label,
@@ -229,23 +232,23 @@ export class ManuscriptService {
   // Bible Props CRUD
   // ============================================================
 
-  async findAllProps(novelId: string): Promise<BibleProp[]> {
-    await this.checkNovel(novelId);
+  async findAllProps(userId: string, novelId: string): Promise<BibleProp[]> {
+    await this.checkNovel(novelId, userId);
     return this.biblePropRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOneProp(novelId: string, propId: string): Promise<BibleProp> {
-    await this.checkNovel(novelId);
-    const prop = await this.biblePropRepo.findOneBy({ id: propId, novelId });
+  async findOneProp(userId: string, novelId: string, propId: string): Promise<BibleProp> {
+    await this.checkNovel(novelId, userId);
+    const prop = await this.biblePropRepo.findOneBy({ id: propId, novelId, userId });
     if (!prop) throw new NotFoundException('Prop not found');
     return prop;
   }
 
-  async createProp(dto: CreatePropDto): Promise<BibleProp> {
-    await this.checkNovel(dto.novelId);
+  async createProp(userId: string, dto: CreatePropDto): Promise<BibleProp> {
+    await this.checkNovel(dto.novelId, userId);
 
     // Generate UUID manually since we use PrimaryColumn('text')
     const id = crypto.randomUUID ? crypto.randomUUID() : this.generateUUID();
@@ -253,6 +256,7 @@ export class ManuscriptService {
     const prop = this.biblePropRepo.create({
       id,
       novelId: dto.novelId,
+      userId,
       name: dto.name,
       description: dto.description || null,
       aliasesJson: JSON.stringify(dto.aliases || []),
@@ -264,8 +268,8 @@ export class ManuscriptService {
     return this.biblePropRepo.save(prop);
   }
 
-  async updateProp(novelId: string, propId: string, dto: UpdatePropDto): Promise<BibleProp> {
-    const prop = await this.findOneProp(novelId, propId);
+  async updateProp(userId: string, novelId: string, propId: string, dto: UpdatePropDto): Promise<BibleProp> {
+    const prop = await this.findOneProp(userId, novelId, propId);
 
     if (dto.name !== undefined) prop.name = dto.name;
     if (dto.description !== undefined) prop.description = dto.description;
@@ -277,8 +281,8 @@ export class ManuscriptService {
     return this.biblePropRepo.save(prop);
   }
 
-  async deleteProp(novelId: string, propId: string): Promise<void> {
-    const prop = await this.findOneProp(novelId, propId);
+  async deleteProp(userId: string, novelId: string, propId: string): Promise<void> {
+    const prop = await this.findOneProp(userId, novelId, propId);
     await this.biblePropRepo.remove(prop);
   }
 
@@ -287,20 +291,20 @@ export class ManuscriptService {
   // ============================================================
 
   /** Index a single chapter — extract entity mentions from content */
-  async indexChapter(novelId: string, chapterId: string): Promise<ManuscriptIndex[]> {
-    await this.checkNovel(novelId);
+  async indexChapter(userId: string, novelId: string, chapterId: string): Promise<ManuscriptIndex[]> {
+    await this.checkNovel(novelId, userId);
     const chapter = await this.chapterRepo.findOneBy({ id: chapterId });
     if (!chapter) throw new NotFoundException('Chapter not found');
 
     // Remove old entries for this chapter
-    await this.manuscriptRepo.delete({ chapterId });
+    await this.manuscriptRepo.delete({ chapterId, userId });
 
     const content = chapter.content || '';
     if (!content.trim()) return [];
 
     // Get known entities from bible
-    const characters = await this.characterRepo.find({ where: { novelId } });
-    const locations = await this.locationRepo.find({ where: { novelId } });
+    const characters = await this.characterRepo.find({ where: { novelId, userId } });
+    const locations = await this.locationRepo.find({ where: { novelId, userId } });
 
     const entries: Partial<ManuscriptIndex>[] = [];
 
@@ -310,6 +314,7 @@ export class ManuscriptService {
       for (const m of mentions) {
         entries.push({
           novelId,
+          userId,
           chapterId,
           entryType: 'character_mention',
           entityType: 'character',
@@ -329,6 +334,7 @@ export class ManuscriptService {
       for (const m of mentions) {
         entries.push({
           novelId,
+          userId,
           chapterId,
           entryType: 'location_mention',
           entityType: 'location',
@@ -348,6 +354,7 @@ export class ManuscriptService {
     while ((quoteMatch = quoteRegex.exec(content)) !== null) {
       entries.push({
         novelId,
+        userId,
         chapterId,
         entryType: 'quote',
         entityName: '引用',
@@ -387,14 +394,15 @@ export class ManuscriptService {
   }
 
   /** List all indexed entries for a novel */
-  async findAll(novelId: string): Promise<ManuscriptIndex[]> {
-    return this.manuscriptRepo.find({ where: { novelId }, order: { createdAt: 'DESC' } });
+  async findAll(userId: string, novelId: string): Promise<ManuscriptIndex[]> {
+    return this.manuscriptRepo.find({ where: { novelId, userId }, order: { createdAt: 'DESC' } });
   }
 
   /** Search manuscript entries */
-  async search(novelId: string, query: string, entryType?: string): Promise<ManuscriptIndex[]> {
+  async search(userId: string, novelId: string, query: string, entryType?: string): Promise<ManuscriptIndex[]> {
     const qb = this.manuscriptRepo.createQueryBuilder('m')
       .where('m.novelId = :novelId', { novelId })
+      .andWhere('m.userId = :userId', { userId })
       .andWhere('(m.entityName ILIKE :q OR m.contentSnippet ILIKE :q)', { q: `%${query}%` });
 
     if (entryType) {
@@ -405,32 +413,32 @@ export class ManuscriptService {
   }
 
   /** Get all mentions of a specific entity */
-  async getEntityMentions(entityType: string, entityId: string): Promise<ManuscriptIndex[]> {
+  async getEntityMentions(userId: string, entityType: string, entityId: string): Promise<ManuscriptIndex[]> {
     return this.manuscriptRepo.find({
-      where: { entityType, entityId },
+      where: { entityType, entityId, userId },
       order: { createdAt: 'ASC' },
     });
   }
 
   /** Get all entries for a chapter */
-  async getChapterEntries(chapterId: string): Promise<ManuscriptIndex[]> {
+  async getChapterEntries(userId: string, chapterId: string): Promise<ManuscriptIndex[]> {
     return this.manuscriptRepo.find({
-      where: { chapterId },
+      where: { chapterId, userId },
       order: { positionStart: 'ASC' },
     });
   }
 
   /** Reindex all chapters in a novel */
-  async reindexNovel(novelId: string): Promise<{ indexed: number; chapters: number }> {
-    await this.checkNovel(novelId);
+  async reindexNovel(userId: string, novelId: string): Promise<{ indexed: number; chapters: number }> {
+    await this.checkNovel(novelId, userId);
     const chapters = await this.chapterRepo.find({ where: { novelId }, order: { number: 'ASC' } });
 
     // Clear all existing index entries for this novel
-    await this.manuscriptRepo.delete({ novelId });
+    await this.manuscriptRepo.delete({ novelId, userId });
 
     let totalIndexed = 0;
     for (const chapter of chapters) {
-      const entries = await this.indexChapter(novelId, chapter.id);
+      const entries = await this.indexChapter(userId, novelId, chapter.id);
       totalIndexed += entries.length;
     }
 

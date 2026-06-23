@@ -22,45 +22,45 @@ export class PropsService {
 
   // ---- Props CRUD ----
 
-  async findAll(novelId: string) {
+  async findAll(userId: string, novelId: string) {
     return this.propRepo.find({
-      where: { novelId },
+      where: { userId, novelId },
       relations: ['ownerCharacter', 'currentLocation', 'firstAppearanceChapter'],
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOne(id: string) {
+  async findOne(userId: string, id: string) {
     const entity = await this.propRepo.findOne({
-      where: { id },
+      where: { id, userId },
       relations: ['ownerCharacter', 'currentLocation', 'firstAppearanceChapter'],
     });
     if (!entity) throw new NotFoundException('Prop not found');
     return entity;
   }
 
-  async create(dto: CreatePropDto) {
+  async create(userId: string, dto: CreatePropDto) {
     await this.checkNovel(dto.novelId);
-    const entity = this.propRepo.create({ ...dto, history: [] });
+    const entity = this.propRepo.create({ ...dto, userId, history: [] });
     return this.propRepo.save(entity);
   }
 
-  async update(id: string, dto: UpdatePropDto) {
-    const entity = await this.findOne(id);
+  async update(userId: string, id: string, dto: UpdatePropDto) {
+    const entity = await this.findOne(userId, id);
     Object.assign(entity, dto);
     return this.propRepo.save(entity);
   }
 
-  async remove(id: string) {
-    const entity = await this.findOne(id);
+  async remove(userId: string, id: string) {
+    const entity = await this.findOne(userId, id);
     return this.propRepo.remove(entity);
   }
 
   // ---- Prop Events ----
 
-  async addEvent(propId: string, dto: CreatePropEventDto) {
-    const prop = await this.findOne(propId);
-    const event = this.eventRepo.create({ ...dto, propId });
+  async addEvent(userId: string, propId: string, dto: CreatePropEventDto) {
+    const prop = await this.findOne(userId, propId);
+    const event = this.eventRepo.create({ ...dto, userId, propId });
     const savedEvent = await this.eventRepo.save(event);
 
     // Update prop status and history based on event type
@@ -111,19 +111,19 @@ export class PropsService {
     return savedEvent;
   }
 
-  async listEvents(propId: string) {
-    await this.findOne(propId);
+  async listEvents(userId: string, propId: string) {
+    await this.findOne(userId, propId);
     return this.eventRepo.find({
-      where: { propId },
+      where: { userId, propId },
       relations: ['fromCharacter', 'toCharacter', 'fromLocation', 'toLocation', 'chapter'],
       order: { createdAt: 'ASC' },
     });
   }
 
-  async getTimeline(propId: string) {
-    const prop = await this.findOne(propId);
+  async getTimeline(userId: string, propId: string) {
+    const prop = await this.findOne(userId, propId);
     const events = await this.eventRepo.find({
-      where: { propId },
+      where: { userId, propId },
       relations: ['fromCharacter', 'toCharacter', 'fromLocation', 'toLocation', 'chapter'],
       order: { createdAt: 'ASC' },
     });

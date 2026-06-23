@@ -15,21 +15,22 @@ export class ChapterElementService {
     private readonly novelRepo: Repository<Novel>,
   ) {}
 
-  private async checkNovel(novelId: string) {
-    const novel = await this.novelRepo.findOneBy({ id: novelId });
+  private async checkNovel(novelId: string, userId: string) {
+    const novel = await this.novelRepo.findOneBy({ id: novelId, userId });
     if (!novel) throw new NotFoundException('Novel not found');
     return novel;
   }
 
   /** List all elements for a chapter, optionally filtered by element_type */
   async findAll(
+    userId: string,
     novelId: string,
     chapterNumber: number,
     elementType?: string,
   ): Promise<ChapterElement[]> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
-    const where: any = { novelId, chapterNumber };
+    const where: any = { novelId, chapterNumber, userId };
     if (elementType) {
       where.elementType = elementType;
     }
@@ -40,11 +41,11 @@ export class ChapterElementService {
     });
   }
 
-  async findOne(novelId: string, chapterNumber: number, elementId: string): Promise<ChapterElement> {
-    await this.checkNovel(novelId);
+  async findOne(userId: string, novelId: string, chapterNumber: number, elementId: string): Promise<ChapterElement> {
+    await this.checkNovel(novelId, userId);
 
     const entity = await this.elementRepo.findOne({
-      where: { id: elementId, novelId, chapterNumber },
+      where: { id: elementId, novelId, chapterNumber, userId },
     });
 
     if (!entity) {
@@ -54,26 +55,27 @@ export class ChapterElementService {
     return entity;
   }
 
-  async create(dto: CreateChapterElementDto): Promise<ChapterElement> {
-    await this.checkNovel(dto.novelId);
+  async create(userId: string, dto: CreateChapterElementDto): Promise<ChapterElement> {
+    await this.checkNovel(dto.novelId, userId);
 
-    const entity = this.elementRepo.create(dto);
+    const entity = this.elementRepo.create({ ...dto, userId });
     return this.elementRepo.save(entity);
   }
 
   async update(
+    userId: string,
     novelId: string,
     chapterNumber: number,
     elementId: string,
     dto: UpdateChapterElementDto,
   ): Promise<ChapterElement> {
-    const entity = await this.findOne(novelId, chapterNumber, elementId);
+    const entity = await this.findOne(userId, novelId, chapterNumber, elementId);
     Object.assign(entity, dto);
     return this.elementRepo.save(entity);
   }
 
-  async remove(novelId: string, chapterNumber: number, elementId: string): Promise<void> {
-    const entity = await this.findOne(novelId, chapterNumber, elementId);
+  async remove(userId: string, novelId: string, chapterNumber: number, elementId: string): Promise<void> {
+    const entity = await this.findOne(userId, novelId, chapterNumber, elementId);
     await this.elementRepo.remove(entity);
   }
 }

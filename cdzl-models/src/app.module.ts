@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ChannelsModule } from './channels/channels.module';
 import { ChannelHealthModule } from './channels/channel-health.module';
 import { TokensModule } from './tokens/tokens.module';
@@ -87,7 +89,14 @@ import { Webhook } from './webhooks/webhook.entity';
     PrometheusModule,
     WebhooksModule,
   ],
-  providers: [CryptoService, MigrationService],
+  providers: [
+    CryptoService,
+    MigrationService,
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+  ],
   exports: [CryptoService],
 })
 export class AppModule {}

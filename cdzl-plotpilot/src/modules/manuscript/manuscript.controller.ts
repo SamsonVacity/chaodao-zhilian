@@ -1,8 +1,7 @@
 import {
-  Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, HttpCode, HttpStatus,
+  Controller, Get, Post, Patch, Delete, Param, Body, Query, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ManuscriptService } from './manuscript.service';
 import { IndexChapterDto, SearchManuscriptDto, ReindexNovelDto } from './dto/manuscript.dto';
@@ -13,7 +12,6 @@ import { ChapterMentionDto, ReindexMentionsDto } from './dto/chapter-mention.dto
 
 @ApiTags('Manuscript — 手稿实体管理')
 @Controller('novels')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ManuscriptController {
   constructor(private readonly manuscriptService: ManuscriptService) {}
@@ -30,7 +28,7 @@ export class ManuscriptController {
     @Param('novelId') novelId: string,
     @CurrentUser('id') userId: string,
   ): Promise<EntityLexiconResponseDto> {
-    return this.manuscriptService.getEntityLexicon(novelId);
+    return this.manuscriptService.getEntityLexicon(userId, novelId);
   }
 
   // ============================================================
@@ -47,7 +45,7 @@ export class ManuscriptController {
     @Param('chapterNumber') chapterNumber: number,
     @CurrentUser('id') userId: string,
   ) {
-    return this.manuscriptService.getChapterEntityMentions(novelId, chapterNumber);
+    return this.manuscriptService.getChapterEntityMentions(userId, novelId, chapterNumber);
   }
 
   @Post(':novelId/chapters/:chapterNumber/entity-mentions/reindex')
@@ -61,7 +59,7 @@ export class ManuscriptController {
     @Body() dto: ReindexMentionsDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.manuscriptService.reindexChapterMentions(novelId, chapterNumber, dto.content);
+    return this.manuscriptService.reindexChapterMentions(userId, novelId, chapterNumber, dto.content);
   }
 
   // ============================================================
@@ -75,7 +73,7 @@ export class ManuscriptController {
     @Param('novelId') novelId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.manuscriptService.findAllProps(novelId);
+    return this.manuscriptService.findAllProps(userId, novelId);
   }
 
   @Post(':novelId/manuscript/props')
@@ -88,7 +86,7 @@ export class ManuscriptController {
   ) {
     // Ensure novelId from path overrides body
     dto.novelId = novelId;
-    return this.manuscriptService.createProp(dto);
+    return this.manuscriptService.createProp(userId, dto);
   }
 
   @Patch(':novelId/manuscript/props/:propId')
@@ -101,7 +99,7 @@ export class ManuscriptController {
     @Body() dto: UpdatePropDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.manuscriptService.updateProp(novelId, propId, dto);
+    return this.manuscriptService.updateProp(userId, novelId, propId, dto);
   }
 
   @Delete(':novelId/manuscript/props/:propId')
@@ -115,7 +113,7 @@ export class ManuscriptController {
     @Param('propId') propId: string,
     @CurrentUser('id') userId: string,
   ): Promise<void> {
-    await this.manuscriptService.deleteProp(novelId, propId);
+    await this.manuscriptService.deleteProp(userId, novelId, propId);
   }
 
   // ============================================================
@@ -125,42 +123,42 @@ export class ManuscriptController {
   /** Index a chapter (extract entities from content) */
   @Post('manuscript/index')
   @ApiOperation({ summary: '[Legacy] Index a chapter — extract entities from content' })
-  indexChapter(@Body() dto: IndexChapterDto) {
-    return this.manuscriptService.indexChapter(dto.novelId, dto.chapterId);
+  indexChapter(@Body() dto: IndexChapterDto, @CurrentUser('id') userId: string) {
+    return this.manuscriptService.indexChapter(userId, dto.novelId, dto.chapterId);
   }
 
   /** List indexed entries for a novel */
   @Get('manuscript')
   @ApiOperation({ summary: '[Legacy] List indexed entries for a novel' })
-  findAll(@Query('novelId') novelId: string) {
-    return this.manuscriptService.findAll(novelId);
+  findAll(@Query('novelId') novelId: string, @CurrentUser('id') userId: string) {
+    return this.manuscriptService.findAll(userId, novelId);
   }
 
   /** Search manuscript entries */
   @Get('manuscript/search')
   @ApiOperation({ summary: '[Legacy] Search manuscript entries' })
-  search(@Query('q') q: string, @Query('novelId') novelId: string, @Query('entryType') entryType?: string) {
-    return this.manuscriptService.search(novelId, q, entryType);
+  search(@Query('q') q: string, @Query('novelId') novelId: string, @Query('entryType') entryType?: string, @CurrentUser('id') userId?: string) {
+    return this.manuscriptService.search(userId || '', novelId, q, entryType);
   }
 
   /** Get all mentions of a specific entity */
   @Get('manuscript/entity/:entityType/:entityId')
   @ApiOperation({ summary: '[Legacy] Get all mentions of a specific entity' })
-  getEntityMentions(@Param('entityType') entityType: string, @Param('entityId') entityId: string) {
-    return this.manuscriptService.getEntityMentions(entityType, entityId);
+  getEntityMentions(@Param('entityType') entityType: string, @Param('entityId') entityId: string, @CurrentUser('id') userId: string) {
+    return this.manuscriptService.getEntityMentions(userId, entityType, entityId);
   }
 
   /** Get all entries for a specific chapter */
   @Get('manuscript/chapter/:chapterId')
   @ApiOperation({ summary: '[Legacy] Get all entries for a specific chapter' })
-  getChapterEntries(@Param('chapterId') chapterId: string) {
-    return this.manuscriptService.getChapterEntries(chapterId);
+  getChapterEntries(@Param('chapterId') chapterId: string, @CurrentUser('id') userId: string) {
+    return this.manuscriptService.getChapterEntries(userId, chapterId);
   }
 
   /** Reindex entire novel */
   @Post('manuscript/reindex/:novelId')
   @ApiOperation({ summary: '[Legacy] Reindex entire novel' })
-  reindexNovel(@Param('novelId') novelId: string) {
-    return this.manuscriptService.reindexNovel(novelId);
+  reindexNovel(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
+    return this.manuscriptService.reindexNovel(userId, novelId);
   }
 }

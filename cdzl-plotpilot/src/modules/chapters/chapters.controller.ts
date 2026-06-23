@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards, ParseIntPipe,
+  Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, ParseIntPipe,
 } from '@nestjs/common';
 import { ChaptersService } from './chapters.service';
 import { StyleAnalyzerService, StyleReport, StyleDriftResult } from './style-analyzer.service';
@@ -12,7 +12,6 @@ import { HintDto } from './dto/hint.dto';
 import { SaveDraftDto } from './dto/save-draft.dto';
 import { ChapterDraft } from './entities/chapter-draft.entity';
 import { ChapterMicroBeat } from './entities/chapter-micro-beat.entity';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 /** 章节评审/风格分析所需的小说摘要引用 */
@@ -23,7 +22,6 @@ interface NovelSummary {
 }
 
 @Controller('novels/:novelId/chapters')
-@UseGuards(JwtAuthGuard)
 export class ChaptersController {
   constructor(
     private readonly chaptersService: ChaptersService,

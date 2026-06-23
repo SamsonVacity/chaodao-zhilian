@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PlanningService, ForeshadowReveal, ForeshadowHealth, ForeshadowStats } from './planning.service';
 import { CreateStoryNodeDto, UpdateStoryNodeDto } from './dto/create-story-node.dto';
@@ -20,7 +19,6 @@ interface ChapterSnapshot {
 }
 
 @Controller('planning')
-@UseGuards(JwtAuthGuard)
 export class PlanningController {
   constructor(private readonly service: PlanningService) {}
 
@@ -46,11 +44,11 @@ export class PlanningController {
   @Delete('plot-arcs/:id') removePlotArc(@Param('id') id: string, @CurrentUser('id') uid: string) { return this.service.removePlotArc(id, uid); }
 
   // ======================== Plot Points ========================
-  @Get('plot-points/novel/:novelId') findAllPlotPoints(@Param('novelId') id: string) { return this.service.findAllPlotPoints(id); }
-  @Get('plot-points/:id') findOnePlotPoint(@Param('id') id: string) { return this.service.findOnePlotPoint(id); }
-  @Post('plot-points') createPlotPoint(@Body() dto: CreatePlotPointDto) { return this.service.createPlotPoint(dto); }
-  @Patch('plot-points/:id') updatePlotPoint(@Param('id') id: string, @Body() dto: UpdatePlotPointDto) { return this.service.updatePlotPoint(id, dto); }
-  @Delete('plot-points/:id') removePlotPoint(@Param('id') id: string) { return this.service.removePlotPoint(id); }
+  @Get('plot-points/novel/:novelId') findAllPlotPoints(@Param('novelId') id: string, @CurrentUser('id') uid: string) { return this.service.findAllPlotPoints(id, uid); }
+  @Get('plot-points/:id') findOnePlotPoint(@Param('id') id: string, @CurrentUser('id') uid: string) { return this.service.findOnePlotPoint(id, uid); }
+  @Post('plot-points') createPlotPoint(@CurrentUser('id') uid: string, @Body() dto: CreatePlotPointDto) { return this.service.createPlotPoint(uid, dto); }
+  @Patch('plot-points/:id') updatePlotPoint(@Param('id') id: string, @CurrentUser('id') uid: string, @Body() dto: UpdatePlotPointDto) { return this.service.updatePlotPoint(id, uid, dto); }
+  @Delete('plot-points/:id') removePlotPoint(@Param('id') id: string, @CurrentUser('id') uid: string) { return this.service.removePlotPoint(id, uid); }
 
   // ======================== Foreshadows ========================
   @Get('foreshadows/novel/:novelId') findAllForeshadows(@Param('novelId') id: string, @CurrentUser('id') uid: string) { return this.service.findAllForeshadows(id, uid); }
@@ -102,5 +100,41 @@ export class PlanningController {
   @Get('foreshadows/stats/:novelId')
   async getForeshadowStats(@Param('novelId') novelId: string, @CurrentUser('id') uid: string): Promise<ForeshadowStats> {
     return this.service.getForeshadowStats(novelId, uid);
+  }
+
+  // ======================== 持续规划引擎 (P0 补强) ========================
+
+  @Post('plan-next-chapter/:novelId')
+  async planNextChapter(@Param('novelId') novelId: string, @CurrentUser('id') uid: string) {
+    return this.service.planNextChapter(novelId, uid);
+  }
+
+  @Post('reconcile/:novelId/:chapterId')
+  async reconcilePlan(
+    @Param('novelId') novelId: string,
+    @Param('chapterId') chapterId: string,
+    @Body() body: { chapterContent: string; planJson: string },
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.service.reconcilePlanVsExecution(novelId, chapterId, body.chapterContent, body.planJson, uid);
+  }
+
+  @Post('weave-storylines/:novelId')
+  async weaveStorylines(
+    @Param('novelId') novelId: string,
+    @Body() body: { targetChapterNumber: number },
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.service.weaveStorylines(novelId, body.targetChapterNumber, uid);
+  }
+
+  @Get('arc-progress/:novelId')
+  async arcProgressTracking(@Param('novelId') novelId: string, @CurrentUser('id') uid: string) {
+    return this.service.arcProgressTracking(novelId, uid);
+  }
+
+  @Get('foreshadow-schedule/:novelId')
+  async foreshadowPayoffScheduling(@Param('novelId') novelId: string, @CurrentUser('id') uid: string) {
+    return this.service.foreshadowPayoffScheduling(novelId, uid);
   }
 }

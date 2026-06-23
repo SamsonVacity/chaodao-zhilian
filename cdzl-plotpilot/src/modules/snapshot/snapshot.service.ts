@@ -20,23 +20,24 @@ export class SnapshotService {
     return novel;
   }
 
-  async listSnapshots(novelId: string) {
+  async listSnapshots(userId: string, novelId: string) {
     return this.snapshotRepo.find({
-      where: { novelId },
+      where: { userId, novelId },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async getSnapshot(novelId: string, snapshotId: string) {
-    const snap = await this.snapshotRepo.findOneBy({ id: snapshotId, novelId });
+  async getSnapshot(userId: string, novelId: string, snapshotId: string) {
+    const snap = await this.snapshotRepo.findOneBy({ id: snapshotId, userId, novelId });
     if (!snap) throw new NotFoundException('Snapshot not found');
     return snap;
   }
 
-  async createSnapshot(dto: CreateUnifiedSnapshotDto) {
+  async createSnapshot(userId: string, dto: CreateUnifiedSnapshotDto) {
     await this.checkNovel(dto.novelId);
     const entity = this.snapshotRepo.create({
       novelId: dto.novelId,
+      userId,
       triggerType: dto.triggerType,
       name: dto.name,
       description: dto.description,
@@ -50,8 +51,8 @@ export class SnapshotService {
     return this.snapshotRepo.save(entity);
   }
 
-  async rollbackToSnapshot(novelId: string, snapshotId: string) {
-    const snap = await this.getSnapshot(novelId, snapshotId);
+  async rollbackToSnapshot(userId: string, novelId: string, snapshotId: string) {
+    const snap = await this.getSnapshot(userId, novelId, snapshotId);
     // Rollback logic: restore chapter pointers
     const deletedChapters = snap.chapterPointers;
     return {
@@ -61,8 +62,8 @@ export class SnapshotService {
     };
   }
 
-  async deleteSnapshot(novelId: string, snapshotId: string) {
-    const snap = await this.getSnapshot(novelId, snapshotId);
+  async deleteSnapshot(userId: string, novelId: string, snapshotId: string) {
+    const snap = await this.getSnapshot(userId, novelId, snapshotId);
     await this.snapshotRepo.remove(snap);
     return { message: 'Snapshot deleted' };
   }

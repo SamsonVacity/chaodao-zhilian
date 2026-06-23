@@ -44,8 +44,8 @@ export class MacroRefactorService {
     private readonly novelRepo: Repository<Novel>,
   ) {}
 
-  private async checkNovel(novelId: string) {
-    const novel = await this.novelRepo.findOneBy({ id: novelId });
+  private async checkNovel(novelId: string, userId: string) {
+    const novel = await this.novelRepo.findOneBy({ id: novelId, userId });
     if (!novel) throw new NotFoundException('Novel not found');
     return novel;
   }
@@ -55,10 +55,11 @@ export class MacroRefactorService {
   // ═══════════════════════════════════════════
 
   async scanBreakpoints(
+    userId: string,
     novelId: string,
     query: ScanBreakpointsQueryDto,
   ): Promise<LogicBreakpoint[]> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
     const { trait, conflict_tags } = query;
 
@@ -78,7 +79,7 @@ export class MacroRefactorService {
 
     // 加载所有叙事事件
     const events = await this.eventRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'ASC' },
     });
 
@@ -132,14 +133,15 @@ export class MacroRefactorService {
   // ═══════════════════════════════════════════
 
   async generateProposal(
+    userId: string,
     novelId: string,
     dto: RefactorProposalRequestDto,
   ): Promise<RefactorProposalResponse> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
     // 验证事件存在
     const event = await this.eventRepo.findOne({
-      where: { novelId, eventId: dto.event_id },
+      where: { novelId, eventId: dto.event_id, userId },
     });
     if (!event) throw new NotFoundException('Event not found');
 
@@ -178,13 +180,14 @@ export class MacroRefactorService {
   // ═══════════════════════════════════════════
 
   async applyMutations(
+    userId: string,
     novelId: string,
     dto: ApplyMutationRequestDto,
   ): Promise<ApplyMutationResponse> {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
     const event = await this.eventRepo.findOne({
-      where: { novelId, eventId: dto.event_id },
+      where: { novelId, eventId: dto.event_id, userId },
     });
     if (!event) throw new NotFoundException('Event not found');
 
@@ -259,11 +262,12 @@ export class MacroRefactorService {
   // ═══════════════════════════════════════════
 
   async runDiagnosis(
+    userId: string,
     novelId: string,
     traits?: string[],
     triggerReason: string = '手动触发',
   ) {
-    await this.checkNovel(novelId);
+    await this.checkNovel(novelId, userId);
 
     const scanTraits = traits && traits.length > 0 ? traits : DEFAULT_TRAITS;
     const allBreakpoints: LogicBreakpoint[] = [];
@@ -271,7 +275,7 @@ export class MacroRefactorService {
 
     for (const trait of scanTraits) {
       try {
-        const bps = await this.scanBreakpoints(novelId, { trait });
+        const bps = await this.scanBreakpoints(userId, novelId, { trait });
         allBreakpoints.push(...bps);
       } catch (err: any) {
         this.logger.error(`Diagnosis failed for trait "${trait}": ${err.message}`);
@@ -296,6 +300,7 @@ export class MacroRefactorService {
 
       const diagnosis = this.diagnosisRepo.create({
         novelId,
+        userId,
         triggerReason,
         trait,
         conflictTags: JSON.stringify(
@@ -318,6 +323,7 @@ export class MacroRefactorService {
       if (!groupedBreakpoints[trait]) {
         const diagnosis = this.diagnosisRepo.create({
           novelId,
+          userId,
           triggerReason,
           trait,
           conflictTags: JSON.stringify(TRAIT_CONFLICT_RULES[trait] || []),
@@ -374,28 +380,28 @@ export class MacroRefactorService {
     return parts.join('\n') || `未检测到人设冲突，继续保持当前角色弧线。`;
   }
 
-  async getLatestDiagnosis(novelId: string) {
-    await this.checkNovel(novelId);
+  async getLatestDiagnosis(userId: string, novelId: string) {
+    await this.checkNovel(novelId, userId);
     return this.diagnosisRepo.findOne({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async getDiagnosisHistory(novelId: string, limit: number = 10) {
-    await this.checkNovel(novelId);
+  async getDiagnosisHistory(userId: string, novelId: string, limit: number = 10) {
+    await this.checkNovel(novelId, userId);
     return this.diagnosisRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'DESC' },
       take: Math.min(limit, 50),
     });
   }
 
-  async resolveDiagnosis(novelId: string, diagnosisId: string) {
-    await this.checkNovel(novelId);
+  async resolveDiagnosis(userId: string, novelId: string, diagnosisId: string) {
+    await this.checkNovel(novelId, userId);
 
     const diagnosis = await this.diagnosisRepo.findOne({
-      where: { id: diagnosisId, novelId },
+      where: { id: diagnosisId, novelId, userId },
     });
     if (!diagnosis) throw new NotFoundException('Diagnosis not found');
 
@@ -408,17 +414,17 @@ export class MacroRefactorService {
   }
 
   /** 获取最新未解决诊断（供 autopilot context_patch 注入） */
-  async getLatestUnresolved(novelId: string) {
-    await this.checkNovel(novelId);
+  async getLatestUnresolved(userId: string, novelId: string) {
+    await this.checkNovel(novelId, userId);
     return this.diagnosisRepo.findOne({
-      where: { novelId, resolved: 0 },
+      where: { novelId, resolved: 0, userId },
       order: { createdAt: 'DESC' },
     });
   }
 
   /** 检查是否需要自动触发诊断（每 N 字） */
-  async shouldAutoTrigger(novelId: string, totalWords: number): Promise<boolean> {
-    const latest = await this.getLatestDiagnosis(novelId);
+  async shouldAutoTrigger(userId: string, novelId: string, totalWords: number): Promise<boolean> {
+    const latest = await this.getLatestDiagnosis(userId, novelId);
     if (!latest) return totalWords >= MACRO_DIAGNOSIS_WORD_INTERVAL;
     return totalWords - (latest.totalWordsAtRun || 0) >= MACRO_DIAGNOSIS_WORD_INTERVAL;
   }

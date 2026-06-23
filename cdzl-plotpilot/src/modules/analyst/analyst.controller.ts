@@ -1,85 +1,114 @@
 import {
-  Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards,
+  Controller, Get, Post, Put, Delete, Param, Body, Query,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AnalystService } from './analyst.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   CreateSubtextEntryDto, UpdateSubtextEntryDto,
   CreateVoiceSampleDto, ScoreChapterStyleDto,
 } from './dto/create-analyst.dto';
 
 @Controller('api/v1/plot/novels')
-@UseGuards(JwtAuthGuard)
 export class AnalystController {
   constructor(private readonly analystService: AnalystService) {}
 
   // ========== Foreshadow Ledger ==========
 
   @Post(':novelId/foreshadow-ledger')
-  createEntry(@Param('novelId') novelId: string, @Body() dto: CreateSubtextEntryDto) {
+  createEntry(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Body() dto: CreateSubtextEntryDto,
+  ) {
     dto.novelId = novelId;
-    return this.analystService.createEntry(dto);
+    return this.analystService.createEntry(uid, dto);
   }
 
   @Get(':novelId/foreshadow-ledger')
-  listEntries(@Param('novelId') novelId: string, @Query('status') status?: string) {
-    return this.analystService.listEntries(novelId, status);
+  listEntries(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Query('status') status?: string,
+  ) {
+    return this.analystService.listEntries(uid, novelId, status);
   }
 
   @Get(':novelId/foreshadow-ledger/:entryId')
-  getEntry(@Param('novelId') novelId: string, @Param('entryId') entryId: string) {
-    return this.analystService.getEntry(novelId, entryId);
+  getEntry(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Param('entryId') entryId: string,
+  ) {
+    return this.analystService.getEntry(uid, novelId, entryId);
   }
 
   @Put(':novelId/foreshadow-ledger/:entryId')
   updateEntry(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Param('entryId') entryId: string,
     @Body() dto: UpdateSubtextEntryDto,
   ) {
-    return this.analystService.updateEntry(novelId, entryId, dto);
+    return this.analystService.updateEntry(uid, novelId, entryId, dto);
   }
 
   @Delete(':novelId/foreshadow-ledger/:entryId')
-  deleteEntry(@Param('novelId') novelId: string, @Param('entryId') entryId: string) {
-    return this.analystService.deleteEntry(novelId, entryId);
+  deleteEntry(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Param('entryId') entryId: string,
+  ) {
+    return this.analystService.deleteEntry(uid, novelId, entryId);
   }
 
   // ========== Narrative State ==========
 
   @Get(':novelId/entities/:entityId/state')
   getEntityState(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Param('entityId') entityId: string,
     @Query('chapter') chapter: string,
   ) {
-    return this.analystService.getEntityState(novelId, entityId, parseInt(chapter));
+    return this.analystService.getEntityState(uid, novelId, entityId, parseInt(chapter));
   }
 
   // ========== Voice Analysis ==========
 
   @Post(':novelId/voice/samples')
-  createVoiceSample(@Param('novelId') novelId: string, @Body() dto: CreateVoiceSampleDto) {
+  createVoiceSample(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Body() dto: CreateVoiceSampleDto,
+  ) {
     dto.novelId = novelId;
-    return this.analystService.createVoiceSample(dto);
+    return this.analystService.createVoiceSample(uid, dto);
   }
 
   @Get(':novelId/voice/fingerprint')
   getVoiceFingerprint(
+    @CurrentUser('id') uid: string,
     @Param('novelId') novelId: string,
     @Query('povCharacterId') povCharacterId?: string,
   ) {
-    return this.analystService.getVoiceFingerprint(novelId, povCharacterId);
+    return this.analystService.getVoiceFingerprint(uid, novelId, povCharacterId);
   }
 
   @Post(':novelId/voice/drift/score')
-  scoreDrift(@Param('novelId') novelId: string, @Body() dto: ScoreChapterStyleDto) {
+  scoreDrift(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+    @Body() dto: ScoreChapterStyleDto,
+  ) {
     dto.novelId = novelId;
-    return this.analystService.scoreChapterStyle(dto);
+    return this.analystService.scoreChapterStyle(uid, dto);
   }
 
   @Get(':novelId/voice/drift')
-  getDriftReport(@Param('novelId') novelId: string) {
-    return this.analystService.getDriftReport(novelId);
+  getDriftReport(
+    @CurrentUser('id') uid: string,
+    @Param('novelId') novelId: string,
+  ) {
+    return this.analystService.getDriftReport(uid, novelId);
   }
 }

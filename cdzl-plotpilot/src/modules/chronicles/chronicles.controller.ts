@@ -1,14 +1,12 @@
 import {
-  Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards,
+  Controller, Get, Post, Patch, Delete, Param, Body, Query,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ChroniclesService } from './chronicles.service';
 import { CreateEventDto, UpdateEventDto } from './dto/create-event.dto';
 import { CreateSnapshotDto } from './dto/create-snapshot.dto';
 
 @Controller('novels/:novelId')
-@UseGuards(JwtAuthGuard)
 export class ChroniclesController {
   constructor(private readonly service: ChroniclesService) {}
 

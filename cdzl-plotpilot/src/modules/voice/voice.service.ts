@@ -48,15 +48,16 @@ export class VoiceService {
 
   // ======================== Voice Samples ========================
 
-  async listSamples(novelId: string): Promise<VoiceSample[]> {
+  async listSamples(userId: string, novelId: string): Promise<VoiceSample[]> {
     await this.checkNovel(novelId);
     return this.sampleRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'DESC' },
     });
   }
 
   async createSample(
+    userId: string,
     novelId: string,
     dto: CreateSampleDto,
   ): Promise<VoiceSample> {
@@ -64,6 +65,7 @@ export class VoiceService {
 
     const sample = this.sampleRepo.create({
       novelId,
+      userId,
       title: dto.title,
       content: dto.content,
       sourceType: dto.sourceType || 'manual',
@@ -74,11 +76,11 @@ export class VoiceService {
     return this.sampleRepo.save(sample);
   }
 
-  async deleteSample(novelId: string, sampleId: string): Promise<{ deleted: boolean }> {
+  async deleteSample(userId: string, novelId: string, sampleId: string): Promise<{ deleted: boolean }> {
     await this.checkNovel(novelId);
 
     const sample = await this.sampleRepo.findOne({
-      where: { id: sampleId, novelId },
+      where: { id: sampleId, novelId, userId },
     });
 
     if (!sample) {
@@ -92,16 +94,18 @@ export class VoiceService {
   // ======================== Voice Fingerprint ========================
 
   async getLatestFingerprint(
+    userId: string,
     novelId: string,
   ): Promise<VoiceFingerprint | null> {
     await this.checkNovel(novelId);
     return this.fingerprintRepo.findOne({
-      where: { novelId },
+      where: { novelId, userId },
       order: { generatedAt: 'DESC' },
     });
   }
 
   async generateFingerprint(
+    userId: string,
     novelId: string,
     dto: GenerateFingerprintDto,
   ): Promise<VoiceFingerprint> {
@@ -111,10 +115,10 @@ export class VoiceService {
     let samples: VoiceSample[];
     if (dto.sampleIds) {
       const ids = dto.sampleIds.split(',').map((id) => id.trim());
-      samples = await this.sampleRepo.findBy({ id: In(ids), novelId });
+      samples = await this.sampleRepo.findBy({ id: In(ids), novelId, userId });
     } else {
       samples = await this.sampleRepo.find({
-        where: { novelId },
+        where: { novelId, userId },
       });
     }
 
@@ -146,6 +150,7 @@ export class VoiceService {
 
     const fingerprint = this.fingerprintRepo.create({
       novelId,
+      userId,
       fingerprinterVersion: dto.fingerprinterVersion || '1.0.0',
       metricsJson: metrics,
     });
@@ -276,6 +281,7 @@ export class VoiceService {
   // ======================== Style Drift ========================
 
   async scoreDrift(
+    userId: string,
     novelId: string,
     dto: ScoreDriftDto,
   ): Promise<StyleDrift> {
@@ -286,11 +292,11 @@ export class VoiceService {
 
     if (dto.fingerprintId) {
       fingerprint = await this.fingerprintRepo.findOne({
-        where: { id: dto.fingerprintId, novelId },
+        where: { id: dto.fingerprintId, novelId, userId },
       });
     } else {
       fingerprint = await this.fingerprintRepo.findOne({
-        where: { novelId },
+        where: { novelId, userId },
         order: { generatedAt: 'DESC' },
       });
     }
@@ -353,6 +359,7 @@ export class VoiceService {
 
     const driftRecord = this.driftRepo.create({
       novelId,
+      userId,
       chapterNumber: dto.chapterNumber,
       driftScore,
       detailsJson: details,
@@ -392,12 +399,13 @@ export class VoiceService {
   }
 
   async getDriftReport(
+    userId: string,
     novelId: string,
     chapterNumber?: number,
   ): Promise<StyleDrift[]> {
     await this.checkNovel(novelId);
 
-    const where: Record<string, any> = { novelId };
+    const where: Record<string, any> = { novelId, userId };
     if (chapterNumber !== undefined) {
       where.chapterNumber = chapterNumber;
     }

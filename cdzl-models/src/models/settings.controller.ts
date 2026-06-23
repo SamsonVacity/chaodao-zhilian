@@ -1,10 +1,9 @@
-import { Controller, Get, Put, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Put, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard, Roles, Public } from '../common/guards/jwt-auth.guard';
+import { Roles, Public } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('系统设置')
 @Controller('api/v1/models/settings')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class SettingsController {
   private settings = {

@@ -1,7 +1,6 @@
 import {
-  Controller, Get, Post, Patch, Delete, Param, Body, UseGuards,
+  Controller, Get, Post, Patch, Delete, Param, Body,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BibleService } from './bible.service';
 import { CreateCharacterDto, UpdateCharacterDto } from './dto/create-character.dto';
@@ -11,7 +10,6 @@ import { CreateTimelineDto, UpdateTimelineDto } from './dto/create-timeline.dto'
 import { CreateCharacterRelationDto, UpdateCharacterRelationDto } from './dto/create-character-relation.dto';
 
 @Controller('bibles')
-@UseGuards(JwtAuthGuard)
 export class BibleController {
   constructor(private readonly bibleService: BibleService) {}
 

@@ -5,6 +5,7 @@
  * 数据库：优先 PostgreSQL，其次 SQLite，最后 MySQL
  */
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
@@ -22,6 +23,7 @@ import { OpenclawModule } from './openclaw/openclaw.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { InviteCodeModule } from './invites/invite-code.module';
 import { AnnouncementModule } from './announcements/announcement.module';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
   imports: [
@@ -101,6 +103,12 @@ import { AnnouncementModule } from './announcements/announcement.module';
     TerminalModule,     // 终端管理模块
     InviteCodeModule,   // 邀请码模块
     AnnouncementModule, // 公告模块
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
   ],
 })
 export class AppModule {}

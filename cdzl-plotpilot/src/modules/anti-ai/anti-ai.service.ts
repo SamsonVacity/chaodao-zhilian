@@ -38,14 +38,14 @@ export class AntiAiService {
 
   // ====================== Rules CRUD ======================
 
-  async listRules(novelId: string, category?: string, active?: string) {
+  async listRules(userId: string, novelId: string, category?: string, active?: string) {
     await this.checkNovel(novelId);
 
     const where: any = { novelId };
     // 同时包含全局规则（novelId IS NULL）
     const rules = await this.ruleRepo.find({
       where: [
-        { novelId },
+        { novelId, userId },
         { novelId: null as any },
       ],
       order: { createdAt: 'DESC' },
@@ -63,7 +63,7 @@ export class AntiAiService {
     return result;
   }
 
-  async createRule(novelId: string, dto: CreateRuleDto) {
+  async createRule(userId: string, novelId: string, dto: CreateRuleDto) {
     await this.checkNovel(novelId);
 
     // 验证正则表达式
@@ -76,16 +76,17 @@ export class AntiAiService {
     const rule = this.ruleRepo.create({
       ...dto,
       novelId: dto.novelId || novelId,
+      userId,
       isActive: dto.isActive ?? 1,
     });
     return this.ruleRepo.save(rule);
   }
 
-  async updateRule(novelId: string, ruleId: string, dto: UpdateRuleDto) {
+  async updateRule(userId: string, novelId: string, ruleId: string, dto: UpdateRuleDto) {
     await this.checkNovel(novelId);
 
     const rule = await this.ruleRepo.findOne({
-      where: { id: ruleId, novelId },
+      where: { id: ruleId, novelId, userId },
     });
     if (!rule) {
       // 也检查是否是全局规则
@@ -111,11 +112,11 @@ export class AntiAiService {
     return this.ruleRepo.save(rule);
   }
 
-  async deleteRule(novelId: string, ruleId: string) {
+  async deleteRule(userId: string, novelId: string, ruleId: string) {
     await this.checkNovel(novelId);
 
     const rule = await this.ruleRepo.findOne({
-      where: { id: ruleId, novelId },
+      where: { id: ruleId, novelId, userId },
     });
     if (!rule) {
       const globalRule = await this.ruleRepo.findOne({
@@ -131,29 +132,30 @@ export class AntiAiService {
 
   // ====================== Whitelist CRUD ======================
 
-  async listWhitelist(novelId: string) {
+  async listWhitelist(userId: string, novelId: string) {
     await this.checkNovel(novelId);
     return this.whitelistRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async addWhitelistEntry(novelId: string, dto: CreateWhitelistEntryDto) {
+  async addWhitelistEntry(userId: string, novelId: string, dto: CreateWhitelistEntryDto) {
     await this.checkNovel(novelId);
 
     const entry = this.whitelistRepo.create({
       ...dto,
       novelId,
+      userId,
     });
     return this.whitelistRepo.save(entry);
   }
 
-  async removeWhitelistEntry(novelId: string, entryId: string) {
+  async removeWhitelistEntry(userId: string, novelId: string, entryId: string) {
     await this.checkNovel(novelId);
 
     const entry = await this.whitelistRepo.findOne({
-      where: { id: entryId, novelId },
+      where: { id: entryId, novelId, userId },
     });
     if (!entry) throw new NotFoundException('Whitelist entry not found');
 
@@ -163,7 +165,7 @@ export class AntiAiService {
 
   // ====================== Scan ======================
 
-  async scan(novelId: string, dto: ScanRequestDto) {
+  async scan(userId: string, novelId: string, dto: ScanRequestDto) {
     await this.checkNovel(novelId);
 
     const { content, chapterNumber } = dto;
@@ -175,14 +177,14 @@ export class AntiAiService {
     // 1. 加载所有活跃规则（包括全局规则）
     const rules = await this.ruleRepo.find({
       where: [
-        { novelId, isActive: 1 },
+        { novelId, userId, isActive: 1 },
         { novelId: null as any, isActive: 1 },
       ],
     });
 
     // 2. 加载白名单
     const whitelist = await this.whitelistRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
     });
 
     // 3. 构建白名单正则
@@ -227,6 +229,7 @@ export class AntiAiService {
 
         const scan = this.scanRepo.create({
           novelId,
+          userId,
           chapterNumber,
           ruleId: rule.id,
           matchedText,
@@ -259,10 +262,10 @@ export class AntiAiService {
     };
   }
 
-  async getScanResults(novelId: string, chapterNumber?: number) {
+  async getScanResults(userId: string, novelId: string, chapterNumber?: number) {
     await this.checkNovel(novelId);
 
-    const where: any = { novelId };
+    const where: any = { novelId, userId };
     if (chapterNumber !== undefined) {
       where.chapterNumber = chapterNumber;
     }
@@ -276,11 +279,11 @@ export class AntiAiService {
 
   // ====================== Statistics ======================
 
-  async getStatistics(novelId: string) {
+  async getStatistics(userId: string, novelId: string) {
     await this.checkNovel(novelId);
 
     const scans = await this.scanRepo.find({
-      where: { novelId },
+      where: { novelId, userId },
       order: { chapterNumber: 'ASC' },
     });
 

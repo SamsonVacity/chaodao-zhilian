@@ -8,6 +8,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { Novel } from '../../novels/entities/novel.entity';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('plot_narrative_facts')
 @Index(['novelId', 'chapterNumber'])
@@ -15,6 +16,14 @@ import { Novel } from '../../novels/entities/novel.entity';
 export class NarrativeFact {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ type: 'uuid', name: 'user_id' })
+  @Index()
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'uuid', name: 'novel_id' })
   novelId: string;
