@@ -38,6 +38,7 @@ import { SandboxModule } from './modules/sandbox/sandbox.module';
 import { WorldlineModule } from './modules/worldline/worldline.module';
 import { ChroniclesModule } from './modules/chronicles/chronicles.module';
 import { ChapterElementModule } from './modules/chapter-element/chapter-element.module';
+import { MacroRefactorModule } from './modules/macro-refactor/macro-refactor.module';
 
 @Module({
   imports: [
@@ -113,6 +114,7 @@ import { ChapterElementModule } from './modules/chapter-element/chapter-element.
     AntiAiModule,
     ChroniclesModule,
     ChapterElementModule,
+    MacroRefactorModule,
   ],
 })
 export class AppModule {}

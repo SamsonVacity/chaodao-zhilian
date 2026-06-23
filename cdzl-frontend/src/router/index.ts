@@ -315,6 +315,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotStats.vue'),
     meta: { requiresAuth: true, title: '统计' },
   },
+  {
+    path: '/plot/novel/:novelId/macro-refactor',
+    name: 'PlotMacroRefactor',
+    component: () => import('@/views/plot/PlotMacroRefactor.vue'),
+    meta: { requiresAuth: true, title: '宏观重构' },
+  },
   // ========== 新增后端对齐模块 ==========
   {
     path: '/plot/novel/:novelId/worldline',
