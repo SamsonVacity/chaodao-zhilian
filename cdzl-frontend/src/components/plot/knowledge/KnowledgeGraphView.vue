@@ -13,7 +13,7 @@ import { useMessage } from 'naive-ui'
 import GraphChart from '@/components/plot/charts/GraphChart.vue'
 import { knowledgeApi } from '@/api/plot-knowledge'
 import { convertGraph, type VisNode, type VisEdge, type EChartsGraphData } from '@/utils/vis-to-echarts'
-import { formatApiError } from '@/utils/api-error'
+import { formatApiError } from '@/utils/plot-api-error'
 
 const props = defineProps<{ novelId: string }>()
 const emit = defineEmits<{ reload: [] }>()

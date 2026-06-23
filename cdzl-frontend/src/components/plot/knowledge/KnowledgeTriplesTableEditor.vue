@@ -58,7 +58,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { knowledgeApi, type ChapterSummary, type KnowledgeTriple } from '@/api/plot-knowledge'
-import { formatApiError } from '@/utils/api-error'
+import { formatApiError } from '@/utils/plot-api-error'
 import { KNOWLEDGE_ENTITY_TYPE_OPTIONS, LOCATION_TYPE_OPTIONS, getKnowledgeImportanceOptions } from '@/domain/knowledge'
 
 const props = withDefaults(defineProps<{

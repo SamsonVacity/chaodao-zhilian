@@ -24,7 +24,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { knowledgeApi, type ChapterSummary } from '@/api/plot-knowledge'
-import { formatApiError } from '@/utils/api-error'
+import { formatApiError } from '@/utils/plot-api-error'
 
 const props = defineProps<{ novelId: string }>()
 const emit = defineEmits<{ reload: [] }>()
