@@ -281,85 +281,58 @@ let sourceChart: any = null
 const renderRolePie = async () => {
   if (!rolePieRef.value || roleData.value.length === 0) return
   const echarts = await import('echarts/core')
-  const { PieChart } = await import('echarts/charts')
-  const { TooltipComponent, LegendComponent } = await import('echarts/components')
+  const { BarChart } = await import('echarts/charts')
+  const { TooltipComponent, GridComponent } = await import('echarts/components')
   const { CanvasRenderer } = await import('echarts/renderers')
 
-  echarts.use([PieChart, TooltipComponent, LegendComponent, CanvasRenderer])
+  echarts.use([BarChart, TooltipComponent, GridComponent, CanvasRenderer])
 
   if (chartInstance) {
     chartInstance.dispose()
   }
   chartInstance = echarts.init(rolePieRef.value)
 
-  const total = roleData.value.reduce((sum, d) => sum + d.value, 0)
-
   chartInstance.setOption({
     tooltip: {
-      trigger: 'item',
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
       backgroundColor: 'rgba(8, 8, 20, 0.94)',
       borderColor: 'rgba(124, 58, 237, 0.25)',
       borderWidth: 1,
       textStyle: { color: '#fff', fontSize: 13 },
-      formatter: '{b}: {c} ({d}%)',
     },
-    legend: {
-      bottom: 8,
-      textStyle: { color: 'rgba(255,255,255,0.5)', fontSize: 12 },
-      itemWidth: 10,
-      itemHeight: 10,
-      itemGap: 16,
+    grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
     },
-    color: ['#8B5CF6', '#22D3EE', '#FBBF24', '#34D399', '#94A3B8'],
+    yAxis: {
+      type: 'category',
+      data: roleData.value.map(d => d.name),
+      axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
     series: [{
-      type: 'pie',
-      radius: ['42%', '68%'],
-      center: ['50%', '44%'],
-      avoidLabelOverlap: true,
-      itemStyle: {
-        borderRadius: 6,
-        borderColor: 'rgba(5,5,16,0.6)',
-        borderWidth: 2,
-      },
+      type: 'bar',
+      data: roleData.value.map((d, i) => ({
+        value: d.value,
+        itemStyle: {
+          color: ['#8B5CF6', '#22D3EE', '#FBBF24', '#34D399', '#94A3B8'][i % 5],
+          borderRadius: [0, 6, 6, 0],
+        },
+      })),
+      barWidth: 18,
       label: {
         show: true,
-        color: 'rgba(255,255,255,0.65)',
+        position: 'right',
+        color: 'rgba(255,255,255,0.55)',
         fontSize: 12,
-        formatter: '{b}\n{d}%',
       },
-      emphasis: {
-        scaleSize: 6,
-        itemStyle: {
-          shadowBlur: 16,
-          shadowColor: 'rgba(124, 58, 237, 0.3)',
-        },
-      },
-      data: roleData.value,
-      animationType: 'scale',
       animationDuration: 600,
       animationEasing: 'cubicOut',
-    }],
-    graphic: [{
-      type: 'text',
-      left: 'center',
-      top: '38%',
-      style: {
-        text: String(total),
-        textAlign: 'center',
-        fill: '#fff',
-        fontSize: 22,
-        fontWeight: 700,
-      },
-    }, {
-      type: 'text',
-      left: 'center',
-      top: '48%',
-      style: {
-        text: '总用户',
-        textAlign: 'center',
-        fill: 'rgba(255,255,255,0.4)',
-        fontSize: 12,
-      },
     }],
   })
 
@@ -383,10 +356,10 @@ const sourceLabels: Record<string, string> = { web: 'Web', feishu: '飞书', api
 const renderAuditCharts = async () => {
   if (!auditStats.value) return
   const echarts = await import('echarts/core')
-  const { LineChart, PieChart } = await import('echarts/charts')
+  const { LineChart, BarChart } = await import('echarts/charts')
   const { TooltipComponent, GridComponent, LegendComponent } = await import('echarts/components')
   const { CanvasRenderer } = await import('echarts/renderers')
-  echarts.use([LineChart, PieChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer])
+  echarts.use([LineChart, BarChart, TooltipComponent, GridComponent, CanvasRenderer])
 
   const tooltipBase = {
     backgroundColor: 'rgba(8, 8, 20, 0.94)',
@@ -415,65 +388,46 @@ const renderAuditCharts = async () => {
     })
   }
 
-  // 操作类型饼图
+  // 操作类型条形图
   if (actionChartRef.value && auditStats.value.byAction?.length) {
     if (actionChart) actionChart.dispose()
     actionChart = echarts.init(actionChartRef.value)
     const colors: Record<string, string> = { create: '#10B981', update: '#F59E0B', delete: '#EF4444', login: '#6366F1', logout: '#6B7280' }
+    const sorted = [...auditStats.value.byAction].sort((a, b) => b.count - a.count)
     actionChart.setOption({
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
-        data: auditStats.value.byAction.map(item => ({
-          name: actionLabels[item.action] || item.action,
-          value: item.count,
-          itemStyle: { color: colors[item.action as string] || '#6B7280' },
-        })),
-      }],
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
+      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
+      yAxis: { type: 'category', data: sorted.map(d => actionLabels[d.action] || d.action), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
+      series: [{ type: 'bar', data: sorted.map(d => ({ value: d.count, itemStyle: { color: colors[d.action as string] || '#6B7280', borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
     })
   }
 
-  // 资源类型饼图
+  // 资源类型条形图
   if (resourceChartRef.value && auditStats.value.byResource?.length) {
     if (resourceChart) resourceChart.dispose()
     resourceChart = echarts.init(resourceChartRef.value)
+    const sorted = [...auditStats.value.byResource].sort((a, b) => b.count - a.count)
     resourceChart.setOption({
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
-        data: auditStats.value.byResource.map(item => ({
-          name: resourceLabels[item.resource] || item.resource,
-          value: item.count,
-        })),
-      }],
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
+      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
+      yAxis: { type: 'category', data: sorted.map(d => resourceLabels[d.resource] || d.resource), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
+      series: [{ type: 'bar', data: sorted.map((d, i) => ({ value: d.count, itemStyle: { color: ['#22D3EE', '#8B5CF6', '#FBBF24', '#34D399', '#F87171', '#FB923C'][i % 6], borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
     })
   }
 
-  // 来源饼图
+  // 来源条形图
   if (sourceChartRef.value && auditStats.value.bySource?.length) {
     if (sourceChart) sourceChart.dispose()
     sourceChart = echarts.init(sourceChartRef.value)
+    const sorted = [...auditStats.value.bySource].sort((a, b) => b.count - a.count)
     sourceChart.setOption({
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['40%', '70%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: 'rgba(5,5,16,0.6)', borderWidth: 2 },
-        label: { show: true, formatter: '{b}\n{c}次', fontSize: 11, color: 'rgba(255,255,255,0.65)' },
-        data: auditStats.value.bySource.map(item => ({
-          name: sourceLabels[item.source] || item.source,
-          value: item.count,
-        })),
-      }],
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
+      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
+      yAxis: { type: 'category', data: sorted.map(d => sourceLabels[d.source] || d.source), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
+      series: [{ type: 'bar', data: sorted.map((d, i) => ({ value: d.count, itemStyle: { color: ['#8B5CF6', '#22D3EE', '#FBBF24'][i % 3], borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
     })
   }
 }
