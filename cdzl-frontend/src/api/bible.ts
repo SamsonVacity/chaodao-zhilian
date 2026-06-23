@@ -130,7 +130,7 @@ async function verifyBibleWrite(
   },
 ): Promise<BibleDTO | null> {
   try {
-    const current = await apiClient.get<BibleDTO>(`/bible/novels/${novelId}/bible`, {
+    const current = await apiClient.get<BibleDTO>(`/plot/novels/${novelId}/bible`, {
       silentGlobalFeedback: true,
     } as SilentAxiosRequestConfig)
     return bibleWriteSnapshot(current) === bibleUpdatePayloadSnapshot(expectedPayload) ? current : null
@@ -157,14 +157,14 @@ async function updateBibleWithVerification(
     },
   }
   try {
-    return await apiClient.put<BibleDTO>(`/bible/novels/${novelId}/bible`, data, config)
+    return await apiClient.put<BibleDTO>(`/plot/novels/${novelId}/bible`, data, config)
   } catch (err) {
     const verified = await verifyBibleWrite(novelId, data)
     if (verified) {
       return verified
     }
     try {
-      const secondAttempt = await apiClient.put<BibleDTO>(`/bible/novels/${novelId}/bible`, data, config)
+      const secondAttempt = await apiClient.put<BibleDTO>(`/plot/novels/${novelId}/bible`, data, config)
       return secondAttempt
     } catch (secondErr) {
       const verifiedAgain = await verifyBibleWrite(novelId, data)
@@ -179,48 +179,48 @@ async function updateBibleWithVerification(
 export const bibleApi = {
   /**
    * Create bible for a novel
-   * POST /api/v1/bible/novels/{novelId}/bible
+   * POST /api/v1/plot/novels/{novelId}/bible
    */
   createBible: (novelId: string, bibleId: string) =>
-    apiClient.post<BibleDTO>(`/bible/novels/${novelId}/bible`, {
+    apiClient.post<BibleDTO>(`/plot/novels/${novelId}/bible`, {
       bible_id: bibleId,
       novel_id: novelId,
     }) as Promise<BibleDTO>,
 
   /**
    * Get bible by novel ID
-   * GET /api/v1/bible/novels/{novelId}/bible
+   * GET /api/v1/plot/novels/{novelId}/bible
    */
   getBible: (novelId: string, config?: AxiosRequestConfig) =>
-    apiClient.get<BibleDTO>(`/bible/novels/${novelId}/bible`, config) as Promise<BibleDTO>,
+    apiClient.get<BibleDTO>(`/plot/novels/${novelId}/bible`, config) as Promise<BibleDTO>,
 
   /**
    * List all characters in a bible
-   * GET /api/v1/bible/novels/{novelId}/bible/characters
+   * GET /api/v1/plot/novels/{novelId}/bible/characters
    */
   listCharacters: (novelId: string) =>
-    apiClient.get<CharacterDTO[]>(`/bible/novels/${novelId}/bible/characters`) as Promise<CharacterDTO[]>,
+    apiClient.get<CharacterDTO[]>(`/plot/novels/${novelId}/bible/characters`) as Promise<CharacterDTO[]>,
 
   /**
    * Add character to bible
-   * POST /api/v1/bible/novels/{novelId}/bible/characters
+   * POST /api/v1/plot/novels/{novelId}/bible/characters
    */
   addCharacter: (novelId: string, data: AddCharacterRequest) =>
-    apiClient.post<BibleDTO>(`/bible/novels/${novelId}/bible/characters`, data) as Promise<BibleDTO>,
+    apiClient.post<BibleDTO>(`/plot/novels/${novelId}/bible/characters`, data) as Promise<BibleDTO>,
 
   /**
    * Add world setting to bible
-   * POST /api/v1/bible/novels/{novelId}/bible/world-settings
+   * POST /api/v1/plot/novels/{novelId}/bible/world-settings
    */
   addWorldSetting: (
     novelId: string,
     data: { setting_id: string; name: string; description: string; setting_type: string }
   ) =>
-    apiClient.post<BibleDTO>(`/bible/novels/${novelId}/bible/world-settings`, data) as Promise<BibleDTO>,
+    apiClient.post<BibleDTO>(`/plot/novels/${novelId}/bible/world-settings`, data) as Promise<BibleDTO>,
 
   /**
    * Bulk update entire bible
-   * PUT /api/v1/bible/novels/{novelId}/bible
+   * PUT /api/v1/plot/novels/{novelId}/bible
    */
   updateBible: (
     novelId: string,
@@ -235,29 +235,29 @@ export const bibleApi = {
 
   /**
    * AI generate (or regenerate) Bible for a novel
-   * POST /api/v1/bible/novels/{novelId}/generate
+   * POST /api/v1/plot/novels/{novelId}/generate
    */
   /** 后端 202 即返回；冷启动、远程网关或本地代理较慢时需留足握手时间（引导页默认 400s） */
   generateBible: (novelId: string, stage: string = 'all') =>
     apiClient.post<{ message: string; novel_id: string; status_url: string }>(
-      `/bible/novels/${novelId}/generate?stage=${stage}`,
+      `/plot/novels/${novelId}/generate?stage=${stage}`,
       {},
       { timeout: WIZARD_STEP_TIMEOUT_MS }
     ) as Promise<{ message: string; novel_id: string; status_url: string }>,
 
   /**
    * Check Bible generation status
-   * GET /api/v1/bible/novels/{novelId}/bible/status
+   * GET /api/v1/plot/novels/{novelId}/bible/status
    */
   getBibleStatus: (novelId: string) =>
     apiClient.get<{ exists: boolean; ready: boolean; novel_id: string }>(
-      `/bible/novels/${novelId}/bible/status`,
+      `/plot/novels/${novelId}/bible/status`,
       { timeout: WIZARD_STEP_TIMEOUT_MS }
     ) as Promise<{ exists: boolean; ready: boolean; novel_id: string }>,
 
   /**
    * 异步 Bible 生成失败原因（单进程内存；成功或未失败时 error 为 null）
-   * GET /api/v1/bible/novels/{novelId}/bible/generation-feedback
+   * GET /api/v1/plot/novels/{novelId}/bible/generation-feedback
    */
   getBibleGenerationFeedback: (novelId: string) =>
     apiClient.get<{
@@ -265,7 +265,7 @@ export const bibleApi = {
       error: string | null
       stage: string | null
       at: string | null
-    }>(`/bible/novels/${novelId}/bible/generation-feedback`, {
+    }>(`/plot/novels/${novelId}/bible/generation-feedback`, {
       timeout: runtimePerformance.network.shortTaskTimeoutMs,
     }) as Promise<{
       novel_id: string
@@ -360,7 +360,7 @@ export async function consumeBibleGenerateStream(
     signal?: AbortSignal
   }
 ): Promise<void> {
-  const url = resolveHttpUrl(`/api/v1/bible/novels/${novelId}/generate-stream?stage=${stage}`)
+  const url = resolveHttpUrl(`/api/v1/plot/novels/${novelId}/generate-stream?stage=${stage}`)
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

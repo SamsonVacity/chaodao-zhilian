@@ -4,7 +4,9 @@
  */
 import request from '../request'
 
-const BASE = '/plot/analyst'
+// 后端 analyst controller: @Controller('novels')，全局前缀 api/v1/plot
+// 实际路径: /api/v1/plot/novels/:novelId/...
+const BASE = '/plot/novels'
 
 // ============ 伏笔账本 (Foreshadow Ledger) ============
 export const plotForeshadowLedgerApi = {

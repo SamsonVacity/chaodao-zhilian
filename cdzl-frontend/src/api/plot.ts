@@ -25,43 +25,43 @@ export const plotChaptersApi = {
 
 // ============ Bible — 世界观设定 ============
 export const plotBibleCharactersApi = {
-  listByNovel: (novelId: string) => request.get(`/plot/bibles/characters/novel/${novelId}`),
-  get: (id: string) => request.get(`/plot/bibles/characters/${id}`),
-  create: (data: any) => request.post('/plot/bibles/characters', data),
-  update: (id: string, data: any) => request.patch(`/plot/bibles/characters/${id}`, data),
-  delete: (id: string) => request.delete(`/plot/bibles/characters/${id}`),
+  listByNovel: (novelId: string) => request.get(`/plot/novels/${novelId}/characters`),
+  get: (novelId: string, id: string) => request.get(`/plot/novels/${novelId}/characters/${id}`),
+  create: (novelId: string, data: any) => request.post(`/plot/novels/${novelId}/characters`, data),
+  update: (novelId: string, id: string, data: any) => request.patch(`/plot/novels/${novelId}/characters/${id}`, data),
+  delete: (novelId: string, id: string) => request.delete(`/plot/novels/${novelId}/characters/${id}`),
 }
 
 export const plotBibleRelationsApi = {
-  listByNovel: (novelId: string) => request.get(`/plot/bibles/relations/novel/${novelId}`),
-  get: (id: string) => request.get(`/plot/bibles/relations/${id}`),
-  create: (data: any) => request.post('/plot/bibles/relations', data),
-  update: (id: string, data: any) => request.patch(`/plot/bibles/relations/${id}`, data),
-  delete: (id: string) => request.delete(`/plot/bibles/relations/${id}`),
+  listByNovel: (novelId: string) => request.get(`/plot/novels/${novelId}/relationships`),
+  get: (novelId: string, id: string) => request.get(`/plot/novels/${novelId}/relationships/${id}`),
+  create: (novelId: string, data: any) => request.post(`/plot/novels/${novelId}/relationships`, data),
+  update: (novelId: string, id: string, data: any) => request.patch(`/plot/novels/${novelId}/relationships/${id}`, data),
+  delete: (novelId: string, id: string) => request.delete(`/plot/novels/${novelId}/relationships/${id}`),
 }
 
 export const plotBibleWorldSettingsApi = {
-  listByNovel: (novelId: string) => request.get(`/plot/bibles/world-settings/novel/${novelId}`),
-  get: (id: string) => request.get(`/plot/bibles/world-settings/${id}`),
-  create: (data: any) => request.post('/plot/bibles/world-settings', data),
-  update: (id: string, data: any) => request.patch(`/plot/bibles/world-settings/${id}`, data),
-  delete: (id: string) => request.delete(`/plot/bibles/world-settings/${id}`),
+  listByNovel: (novelId: string) => request.get(`/plot/novels/${novelId}/world-settings`),
+  get: (novelId: string, id: string) => request.get(`/plot/novels/${novelId}/world-settings/${id}`),
+  create: (novelId: string, data: any) => request.post(`/plot/novels/${novelId}/world-settings`, data),
+  update: (novelId: string, id: string, data: any) => request.patch(`/plot/novels/${novelId}/world-settings/${id}`, data),
+  delete: (novelId: string, id: string) => request.delete(`/plot/novels/${novelId}/world-settings/${id}`),
 }
 
 export const plotBibleLocationsApi = {
-  listByNovel: (novelId: string) => request.get(`/plot/bibles/locations/novel/${novelId}`),
-  get: (id: string) => request.get(`/plot/bibles/locations/${id}`),
-  create: (data: any) => request.post('/plot/bibles/locations', data),
-  update: (id: string, data: any) => request.patch(`/plot/bibles/locations/${id}`, data),
-  delete: (id: string) => request.delete(`/plot/bibles/locations/${id}`),
+  listByNovel: (novelId: string) => request.get(`/plot/novels/${novelId}/locations`),
+  get: (novelId: string, id: string) => request.get(`/plot/novels/${novelId}/locations/${id}`),
+  create: (novelId: string, data: any) => request.post(`/plot/novels/${novelId}/locations`, data),
+  update: (novelId: string, id: string, data: any) => request.patch(`/plot/novels/${novelId}/locations/${id}`, data),
+  delete: (novelId: string, id: string) => request.delete(`/plot/novels/${novelId}/locations/${id}`),
 }
 
 export const plotBibleTimelinesApi = {
-  listByNovel: (novelId: string) => request.get(`/plot/bibles/timelines/novel/${novelId}`),
-  get: (id: string) => request.get(`/plot/bibles/timelines/${id}`),
-  create: (data: any) => request.post('/plot/bibles/timelines', data),
-  update: (id: string, data: any) => request.patch(`/plot/bibles/timelines/${id}`, data),
-  delete: (id: string) => request.delete(`/plot/bibles/timelines/${id}`),
+  listByNovel: (novelId: string) => request.get(`/plot/novels/${novelId}/timeline-notes`),
+  get: (novelId: string, id: string) => request.get(`/plot/novels/${novelId}/timeline-notes/${id}`),
+  create: (novelId: string, data: any) => request.post(`/plot/novels/${novelId}/timeline-notes`, data),
+  update: (novelId: string, id: string, data: any) => request.patch(`/plot/novels/${novelId}/timeline-notes/${id}`, data),
+  delete: (novelId: string, id: string) => request.delete(`/plot/novels/${novelId}/timeline-notes/${id}`),
 }
 
 // ============ Planning — 故事规划 ============

@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Delete, Param, Body,
+  Controller, Get, Post, Put, Patch, Delete, Param, Body,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BibleService } from './bible.service';
@@ -12,6 +12,132 @@ import { CreateCharacterRelationDto, UpdateCharacterRelationDto } from './dto/cr
 @Controller('novels/:novelId')
 export class BibleController {
   constructor(private readonly bibleService: BibleService) {}
+
+  // ========================
+  // 聚合端点 — 前端 bibleApi 使用
+  // ========================
+
+  /** GET /api/v1/plot/novels/:novelId/bible — 获取完整 Bible 数据 */
+  @Get('bible')
+  async getBible(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
+    const [characters, relationships, worldSettings, locations, timelines] = await Promise.all([
+      this.bibleService.findAllCharacters(novelId, userId),
+      this.bibleService.findAllRelations(novelId, userId),
+      this.bibleService.findAllWorldSettings(novelId, userId),
+      this.bibleService.findAllLocations(novelId, userId),
+      this.bibleService.findAllTimelines(novelId, userId),
+    ]);
+    return {
+      id: `bible-${novelId}`,
+      novel_id: novelId,
+      characters,
+      world_settings: worldSettings,
+      locations,
+      timeline_notes: timelines,
+      relationships,
+      style_notes: [],
+    };
+  }
+
+  /** POST /api/v1/plot/novels/:novelId/bible — 创建 Bible */
+  @Post('bible')
+  async createBible(
+    @Param('novelId') novelId: string,
+    @CurrentUser('id') userId: string,
+    @Body() body: { bible_id?: string; novel_id?: string },
+  ) {
+    return {
+      id: body.bible_id || `bible-${novelId}`,
+      novel_id: novelId,
+      characters: [],
+      world_settings: [],
+      locations: [],
+      timeline_notes: [],
+      relationships: [],
+      style_notes: [],
+    };
+  }
+
+  /** PUT /api/v1/plot/novels/:novelId/bible — 全量更新 Bible */
+  @Put('bible')
+  async updateBible(
+    @Param('novelId') novelId: string,
+    @CurrentUser('id') userId: string,
+    @Body() body: {
+      characters?: any[];
+      world_settings?: any[];
+      locations?: any[];
+      timeline_notes?: any[];
+      relationships?: any[];
+      style_notes?: any[];
+    },
+  ) {
+    // 删除旧的，重新创建
+    if (body.characters) {
+      const existing = await this.bibleService.findAllCharacters(novelId, userId);
+      for (const c of existing) await this.bibleService.removeCharacter(c.id, userId);
+      for (const c of body.characters) {
+        await this.bibleService.createCharacter(userId, { ...c, novelId });
+      }
+    }
+    if (body.world_settings) {
+      const existing = await this.bibleService.findAllWorldSettings(novelId, userId);
+      for (const w of existing) await this.bibleService.removeWorldSetting(w.id, userId);
+      for (const w of body.world_settings) {
+        await this.bibleService.createWorldSetting(userId, { ...w, novelId });
+      }
+    }
+    if (body.locations) {
+      const existing = await this.bibleService.findAllLocations(novelId, userId);
+      for (const l of existing) await this.bibleService.removeLocation(l.id, userId);
+      for (const l of body.locations) {
+        await this.bibleService.createLocation(userId, { ...l, novelId });
+      }
+    }
+    if (body.timeline_notes) {
+      const existing = await this.bibleService.findAllTimelines(novelId, userId);
+      for (const t of existing) await this.bibleService.removeTimeline(t.id, userId);
+      for (const t of body.timeline_notes) {
+        await this.bibleService.createTimeline(userId, { ...t, novelId });
+      }
+    }
+    return this.getBible(novelId, userId);
+  }
+
+  /** GET /api/v1/plot/novels/:novelId/bible/characters — 获取角色列表 */
+  @Get('bible/characters')
+  listCharacters(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
+    return this.bibleService.findAllCharacters(novelId, userId);
+  }
+
+  /** POST /api/v1/plot/novels/:novelId/bible/characters — 添加角色 */
+  @Post('bible/characters')
+  addCharacter(
+    @CurrentUser('id') userId: string,
+    @Param('novelId') novelId: string,
+    @Body() body: { character_id?: string; name: string; description: string },
+  ) {
+    return this.bibleService.createCharacter(userId, {
+      name: body.name,
+      description: body.description,
+      novelId,
+    } as CreateCharacterDto);
+  }
+
+  /** POST /api/v1/plot/novels/:novelId/bible/world-settings — 添加世界设定 */
+  @Post('bible/world-settings')
+  addWorldSetting(
+    @CurrentUser('id') userId: string,
+    @Param('novelId') novelId: string,
+    @Body() body: { setting_id?: string; name: string; description: string; setting_type: string },
+  ) {
+    return this.bibleService.createWorldSetting(userId, {
+      name: body.name,
+      description: body.description,
+      settingType: body.setting_type,
+      novelId,
+    } as CreateWorldSettingDto);
+  }
 
   // ========================
   // Characters

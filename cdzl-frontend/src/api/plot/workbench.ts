@@ -4,7 +4,9 @@
  */
 import request from '../request'
 
-const BASE = '/plot/workbench'
+// 后端 workbench controller: @Controller('novels')，全局前缀 api/v1/plot
+// 实际路径: /api/v1/plot/novels/:novelId/workbench-context
+const BASE = '/plot/novels'
 
 export const plotWorkbenchApi = {
   /** 获取小说工作台全量上下文 */
@@ -13,29 +15,29 @@ export const plotWorkbenchApi = {
 
   /** 获取故事线摘要 */
   getStorylines: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/storylines`),
+    request.get(`${BASE}/${novelId}/workbench-context/storylines`),
 
   /** 获取角色弧光 */
   getArcs: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/arcs`),
+    request.get(`${BASE}/${novelId}/workbench-context/arcs`),
 
   /** 获取编年史 */
   getChronicles: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/chronicles`),
+    request.get(`${BASE}/${novelId}/workbench-context/chronicles`),
 
   /** 获取知识图谱 */
   getKnowledge: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/knowledge`),
+    request.get(`${BASE}/${novelId}/workbench-context/knowledge`),
 
   /** 获取关系网络 */
   getRelationships: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/relationships`),
+    request.get(`${BASE}/${novelId}/workbench-context/relationships`),
 
   /** 获取伏笔摘要 */
   getForeshadows: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/foreshadows`),
+    request.get(`${BASE}/${novelId}/workbench-context/foreshadows`),
 
   /** 获取宏观状态 */
   getMacroState: (novelId: string) =>
-    request.get(`${BASE}/${novelId}/macro-state`),
+    request.get(`${BASE}/${novelId}/workbench-context/macro-state`),
 }

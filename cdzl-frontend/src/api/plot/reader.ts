@@ -4,7 +4,9 @@
  */
 import request from '../request'
 
-const BASE = '/plot/reader'
+// 后端 reader controller: @Controller('novels')，全局前缀 api/v1/plot
+// 实际路径: /api/v1/plot/novels/:novelId/reader-feedback
+const BASE = '/plot/novels'
 
 export const plotReaderFeedbackApi = {
   /** 触发读者模拟，返回三种人设的评分 */
