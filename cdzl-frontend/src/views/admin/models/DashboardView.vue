@@ -151,7 +151,7 @@ const fetchRanking = async () => {
   rankingLoading.value = true
   try {
     const res = await request.get('/models/dashboard/ranking', { params: { limit: 10 } })
-    const data = res?.data ?? res
+    const data = res
     modelRanking.value = Array.isArray(data) ? data : []
   } catch (error) {
     ElMessage.error('获取模型排行失败')
@@ -179,7 +179,7 @@ const fetchStats = async () => {
   statsLoading.value = true
   try {
     const res = await request.get('/models/dashboard/stats')
-    const data = res?.data ?? res  // cdzl-models 无 wrapper，直接返回原始数据
+    const data = res
     stats.value = {
       totalCalls: data.totalRequests ?? 0,
       totalCost: data.totalCost ?? 0,
@@ -199,7 +199,7 @@ const fetchTrend = async () => {
     const res = await request.get('/models/dashboard/trend', {
       params: { period: trendPeriod.value }
     })
-    const data = res?.data ?? res  // cdzl-models 无 wrapper
+    const data = res
     // 后端返回 [{ date, requests, tokens, cost }]，前端期望 { dates, calls, costs }
     if (Array.isArray(data)) {
       updateTrendChart({

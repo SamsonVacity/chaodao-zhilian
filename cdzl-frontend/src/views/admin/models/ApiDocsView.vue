@@ -366,7 +366,8 @@ const apiGroups = ref<ApiGroup[]>([
       {
         method: 'GET',
         path: '/api/v1/models/models',
-        summary: '获取模型列表',
+        summary: '[已废弃] 获取模型列表，请用 /api/v1/models/custom',
+        deprecated: true,
         params: [
           { name: 'page', type: 'number', required: false, desc: '页码' },
           { name: 'pageSize', type: 'number', required: false, desc: '每页数量' },
@@ -378,12 +379,12 @@ const apiGroups = ref<ApiGroup[]>([
       {
         method: 'GET',
         path: '/api/v1/models/models/providers',
-        summary: '获取提供商列表'
+        summary: '[已废弃] 获取提供商列表，请用 /api/v1/models/custom/provider-stats'
       },
       {
         method: 'GET',
         path: '/api/v1/models/models/provider-stats',
-        summary: '获取提供商统计'
+        summary: '[已废弃] 获取提供商统计，请用 /api/v1/models/custom/provider-stats'
       }
     ]
   },

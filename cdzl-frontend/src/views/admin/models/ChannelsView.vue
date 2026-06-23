@@ -528,20 +528,11 @@ const handleTypeChange = async (type: string) => {
 const fetchModelsByType = async (type: string) => {
   modelSearchLoading.value = true
   try {
-    // 获取所有模型（不限制 provider），以便搜索时能找到所有匹配的模型
-    const [syncRes, customRes] = await Promise.all([
-      request.get('/models/models', { params: { pageSize: 500 } }),
-      request.get('/models/custom', { params: { pageSize: 500 } }),
-    ])
-    const syncData = syncRes?.data ?? syncRes
-    const syncList = Array.isArray(syncData) ? syncData : (syncData?.data || [])
-    const customData = customRes?.data ?? customRes
+    // ModelsController 已废弃，统一走 /models/custom
+    const customRes = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const customData = customRes
     const customList = Array.isArray(customData) ? customData : (customData?.data || [])
-    const map = new Map<string, any>()
-    for (const m of [...syncList, ...customList]) {
-      if (m.name) map.set(m.name, m)
-    }
-    allModelsCache.value = Array.from(map.values())
+    allModelsCache.value = customList.filter((m: any) => m.name)
     // 按渠道类型过滤：匹配模型的 channelType 或 provider
     if (type) {
       filteredModels.value = allModelsCache.value.filter(m => {
@@ -758,7 +749,7 @@ const fetchChannels = async () => {
         query: searchQuery.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
     channels.value = list.map((ch: any) => ({
       ...ch,
@@ -969,7 +960,7 @@ const handleTest = async (row: any) => {
   row._testing = true
   try {
     const res = await request.post(`/models/channels/${row.id}/test`)
-    const data = res?.data ?? res
+    const data = res
     if (data?.success) {
       ElMessage.success(translateBackendMessage(data.message) || '连接测试成功')
     } else {
@@ -992,7 +983,7 @@ const handleTestAll = async () => {
   testingAll.value = true
   try {
     const res = await request.post('/models/channels/test-all')
-    const data = res?.data ?? res
+    const data = res
     if (!data || (Array.isArray(data) && data.length === 0)) {
       ElMessage.warning('没有渠道可测试，请先添加渠道')
     } else {
@@ -1048,7 +1039,7 @@ const fetchHealthHistory = async (page?: number) => {
     const res = await request.get(`/models/channels/${healthChannel.value.id}/health`, {
       params: { page: healthPage.value, pageSize: showAllHealth.value ? 20 : 5 }
     })
-    const data = res?.data ?? res
+    const data = res
     healthRecords.value = data?.data || []
     healthTotal.value = data?.total || 0
   } catch (error) {
@@ -1065,7 +1056,7 @@ const fetchHealthStats = async () => {
     const res = await request.get(`/models/channels/${healthChannel.value.id}/health/stats`, {
       params: { range: '7d' }
     })
-    const data = res?.data ?? res
+    const data = res
     Object.assign(healthStats, {
       goodCount: data?.goodCount || 0,
       warningCount: data?.warningCount || 0,

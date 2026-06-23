@@ -352,7 +352,7 @@ const fetchCoupons = async () => {
         status: statusFilter.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     coupons.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? coupons.value.length
   } catch (error) {
@@ -366,7 +366,7 @@ const fetchCoupons = async () => {
 const fetchStats = async () => {
   try {
     const res = await request.get('/models/coupons/stats')
-    const data = res?.data ?? res
+    const data = res
     if (data) {
       stats.total = data.total || 0
       stats.unused = data.unused || 0
@@ -425,7 +425,7 @@ const handleGenerateSubmit = async () => {
         remark: generateForm.remark,
       }
       const res = await request.post('/models/coupons/batch', payload)
-      const data = res?.data ?? res
+      const data = res
       const codes = data?.codes || []
       
       if (codes.length > 0) {

@@ -176,8 +176,8 @@ const imageModels = ref<string[]>([])
 
 const fetchImageModels = async () => {
   try {
-    const res = await request.get('/models/models', { params: { type: 'image', pageSize: 200 } })
-    const data = res?.data ?? res
+    const res = await request.get('/models/custom', { params: { type: 'image', pageSize: 200 } })
+    const data = res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     imageModels.value = list.map((m: any) => m.name)
   } catch (error) {
@@ -245,7 +245,7 @@ const fetchLogs = async () => {
       }
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
-    const data = res?.data ?? res
+    const data = res
     logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
@@ -264,7 +264,7 @@ const fetchStats = async () => {
         endDate: dateRange.value?.[1]
       }
     })
-    const data = res?.data ?? res
+    const data = res
     Object.assign(stats, data)
   } catch (error) {
     ElMessage.error('获取统计失败')

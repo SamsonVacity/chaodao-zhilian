@@ -177,8 +177,8 @@ const models = ref<string[]>([])
 
 const fetchModels = async () => {
   try {
-    const res = await request.get('/models/models', { params: { pageSize: 500 } })
-    const data = res?.data ?? res
+    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const data = res
     const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
     models.value = list.map((m: any) => m.name)
   } catch (error) {
@@ -251,7 +251,7 @@ const fetchLogs = async () => {
       }
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
-    const data = res?.data ?? res
+    const data = res
     logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
@@ -270,7 +270,7 @@ const fetchStats = async () => {
         endDate: dateRange.value?.[1]
       }
     })
-    const data = res?.data ?? res
+    const data = res
     // 后端返回 { totalRequests, totalTokens, totalCost, ... }，前端期望 { totalCalls, totalTokens, totalCost, avgLatency }
     Object.assign(stats, {
       totalCalls: data.totalRequests ?? 0,
@@ -299,7 +299,7 @@ const handleExport = async () => {
         status: filterStatus.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     const logsData = Array.isArray(data) ? data : (data?.data || data?.list || [])
     
     if (!logsData.length) {

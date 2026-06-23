@@ -3,7 +3,11 @@ import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger'
 import { ModelsService } from './models.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 
-@ApiTags('模型管理')
+/**
+ * @deprecated 此 Controller 已废弃，所有功能已迁移到 CustomModelController (/api/v1/models/custom)。
+ * 保留仅为向后兼容，新代码请使用 CustomModelController。
+ */
+@ApiTags('模型管理 (已废弃)')
 @Controller('api/v1/models/models')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()

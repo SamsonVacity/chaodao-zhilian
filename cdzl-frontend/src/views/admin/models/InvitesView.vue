@@ -266,7 +266,7 @@ const fetchInvites = async () => {
         query: searchQuery.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     invites.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? invites.value.length
   } catch (error) {
@@ -280,7 +280,7 @@ const fetchInvites = async () => {
 const fetchStats = async () => {
   try {
     const res = await request.get('/models/invites/stats')
-    const data = res?.data ?? res
+    const data = res
     if (data) {
       stats.totalCodes = data.totalCodes || 0
       stats.totalInvited = data.totalInvited || 0

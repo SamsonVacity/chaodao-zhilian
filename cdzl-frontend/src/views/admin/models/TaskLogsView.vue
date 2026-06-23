@@ -274,7 +274,7 @@ const fetchLogs = async () => {
       }
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
-    const data = res?.data ?? res
+    const data = res
     logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
@@ -293,7 +293,7 @@ const fetchStats = async () => {
         endDate: dateRange.value?.[1]
       }
     })
-    const data = res?.data ?? res
+    const data = res
     Object.assign(stats, data)
   } catch (error) {
     ElMessage.error('获取统计失败')

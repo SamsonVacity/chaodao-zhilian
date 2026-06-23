@@ -180,7 +180,7 @@ const formatNumber = (val: number) => {
 const fetchBalance = async () => {
   try {
     const res = await request.get('/models/tokens/balance')
-    const data = res?.data ?? res
+    const data = res
     currentBalance.value = data?.totalRemain || 0
     maxQuota.value = data?.maxQuota || 0
     unlimitedQuota.value = data?.unlimitedQuota || false
@@ -193,7 +193,7 @@ const fetchBalance = async () => {
 const fetchUsage = async () => {
   try {
     const res = await request.get('/models/tokens/usage')
-    const data = res?.data ?? res
+    const data = res
     todayUsage.value = data?.todayUsage || 0
     monthUsage.value = data?.monthUsage || 0
   } catch {
@@ -207,7 +207,7 @@ const fetchUsageHistory = async () => {
     const res = await request.get('/models/tokens/usage-history', {
       params: { range: chartRange.value }
     })
-    const data = res?.data ?? res
+    const data = res
     usageHistory.value = Array.isArray(data) ? data : (data?.list || [])
   } catch {
     // 静默处理

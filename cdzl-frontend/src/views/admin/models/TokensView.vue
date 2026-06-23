@@ -587,7 +587,7 @@ const fetchUsers = async () => {
   usersLoading.value = true
   try {
     const res = await request.get('/admin/users', { params: { pageSize: 200 } })
-    const data = res?.data ?? res
+    const data = res
     usersList.value = Array.isArray(data) ? data : (data?.data || data?.list || data?.items || [])
   } catch (error) {
     handleApiError(error, '获取用户列表失败')
@@ -642,7 +642,7 @@ const channelTypeNames: Record<string, string> = {
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
-    const data = res?.data ?? res
+    const data = res
     const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
     const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
@@ -800,7 +800,7 @@ const fetchTokens = async () => {
         query: searchQuery.value
       }
     })
-    const data = res?.data ?? res
+    const data = res
     tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
   } catch (error) {
@@ -917,7 +917,7 @@ const handleSubmit = async () => {
         logAudit({ module: 'tokens', action: 'create', targetName: formData.name })
         dialogVisible.value = false
         // 展示创建的 Key
-        const newKey = (res as any)?.key || (res as any)?.data?.key
+        const newKey = (res as any)?.key
         if (newKey) {
           createdTokenKey.value = newKey
           createdDialogVisible.value = true
