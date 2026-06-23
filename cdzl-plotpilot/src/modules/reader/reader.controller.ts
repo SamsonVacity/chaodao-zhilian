@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Param, Body, Query } from '@nestjs/common';
 import { ReaderService } from './reader.service';
 import { CreateReaderFeedbackDto } from './dto/create-reader-feedback.dto';
-import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('api/v1/plot/novels')
 export class ReaderController {

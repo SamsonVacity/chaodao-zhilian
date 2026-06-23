@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { PropsService } from './props.service';
 import { CreatePropDto, UpdatePropDto, CreatePropEventDto } from './dto/create-prop.dto';
-import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('props')
 export class PropsController {

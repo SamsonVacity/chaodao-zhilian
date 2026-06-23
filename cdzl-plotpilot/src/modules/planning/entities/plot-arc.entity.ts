@@ -12,6 +12,10 @@ export class PlotArc {
   @Column({ type: 'text', default: '' }) description: string;
   @Column({ type: 'text', default: '' }) phases: string;
   @Column({ type: 'varchar', length: 50, default: 'draft' }) status: string;
+  @Column({ type: 'int', default: 0 }) progress: number;
+  @Column({ type: 'int', default: 10, name: 'total_beats' }) totalBeats: number;
+  @Column({ type: 'int', default: 0, name: 'completed_beats' }) completedBeats: number;
+  @Column({ type: 'int', default: 20, name: 'target_chapters' }) targetChapters: number;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;
 }

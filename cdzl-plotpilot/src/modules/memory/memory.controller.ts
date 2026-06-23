@@ -27,7 +27,7 @@ export class MemoryController {
   @Get('memories/important')
   getImportant(
     @Query('novelId') novelId: string,
-    @Query('threshold') threshold?: string,
+    @Query('threshold') threshold: string,
     @CurrentUser('id') uid: string,
   ) {
     return this.memoryService.getAtoms(novelId, undefined, undefined, undefined, uid);
@@ -79,9 +79,9 @@ export class MemoryController {
   @Get(':novelId/memory/atoms')
   getAtoms(
     @Param('novelId') novelId: string,
-    @Query('entityId') entityId?: string,
-    @Query('chapter') chapter?: string,
-    @Query('kind') kind?: string,
+    @Query('entityId') entityId: string,
+    @Query('chapter') chapter: string,
+    @Query('kind') kind: string,
     @CurrentUser('id') uid: string,
   ) {
     return this.memoryService.getAtoms(

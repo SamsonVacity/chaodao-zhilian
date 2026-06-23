@@ -901,7 +901,7 @@ ${chapter.content?.substring(0, 4000) || ''}
 
   async createTask(userId: string, dto: CreateAutoTaskDto) {
     await this.checkNovel(dto.novelId, userId);
-    return this.taskRepo.save(this.taskRepo.create({ ...dto, userId }));
+    return this.taskRepo.save(this.taskRepo.create({ ...dto, userId } as any));
   }
 
   async updateTask(id: string, userId: string, dto: UpdateAutoTaskDto) {

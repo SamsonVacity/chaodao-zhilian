@@ -77,7 +77,7 @@ export class AutopilotController {
   ): Promise<PipelineResult> {
     const novel: PipelineNovelRef = { id: novelId, userId: uid };
     const chapter: PipelineChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
-    return this.pipeline.execute(chapter, novel);
+    return this.pipeline.execute(chapter as any, novel as any);
   }
 
   // ======================== 张力心电图 ========================

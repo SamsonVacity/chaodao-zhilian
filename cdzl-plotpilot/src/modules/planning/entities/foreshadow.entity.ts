@@ -10,6 +10,7 @@ export class Foreshadow {
   @Column({ type: 'varchar', length: 500 }) title: string;
   @Column({ type: 'text', default: '' }) description: string;
   @Column({ type: 'uuid', name: 'plant_chapter_id' }) plantChapterId: string;
+  @Column({ type: 'int', default: 5, name: 'expected_reveal_after' }) expectedRevealAfter: number;
   @Column({ type: 'varchar', length: 500, name: 'plant_chapter_title' }) plantChapterTitle: string;
   @Column({ type: 'uuid', nullable: true, name: 'reveal_chapter_id' }) revealChapterId: string;
   @Column({ type: 'varchar', length: 500, nullable: true, name: 'reveal_chapter_title' }) revealChapterTitle: string;

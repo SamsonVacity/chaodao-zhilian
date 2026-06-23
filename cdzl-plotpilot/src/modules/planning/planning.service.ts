@@ -623,9 +623,8 @@ export class PlanningService {
     const currentChapter = chapters.length > 0 ? chapters[chapters.length - 1].number : 0;
 
     const schedule = activeForeshadows.map(f => {
-      const idealRevealChapter = f.plantedAtChapter
-        ? f.plantedAtChapter + (f.expectedRevealAfter || 5)
-        : currentChapter + 3;
+      const plantChapterNum = f.plantChapterId ? parseInt(f.plantChapterId) || currentChapter : currentChapter;
+      const idealRevealChapter = plantChapterNum + (f.expectedRevealAfter || 5);
 
       const urgency = idealRevealChapter <= currentChapter ? 'overdue'
         : idealRevealChapter <= currentChapter + 2 ? 'urgent'
@@ -636,7 +635,7 @@ export class PlanningService {
         foreshadowId: f.id,
         foreshadowTitle: f.title,
         severity: f.severity,
-        plantedChapter: f.plantedAtChapter || 0,
+        plantedChapter: plantChapterNum,
         idealRevealChapter,
         urgency,
         suggestedApproach: urgency === 'overdue' ? '立即安排揭示'

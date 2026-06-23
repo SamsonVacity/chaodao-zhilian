@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, Query } from '@nestjs/common';
 import { CodexService } from './codex.service';
 import { CreateCodexEntryDto, UpdateCodexEntryDto, SearchCodexDto } from './dto/codex-entry.dto';
-import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('codex')
 export class CodexController {

@@ -70,7 +70,7 @@ export class PlanningController {
     @CurrentUser('id') uid: string,
   ): Promise<ForeshadowReveal[]> {
     const chapter: ChapterSnapshot = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
-    return this.service.detectForeshadowReveals(chapter, novelId, uid);
+    return this.service.detectForeshadowReveals(chapter as any, novelId, uid);
   }
 
   @Post('foreshadows/:id/auto-close')
@@ -89,7 +89,7 @@ export class PlanningController {
     @CurrentUser('id') uid: string,
   ) {
     const chapter: ChapterSnapshot = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
-    return this.service.detectNewForeshadows(chapter, novelId, uid);
+    return this.service.detectNewForeshadows(chapter as any, novelId, uid);
   }
 
   @Get('foreshadows/health/:novelId')
