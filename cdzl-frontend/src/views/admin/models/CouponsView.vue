@@ -245,6 +245,7 @@ import { Tickets, Search, CopyDocument, Delete, Refresh } from '@element-plus/ic
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 列表数据
 const coupons = ref([])
@@ -437,6 +438,7 @@ const handleGenerateSubmit = async () => {
       }
       
       generateVisible.value = false
+      logAudit({ module: 'coupons', action: 'create', targetName: `批量生成 x${generateForm.count}` })
       fetchCoupons()
       fetchStats()
     } catch (error) {
@@ -453,6 +455,7 @@ const handleDelete = async (row: any) => {
     await ElMessageBox.confirm('确定要删除该优惠券吗？', '提示', { type: 'warning' })
     await request.delete(`/models/coupons/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'coupons', action: 'delete', targetName: row.code, targetId: row.id })
     fetchCoupons()
     fetchStats()
   } catch (error) {

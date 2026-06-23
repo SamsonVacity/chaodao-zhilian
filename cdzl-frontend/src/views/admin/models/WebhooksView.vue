@@ -205,6 +205,7 @@ import { Plus, Search, Edit, Delete, Connection, Refresh, CircleCheckFilled, Cir
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 interface Webhook {
   id: number
@@ -387,9 +388,11 @@ const handleSubmit = async () => {
       if (dialogType.value === 'add') {
         await request.post('/models/webhooks', payload)
         ElMessage.success('Webhook 创建成功')
+        logAudit({ module: 'webhooks', action: 'create', targetName: formData.name })
       } else {
         await request.put(`/models/webhooks/${formData.id}`, payload)
         ElMessage.success('Webhook 更新成功')
+        logAudit({ module: 'webhooks', action: 'update', targetName: formData.name, targetId: formData.id! })
       }
       dialogVisible.value = false
       fetchWebhooks()
@@ -407,6 +410,7 @@ const handleDelete = async (row: Webhook) => {
     await ElMessageBox.confirm(`确定要删除 Webhook "${row.name}" 吗？`, '提示', { type: 'warning' })
     await request.delete(`/models/webhooks/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'webhooks', action: 'delete', targetName: row.name, targetId: row.id })
     fetchWebhooks()
   } catch (error) {
     if (error !== 'cancel') ElMessage.error('删除失败')

@@ -80,6 +80,7 @@ import { ref, onMounted } from 'vue'
 import { Setting, InfoFilled, Connection, DataAnalysis, Timer, CircleCheckFilled, Check } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 策略选项
 const strategyOptions = [
@@ -139,6 +140,7 @@ const handleSave = async () => {
     currentStrategy.value = selectedStrategy.value
     saveSuccess.value = true
     ElMessage.success('设置已保存')
+    logAudit({ module: 'settings', action: 'update', targetName: `balanceStrategy:${selectedStrategy.value}` })
     setTimeout(() => { saveSuccess.value = false }, 3000)
   } catch {
     ElMessage.error('保存失败，请重试')

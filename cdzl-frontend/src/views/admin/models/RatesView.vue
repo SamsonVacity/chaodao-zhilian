@@ -238,6 +238,7 @@ import { Plus, Search, Edit, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 interface TieredPricingItem {
   threshold: number
@@ -360,6 +361,7 @@ const handleToggle = async (row: Rate) => {
     await request.put(`/models/rates/${row.id}`, { enabled: !row.enabled })
     row.enabled = !row.enabled
     ElMessage.success(row.enabled ? '已启用' : '已禁用')
+    logAudit({ module: 'rates', action: 'toggle', targetName: row.model, targetId: row.id })
   } catch {
     ElMessage.error('状态切换失败')
   }
@@ -421,9 +423,11 @@ const handleSubmit = async () => {
       if (dialogType.value === 'add') {
         await request.post('/models/rates', payload)
         ElMessage.success('费率创建成功')
+        logAudit({ module: 'rates', action: 'create', targetName: formData.model })
       } else {
         await request.put(`/models/rates/${formData.id}`, payload)
         ElMessage.success('费率更新成功')
+        logAudit({ module: 'rates', action: 'update', targetName: formData.model, targetId: formData.id! })
       }
       dialogVisible.value = false
       fetchRates()
@@ -441,6 +445,7 @@ const handleDelete = async (row: Rate) => {
     await ElMessageBox.confirm(`确定要删除 "${row.model}" 的费率吗？`, '提示', { type: 'warning' })
     await request.delete(`/models/rates/${row.id}`)
     ElMessage.success('删除成功')
+    logAudit({ module: 'rates', action: 'delete', targetName: row.model, targetId: row.id })
     fetchRates()
   } catch (error) {
     if (error !== 'cancel') ElMessage.error('删除失败')

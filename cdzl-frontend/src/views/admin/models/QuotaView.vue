@@ -135,6 +135,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { TrendCharts, DataLine, Wallet, Present, DataAnalysis } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { logAudit } from '@/utils/audit-log'
 
 // 当前余额
 const currentBalance = ref(0)
@@ -224,6 +225,7 @@ const handleRedeem = async () => {
   try {
     await request.post('/models/coupons/redeem', { code: couponCode.value.trim() })
     ElMessage.success('兑换成功')
+    logAudit({ module: 'quota', action: 'redeem', targetName: couponCode.value.trim() })
     couponCode.value = ''
     fetchBalance()
     fetchUsage()
