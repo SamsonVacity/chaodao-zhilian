@@ -2,7 +2,7 @@ import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BlueprintService } from './blueprint.service';
 
-@Controller('api/v1/plot/novels/:novelId/blueprint')
+@Controller('novels/:novelId/blueprint')
 export class BlueprintController {
   constructor(private readonly service: BlueprintService) {}
 

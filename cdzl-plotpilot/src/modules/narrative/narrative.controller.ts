@@ -9,7 +9,7 @@ import {
   ReorderBeatsDto,
 } from './dto/narrative.dto';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class NarrativeController {
   constructor(private readonly narrativeService: NarrativeService) {}
 

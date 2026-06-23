@@ -19,7 +19,7 @@ import { RunGovernanceCheckDto } from './dto/governance-check.dto';
 import { CreateChapterBudgetDto } from './dto/create-chapter-budget.dto';
 import { UpdateChapterBudgetDto } from './dto/update-chapter-budget.dto';
 
-@Controller('api/v1/plot')
+@Controller('')
 export class WorkflowsController {
   constructor(private readonly workflowsService: WorkflowsService) {}
 

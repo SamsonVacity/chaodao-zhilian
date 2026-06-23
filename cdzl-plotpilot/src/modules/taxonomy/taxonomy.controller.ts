@@ -1,7 +1,7 @@
 import { Controller, Get, Param } from '@nestjs/common';
 import { TaxonomyService } from './taxonomy.service';
 
-@Controller('api/v1/plot/taxonomy')
+@Controller('taxonomy')
 export class TaxonomyController {
   constructor(private readonly taxonomyService: TaxonomyService) {}
 

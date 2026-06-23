@@ -2,7 +2,7 @@ import { Controller, Get, Post, Param, Body, Query } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { WorldService } from './world.service';
 
-@Controller('api/v1/plot/novels/:novelId/world')
+@Controller('novels/:novelId/world')
 export class WorldController {
   constructor(private readonly service: WorldService) {}
 

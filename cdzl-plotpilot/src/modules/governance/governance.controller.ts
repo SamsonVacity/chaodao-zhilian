@@ -10,7 +10,7 @@ import {
   CreateStorylineDto,
 } from './dto/governance.dto';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class GovernanceController {
   constructor(private readonly governanceService: GovernanceService) {}
 

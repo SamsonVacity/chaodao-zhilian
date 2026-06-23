@@ -2,7 +2,7 @@ import { Controller, Get, Post, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuditService } from './audit.service';
 
-@Controller('api/v1/plot/novels/:novelId/audit')
+@Controller('novels/:novelId/audit')
 export class AuditController {
   constructor(private readonly service: AuditService) {}
 

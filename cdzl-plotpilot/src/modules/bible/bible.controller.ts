@@ -9,12 +9,14 @@ import { CreateLocationDto, UpdateLocationDto } from './dto/create-location.dto'
 import { CreateTimelineDto, UpdateTimelineDto } from './dto/create-timeline.dto';
 import { CreateCharacterRelationDto, UpdateCharacterRelationDto } from './dto/create-character-relation.dto';
 
-@Controller('bibles')
+@Controller('novels/:novelId')
 export class BibleController {
   constructor(private readonly bibleService: BibleService) {}
 
+  // ========================
   // Characters
-  @Get('characters/novel/:novelId')
+  // ========================
+  @Get('characters')
   findAllCharacters(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findAllCharacters(novelId, userId);
   }
@@ -25,8 +27,8 @@ export class BibleController {
   }
 
   @Post('characters')
-  createCharacter(@CurrentUser('id') userId: string, @Body() dto: CreateCharacterDto) {
-    return this.bibleService.createCharacter(userId, dto);
+  createCharacter(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateCharacterDto) {
+    return this.bibleService.createCharacter(userId, { ...dto, novelId });
   }
 
   @Patch('characters/:id')
@@ -39,34 +41,38 @@ export class BibleController {
     return this.bibleService.removeCharacter(id, userId);
   }
 
+  // ========================
   // Character Relations
-  @Get('relations/novel/:novelId')
+  // ========================
+  @Get('relationships')
   findAllRelations(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findAllRelations(novelId, userId);
   }
 
-  @Get('relations/:id')
+  @Get('relationships/:id')
   findOneRelation(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findOneRelation(id, userId);
   }
 
-  @Post('relations')
-  createRelation(@CurrentUser('id') userId: string, @Body() dto: CreateCharacterRelationDto) {
-    return this.bibleService.createRelation(userId, dto);
+  @Post('relationships')
+  createRelation(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateCharacterRelationDto) {
+    return this.bibleService.createRelation(userId, { ...dto, novelId });
   }
 
-  @Patch('relations/:id')
+  @Patch('relationships/:id')
   updateRelation(@Param('id') id: string, @CurrentUser('id') userId: string, @Body() dto: UpdateCharacterRelationDto) {
     return this.bibleService.updateRelation(id, userId, dto);
   }
 
-  @Delete('relations/:id')
+  @Delete('relationships/:id')
   removeRelation(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.bibleService.removeRelation(id, userId);
   }
 
+  // ========================
   // World Settings
-  @Get('world-settings/novel/:novelId')
+  // ========================
+  @Get('world-settings')
   findAllWorldSettings(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findAllWorldSettings(novelId, userId);
   }
@@ -77,8 +83,8 @@ export class BibleController {
   }
 
   @Post('world-settings')
-  createWorldSetting(@CurrentUser('id') userId: string, @Body() dto: CreateWorldSettingDto) {
-    return this.bibleService.createWorldSetting(userId, dto);
+  createWorldSetting(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateWorldSettingDto) {
+    return this.bibleService.createWorldSetting(userId, { ...dto, novelId });
   }
 
   @Patch('world-settings/:id')
@@ -91,8 +97,10 @@ export class BibleController {
     return this.bibleService.removeWorldSetting(id, userId);
   }
 
+  // ========================
   // Locations
-  @Get('locations/novel/:novelId')
+  // ========================
+  @Get('locations')
   findAllLocations(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findAllLocations(novelId, userId);
   }
@@ -103,8 +111,8 @@ export class BibleController {
   }
 
   @Post('locations')
-  createLocation(@CurrentUser('id') userId: string, @Body() dto: CreateLocationDto) {
-    return this.bibleService.createLocation(userId, dto);
+  createLocation(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateLocationDto) {
+    return this.bibleService.createLocation(userId, { ...dto, novelId });
   }
 
   @Patch('locations/:id')
@@ -117,28 +125,30 @@ export class BibleController {
     return this.bibleService.removeLocation(id, userId);
   }
 
+  // ========================
   // Timelines
-  @Get('timelines/novel/:novelId')
+  // ========================
+  @Get('timeline-notes')
   findAllTimelines(@Param('novelId') novelId: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findAllTimelines(novelId, userId);
   }
 
-  @Get('timelines/:id')
+  @Get('timeline-notes/:id')
   findOneTimeline(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.bibleService.findOneTimeline(id, userId);
   }
 
-  @Post('timelines')
-  createTimeline(@CurrentUser('id') userId: string, @Body() dto: CreateTimelineDto) {
-    return this.bibleService.createTimeline(userId, dto);
+  @Post('timeline-notes')
+  createTimeline(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateTimelineDto) {
+    return this.bibleService.createTimeline(userId, { ...dto, novelId });
   }
 
-  @Patch('timelines/:id')
+  @Patch('timeline-notes/:id')
   updateTimeline(@Param('id') id: string, @CurrentUser('id') userId: string, @Body() dto: UpdateTimelineDto) {
     return this.bibleService.updateTimeline(id, userId, dto);
   }
 
-  @Delete('timelines/:id')
+  @Delete('timeline-notes/:id')
   removeTimeline(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.bibleService.removeTimeline(id, userId);
   }

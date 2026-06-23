@@ -3,7 +3,7 @@ import { ReaderService } from './reader.service';
 import { CreateReaderFeedbackDto } from './dto/create-reader-feedback.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class ReaderController {
   constructor(private readonly readerService: ReaderService) {}
 

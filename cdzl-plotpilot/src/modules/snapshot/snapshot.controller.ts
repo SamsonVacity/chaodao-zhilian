@@ -5,7 +5,7 @@ import { SnapshotService } from './snapshot.service';
 import { CreateUnifiedSnapshotDto } from './dto/create-snapshot.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class SnapshotController {
   constructor(private readonly snapshotService: SnapshotService) {}
 

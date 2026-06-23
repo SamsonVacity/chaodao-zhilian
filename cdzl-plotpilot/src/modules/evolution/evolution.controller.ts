@@ -8,7 +8,7 @@ import {
   GetStateDto, GetActionsDto, GateCheckDto, ApplyPatchDto, ReplayDto, CreateEvolutionActionDto,
 } from './dto/evolution.dto';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class EvolutionController {
   constructor(private readonly evolutionService: EvolutionService) {}
 

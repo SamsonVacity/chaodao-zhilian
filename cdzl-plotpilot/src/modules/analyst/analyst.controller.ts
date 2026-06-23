@@ -8,7 +8,7 @@ import {
   CreateVoiceSampleDto, ScoreChapterStyleDto,
 } from './dto/create-analyst.dto';
 
-@Controller('api/v1/plot/novels')
+@Controller('novels')
 export class AnalystController {
   constructor(private readonly analystService: AnalystService) {}
 

@@ -12,7 +12,7 @@ import { CreateCheckpointDto } from './dto/create-checkpoint.dto';
 import { CreateSnapshotDto } from './dto/create-snapshot.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@Controller('api/v1/plot/checkpoints')
+@Controller('checkpoints')
 export class CheckpointController {
   constructor(private readonly checkpointService: CheckpointService) {}
 
