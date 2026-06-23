@@ -40,6 +40,11 @@
           </button>
         </div>
 
+        <!-- 作品设定 (Story Bible) -->
+        <template v-if="activeTab === 'story-bible'">
+          <BiblePanel :slug="novelId" />
+        </template>
+
         <!-- 角色 -->
         <template v-if="activeTab === 'characters'">
           <div class="toolbar">
@@ -254,6 +259,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, Plus } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
 import { useStarfield } from '@/composables/useStarfield'
+import BiblePanel from '@/components/plot/panels/BiblePanel.vue'
 import {
   plotBibleCharactersApi,
   plotBibleRelationsApi,
@@ -269,13 +275,14 @@ const novelTitle = (route.query.title as string) || '小说详情'
 const { bgCanvas } = useStarfield()
 
 const tabs = [
+  { key: 'story-bible', label: '作品设定' },
   { key: 'characters', label: '角色' },
   { key: 'relations', label: '角色关系' },
   { key: 'world-settings', label: '世界观' },
   { key: 'locations', label: '地点' },
   { key: 'timelines', label: '时间线' },
 ]
-const activeTab = ref('characters')
+const activeTab = ref('story-bible')
 
 // 数据
 const characters = ref<any[]>([])

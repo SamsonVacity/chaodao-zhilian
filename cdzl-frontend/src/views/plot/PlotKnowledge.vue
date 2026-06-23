@@ -27,46 +27,9 @@
           </button>
         </div>
 
-        <!-- 知识图谱 -->
-        <template v-if="activeTab === 'graph'">
-          <div class="toolbar">
-            <span class="toolbar-title">实体关系图谱</span>
-            <el-button type="primary" size="small" @click="buildGraphData">刷新图谱</el-button>
-          </div>
-          <div v-if="graphLoading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
-          <div v-else-if="!graphData || graphData.nodes.length === 0" class="empty-area">
-            <div class="empty-icon">🔗</div>
-            <p>暂无实体数据，请先添加三元组、角色或地点</p>
-          </div>
-          <div v-else class="graph-wrapper">
-            <KnowledgeGraph :data="graphData" @node-click="onGraphNodeClick" />
-          </div>
-        </template>
-
-        <!-- 三元组 -->
-        <template v-if="activeTab === 'triples'">
-          <div class="toolbar">
-            <span class="toolbar-title">三元组（共 {{ list.length }} 个）</span>
-            <el-button type="primary" size="small" @click="openDialog()"><el-icon><Plus /></el-icon>添加三元组</el-button>
-          </div>
-          <div v-if="loading" class="loading-area"><el-icon class="loading-icon" :size="28"><Loading /></el-icon></div>
-          <div v-else-if="list.length === 0" class="empty-area"><div class="empty-icon">🔺</div><p>暂无三元组</p></div>
-          <div v-else class="data-table-wrapper">
-            <table class="data-table">
-              <thead><tr><th>主语</th><th>谓词</th><th>宾语</th><th>操作</th></tr></thead>
-              <tbody>
-                <tr v-for="item in list" :key="item.id">
-                  <td class="td-name">{{ item.subject }}</td>
-                  <td><n-tag size="tiny" :bordered="false" type="info">{{ item.predicate }}</n-tag></td>
-                  <td>{{ item.object }}</td>
-                  <td class="td-actions">
-                    <el-button size="small" text type="primary" @click="openDialog(item)">编辑</el-button>
-                    <el-button size="small" text type="danger" @click="handleDelete(item.id)">删除</el-button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <!-- 知识库（图谱 + JSON + 三元组表格） -->
+        <template v-if="activeTab === 'knowledge'">
+          <KnowledgeBase :novel-id="novelId" />
         </template>
 
         <!-- 章节摘要 -->
@@ -122,19 +85,14 @@
       </main>
     </div>
 
-    <!-- 弹窗 -->
+    <!-- 弹窗（仅章节摘要/笔记） -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false" class="dark-dialog">
       <el-form :model="formData" label-position="top" class="dark-form">
-        <template v-if="activeTab === 'triples'">
-          <el-form-item label="主语"><el-input v-model="formData.subject" placeholder="主语" /></el-form-item>
-          <el-form-item label="谓词"><el-input v-model="formData.predicate" placeholder="谓词/关系" /></el-form-item>
-          <el-form-item label="宾语"><el-input v-model="formData.object" placeholder="宾语" /></el-form-item>
-        </template>
-        <template v-else-if="activeTab === 'chapter-summaries'">
+        <template v-if="activeTab === 'chapter-summaries'">
           <el-form-item label="章节 ID"><el-input v-model="formData.chapter_id" placeholder="章节 ID" /></el-form-item>
           <el-form-item label="摘要"><el-input v-model="formData.summary" type="textarea" :rows="5" placeholder="章节摘要" /></el-form-item>
         </template>
-        <template v-else-if="activeTab === 'knowledge-notes'">
+        <template v-if="activeTab === 'knowledge-notes'">
           <el-form-item label="标题"><el-input v-model="formData.title" placeholder="笔记标题" /></el-form-item>
           <el-form-item label="标签"><el-input v-model="formData.tags" placeholder="标签，逗号分隔" /></el-form-item>
           <el-form-item label="内容"><el-input v-model="formData.content" type="textarea" :rows="5" placeholder="笔记内容" /></el-form-item>
@@ -155,15 +113,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, Plus } from '@element-plus/icons-vue'
 import { NTag, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
 import { useStarfield } from '@/composables/useStarfield'
-import {
-  plotKnowledgeTriplesApi,
-  plotKnowledgeChapterSummariesApi,
-  plotKnowledgeNotesApi,
-  plotBibleCharactersApi,
-  plotBibleLocationsApi,
-  plotBibleRelationsApi,
-} from '@/api/plot'
-import KnowledgeGraph from '@/components/plot/KnowledgeGraph.vue'
+import { plotKnowledgeChapterSummariesApi, plotKnowledgeNotesApi } from '@/api/plot'
+import KnowledgeBase from '@/components/plot/knowledge/KnowledgeBase.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -172,85 +123,14 @@ const novelTitle = (route.query.title as string) || '小说详情'
 const { bgCanvas } = useStarfield()
 
 const tabs = [
-  { key: 'graph', label: '知识图谱' },
-  { key: 'triples', label: '三元组' },
+  { key: 'knowledge', label: '知识库' },
   { key: 'chapter-summaries', label: '章节摘要' },
   { key: 'knowledge-notes', label: '知识笔记' },
 ]
-const activeTab = ref('graph')
+const activeTab = ref('knowledge')
 const list = ref<any[]>([])
 const loading = ref(false)
 
-// Knowledge Graph data
-const graphLoading = ref(false)
-const graphData = ref<any>(null)
-
-const buildGraphData = async () => {
-  graphLoading.value = true
-  try {
-    const [chars, locs, rels, triples] = await Promise.all([
-      plotBibleCharactersApi.listByNovel(novelId) as any,
-      plotBibleLocationsApi.listByNovel(novelId) as any,
-      plotBibleRelationsApi.listByNovel(novelId) as any,
-      plotKnowledgeTriplesApi.listByNovel(novelId) as any,
-    ])
-
-    const charList = Array.isArray(chars) ? chars : (chars?.data || [])
-    const locList = Array.isArray(locs) ? locs : (locs?.data || [])
-    const relList = Array.isArray(rels) ? rels : (rels?.data || [])
-    const tripleList = Array.isArray(triples) ? triples : (triples?.data || [])
-
-    const nodes: any[] = []
-    const edges: any[] = []
-    const nodeIds = new Set<string>()
-
-    const addNode = (id: string, label: string, type: string, desc?: string) => {
-      if (!nodeIds.has(id)) {
-        nodeIds.add(id)
-        nodes.push({ id, label, type, description: desc })
-      }
-    }
-
-    charList.forEach((c: any) => addNode(c.id, c.name || c.id, 'character', c.description))
-    locList.forEach((l: any) => addNode(l.id, l.name || l.id, 'location', l.description))
-
-    relList.forEach((r: any) => {
-      edges.push({
-        sourceId: r.source_id || r.sourceId,
-        targetId: r.target_id || r.targetId,
-        type: r.type || r.relationType || 'related',
-      })
-    })
-
-    tripleList.forEach((t: any) => {
-      addNode(t.subject, t.subject, 'concept')
-      addNode(t.object, t.object, 'concept')
-      edges.push({
-        sourceId: t.subject,
-        targetId: t.object,
-        type: t.predicate || 'related',
-      })
-    })
-
-    graphData.value = { nodes, edges }
-  } catch {
-    // Silently fail - graph is optional
-    graphData.value = { nodes: [], edges: [] }
-  } finally {
-    graphLoading.value = false
-  }
-}
-
-const onGraphNodeClick = (node: any) => {
-  // Node click handled by KnowledgeGraph component internally
-}
-
-// Load graph data when tab is selected
-watch(activeTab, (tab) => {
-  if (tab === 'graph' && !graphData.value) {
-    buildGraphData()
-  }
-}, { immediate: true })
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const editingId = ref<string | null>(null)
@@ -262,13 +142,11 @@ const truncate = (text: string, max = 60) => {
 }
 
 const apiMap: Record<string, any> = {
-  'triples': plotKnowledgeTriplesApi,
   'chapter-summaries': plotKnowledgeChapterSummariesApi,
   'knowledge-notes': plotKnowledgeNotesApi,
 }
 
 const tabLabels: Record<string, string> = {
-  'triples': '三元组',
   'chapter-summaries': '章节摘要',
   'knowledge-notes': '知识笔记',
 }
@@ -326,9 +204,4 @@ const goToList = () => router.push('/plot')
 
 <style lang="scss" scoped>
 @use './plot-subpage-common.scss';
-
-.graph-wrapper {
-  height: 550px;
-  margin-top: 8px;
-}
 </style>

@@ -2,7 +2,7 @@
 /**
  * PlotPilot 右侧设置面板
  * 原版 SettingsPanel 的 1:1 复刻
- * 分为「写作支撑」和「作品基础」两组
+ * 分为「写作支撑」、「作品基础」、「AI 工具」三组 + 底部日志面板
  */
 import { ref } from 'vue'
 import { NButton, NIcon, NCollapse, NCollapseItem, NTag } from 'naive-ui'
@@ -11,8 +11,10 @@ import {
   BookOutline, FlashOutline, BulbOutline, GlobeOutline,
   LibraryOutline, PeopleOutline, CubeOutline,
   TrailSignOutline, PulseOutline, GitBranchOutline,
-  DocumentTextOutline, ShieldCheckmarkOutline
+  DocumentTextOutline, ShieldCheckmarkOutline,
+  TerminalOutline
 } from '@vicons/ionicons5'
+import LogPanel from '@/components/plot/panels/LogPanel.vue'
 
 const props = defineProps<{
   novelId: string
@@ -23,6 +25,8 @@ const emit = defineEmits<{
   (e: 'toggle-collapse'): void
   (e: 'navigate', panel: string): void
 }>()
+
+const showLogs = ref(false)
 
 interface PanelItem {
   key: string
@@ -104,6 +108,18 @@ const toolsGroup: PanelItem[] = [
           <NIcon size="15"><component :is="item.icon" /></NIcon>
           <span>{{ item.label }}</span>
         </button>
+      </div>
+
+      <!-- 实时日志 -->
+      <div class="panel-group">
+        <button class="panel-btn log-toggle" @click="showLogs = !showLogs">
+          <NIcon size="15"><TerminalOutline /></NIcon>
+          <span>实时日志</span>
+          <span class="log-chevron" :class="{ open: showLogs }">▾</span>
+        </button>
+        <div v-if="showLogs" class="log-section">
+          <LogPanel />
+        </div>
       </div>
     </div>
   </aside>
@@ -207,5 +223,29 @@ const toolsGroup: PanelItem[] = [
 .panel-inner::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.08);
   border-radius: 1.5px;
+}
+
+/* 日志区域 */
+.log-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.log-chevron {
+  margin-left: auto;
+  font-size: 10px;
+  color: rgba(255,255,255,0.2);
+  transition: transform 0.2s;
+}
+.log-chevron.open {
+  transform: rotate(180deg);
+}
+.log-section {
+  margin-top: 8px;
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 8px;
+  overflow: hidden;
+  max-height: 260px;
 }
 </style>
