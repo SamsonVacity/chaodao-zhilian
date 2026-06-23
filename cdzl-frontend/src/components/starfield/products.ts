@@ -15,10 +15,10 @@ export const defaultProducts: Product[] = [
 export async function loadStarfieldServices(): Promise<Product[]> {
   try {
     const res = await getStarfieldServices() as any
-    const services = Array.isArray(res) ? res : (res?.data || [])
+    const services = Array.isArray(res) ? res : []
     if (services.length > 0) {
       return services.map((s: any, i: number) => ({
-        id: s.id || s.name,
+        id: s.name,
         name: s.displayName || s.name,
         subtitle: s.starSubtitle || s.name,
         icon: s.starIcon || '✨',
