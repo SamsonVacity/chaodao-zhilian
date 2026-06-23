@@ -1,4 +1,4 @@
-import type { Component } from 'vue'
+﻿﻿import type { Component } from 'vue'
 
 /** 懒加载分区面板（便于 code-splitting） */
 export type SettingsSectionLoader = () => Promise<{ default: Component }>
@@ -42,13 +42,7 @@ const registry: AppSettingsSectionMeta[] = [
     order: 40,
     component: () => import('@/components/settings/sections/EngineMatrixSection.vue'),
   },
-  {
-    id: 'about',
-    label: '关于墨枢',
-    description: '产品署名、团队信息与直播入口',
-    order: 90,
-    component: () => import('@/components/settings/sections/AboutBrandSection.vue'),
-  },
+
 ]
 
 /**
@@ -70,3 +64,4 @@ export function isRegisteredSettingsSectionId(id: string): boolean {
 }
 
 export const DEFAULT_SETTINGS_SECTION_ID = 'appearance' as const
+
