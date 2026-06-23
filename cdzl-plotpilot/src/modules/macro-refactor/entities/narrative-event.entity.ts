@@ -16,7 +16,7 @@ export class NarrativeEvent {
   @PrimaryGeneratedColumn('uuid', { name: 'event_id' })
   eventId: string;
 
-  @Column({ name: 'novel_id', type: 'varchar', length: 36 })
+  @Column({ name: 'novel_id', type: 'varchar' })
   novelId: string;
 
   @ManyToOne(() => Novel, { onDelete: 'CASCADE' })
