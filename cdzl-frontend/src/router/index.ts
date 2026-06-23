@@ -315,6 +315,67 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plot/PlotStats.vue'),
     meta: { requiresAuth: true, title: '统计' },
   },
+  // ========== 新增后端对齐模块 ==========
+  {
+    path: '/plot/novel/:novelId/worldline',
+    name: 'PlotWorldline',
+    component: () => import('@/views/plot/PlotWorldline.vue'),
+    meta: { requiresAuth: true, title: '世界线管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/structure',
+    name: 'PlotStructure',
+    component: () => import('@/views/plot/PlotStructure.vue'),
+    meta: { requiresAuth: true, title: '故事结构树' },
+  },
+  {
+    path: '/plot/novel/:novelId/chronicles',
+    name: 'PlotChronicles',
+    component: () => import('@/views/plot/PlotChronicles.vue'),
+    meta: { requiresAuth: true, title: '双螺旋编年史' },
+  },
+  {
+    path: '/plot/novel/:novelId/sandbox',
+    name: 'PlotSandbox',
+    component: () => import('@/views/plot/PlotSandbox.vue'),
+    meta: { requiresAuth: true, title: '沙盒对话' },
+  },
+  {
+    path: '/plot/novel/:novelId/anti-ai',
+    name: 'PlotAntiAI',
+    component: () => import('@/views/plot/PlotAntiAI.vue'),
+    meta: { requiresAuth: true, title: '反AI防御' },
+  },
+  {
+    path: '/plot/novel/:novelId/voice',
+    name: 'PlotVoice',
+    component: () => import('@/views/plot/PlotVoice.vue'),
+    meta: { requiresAuth: true, title: '文风金库' },
+  },
+  {
+    path: '/plot/novel/:novelId/confluence',
+    name: 'PlotConfluence',
+    component: () => import('@/views/plot/PlotConfluence.vue'),
+    meta: { requiresAuth: true, title: '汇流点管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/chapter/:chapterNumber/elements',
+    name: 'PlotChapterElements',
+    component: () => import('@/views/plot/PlotChapterElements.vue'),
+    meta: { requiresAuth: true, title: '章节元素' },
+  },
+  {
+    path: '/plot/novel/:novelId/drafts',
+    name: 'PlotDrafts',
+    component: () => import('@/views/plot/PlotDrafts.vue'),
+    meta: { requiresAuth: true, title: '草稿管理' },
+  },
+  {
+    path: '/plot/novel/:novelId/chapter/:chapterNumber/drafts',
+    name: 'PlotChapterDrafts',
+    component: () => import('@/views/plot/PlotChapterDrafts.vue'),
+    meta: { requiresAuth: true, title: '章节草稿' },
+  },
 ]
 
 const router = createRouter({

@@ -41,6 +41,17 @@ export interface NovelStats {
   stages: Record<string, number>
 }
 
+export interface NovelStatistics {
+  total_chapters: number
+  total_words: number
+  character_count: number
+  foreshadow_count: number
+  avg_tension: number
+  drafts_count: number
+  completed_chapters: number
+  last_chapter_date: string
+}
+
 export const novelApi = {
   list: () => get<Novel[]>('/novels'),
   get: (id: string) => get<Novel>(`/novels/${id}`),
@@ -49,4 +60,16 @@ export const novelApi = {
   delete: (id: string) => del(`/novels/${id}`),
   stats: () => get<NovelStats>('/novels/stats'),
   stageList: () => get<string[]>('/novels/stages'),
+
+  /** 更新小说阶段 */
+  setStage: (novelId: string, stage: string) =>
+    put<void>(`/novels/${novelId}/stage`, { stage }),
+
+  /** 自动审批模式 */
+  setAutoApprove: (novelId: string, mode: boolean) =>
+    patch<void>(`/novels/${novelId}/auto-approve-mode`, { mode }),
+
+  /** 获取小说统计 */
+  statistics: (novelId: string) =>
+    get<NovelStatistics>(`/novels/${novelId}/statistics`),
 }
