@@ -260,14 +260,104 @@ class EvolutionEngine:
         chapter_number: int,
         chapter_title: str = "",
         previous_timeline: str = "",
+        chapter_content: str = "",
     ) -> TimelineAdvance:
-        """时间线推进"""
+        """时间线推进 — LLM 分析时间流逝与跳跃"""
         prev = previous_timeline or "故事开始"
 
+        if not chapter_content:
+            return TimelineAdvance(
+                previous_timeline=prev,
+                current_timeline=f"第{chapter_number}章：{chapter_title}",
+                time_jump="无内容可分析",
+                chapter_number=chapter_number,
+            )
+
+        try:
+            user_prompt = json.dumps({
+                "previous_timeline": prev,
+                "chapter_title": chapter_title,
+                "chapter_number": chapter_number,
+                "chapter_content": chapter_content[:3000],
+            }, ensure_ascii=False)
+
+            system_prompt = """你是一位小说时间线分析专家。分析本章的时间推进情况，只返回 JSON：
+{
+  "currentTimeline": "本章结束后的时间线描述（如：'第3天傍晚，决战前夜'）",
+  "timeJump": "时间跳跃说明（如：'跳过3天'、'距上一章约2小时后'、'连续发生'）",
+  "timeMarkers": ["明确的时间标记1", "时间标记2"]
+}"""
+
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    LLM_ENGINE_URL,
+                    json={
+                        "systemPrompt": system_prompt,
+                        "userPrompt": user_prompt,
+                        "temperature": 0.2,
+                        "maxTokens": 500,
+                    },
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        text = data.get("text") or data.get("output", "")
+                        match = re.search(r'\{[\s\S]*\}', text)
+                        if match:
+                            parsed = json.loads(match.group(0))
+                            return TimelineAdvance(
+                                previous_timeline=prev,
+                                current_timeline=parsed.get("currentTimeline", f"第{chapter_number}章：{chapter_title}"),
+                                time_jump=parsed.get("timeJump", "连续发生"),
+                                chapter_number=chapter_number,
+                            )
+        except Exception as e:
+            logger.warning(f"Timeline advance LLM call failed, using heuristic: {e}")
+
+        # 降级：基于章节内容做简单启发式
+        return self._heuristic_timeline_advance(prev, chapter_number, chapter_title, chapter_content)
+
+    def _heuristic_timeline_advance(
+        self,
+        previous_timeline: str,
+        chapter_number: int,
+        chapter_title: str,
+        content: str,
+    ) -> TimelineAdvance:
+        """启发式时间线分析 — 基于时间关键词匹配"""
+        time_jump = "连续发生"
+
+        # 检测时间跳跃模式
+        jump_patterns = [
+            (r'(?:过了|过去了|经过[了]?)\s*(\S{1,3}(?:天|日|月|年|小时|时辰))', "跳过{}"),
+            (r'(?:转眼|一晃|弹指|霎时)[间过]?\s*(\S{1,3}(?:天|日|月|年))', "{}后"),
+            (r'(?:次日|第二天|翌日|第二天一早|隔天)', "跳过1天"),
+            (r'(\d+)\s*(?:天|日|月|年)\s*(?:后|之后|以后)', "跳过{}"),
+            (r'(?:深夜|午夜|凌晨|清晨|拂晓|早晨|上午|中午|下午|傍晚|黄昏|入夜)', "当日推进"),
+        ]
+
+        for pattern, template in jump_patterns:
+            matches = re.findall(pattern, content)
+            if matches:
+                if isinstance(matches[0], str):
+                    time_jump = template.format(matches[0]) if "{}" in template else template
+                elif isinstance(matches[0], tuple):
+                    time_jump = template.format(matches[0][0]) if "{}" in template else template
+                break
+
+        # 尝试提取本章时间线描述
+        timeline_desc = f"第{chapter_number}章：{chapter_title}"
+        time_markers = re.findall(
+            r'(?:深夜|午夜|凌晨|拂晓|清晨|早晨|上午|中午|下午|傍晚|黄昏|入夜|第[一二三四五六七八九十]+天)',
+            content[:2000]
+        )
+        if time_markers:
+            unique_markers = list(dict.fromkeys(time_markers))  # 去重保序
+            timeline_desc = f"第{chapter_number}章：{chapter_title}（{', '.join(unique_markers[:3])}）"
+
         return TimelineAdvance(
-            previous_timeline=prev,
-            current_timeline=f"第{chapter_number}章：{chapter_title}",
-            time_jump="未检测到明显时间跳跃",
+            previous_timeline=previous_timeline,
+            current_timeline=timeline_desc,
+            time_jump=time_jump,
             chapter_number=chapter_number,
         )
 

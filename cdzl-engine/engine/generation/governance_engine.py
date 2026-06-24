@@ -154,13 +154,11 @@ class GovernanceEngine:
         pacing = self._check_macro_pacing(content)
         rule_results.append(pacing)
 
-        # 7. 角色一致性（本地无法深度检查，默认通过）
-        rule_results.append(RuleCheckResult(
-            rule_name="character_consistency",
-            passed=True,
-            score=80.0,
-            issues=[],
-        ))
+        # 7. 角色一致性 — 本地启发式检查
+        char_consistency = self._check_character_consistency(content)
+        rule_results.append(char_consistency)
+        if not char_consistency.passed and char_consistency.score < 40:
+            critical_violations.append(f"character_consistency: {'；'.join(char_consistency.issues)}")
 
         passed = all(r.passed for r in rule_results)
         weighted_sum = 0.0
@@ -301,6 +299,67 @@ class GovernanceEngine:
         score = max(0, 100 - len(issues) * 10)
         return RuleCheckResult(
             rule_name="macro_pacing", passed=score >= 70, score=float(score), issues=issues
+        )
+
+    def _check_character_consistency(self, content: str) -> RuleCheckResult:
+        """本地启发式角色一致性检查"""
+        issues = []
+
+        # 1. 浮动对话检测（无说话人归属的对话）
+        dialogue_pattern = re.compile(r'[""「」『』][^""「」『』]{3,}[""「」『』]')
+        dialogues = dialogue_pattern.findall(content)
+        floating_count = 0
+        for d in dialogues:
+            pos = content.find(d)
+            before = content[max(0, pos - 30):pos]
+            if not re.search(r'(说|道|问|答|喊|叫|嚷|低语|吼|喃喃|开口|出声|开口|冷笑|淡笑|叹|开口|怒|骂|喝)', before):
+                floating_count += 1
+
+        if floating_count > 3:
+            deduction = min(15, (floating_count - 3) * 3)
+            issues.append(f"检测到 {floating_count} 处无归属对话（缺少说话人标识）")
+
+        # 2. 同一角色名多种写法检测
+        sentences = [s.strip() for s in re.split(r'[。！？\n]', content) if len(s.strip()) > 5]
+        name_variants = {}
+        for s in sentences:
+            names = re.findall(r'[\u4e00-\u9fa5]{2,4}(?:说|道|问|答|喊|叫)', s)
+            for n in names:
+                base = n[:-1]  # 去掉说话动词
+                if base not in name_variants:
+                    name_variants[base] = 1
+                else:
+                    name_variants[base] += 1
+
+        # 3. 性别称谓一致性
+        male_titles = len(re.findall(r'他(?:的|们|俩|等|自己)?', content))
+        female_titles = len(re.findall(r'她(?:的|们|俩|等|自己)?', content))
+        if male_titles > 0 and female_titles > 0:
+            # 混用比例检查
+            total = male_titles + female_titles
+            minority_ratio = min(male_titles, female_titles) / total
+            if 0.1 < minority_ratio < 0.4:
+                issues.append(f"他/她人称混用：他{male_titles}次 / 她{female_titles}次，确认是否有多个 POV 角色")
+
+        # 4. 情绪一致性（同一段落内情绪突变检测）
+        paragraphs = re.split(r'\n{2,}', content)
+        abrupt_shifts = 0
+        positive_emo = r'(笑|喜|乐|欢|欣|悦|慰|暖|甜|幸|美)'
+        negative_emo = r'(哭|怒|悲|哀|恨|惧|恐|忧|愁|苦|痛|伤)'
+        for p in paragraphs:
+            pos_count = len(re.findall(positive_emo, p))
+            neg_count = len(re.findall(negative_emo, p))
+            if pos_count >= 2 and neg_count >= 2 and len(p) < 300:
+                abrupt_shifts += 1
+        if abrupt_shifts >= 2:
+            issues.append(f"检测到 {abrupt_shifts} 处段落内情绪突变，可能导致角色情绪不一致")
+
+        score = max(0, 100 - len(issues) * 12)
+        return RuleCheckResult(
+            rule_name="character_consistency",
+            passed=score >= 70,
+            score=float(score),
+            issues=issues,
         )
 
 

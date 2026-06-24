@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+
+import aiohttp
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -20,6 +27,10 @@ class ActPlan:
 
 class ActPlanningDelegate:
     """多章节幕级规划"""
+
+    def __init__(self):
+        self._llm_engine_url = "http://127.0.0.1:18006/api/v1/engine/llm/generate"
+        self._backend_base_url = "http://127.0.0.1:18002/api/v1/plot"
 
     async def plan_act(
         self,
@@ -72,12 +83,70 @@ class ActPlanningDelegate:
         return plan
 
     async def evaluate_act_completion(self, novel_id: str, act_number: int) -> Dict[str, Any]:
-        """评估一幕的完成情况"""
+        """评估一幕的完成情况 — 基于后端章节数据计算实际进度"""
+        try:
+            async with aiohttp.ClientSession() as session:
+                # 获取小说章节列表
+                chapters_url = f"{self._backend_base_url}/novels/{novel_id}/chapters"
+                async with session.get(chapters_url) as resp:
+                    if resp.status != 200:
+                        raise RuntimeError(f"Backend returned {resp.status}")
+                    data = await resp.json()
+                    chapters = data if isinstance(data, list) else data.get("data", [])
+        except Exception as e:
+            logger.warning(f"evaluate_act_completion: fetch chapters failed: {e}")
+            return self._fallback_evaluation(novel_id, act_number)
+
+        total_chapters = len(chapters)
+        completed = sum(
+            1 for c in chapters
+            if c.get("status") in ("completed", "published", "done")
+            and (c.get("word_count") or 0) > 500
+        )
+        drafted = sum(
+            1 for c in chapters
+            if c.get("status") in ("draft", "writing", "in_progress")
+        )
+
+        total_words = sum(c.get("word_count") or 0 for c in chapters)
+
+        # 计算完成百分比
+        if total_chapters > 0:
+            completion_pct = round((completed / total_chapters) * 100)
+        else:
+            completion_pct = 0
+
+        # 状态判定
+        if completion_pct >= 100:
+            status = "completed"
+        elif completion_pct >= 50:
+            status = "in_progress"
+        elif completion_pct > 0:
+            status = "started"
+        else:
+            status = "not_started"
+
         return {
             "novel_id": novel_id,
             "act_number": act_number,
-            "completion_percentage": 75,
-            "major_events_completed": 3,
-            "major_events_total": 4,
-            "status": "in_progress",
+            "completion_percentage": completion_pct,
+            "total_chapters": total_chapters,
+            "completed_chapters": completed,
+            "drafted_chapters": drafted,
+            "total_words": total_words,
+            "status": status,
+        }
+
+    def _fallback_evaluation(self, novel_id: str, act_number: int) -> Dict[str, Any]:
+        """无法获取数据时的降级评估"""
+        return {
+            "novel_id": novel_id,
+            "act_number": act_number,
+            "completion_percentage": 0,
+            "total_chapters": 0,
+            "completed_chapters": 0,
+            "drafted_chapters": 0,
+            "total_words": 0,
+            "status": "unknown",
+            "warning": "Unable to fetch chapter data from backend",
         }
