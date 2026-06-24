@@ -277,9 +277,9 @@ async def upsert_chapter_micro_beats(
 async def update_chapter(
     novel_id: str,
     request: UpdateChapterContentRequest,
-    user: dict = Depends(get_current_user),
-    background_tasks: BackgroundTasks,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
     service: ChapterService = Depends(get_chapter_service),
     pipeline: ChapterAftermathPipeline = Depends(get_chapter_aftermath_pipeline),
     knowledge_service: KnowledgeService = Depends(get_knowledge_service),
