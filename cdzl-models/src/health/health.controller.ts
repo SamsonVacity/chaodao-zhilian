@@ -6,7 +6,7 @@ import { Channel } from '../channels/channel.entity';
 import { Token } from '../tokens/token.entity';
 import { Log } from '../logs/log.entity';
 import { CacheService } from '../cache/cache.service';
-import { Public } from '../common/decorators/public.decorator';
+import { Public } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('健康检查')
 @Controller()
