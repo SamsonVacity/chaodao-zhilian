@@ -67,16 +67,21 @@ class PromptRenderer:
             parts = [p.strip() for p in full.split("|")]
             var_name = parts[0]
 
-            if var_name not in variables:
-                return f"{{{{ {full} }}}}"
+            # 获取变量值（可能为 None 表示未提供）
+            value = variables.get(var_name)
 
-            value = variables[var_name]
-
-            # 应用过滤器
+            # 应用过滤器（即使变量未提供，default 过滤器仍需生效）
             for filter_expr in parts[1:]:
                 value = self._apply_filter(value, filter_expr)
 
-            return str(value) if value is not None else ""
+            if value is not None and value != "":
+                return str(value)
+            elif var_name in variables:
+                # 变量存在但值为空/None，返回空字符串
+                return ""
+            else:
+                # 变量不存在且没有 default 过滤器生效，保留原样
+                return f"{{{{ {full} }}}}"
 
         return re.sub(r"\{\{(.+?)\}\}", replace_var, template)
 
