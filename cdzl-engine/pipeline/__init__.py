@@ -13,6 +13,7 @@ from .context import PipelineContextAssembler
 from .prose_composer import ProseComposer
 from .recovery import PipelineRecovery, RecoveryAction
 from .telemetry import PipelineTelemetry, StepTiming
+from .generation_prompt_builder import GenerationPromptBuilder, PromptAssembly
 
 __all__ = [
     "PipelineStep", "PipelineContext", "StoryPipeline", "PipelineResult", "StepResult",
@@ -21,4 +22,5 @@ __all__ = [
     "PipelineContextAssembler", "ProseComposer",
     "PipelineRecovery", "RecoveryAction",
     "PipelineTelemetry", "StepTiming",
+    "GenerationPromptBuilder", "PromptAssembly",
 ]

@@ -11,6 +11,7 @@ from .military import MilitaryThemeAgent
 from .supernatural import SupernaturalThemeAgent
 from .gaming import GamingThemeAgent
 from .lightnovel import LightNovelThemeAgent
+from .romance import RomanceThemeAgent
 
 __all__ = [
     "WuxiaThemeAgent",
@@ -24,4 +25,5 @@ __all__ = [
     "SupernaturalThemeAgent",
     "GamingThemeAgent",
     "LightNovelThemeAgent",
+    "RomanceThemeAgent",
 ]

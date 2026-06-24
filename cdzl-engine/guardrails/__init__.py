@@ -12,8 +12,8 @@ Guardrails and weights:
   Viewpoint             — 10%
   MacroPacing           —  8%
   Naming                —  5%
+  NovelistSurfaceAudit  — 10% (standalone surface check)
 """
-
 from .base import BaseGuardrail, GuardrailResult, QualityGuardrail
 from .language_style import LanguageStyleGuardrail
 from .character_consistency import CharacterConsistencyGuardrail
@@ -22,6 +22,7 @@ from .rhythm import RhythmGuardrail
 from .viewpoint import ViewpointGuardrail
 from .macro_pacing import MacroPacingGuardrail
 from .naming import NamingGuardrail
+from .novelist_surface_audit import NovelistSurfaceAuditGuardrail
 
 __all__ = [
     "BaseGuardrail",
@@ -34,4 +35,5 @@ __all__ = [
     "ViewpointGuardrail",
     "MacroPacingGuardrail",
     "NamingGuardrail",
+    "NovelistSurfaceAuditGuardrail",
 ]

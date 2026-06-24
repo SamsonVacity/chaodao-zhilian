@@ -34,6 +34,7 @@ class ThemeService:
             from ..engine.theme.agents.supernatural import SupernaturalThemeAgent
             from ..engine.theme.agents.gaming import GamingThemeAgent
             from ..engine.theme.agents.lightnovel import LightNovelThemeAgent
+            from ..engine.theme.agents.romance import RomanceThemeAgent
 
             theme_registry.register(WuxiaThemeAgent(), aliases=["武侠", "wuxia"])
             theme_registry.register(UrbanThemeAgent(), aliases=["都市", "urban", "city"])
@@ -46,6 +47,7 @@ class ThemeService:
             theme_registry.register(SupernaturalThemeAgent(), aliases=["灵异", "supernatural", "恐怖", "horror"])
             theme_registry.register(GamingThemeAgent(), aliases=["游戏", "gaming", "网游", "电竞"])
             theme_registry.register(LightNovelThemeAgent(), aliases=["轻小说", "lightnovel", "light-novel"])
+            theme_registry.register(RomanceThemeAgent(), aliases=["言情", "romance", "爱情", "恋爱"])
             logger.info(f"Registered {theme_registry.count} default theme agents")
 
     # ------------------------------------------------------------------
