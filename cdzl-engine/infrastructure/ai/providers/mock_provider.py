@@ -6,7 +6,7 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, List, Optional
 
-from ....providers.llm_provider import BaseLLMProvider, ProviderConfig
+from providers.llm_provider import BaseLLMProvider, ProviderConfig
 
 MOCK_CHAPTER_TEMPLATES = [
     "夜已深沉，万籁俱寂之中，{name}独自站立在山巅之上。\n\n"

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from ....providers.llm_provider import BaseLLMProvider, ProviderConfig
+from providers.llm_provider import BaseLLMProvider, ProviderConfig
 
 logger = logging.getLogger(__name__)
 
