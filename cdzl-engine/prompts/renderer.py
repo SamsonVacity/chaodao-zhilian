@@ -148,11 +148,14 @@ class PromptRenderer:
 
         filter_fn = self._filters[filter_name]
 
-        # 解析参数
+        # 解析参数（支持带引号的字符串参数）
         args = []
         if args_str:
-            for arg in args_str.split(","):
-                arg = arg.strip().strip("'\"")
+            # 使用更精确的解析：匹配引号字符串或裸词
+            arg_matches = re.findall(r"""'([^']*)'|"([^"]*)"|(\S+)""", args_str)
+            for m in arg_matches:
+                # m 是 tuple: (single_quoted, double_quoted, bare)
+                arg = m[0] or m[1] or m[2]
                 args.append(arg)
 
         try:
