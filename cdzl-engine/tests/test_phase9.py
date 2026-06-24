@@ -207,7 +207,15 @@ loop.close()
 # ------------------------------------------------------------------
 # 6. Token 预算策略
 # ------------------------------------------------------------------
-from engine.generation.generation_token_policy import GenerationTokenPolicy, TokenBudget
+import importlib.util
+spec = importlib.util.spec_from_file_location(
+    "generation_token_policy",
+    os.path.join(os.path.dirname(__file__), "..", "engine", "generation", "generation_token_policy.py")
+)
+gtp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gtp)
+GenerationTokenPolicy = gtp.GenerationTokenPolicy
+TokenBudget = gtp.TokenBudget
 
 policy = GenerationTokenPolicy(total_limit=8192)
 budget = policy.build(
