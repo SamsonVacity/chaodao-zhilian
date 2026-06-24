@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Optional, Dict, Any
 
 import jwt
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 
 from domain.ai.services.llm_service import LLMService
 
