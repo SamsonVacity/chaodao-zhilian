@@ -42,6 +42,7 @@ from routers import worldline, trace, context, character_scheduler, narrative_en
 from routers import evolution_router, governance_router, memory_router, narrative_router as ni_narrative_router
 from routers import guardrails_router
 from routers import runtime_router, blueprint_router, audit_router, world_router
+from routers import autopilot_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -66,6 +67,7 @@ app.include_router(runtime_router.router)
 app.include_router(blueprint_router.router)
 app.include_router(audit_router.router)
 app.include_router(world_router.router)
+app.include_router(autopilot_router.router)
 
 
 @app.get("/health")
@@ -111,6 +113,12 @@ async def root():
             "blueprint": "/api/v1/engine/blueprint",
             "audit": "/api/v1/engine/audit",
             "world": "/api/v1/engine/world",
+            "autopilot": "/api/v1/engine/autopilot",
+            "post_pipeline": "/api/v1/engine/post-pipeline",
+            "checkpoints": "/api/v1/engine/checkpoints",
+            "traces": "/api/v1/engine/traces",
+            "wave_state": "/api/v1/engine/wave-state",
+            "memory": "/api/v1/engine/memory",
         },
     }
 
