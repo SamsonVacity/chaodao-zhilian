@@ -2108,6 +2108,373 @@ class StructureNodeResponse(BaseModel):
     updated_at: str = ""
 
 
+# ==================== P5: Chapters 模型 ====================
+
+class ChapterResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    number: int = 0
+    title: str = ""
+    raw_text: str = ""
+    word_count: int = 0
+    status: str = "draft"
+    summary: str = ""
+    hint: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ChapterDraftResponse(BaseModel):
+    id: str = ""
+    chapter_id: str = ""
+    content: str = ""
+    version_label: str = ""
+    created_at: str = ""
+
+
+class MicroBeatResponse(BaseModel):
+    chapter_id: str = ""
+    beats: List[Dict[str, Any]] = Field(default_factory=list)
+    updated_at: str = ""
+
+
+class ChapterStructureResponse(BaseModel):
+    chapter_id: str = ""
+    chapter_number: int = 0
+    title: str = ""
+    word_count: int = 0
+    micro_beats_count: int = 0
+    beats: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class AiReviewResponse(BaseModel):
+    chapter_id: str = ""
+    chapter_number: int = 0
+    scores: Dict[str, Any] = Field(default_factory=dict)
+    reviewed_at: str = ""
+
+
+# ==================== P5: Checkpoint 模型 ====================
+
+class CheckpointResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    description: str = ""
+    snapshot_type: str = "manual"
+    snapshot_count: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class SnapshotResponse(BaseModel):
+    id: str = ""
+    checkpoint_id: str = ""
+    novel_id: str = ""
+    type: str = "manual"
+    data: Dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+
+
+class CheckpointRestoreResponse(BaseModel):
+    success: bool = False
+    checkpoint_id: str = ""
+    snapshot_id: str = ""
+    snapshot_data: Dict[str, Any] = Field(default_factory=dict)
+    restored_at: str = ""
+    message: str = ""
+
+
+class SnapshotDiffResponse(BaseModel):
+    from_snapshot_id: str = ""
+    to_snapshot_id: str = ""
+    from_created_at: str = ""
+    to_created_at: str = ""
+    diff: Dict[str, Any] = Field(default_factory=dict)
+
+
+# ==================== P5: Anti-AI 模型 ====================
+
+class AntiAiRuleResponse(BaseModel):
+    id: str = ""
+    novel_id: Optional[str] = None
+    user_id: str = ""
+    pattern: str = ""
+    severity: str = "low"
+    category: str = "cliche"
+    description: str = ""
+    replacement_hint: str = ""
+    is_active: bool = True
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class AntiAiWhitelistResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    pattern: str = ""
+    reason: str = ""
+    scope: str = "global"
+    scope_value: str = ""
+    created_at: str = ""
+
+
+class AntiAiScanResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    chapter_number: int = 0
+    rule_id: str = ""
+    matched_text: str = ""
+    position: int = 0
+    severity: str = "low"
+    category: str = ""
+    description: str = ""
+    replacement_hint: str = ""
+    handled: int = 0
+    created_at: str = ""
+
+
+class AntiAiScanResultResponse(BaseModel):
+    novel_id: str = ""
+    chapter_number: int = 0
+    total_matches: int = 0
+    by_severity: Dict[str, int] = Field(default_factory=dict)
+    results: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class AntiAiStatisticsResponse(BaseModel):
+    novel_id: str = ""
+    total_scans: int = 0
+    by_severity: Dict[str, int] = Field(default_factory=dict)
+    by_handled: Dict[str, int] = Field(default_factory=dict)
+    by_chapter: Dict[int, Dict[str, int]] = Field(default_factory=dict)
+
+
+# ==================== P5: Props 模型 ====================
+
+class PropResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    description: str = ""
+    prop_type: str = "item"
+    status: str = "available"
+    owner_character_id: Optional[str] = None
+    location_id: Optional[str] = None
+    chapter_introduced: Optional[int] = None
+    properties: str = "{}"
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class PropEventResponse(BaseModel):
+    id: str = ""
+    prop_id: str = ""
+    event_type: str = "acquired"
+    chapter_number: int = 0
+    description: str = ""
+    from_character_id: Optional[str] = None
+    to_character_id: Optional[str] = None
+    from_location_id: Optional[str] = None
+    to_location_id: Optional[str] = None
+    created_at: str = ""
+
+
+class PropTimelineResponse(BaseModel):
+    prop_id: str = ""
+    prop_name: str = ""
+    current_status: str = ""
+    total_events: int = 0
+    timeline: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# ==================== P5: Reader 模型 ====================
+
+class ReaderFeedbackResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    chapter_number: int = 0
+    persona: str = "hardcore"
+    suspense_retention: float = 50
+    thrill_score: float = 50
+    churn_risk: float = 30
+    emotional_resonance: float = 50
+    one_line_verdict: str = ""
+    highlights: List[str] = Field(default_factory=list)
+    pain_points: List[str] = Field(default_factory=list)
+    suggestions: List[str] = Field(default_factory=list)
+    overall_readability: float = 50
+    chapter_hook_strength: str = "medium"
+    pacing_verdict: str = ""
+    created_at: str = ""
+
+
+# ==================== P5: Chronicles 模型 ====================
+
+class ChronicleEventResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    chapter_number: int = 0
+    event_type: str = "plot"
+    helix: str = "A"
+    title: str = ""
+    description: str = ""
+    importance: int = 3
+    character_ids: List[str] = Field(default_factory=list)
+    location_ids: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list)
+    sort_order: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ChronicleTimelineResponse(BaseModel):
+    novel_id: str = ""
+    helix_a: Dict[str, Any] = Field(default_factory=dict)
+    helix_b: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ChronicleSnapshotResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    label: str = ""
+    description: str = ""
+    chapter_number: int = 0
+    event_count: int = 0
+    created_at: str = ""
+
+
+# ==================== P5: Codex 模型 ====================
+
+class CodexEntryResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    entry_type: str = "concept"
+    title: str = ""
+    content: str = ""
+    tags: List[str] = Field(default_factory=list)
+    sort_order: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class CodexCategoryResponse(BaseModel):
+    type: str = ""
+    label: str = ""
+    count: int = 0
+
+
+# ==================== P5: Confluence 模型 ====================
+
+class ConfluencePointResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    title: str = ""
+    description: str = ""
+    storylines: List[str] = Field(default_factory=list)
+    planned_chapter: int = 0
+    actual_chapter: Optional[int] = None
+    status: str = "planned"
+    resolution_note: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+# ==================== P5: Snapshot 模型 ====================
+
+class UnifiedSnapshotResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    branch_name: str = "main"
+    label: str = ""
+    story_state: Dict[str, Any] = Field(default_factory=dict)
+    character_masks: Dict[str, Any] = Field(default_factory=dict)
+    emotion_ledger: Dict[str, Any] = Field(default_factory=dict)
+    foreshadow_state: Dict[str, Any] = Field(default_factory=dict)
+    bible_state: Dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+
+
+class SnapshotRollbackResponse(BaseModel):
+    success: bool = False
+    snapshot_id: str = ""
+    novel_id: str = ""
+    branch_name: str = "main"
+    story_state: Dict[str, Any] = Field(default_factory=dict)
+    character_masks: Dict[str, Any] = Field(default_factory=dict)
+    emotion_ledger: Dict[str, Any] = Field(default_factory=dict)
+    foreshadow_state: Dict[str, Any] = Field(default_factory=dict)
+    bible_state: Dict[str, Any] = Field(default_factory=dict)
+    rolled_back_at: str = ""
+    message: str = ""
+
+
+# ==================== P5: Chapter Element 模型 ====================
+
+class ChapterElementResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    chapter_number: int = 0
+    element_type: str = "character"
+    element_id: str = ""
+    element_name: str = ""
+    role_in_chapter: str = ""
+    notes: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+# ==================== P5: Taxonomy 模型 ====================
+
+class TaxonomyBundleResponse(BaseModel):
+    id: str = ""
+    name: str = ""
+    subgenres: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class TaxonomyBundleListResponse(BaseModel):
+    total: int = 0
+    bundles: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class OpeningProfileResponse(BaseModel):
+    id: str = ""
+    name: str = ""
+    description: str = ""
+    template: str = ""
+
+
+class OpeningProfileListResponse(BaseModel):
+    total: int = 0
+    profiles: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# ==================== P5: Workbench 模型 ====================
+
+class WorkbenchContextResponse(BaseModel):
+    novel_id: str = ""
+    user_id: str = ""
+    generated_at: str = ""
+    overview: Dict[str, Any] = Field(default_factory=dict)
+    active_tasks: Dict[str, Any] = Field(default_factory=dict)
+    recent_activity: List[Dict[str, Any]] = Field(default_factory=list)
+    quick_actions: List[Dict[str, Any]] = Field(default_factory=list)
+    metrics: Dict[str, Any] = Field(default_factory=dict)
+    ai_suggestions: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 # ==================== 通用模型 ====================
 
 class HealthResponse(BaseModel):

@@ -46,6 +46,8 @@ from routers import autopilot_router
 from routers import style_analyzer_router, chapter_review_router, foreshadow_router, tension_ecg_router
 from routers import pipeline_router, novels_router, planning_router, bible_router, knowledge_router, generation_router
 from routers import workflows_router, macro_refactor_router, voice_router, sandbox_router, analyst_router, structure_router
+from routers import chapters_router, checkpoint_router, antiai_router, props_router, reader_router
+from routers import chronicles_router, codex_router, confluence_router, snapshot_router, chapter_element_router, taxonomy_router, workbench_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -87,6 +89,18 @@ app.include_router(voice_router.router)
 app.include_router(sandbox_router.router)
 app.include_router(analyst_router.router)
 app.include_router(structure_router.router)
+app.include_router(chapters_router.router)
+app.include_router(checkpoint_router.router)
+app.include_router(antiai_router.router)
+app.include_router(props_router.router)
+app.include_router(reader_router.router)
+app.include_router(chronicles_router.router)
+app.include_router(codex_router.router)
+app.include_router(confluence_router.router)
+app.include_router(snapshot_router.router)
+app.include_router(chapter_element_router.router)
+app.include_router(taxonomy_router.router)
+app.include_router(workbench_router.router)
 
 
 @app.get("/health")
@@ -154,6 +168,18 @@ async def root():
             "sandbox": "/api/v1/engine/sandbox",
             "analyst": "/api/v1/engine/analyst",
             "structure": "/api/v1/engine/structure",
+            "chapters": "/api/v1/engine/chapters",
+            "checkpoints": "/api/v1/engine/checkpoints",
+            "anti-ai": "/api/v1/engine/anti-ai",
+            "props": "/api/v1/engine/props",
+            "reader": "/api/v1/engine/reader",
+            "chronicles": "/api/v1/engine/chronicles",
+            "codex": "/api/v1/engine/codex",
+            "confluence": "/api/v1/engine/confluence",
+            "snapshots": "/api/v1/engine/snapshots",
+            "chapter-elements": "/api/v1/engine/chapter-elements",
+            "taxonomy": "/api/v1/engine/taxonomy",
+            "workbench": "/api/v1/engine/workbench",
         },
     }
 
@@ -210,6 +236,51 @@ analyst_router.set_analyst_service(_analyst_service)
 structure_router.set_structure_service(_structure_service)
 
 logger.info("P4 services initialized: workflows, macro-refactor, voice, sandbox, analyst, structure")
+
+# ============================================================================
+# 初始化 P5 服务 & 注入到路由
+# ============================================================================
+
+from services.chapters_service import ChaptersService
+from services.checkpoint_service import CheckpointService
+from services.antiai_service import AntiAiService
+from services.props_service import PropsService
+from services.reader_service import ReaderService
+from services.chronicles_service import ChroniclesService
+from services.codex_service import CodexService
+from services.confluence_service import ConfluenceService
+from services.snapshot_service import SnapshotService
+from services.chapter_element_service import ChapterElementService
+from services.taxonomy_service import TaxonomyService
+from services.workbench_service import WorkbenchService
+
+_chapters_service = ChaptersService()
+_checkpoint_service = CheckpointService()
+_antiai_service = AntiAiService()
+_props_service = PropsService()
+_reader_service = ReaderService()
+_chronicles_service = ChroniclesService()
+_codex_service = CodexService()
+_confluence_service = ConfluenceService()
+_snapshot_service = SnapshotService()
+_chapter_element_service = ChapterElementService()
+_taxonomy_service = TaxonomyService()
+_workbench_service = WorkbenchService()
+
+chapters_router.set_chapters_service(_chapters_service)
+checkpoint_router.set_checkpoint_service(_checkpoint_service)
+antiai_router.set_antiai_service(_antiai_service)
+props_router.set_props_service(_props_service)
+reader_router.set_reader_service(_reader_service)
+chronicles_router.set_chronicles_service(_chronicles_service)
+codex_router.set_codex_service(_codex_service)
+confluence_router.set_confluence_service(_confluence_service)
+snapshot_router.set_snapshot_service(_snapshot_service)
+chapter_element_router.set_chapter_element_service(_chapter_element_service)
+taxonomy_router.set_taxonomy_service(_taxonomy_service)
+workbench_router.set_workbench_service(_workbench_service)
+
+logger.info("P5 services initialized: chapters, checkpoint, anti-ai, props, reader, chronicles, codex, confluence, snapshot, chapter-element, taxonomy, workbench")
 
 
 if __name__ == "__main__":
