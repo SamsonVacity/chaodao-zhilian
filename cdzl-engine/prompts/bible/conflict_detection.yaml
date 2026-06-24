@@ -1,0 +1,39 @@
+# 圣经冲突检测 — 检查新设定是否与已有设定冲突
+
+key: bible.conflict_detection
+category: bible
+name: 圣经冲突检测
+description: 检测新添加的设定是否与已有圣经条目冲突
+temperature: 0.3
+max_tokens: 2048
+variables:
+  - new_entries
+  - existing_bible
+
+system_prompt: |
+  你是一位设定一致性检查员。严格对比新设定与已有设定，
+  找出任何逻辑冲突或不一致之处。
+
+user_prompt: |
+  请检查以下新设定是否与已有设定冲突：
+  
+  ## 已有设定
+  {{ existing_bible }}
+  
+  ## 新设定
+  {{ new_entries }}
+  
+  ## 输出格式
+  以 JSON 格式输出冲突检测结果：
+  {
+    "conflicts": [
+      {
+        "new_entry": "冲突的新设定",
+        "existing_entry": "冲突的已有设定",
+        "conflict_description": "冲突说明",
+        "resolution_suggestion": "解决方案"
+      }
+    ],
+    "has_conflicts": true/false,
+    "summary": "总体评价"
+  }

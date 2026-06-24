@@ -1,0 +1,49 @@
+# 圣经提取 — 从章节中提取世界观设定信息
+
+key: bible.extraction
+category: bible
+name: 圣经提取
+description: 从章节内容中自动提取世界观设定，更新设定圣经
+temperature: 0.3
+max_tokens: 2048
+variables:
+  - chapter_content
+  - chapter_number
+  - existing_bible_entries
+
+system_prompt: |
+  你是一位世界观档案管理员。从小说章节中提取所有世界观相关的设定信息。
+  
+  提取时注意：
+  1. 只提取事实性设定，不做推断
+  2. 注意与已有设定的一致性
+  3. 标记新设定和设定更新
+
+user_prompt: |
+  请从第{{ chapter_number }}章中提取世界观设定：
+  
+  ## 已有设定条目
+  {{ existing_bible_entries | default("暂无") }}
+  
+  ## 章节内容
+  {{ chapter_content }}
+  
+  ## 输出格式
+  以 JSON 格式输出新发现/更新的设定：
+  {
+    "new_entries": [
+      {
+        "category": "角色/地点/规则/历史/文化/物品",
+        "key": "设定名称",
+        "value": "设定内容",
+        "source_quote": "原文依据"
+      }
+    ],
+    "updated_entries": [
+      {
+        "existing_key": "已有设定名称",
+        "new_value": "更新后的内容",
+        "change_description": "变化说明"
+      }
+    ]
+  }

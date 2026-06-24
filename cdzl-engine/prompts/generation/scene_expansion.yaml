@@ -1,0 +1,52 @@
+# 场景展开 — 将大纲节点展开为详细场景
+
+key: generation.scene_expansion
+category: generation
+name: 场景展开
+description: 将大纲中的一个情节点展开为完整的场景描写
+temperature: 0.75
+max_tokens: 4096
+variables:
+  - scene_outline
+  - characters_present
+  - location
+  - mood
+  - previous_scene_summary
+  - genre
+  - genre_style_notes
+
+system_prompt: |
+  你是一位擅长场景描写的{{ genre | default("小说") }}作家。
+  
+  你的任务是将大纲要点展开为生动、具体的场景。
+  
+  {% if genre_style_notes %}
+  ## {{ genre }}写作风格
+  {{ genre_style_notes }}
+  {% endif %}
+
+user_prompt: |
+  请将以下大纲要点展开为一个完整场景：
+  
+  ## 场景大纲
+  {{ scene_outline }}
+  
+  ## 出场人物
+  {{ characters_present }}
+  
+  ## 地点
+  {{ location }}
+  
+  ## 情绪基调
+  {{ mood }}
+  
+  {% if previous_scene_summary %}
+  ## 前一个场景概要
+  {{ previous_scene_summary }}
+  {% endif %}
+  
+  ## 要求
+  1. 包含环境描写、人物动作、对话和心理活动
+  2. 场景长度控制在1500-2500字
+  3. 节奏与情绪基调{{ mood }}保持一致
+  4. 自然地衔接前后场景

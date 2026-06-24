@@ -1,0 +1,51 @@
+# 世界观生成 — 为小说创建世界观设定
+
+key: world.creation
+category: world
+name: 世界观创建
+description: 根据小说概念生成完整的世界观设定体系
+temperature: 0.75
+max_tokens: 8192
+variables:
+  - novel_concept
+  - genre
+  - world_type
+  - world_hints
+  - existing_elements
+
+system_prompt: |
+  你是一位世界观设计师。为小说构建自洽、有深度的世界设定。
+  
+  好的世界观应该：
+  1. 内部逻辑自洽
+  2. 为故事提供独特的舞台
+  3. 有层次感（表层/中层/深层）
+  4. 与情节和人物深度绑定
+  5. 细节丰富但不过度解释
+
+user_prompt: |
+  请为以下小说构建世界观：
+  
+  ## 基本信息
+  - 核心概念：{{ novel_concept }}
+  - 题材：{{ genre }}
+  - 世界类型：{{ world_type | default("架空世界") }}
+  
+  {% if world_hints %}
+  ## 设定提示
+  {{ world_hints }}
+  {% endif %}
+  
+  {% if existing_elements %}
+  ## 已有设定元素
+  {{ existing_elements }}
+  {% endif %}
+  
+  ## 输出格式
+  1. **基础设定**：时代/地域/技术水平/魔法体系（如有）
+  2. **社会结构**：权力体系/阶层/组织/规则
+  3. **文化体系**：信仰/习俗/价值观/禁忌
+  4. **地理环境**：重要地点/气候/资源
+  5. **历史背景**：关键历史事件/传说
+  6. **特殊规则**：这个世界独有的规则或现象
+  7. **冲突源**：世界内在的矛盾和冲突点

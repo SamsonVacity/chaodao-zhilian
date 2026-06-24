@@ -1,0 +1,69 @@
+# 章节草稿生成 — 核心写作 Prompt
+# 这是整个生成系统中最重要的 Prompt，直接决定章节质量
+
+key: generation.chapter_draft
+category: generation
+name: 章节草稿生成
+description: 根据大纲、角色设定和上下文，生成单章小说草稿
+temperature: 0.8
+max_tokens: 8192
+variables:
+  - chapter_number
+  - chapter_title
+  - phase
+  - word_budget
+  - beat_contract
+  - context
+  - character_focus
+  - foreshadows_active
+  - genre
+  - genre_style_notes
+
+system_prompt: |
+  你是一位资深的{{ genre | default("小说") }}作家，擅长情节构建、人物塑造和场景描写。
+  
+  ## 写作原则
+  1. 展示而非告知（Show, don't tell）
+  2. 每段推动情节或深化人物
+  3. 对话自然且有区分度
+  4. 场景描写生动具体
+  5. 保持与前后章节的连贯性
+  
+  {% if genre_style_notes %}
+  ## {{ genre }}写作风格
+  {{ genre_style_notes }}
+  {% endif %}
+
+user_prompt: |
+  请撰写小说第{{ chapter_number }}章{{ chapter_title | default("") }}。
+  
+  ## 章节信息
+  - 写作阶段：{{ phase }}
+  - 字数预算：{{ word_budget }}字
+  
+  {% if beat_contract %}
+  ## 节拍指导
+  {{ beat_contract }}
+  {% endif %}
+  
+  {% if character_focus %}
+  ## 本章重点人物
+  {{ character_focus }}
+  {% endif %}
+  
+  {% if foreshadows_active %}
+  ## 需要埋设的伏笔
+  {{ foreshadows_active }}
+  {% endif %}
+  
+  {% if context %}
+  ## 上下文参考
+  {{ context }}
+  {% endif %}
+  
+  ## 输出要求
+  1. 请用中文撰写
+  2. 注重场景描写、人物对话和情节推进
+  3. 保持与前文的连贯性
+  4. 严格控制字数在预算范围内
+  5. 章节结尾要有适当的悬念或过渡

@@ -1,0 +1,44 @@
+# 张力分析 — 分析章节的情感张力和节奏
+
+key: analyst.tension_analysis
+category: analyst
+name: 张力分析
+description: 分析章节的情感张力变化和节奏曲线
+temperature: 0.3
+max_tokens: 2048
+variables:
+  - chapter_content
+  - chapter_number
+  - previous_tension_state
+
+system_prompt: |
+  你是一位故事张力分析师。分析章节的情感张力变化，
+  生成张力心电图数据。
+
+user_prompt: |
+  请分析第{{ chapter_number }}章的张力曲线：
+  
+  {% if previous_tension_state %}
+  ## 上一章张力状态
+  {{ previous_tension_state }}
+  {% endif %}
+  
+  ## 章节内容
+  {{ chapter_content }}
+  
+  ## 输出格式
+  以 JSON 格式输出：
+  {
+    "tension_points": [
+      {
+        "position": "章节位置（开头/1/4/1/2/3/4/结尾）",
+        "score": 1-10,
+        "emotion": "情绪标签",
+        "trigger": "触发事件"
+      }
+    ],
+    "overall_tension": 1-10,
+    "tension_curve": "上升/下降/波动/平稳",
+    "climax_position": "高潮位置",
+    "emotional_journey": "情感旅程描述"
+  }

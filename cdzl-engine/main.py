@@ -48,6 +48,7 @@ from routers import pipeline_router, novels_router, planning_router, bible_route
 from routers import workflows_router, macro_refactor_router, voice_router, sandbox_router, analyst_router, structure_router
 from routers import chapters_router, checkpoint_router, antiai_router, props_router, reader_router
 from routers import chronicles_router, codex_router, confluence_router, snapshot_router, chapter_element_router, taxonomy_router, workbench_router
+from routers import theme_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -101,6 +102,7 @@ app.include_router(snapshot_router.router)
 app.include_router(chapter_element_router.router)
 app.include_router(taxonomy_router.router)
 app.include_router(workbench_router.router)
+app.include_router(theme_router.router)
 
 
 @app.get("/health")
@@ -180,9 +182,24 @@ async def root():
             "chapter-elements": "/api/v1/engine/chapter-elements",
             "taxonomy": "/api/v1/engine/taxonomy",
             "workbench": "/api/v1/engine/workbench",
+            "themes": "/api/v1/engine/themes",
         },
     }
 
+
+# ============================================================================
+# 初始化 Prompt 模板注册表（Phase 8）
+# ============================================================================
+import os as _os
+from prompts.registry import registry as _prompt_registry
+
+_prompts_dir = _os.path.join(_os.path.dirname(__file__), "prompts")
+_prompt_count = _prompt_registry.load_from_directory(_prompts_dir)
+logger.info(f"Prompt registry initialized: {_prompt_count} templates loaded from {_prompts_dir}")
+
+# 初始化题材 Agent 注册表（Phase 8）
+from services.theme_service import theme_service as _theme_service
+logger.info(f"Theme registry initialized: {_theme_service.stats()['total_themes']} themes registered")
 
 # ============================================================================
 # 初始化 P3 服务 & 注入到路由

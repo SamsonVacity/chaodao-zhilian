@@ -1,0 +1,51 @@
+# 治理检查 — 检查故事线治理状态
+
+key: governance.check
+category: governance
+name: 治理检查
+description: 检查多条故事线的平衡状态和治理需求
+temperature: 0.4
+max_tokens: 2048
+variables:
+  - storylines
+  - current_chapter
+  - recent_chapters_summary
+  - governance_rules
+
+system_prompt: |
+  你是一位故事线治理专家。检查多条故事线的平衡状态，
+  确保每条线都得到适当的发展和关注。
+
+user_prompt: |
+  请检查当前故事线治理状态：
+  
+  ## 故事线
+  {{ storylines }}
+  
+  ## 当前进度
+  第{{ current_chapter }}章
+  
+  ## 最近章节概要
+  {{ recent_chapters_summary }}
+  
+  {% if governance_rules %}
+  ## 治理规则
+  {{ governance_rules }}
+  {% endif %}
+  
+  ## 输出格式
+  以 JSON 格式输出：
+  {
+    "storyline_status": [
+      {
+        "name": "故事线名称",
+        "progress": 完成百分比,
+        "last_chapter": 最近出现章节,
+        "health": "健康/警告/危险",
+        "issues": ["问题列表"]
+      }
+    ],
+    "balance_score": 0-100,
+    "neglected_storylines": ["被忽视的故事线"],
+    "recommendations": ["调整建议"]
+  }
