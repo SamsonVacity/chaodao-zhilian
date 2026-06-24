@@ -45,6 +45,7 @@ from routers import runtime_router, blueprint_router, audit_router, world_router
 from routers import autopilot_router
 from routers import style_analyzer_router, chapter_review_router, foreshadow_router, tension_ecg_router
 from routers import pipeline_router, novels_router, planning_router, bible_router, knowledge_router, generation_router
+from routers import workflows_router, macro_refactor_router, voice_router, sandbox_router, analyst_router, structure_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -80,6 +81,12 @@ app.include_router(planning_router.router)
 app.include_router(bible_router.router)
 app.include_router(knowledge_router.router)
 app.include_router(generation_router.router)
+app.include_router(workflows_router.router)
+app.include_router(macro_refactor_router.router)
+app.include_router(voice_router.router)
+app.include_router(sandbox_router.router)
+app.include_router(analyst_router.router)
+app.include_router(structure_router.router)
 
 
 @app.get("/health")
@@ -141,6 +148,12 @@ async def root():
             "bible": "/api/v1/engine/bible",
             "knowledge": "/api/v1/engine/knowledge",
             "generation": "/api/v1/engine/generation",
+            "workflows": "/api/v1/engine/workflows",
+            "macro_refactor": "/api/v1/engine/macro-refactor",
+            "voice": "/api/v1/engine/voice",
+            "sandbox": "/api/v1/engine/sandbox",
+            "analyst": "/api/v1/engine/analyst",
+            "structure": "/api/v1/engine/structure",
         },
     }
 
@@ -170,6 +183,33 @@ knowledge_router.set_knowledge_service(_knowledge_service)
 generation_router.set_generation_service(_generation_service)
 
 logger.info("P3 services initialized: novels, planning, bible, knowledge, generation")
+
+# ============================================================================
+# 初始化 P4 服务 & 注入到路由
+# ============================================================================
+
+from services.workflows_service import WorkflowsService
+from services.macro_refactor_service import MacroRefactorService
+from services.voice_service import VoiceService
+from services.sandbox_service import SandboxService
+from services.analyst_service import AnalystService
+from services.structure_service import StructureService
+
+_workflows_service = WorkflowsService()
+_macro_refactor_service = MacroRefactorService()
+_voice_service = VoiceService()
+_sandbox_service = SandboxService()
+_analyst_service = AnalystService()
+_structure_service = StructureService()
+
+workflows_router.set_workflows_service(_workflows_service)
+macro_refactor_router.set_macro_refactor_service(_macro_refactor_service)
+voice_router.set_voice_service(_voice_service)
+sandbox_router.set_sandbox_service(_sandbox_service)
+analyst_router.set_analyst_service(_analyst_service)
+structure_router.set_structure_service(_structure_service)
+
+logger.info("P4 services initialized: workflows, macro-refactor, voice, sandbox, analyst, structure")
 
 
 if __name__ == "__main__":

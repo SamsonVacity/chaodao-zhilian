@@ -1836,6 +1836,278 @@ class GenerationTemplateResponse(BaseModel):
     updated_at: str = ""
 
 
+# ==================== P4: Workflows 模型 ====================
+
+class WorkflowResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    name: str = ""
+    description: str = ""
+    type: str = "custom"
+    steps: str = "[]"
+    is_active: bool = True
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class WorkflowRunResponse(BaseModel):
+    id: str = ""
+    workflow_id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_id: str = ""
+    status: str = "pending"
+    step_results: str = "[]"
+    error_message: str = ""
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class GovernanceRuleResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    name: str = ""
+    description: str = ""
+    rule_type: str = "custom"
+    config: str = "{}"
+    priority: int = 99
+    is_active: bool = True
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class GovernanceCheckResponse(BaseModel):
+    id: str = ""
+    rule_id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_id: str = ""
+    passed: bool = True
+    message: str = ""
+    severity: str = "info"
+    created_at: str = ""
+
+
+class ChapterBudgetResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_id: str = ""
+    word_budget: int = 3000
+    tension_target: int = 50
+    beat_count: int = 5
+    pacing_note: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+# ==================== P4: Macro Refactor 模型 ====================
+
+class LogicBreakpointResponse(BaseModel):
+    event_id: str = ""
+    chapter: int = 0
+    reason: str = ""
+    tags: List[str] = Field(default_factory=list)
+    breakpoint_type: str = "OOC"
+
+
+class RefactorProposalResponse(BaseModel):
+    natural_language_suggestion: str = ""
+    suggested_mutations: List[Dict[str, str]] = Field(default_factory=list)
+    suggested_tags: List[str] = Field(default_factory=list)
+    reasoning: str = ""
+
+
+class ApplyMutationResponse(BaseModel):
+    success: bool = True
+    updated_event: Dict[str, Any] = Field(default_factory=dict)
+    applied_mutations: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DiagnosisResultResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    trigger_reason: str = ""
+    trait: str = ""
+    conflict_tags: str = "[]"
+    breakpoints: str = "[]"
+    breakpoint_count: int = 0
+    status: str = "completed"
+    resolved: int = 0
+    resolved_at: Optional[str] = None
+    resolved_by: Optional[str] = None
+    context_patch: Optional[str] = None
+    total_words_at_run: int = 0
+    created_at: str = ""
+
+
+class NarrativeEventResponse(BaseModel):
+    id: str = ""
+    event_id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_number: int = 0
+    event_summary: str = ""
+    tags: str = "[]"
+    mutations: str = "[]"
+    created_at: str = ""
+    updated_at: str = ""
+
+
+# ==================== P4: Voice 模型 ====================
+
+class VoiceSampleResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    title: str = ""
+    content: str = ""
+    source_type: str = "manual"
+    author: str = ""
+    tags: str = "[]"
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class VoiceFingerprintResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    metrics: str = "{}"
+    baseline_style: str = ""
+    sample_count: int = 0
+    generated_at: str = ""
+    created_at: str = ""
+
+
+class StyleScoreResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_id: str = ""
+    chapter_metrics: str = "{}"
+    baseline_metrics: str = "{}"
+    drift_score: float = 0.0
+    drift_details: str = "{}"
+    is_anomaly: bool = False
+    created_at: str = ""
+
+
+class DriftReportResponse(BaseModel):
+    novel_id: str = ""
+    total_chapters_scored: int = 0
+    avg_drift: float = 0.0
+    anomaly_count: int = 0
+    anomalies: List[Dict[str, Any]] = Field(default_factory=list)
+    summary: str = ""
+
+
+# ==================== P4: Sandbox 模型 ====================
+
+class DialogueEntryResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    character_ids: str = "[]"
+    scene_context: str = ""
+    style_guide: str = ""
+    dialogue: str = ""
+    token_usage: int = 0
+    created_at: str = ""
+
+
+class CharacterAnchorResponse(BaseModel):
+    character_id: str = ""
+    character_name: str = ""
+    personality: str = ""
+    voice_anchors: Dict[str, Any] = Field(default_factory=dict)
+
+
+class DialogueWhitelistEntry(BaseModel):
+    event_id: str = ""
+    chapter_number: int = 0
+    summary: str = ""
+    speaker: str = ""
+    tags: List[str] = Field(default_factory=list)
+
+
+# ==================== P4: Analyst 模型 ====================
+
+class LedgerEntryResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter: int = 0
+    content: str = ""
+    type: str = "foreshadow"
+    status: str = "planted"
+    resolve_chapter: Optional[int] = None
+    resolve_note: str = ""
+    notes: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class AnalystStyleScoreResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    chapter_id: str = ""
+    scores: str = "{}"
+    overall_score: float = 0.0
+    is_anomaly: bool = False
+    created_at: str = ""
+
+
+class NarrativeStateResponse(BaseModel):
+    novel_id: str = ""
+    chapter_number: int = 0
+    total_events: int = 0
+    active_foreshadows: int = 0
+    character_count: int = 0
+    event_tags: List[str] = Field(default_factory=list)
+    foreshadow_statuses: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    llm_summary: str = ""
+
+
+# ==================== P4: Structure 模型 ====================
+
+class TreeNodeResponse(BaseModel):
+    id: str = ""
+    parent_id: Optional[str] = None
+    node_type: str = "scene"
+    title: str = ""
+    description: Optional[str] = None
+    sort_order: int = 0
+    chapter_number: Optional[int] = None
+    status: Optional[str] = None
+    children: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class StructureTreeResponse(BaseModel):
+    nodes: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class StructureNodeResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    parent_id: Optional[str] = None
+    node_type: str = "scene"
+    title: str = ""
+    description: str = ""
+    sort_order: int = 0
+    chapter_number: Optional[int] = None
+    status: str = "draft"
+    created_at: str = ""
+    updated_at: str = ""
+
+
 # ==================== 通用模型 ====================
 
 class HealthResponse(BaseModel):
