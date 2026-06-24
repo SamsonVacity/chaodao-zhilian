@@ -27,16 +27,20 @@ def upgrade() -> None:
     # Monkey-patch: 将 op.create_table 改为 IF NOT EXISTS 模式
     # 因为超导智联主 app 和 PlotPilot 共用同一数据库，部分表已存在
     _original_create_table = op.create_table
+    _bind = op.get_bind()
 
     def _safe_create_table(name, *args, **kwargs):
-        import sqlalchemy as _sa
-        try:
-            return _original_create_table(name, *args, **kwargs)
-        except _sa.exc.ProgrammingError as e:
-            if "already exists" in str(e):
-                pass  # 表已存在，安全跳过
-            else:
-                raise
+        # 先检查表是否存在（不破坏事务）
+        result = _bind.execute(
+            sa.text(
+                "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = :name)"
+            ),
+            {"name": name},
+        )
+        if result.scalar():
+            # 表已存在，跳过（但需要确保后续操作不受影响）
+            return
+        return _original_create_table(name, *args, **kwargs)
 
     # 直接替换实例方法
     op.create_table = _safe_create_table
