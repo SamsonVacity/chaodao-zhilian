@@ -160,6 +160,7 @@ class NovelService:
         special_requirements: str = "",
         length_tier: Optional[str] = None,
         target_words_per_chapter: Optional[int] = None,
+        user_id: str = "",
     ) -> NovelDTO:
         """创建新小说
 
@@ -177,6 +178,7 @@ class NovelService:
             special_requirements: 特殊要求（前端按题材预设；不写入 premise）
             length_tier: V1 体量档 short|standard|epic；若指定则由服务端推导章数与每章字数
             target_words_per_chapter: 每章目标字数（可选；与体量档或自定义章数搭配）
+            user_id: 用户 ID（超导智联 JWT sub 字段，多用户隔离）
 
         Returns:
             NovelDTO
@@ -209,6 +211,7 @@ class NovelService:
                 locked_writing_style=str(writing_style or "").strip(),
                 locked_special_requirements=str(special_requirements or "").strip(),
             ),
+            user_id=user_id,
         )
 
         self.novel_repository.save(novel)
@@ -216,8 +219,21 @@ class NovelService:
 
         return NovelDTO.from_domain(novel)
 
-    def get_novel(self, novel_id: str) -> Optional[NovelDTO]:
-        novel = self.novel_repository.get_by_id(NovelId(novel_id))
+    def get_novel(self, novel_id: str, user_id: Optional[str] = None) -> Optional[NovelDTO]:
+        """获取小说详情
+
+        Args:
+            novel_id: 小说 ID
+            user_id: 用户 ID（可选）。传 None 表示管理员/守护进程，不校验所有权；
+                     传具体值则校验该小说是否属于此用户。
+
+        Returns:
+            NovelDTO，如果小说不存在或不属于该用户则返回 None
+        """
+        if user_id is None:
+            novel = self.novel_repository.get_by_id(NovelId(novel_id))
+        else:
+            novel = self.novel_repository.get_by_id_and_user(NovelId(novel_id), user_id)
 
         if novel is None:
             return None
@@ -256,13 +272,20 @@ class NovelService:
         except Exception:
             return False
 
-    def list_novels(self) -> List[NovelDTO]:
-        """列出所有小说
+    def list_novels(self, user_id: Optional[str] = None) -> List[NovelDTO]:
+        """列出小说
+
+        Args:
+            user_id: 用户 ID（可选）。传 None 表示管理员，看全部用户的小说；
+                     传具体值则只看该用户的小说。
 
         Returns:
             NovelDTO 列表
         """
-        novels = self.novel_repository.list_all()
+        if user_id is None:
+            novels = self.novel_repository.list_all()
+        else:
+            novels = self.novel_repository.list_by_user(user_id)
         dtos = []
         for novel in novels:
             dto = NovelDTO.from_domain(self._hydrate_chapters(novel))
@@ -271,12 +294,19 @@ class NovelService:
             dtos.append(dto)
         return dtos
 
-    def delete_novel(self, novel_id: str) -> None:
+    def delete_novel(self, novel_id: str, user_id: Optional[str] = None) -> None:
         """删除小说
 
         Args:
             novel_id: 小说 ID
+            user_id: 用户 ID（可选）。传 None 表示管理员，可删除任意小说；
+                     传具体值则校验所有权（不属于该用户时静默忽略）。
         """
+        if user_id is not None:
+            # 普通用户：先校验所有权
+            novel = self.novel_repository.get_by_id_and_user(NovelId(novel_id), user_id)
+            if novel is None:
+                return
         self.novel_repository.delete(NovelId(novel_id))
 
     def add_chapter(
@@ -390,6 +420,7 @@ class NovelService:
         premise: Optional[str] = None,
         target_words_per_chapter: Optional[int] = None,
         generation_prefs: Optional[Dict[str, Any]] = None,
+        user_id: Optional[str] = None,
     ) -> NovelDTO:
         """更新小说基本信息
 
@@ -401,14 +432,18 @@ class NovelService:
             premise: 故事梗概/创意（可选）
             target_words_per_chapter: 每章目标字数（可选，500–20000）
             generation_prefs: 生成偏好（可选；仅更新传入的键）
+            user_id: 用户 ID（可选）。传 None 表示管理员；传具体值则校验所有权。
 
         Returns:
             更新后的 NovelDTO
 
         Raises:
-            EntityNotFoundError: 如果小说不存在
+            EntityNotFoundError: 如果小说不存在或不属于该用户
         """
-        novel = self.novel_repository.get_by_id(NovelId(novel_id))
+        if user_id is None:
+            novel = self.novel_repository.get_by_id(NovelId(novel_id))
+        else:
+            novel = self.novel_repository.get_by_id_and_user(NovelId(novel_id), user_id)
         if novel is None:
             raise EntityNotFoundError("Novel", novel_id)
 
@@ -494,19 +529,23 @@ class NovelService:
 
         return NovelDTO.from_domain(self._hydrate_chapters(novel))
 
-    def get_novel_statistics(self, novel_id: str) -> Dict[str, Any]:
+    def get_novel_statistics(self, novel_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
         """获取小说统计信息（以 Chapter 仓储落盘为准，与列表/读写 API 一致）
 
         Args:
             novel_id: 小说 ID
+            user_id: 用户 ID（可选）。传 None 表示管理员；传具体值则校验所有权。
 
         Returns:
             与前端顶栏 BookStats 对齐的字段；数据来源为 ``list_by_novel``，非 novel 聚合 JSON 内嵌章节。
 
         Raises:
-            EntityNotFoundError: 如果小说不存在
+            EntityNotFoundError: 如果小说不存在或不属于该用户
         """
-        novel = self.novel_repository.get_by_id(NovelId(novel_id))
+        if user_id is None:
+            novel = self.novel_repository.get_by_id(NovelId(novel_id))
+        else:
+            novel = self.novel_repository.get_by_id_and_user(NovelId(novel_id), user_id)
         if novel is None:
             raise EntityNotFoundError("Novel", novel_id)
 

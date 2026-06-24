@@ -2,6 +2,7 @@
 
 CREATE TABLE IF NOT EXISTS novels (
     id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',  -- ★ 多用户改造：超导智联 JWT sub（UUID 字符串），空字符串兼容单用户
     title TEXT NOT NULL,
     slug TEXT UNIQUE NOT NULL,
     author TEXT DEFAULT '未知作者',
@@ -134,6 +135,7 @@ CREATE INDEX IF NOT EXISTS idx_chapters_number ON chapters(novel_id, number);
 CREATE INDEX IF NOT EXISTS idx_triples_novel_id ON triples(novel_id);
 CREATE INDEX IF NOT EXISTS idx_novels_autopilot_status ON novels(autopilot_status);
 CREATE INDEX IF NOT EXISTS idx_novels_current_stage ON novels(current_stage);
+CREATE INDEX IF NOT EXISTS idx_novels_user_id ON novels(user_id);  -- ★ 多用户改造：用户隔离索引
 CREATE INDEX IF NOT EXISTS idx_triples_subject ON triples(novel_id, subject);
 CREATE INDEX IF NOT EXISTS idx_triples_predicate ON triples(predicate);
 

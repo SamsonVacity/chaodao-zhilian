@@ -70,6 +70,8 @@ class Novel(BaseEntity):
         # 审计进度指示
         audit_progress: Optional[str] = None,
         generation_prefs: Optional[GenerationPreferences] = None,
+        # ★ 多用户改造：用户归属（超导智联 JWT sub 字段，UUID 字符串）
+        user_id: str = "",
     ):
         super().__init__(id.value)
         self.novel_id = id
@@ -79,6 +81,8 @@ class Novel(BaseEntity):
         self.premise = premise
         self.stage = stage
         self.chapters: List[Chapter] = []
+        # ★ 多用户改造：记录小说归属的用户 ID
+        self.user_id = user_id
 
         # 自动驾驶状态
         self.autopilot_status = autopilot_status

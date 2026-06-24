@@ -22,13 +22,38 @@ class InMemoryNovelRepository(NovelRepository):
         """异步保存小说"""
         self.save(novel)
 
+    def patch(self, novel_id: NovelId, **fields) -> None:
+        """增量更新小说字段"""
+        novel = self._storage.get(novel_id.value)
+        if novel is None:
+            return
+        for key, value in fields.items():
+            if hasattr(novel, key):
+                setattr(novel, key, value)
+
     def get_by_id(self, novel_id: NovelId) -> Optional[Novel]:
         """根据 ID 获取小说"""
         return self._storage.get(novel_id.value)
 
+    def get_by_id_and_user(self, novel_id: NovelId, user_id: str) -> Optional[Novel]:
+        """根据 ID + 用户 ID 获取小说（所有权校验）"""
+        novel = self._storage.get(novel_id.value)
+        if novel is None:
+            return None
+        if getattr(novel, 'user_id', '') != user_id:
+            return None
+        return novel
+
     def list_all(self) -> List[Novel]:
         """列出所有小说"""
         return list(self._storage.values())
+
+    def list_by_user(self, user_id: str) -> List[Novel]:
+        """列出指定用户的所有小说"""
+        return [
+            novel for novel in self._storage.values()
+            if getattr(novel, 'user_id', '') == user_id
+        ]
 
     def find_by_autopilot_status(self, status: AutopilotStatus) -> List[Novel]:
         """根据自动驾驶状态查询小说"""

@@ -34,7 +34,7 @@ class SqliteNovelRepository(NovelRepository):
         """保存小说"""
         sql = """
             INSERT INTO novels (
-                id, title, slug, author, target_chapters, premise,
+                id, user_id, title, slug, author, target_chapters, premise,
                 autopilot_status, auto_approve_mode, current_stage, current_act, current_chapter_in_act,
                 max_auto_chapters, current_auto_chapters, last_chapter_tension,
                 consecutive_error_count, current_beat_index, beats_completed,
@@ -47,6 +47,7 @@ class SqliteNovelRepository(NovelRepository):
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
+                user_id = excluded.user_id,
                 title = excluded.title,
                 slug = excluded.slug,
                 author = excluded.author,
@@ -83,6 +84,8 @@ class SqliteNovelRepository(NovelRepository):
         slug = novel_id
         premise = getattr(novel, 'premise', '')
         author = getattr(novel, 'author', '未知作者')
+        # ★ 多用户改造：写入 user_id
+        user_id = getattr(novel, 'user_id', '') or ''
         _ap = getattr(novel, 'autopilot_status', 'stopped')
         autopilot_status = _ap.value if isinstance(_ap, AutopilotStatus) else _ap
         auto_approve_mode = 1 if getattr(novel, 'auto_approve_mode', False) else 0
@@ -119,6 +122,7 @@ class SqliteNovelRepository(NovelRepository):
 
         self.db.execute(sql, (
             novel_id,
+            user_id,
             novel.title,
             slug,
             author,
@@ -244,7 +248,7 @@ class SqliteNovelRepository(NovelRepository):
         return self._row_to_novel(NovelId(row['id']), row)
 
     def list_all(self) -> List[Novel]:
-        """列出所有小说"""
+        """列出所有小说（管理员使用）"""
         sql = "SELECT * FROM novels ORDER BY created_at DESC"
         try:
             rows = self.db.fetch_all(sql)
@@ -259,6 +263,55 @@ class SqliteNovelRepository(NovelRepository):
                 return []
             raise
         return [self._row_to_novel(NovelId(row['id']), row) for row in rows]
+
+    def list_by_user(self, user_id: str) -> List[Novel]:
+        """列出指定用户的所有小说（普通用户使用，多用户隔离）
+
+        Args:
+            user_id: 用户 ID（超导智联 JWT sub 字段）
+
+        Returns:
+            该用户拥有的小说列表
+        """
+        sql = "SELECT * FROM novels WHERE user_id = ? ORDER BY created_at DESC"
+        try:
+            rows = self.db.fetch_all(sql, (user_id,))
+        except sqlite3.DatabaseError as e:
+            if is_sqlite_storage_corruption(e):
+                self._record_sqlite_corruption(e)
+                logger.error(
+                    "SQLite storage corruption while listing novels for user=%s; returning empty list. %s",
+                    user_id, e, exc_info=True,
+                )
+                return []
+            raise
+        return [self._row_to_novel(NovelId(row['id']), row) for row in rows]
+
+    def get_by_id_and_user(self, novel_id: NovelId, user_id: str) -> Optional[Novel]:
+        """根据 ID + 用户 ID 获取小说（所有权校验）
+
+        Args:
+            novel_id: 小说 ID
+            user_id: 当前用户 ID
+
+        Returns:
+            Novel 实体，如果小说不存在或不属于该用户则返回 None
+        """
+        sql = "SELECT * FROM novels WHERE id = ? AND user_id = ?"
+        try:
+            row = self.db.fetch_one(sql, (novel_id.value, user_id))
+        except sqlite3.DatabaseError as e:
+            if is_sqlite_storage_corruption(e):
+                self._record_sqlite_corruption(e)
+                logger.error(
+                    "SQLite storage corruption while reading novel id=%s user=%s: %s",
+                    novel_id.value, user_id, e,
+                )
+                return None
+            raise
+        if not row:
+            return None
+        return self._row_to_novel(novel_id, row)
 
     def find_by_autopilot_status(self, status: str) -> List[Novel]:
         """根据自动驾驶状态查找小说列表（优化版本，避免 N+1）
@@ -361,6 +414,8 @@ class SqliteNovelRepository(NovelRepository):
             target_words_per_chapter=row.get("target_words_per_chapter", 2500),
             audit_progress=row.get("audit_progress"),
             generation_prefs=generation_prefs,
+            # ★ 多用户改造：读取 user_id（兼容旧库无此列时返回空字符串）
+            user_id=row.get("user_id", "") or "",
         )
 
     def delete(self, novel_id: NovelId) -> None:

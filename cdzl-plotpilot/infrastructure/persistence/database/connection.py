@@ -230,6 +230,23 @@ def _apply_novel_generation_prefs_json(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _apply_novels_user_id_column(conn: sqlite3.Connection) -> None:
+    """小说表：多用户改造新增 user_id 列（幂等）。
+
+    超导智联 JWT sub 字段（UUID 字符串），用于多用户数据隔离。
+    旧库无此列时补齐，默认空字符串（兼容单用户模式）。
+    """
+    cur = conn.execute("PRAGMA table_info(novels)")
+    cols = {row[1] for row in cur.fetchall()}
+    if "user_id" not in cols:
+        try:
+            conn.execute("ALTER TABLE novels ADD COLUMN user_id TEXT DEFAULT ''")
+            logger.info("novels migration: added column user_id (multi-user)")
+        except sqlite3.OperationalError as e:
+            logger.warning("novels migration skip user_id: %s", e)
+    conn.commit()
+
+
 def _apply_bible_character_four_d_sqlite(conn: sqlite3.Connection) -> None:
     """Bible 人物：四维心理与 POV 扩展列（与引擎 T0 / 工作台锚点对齐）。"""
     cur = conn.execute("PRAGMA table_info(bible_characters)")
@@ -479,6 +496,7 @@ class DatabaseConnection:
         _apply_autopilot_v2_migrations(conn)
         _apply_last_chapter_audit_columns(conn)
         _apply_novel_generation_prefs_json(conn)
+        _apply_novels_user_id_column(conn)
         _apply_character_enhancements(conn)
         _apply_unified_character_profile_fields(conn)
         _apply_bible_character_four_d_sqlite(conn)
