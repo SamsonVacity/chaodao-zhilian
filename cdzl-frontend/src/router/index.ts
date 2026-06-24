@@ -1,8 +1,7 @@
 ﻿﻿/**
- * 路由配置 — 超导智联主站 + 墨枢 PlotPilot 子服务
+ * 路由配置 — 超导智联主站
  *
  * /                    — 首页（星辰宇宙）
- * /moshu/*             — 墨枢 PlotPilot 1:1 前端
  * /login /register     — 认证
  * /profile             — 个人中心
  * /admin/*             — 管理后台
@@ -148,57 +147,7 @@ const routes: RouteRecordRaw[] = [
     ],
   },
 
-  // ═══════════════════════════════════════
-  // 墨枢 PlotPilot 1:1 前端（子路由 /moshu/）
-  // ═══════════════════════════════════════
-  {
-    path: '/moshu',
-    name: 'MoshuHome',
-    component: () => import('@/views/Home.vue'),
-    meta: { title: '墨枢 · PlotPilot' },
-  },
-  {
-    path: '/moshu/book/:slug/workbench',
-    name: 'MoshuWorkbench',
-    component: () => import('@/views/Workbench.vue'),
-    meta: { requiresAuth: true, title: '工作台' },
-  },
-  {
-    path: '/moshu/book/:slug/cast',
-    name: 'MoshuCast',
-    component: () => import('@/views/Cast.vue'),
-    meta: { requiresAuth: true, title: '人物管理' },
-  },
-  {
-    path: '/moshu/book/:slug/chapter/:id',
-    name: 'MoshuChapter',
-    component: () => import('@/views/Chapter.vue'),
-    meta: { requiresAuth: true, title: '章节编辑' },
-  },
-  {
-    path: '/moshu/book/:slug/characters',
-    name: 'MoshuCharacterGraph',
-    component: () => import('@/views/CharacterGraph.vue'),
-    meta: { requiresAuth: true, title: '人物关系图' },
-  },
-  {
-    path: '/moshu/book/:slug/location-graph',
-    name: 'MoshuLocationGraph',
-    component: () => import('@/views/LocationGraph.vue'),
-    meta: { requiresAuth: true, title: '地点关系图' },
-  },
-  {
-    path: '/moshu/debug/scheduler',
-    name: 'MoshuDebugScheduler',
-    component: () => import('@/components/debug/CharacterSchedulerSimulator.vue'),
-    meta: { title: '调度器调试' },
-  },
 
-  // 旧版 PlotPilot 页面（兼容旧的 /plot 路径，保留跳转）
-  {
-    path: '/plot',
-    redirect: '/moshu',
-  },
 ]
 
 const router = createRouter({

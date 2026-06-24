@@ -1,17 +1,11 @@
 // New RESTful API exports (v1)
 export * from './config'
-export * from './llmControl'
-export * from './novel'
-export { chapterApi } from './chapter'
-export type {
-  UpdateChapterRequest,
-  ChapterReviewDTO,
-  ChapterStructureDTO,
-  ChapterReviewAiResponse,
-} from './chapter'
-export * from './bible'
-export * from './workflow'
-export * from './chronicles'
-export * from './narrativeEngine'
-
-export * from './stats'
+export * from './auth'
+export * from './users'
+export * from './products'
+export * from './settings'
+export * from './terminal'
+export * from './metrics'
+export * from './monitor'
+export * from './sandbox'
+export * from './tools'

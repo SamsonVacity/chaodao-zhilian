@@ -76,21 +76,6 @@ deploy_metrics() {
     log "metrics 已重启"
 }
 
-deploy_engine() {
-    log "构建并重启 engine (Python 引擎)..."
-    cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-engine 2>/dev/null || true && docker rm cdzl-engine 2>/dev/null || true && docker compose --project-name cdzl build engine && docker compose --project-name cdzl up -d engine'
-    log "engine 已重启"
-}
-
-deploy_plotpilot() {
-    log "构建并重启 plotpilot (NestJS 后端)..."
-    cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker compose --project-name cdzl build plotpilot-api && docker compose --project-name cdzl up -d plotpilot-api'
-    log "plotpilot 已重启"
-}
-
-
 # ===== 验证 =====
 verify() {
     log "验证服务..."
@@ -116,24 +101,6 @@ verify() {
         log "Frontend (18000): ✅ 正常"
     else
         err "Frontend (18000): ❌ HTTP $fe_status"
-        all_ok=false
-    fi
-
-    # Engine (18006) — Python 引擎健康检查
-    local eng_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18006/health 2>&1)
-    if [ "$eng_status" = "200" ]; then
-        log "Engine (18006): ✅ 正常"
-    else
-        err "Engine (18006): ❌ HTTP $eng_status"
-        all_ok=false
-    fi
-
-    # PlotPilot API (18005) — NestJS 后端健康检查
-    local pp_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:18005/api/v1/plot/novels 2>&1)
-    if [ "$pp_status" = "200" ] || [ "$pp_status" = "401" ]; then
-        log "PlotPilot API (18005): ✅ 正常"
-    else
-        err "PlotPilot API (18005): ❌ HTTP $pp_status"
         all_ok=false
     fi
 
@@ -276,8 +243,6 @@ case "$SERVICE" in
         deploy_frontend
         deploy_models
         deploy_metrics
-        deploy_engine
-        deploy_plotpilot
         verify
         publish_announcement
         sync_cloud_nginx
@@ -299,15 +264,6 @@ case "$SERVICE" in
         deploy_metrics
         verify
         ;;
-    engine)
-        deploy_engine
-        verify
-        ;;
-    plotpilot)
-        deploy_plotpilot
-        verify
-        ;;
-
     verify)
         verify
         ;;
@@ -319,7 +275,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|engine|plotpilot|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|verify|push|cloud]"
         exit 1
         ;;
 esac

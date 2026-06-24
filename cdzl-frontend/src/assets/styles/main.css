@@ -1,8 +1,6 @@
 /* ═══════════════════════════════════════════════════
-   PlotPilot 全局样式 — 颜色架构（亮色 / 暗色 / 黑金）
+   超导智联 全局样式 — 颜色架构（亮色 / 暗色 / 黑金）
    ═══════════════════════════════════════════════════ */
-
-@import './workbench-panels.css';
 
 * {
   margin: 0;
@@ -118,8 +116,8 @@ body {
   --app-transition: 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 
   /* ── 面板专用 ── */
-  --plotpilot-split-border: rgba(15, 23, 42, 0.07);
-  --plotpilot-panel-muted: #f8fafc;
+  --cdzl-split-border: rgba(15, 23, 42, 0.07);
+  --cdzl-panel-muted: #f8fafc;
 
   /* ── 字体 ── */
   --font-sans: 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Inter', system-ui, sans-serif;
@@ -232,8 +230,8 @@ body {
   --app-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.4);
 
   /* ── 面板专用 ── */
-  --plotpilot-split-border: rgba(148, 163, 184, 0.1);
-  --plotpilot-panel-muted: #161d2e;
+  --cdzl-split-border: rgba(148, 163, 184, 0.1);
+  --cdzl-panel-muted: #161d2e;
 
   /* ── StatsTopBar 渐变（暗色版：深靛蓝+微光）── */
   --stats-bar-gradient: linear-gradient(135deg, #161d2e 0%, #1e293b 50%, #334155 100%);
@@ -355,8 +353,8 @@ body {
   --app-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 30px rgba(201, 162, 39, 0.08);
 
   /* ── 面板专用 ── */
-  --plotpilot-split-border: rgba(201, 162, 39, 0.1);
-  --plotpilot-panel-muted: #0d1018;
+  --cdzl-split-border: rgba(201, 162, 39, 0.1);
+  --cdzl-panel-muted: #0d1018;
 
   /* ── StatsTopBar 渐变（黑金版：墨黑金边）── */
   --stats-bar-gradient: linear-gradient(135deg, #16130f 0%, #1f1a13 50%, #2a2318 100%);
@@ -379,27 +377,27 @@ body {
    ═══════════════════════════════════════════════════ */
 
 /* 工作台 / 侧栏共用 */
-.plotpilot-panel-surface {
-  background: var(--plotpilot-panel-muted);
-  border-left: 1px solid var(--plotpilot-split-border);
+.cdzl-panel-surface {
+  background: var(--cdzl-panel-muted);
+  border-left: 1px solid var(--cdzl-split-border);
 }
 
-.plotpilot-panel-title {
+.cdzl-panel-title {
   font-size: var(--font-size-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--app-text-primary);
-  margin: 0 0 var(--plotpilot-space-3, 8px);
+  margin: 0 0 8px;
 }
 
-.plotpilot-panel-desc {
+.cdzl-panel-desc {
   font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--app-text-muted);
-  margin-bottom: var(--plotpilot-space-5, 12px);
+  margin-bottom: 12px;
 }
 
-.plotpilot-composer-hint {
+.cdzl-composer-hint {
   font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--app-text-muted);
@@ -570,7 +568,7 @@ rt { font-size: 0.6em; color: var(--app-text-muted); }
 /* ═══════════════════════════════════════════════════
    SettingsPanel 右侧面板
    ═══════════════════════════════════════════════════ */
-.right-panel { background: var(--plotpilot-panel-muted); }
+.right-panel { background: var(--cdzl-panel-muted); }
 
 /* ═══════════════════════════════════════════════════
    主题切换过渡动画

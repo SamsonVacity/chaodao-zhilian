@@ -124,7 +124,7 @@ function handleListSelect(product: Product) {
 
 function handleProductAction(product: Product) {
   if (!isLoggedIn.value) {
-    const target = product.id === 'cloudweave' ? '/cloudweave' : product.id === 'plotpilot' ? '/moshu' : `/star/${product.id}`
+    const target = product.id === 'cloudweave' ? '/cloudweave' : `/star/${product.id}`
     localStorage.setItem('loginRedirect', target)
     router.push({ path: '/login', query: { redirect: target } })
     return
@@ -132,8 +132,6 @@ function handleProductAction(product: Product) {
   showModal.value = false
   if (product.id === 'cloudweave') {
     window.location.href = '/cloudweave/'
-  } else if (product.id === 'plotpilot') {
-    router.push('/moshu')
   } else if (product.id === 'webssh') {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'drama-workshop') {

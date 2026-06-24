@@ -26,23 +26,4 @@ services:
     volumes:
       - /home/samson/Project Development/超导智联/qdrant_data:/qdrant/storage
 
-  # PlotPilot Python 引擎 (可选：在 .168 上运行向量模型)
-  engine:
-    image: cdzl-engine:latest
-    container_name: cdzl-engine
-    restart: always
-    network_mode: host
-    environment:
-      - ENGINE_PORT=18006
-      - LOG_LEVEL=${LOG_LEVEL:-info}
-      - LLM_API_KEY=${LLM_API_KEY}
-      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
-      - LLM_DEFAULT_MODEL=${LLM_DEFAULT_MODEL:-gpt-4o-mini}
-      - VECTOR_MODEL_NAME=${VECTOR_MODEL_NAME:-BAAI/bge-small-zh-v1.5}
-      - CORS_ORIGINS=${CORS_ORIGINS:-https://cdzl.cloud,http://YOUR_HOST_IP:18000,http://localhost:18000}
-      - JWT_SECRET=${JWT_SECRET}
-    volumes:
-      - /home/samson/Project Development/超导智联/engine_models:/data/models
-      - /home/samson/Project Development/超导智联/engine_faiss:/data/faiss_indexes
-    profiles:
-      - engine
+

@@ -1,6 +1,5 @@
 /**
  * 星空背景 composable
- * 复用于所有 PlotPilot 页面
  */
 import { ref, onMounted, onUnmounted } from 'vue'
 

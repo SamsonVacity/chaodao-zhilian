@@ -6,11 +6,6 @@ function envFlag(value: EnvValue): boolean {
   return ['1', 'true', 'yes', 'on', 'enabled'].includes(value.trim().toLowerCase())
 }
 
-const aiInvocationDebug = envFlag(import.meta.env.VITE_ENABLE_AI_INVOCATION_DEBUG)
-
-export const featureFlags = Object.freeze({
-  aiInvocationDebug,
-  variableCenterDebugPanels: aiInvocationDebug,
-})
+export const featureFlags = Object.freeze({})
 
 export type FeatureFlags = typeof featureFlags

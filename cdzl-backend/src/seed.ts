@@ -167,19 +167,14 @@ async function seed() {
       starIcon: '📊', starColor: '#F59E0B', starColor2: '#EF4444', starSubtitle: 'Flow Market Data Exchange', sortOrder: 5,
     },
     {
-      name: 'plotpilot', displayName: '墨枢', description: '开源叙事引擎内核——持久记忆、知识图谱、自动推进流水线。长篇 AI 创作的基础设施基石，让故事自己生长。',
-      url: 'https://www.cdzl.cloud/moshu', status: 'active', showOnStar: true,
-      starIcon: '📖', starColor: '#06B6D4', starColor2: '#0EA5E9', starSubtitle: 'PlotPilot Narrative Engine', sortOrder: 6,
-    },
-    {
       name: 'webssh', displayName: '远程终端', description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。',
       url: 'https://www.cdzl.cloud/webssh', status: 'active', showOnStar: true,
-      starIcon: '🖥️', starColor: '#7C3AED', starColor2: '#6366F1', starSubtitle: 'WebSSH Terminal', sortOrder: 7,
+      starIcon: '🖥️', starColor: '#7C3AED', starColor2: '#6366F1', starSubtitle: 'WebSSH Terminal', sortOrder: 6,
     },
     {
       name: 'drama-workshop', displayName: '短剧工坊', description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。',
       url: 'https://www.cdzl.cloud/drama-workshop', status: 'active', showOnStar: true,
-      starIcon: '🎬', starColor: '#F59E0B', starColor2: '#DC2626', starSubtitle: 'Drama Workshop', sortOrder: 8,
+      starIcon: '🎬', starColor: '#F59E0B', starColor2: '#DC2626', starSubtitle: 'Drama Workshop', sortOrder: 7,
     },
   ];
   for (const svc of serviceData) {
