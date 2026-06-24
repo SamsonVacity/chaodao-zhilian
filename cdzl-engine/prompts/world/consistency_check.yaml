@@ -1,0 +1,41 @@
+# 世界观一致性检查 — 检查新内容是否符合世界观设定
+
+key: world.consistency_check
+category: world
+name: 世界观一致性检查
+description: 检查章节内容是否违反已建立的世界观规则
+temperature: 0.3
+max_tokens: 2048
+variables:
+  - world_rules
+  - chapter_content
+  - chapter_number
+
+system_prompt: |
+  你是一位世界观审核员。严格检查文本内容是否违反既定的世界规则。
+  
+  只关注事实层面的矛盾，不评价文学质量。
+
+user_prompt: |
+  请检查第{{ chapter_number }}章内容是否违反世界观设定：
+  
+  ## 世界观规则
+  {{ world_rules }}
+  
+  ## 章节内容
+  {{ chapter_content }}
+  
+  ## 输出格式
+  请以 JSON 格式输出：
+  {
+    "violations": [
+      {
+        "rule": "被违反的规则",
+        "location": "违反位置（引用原文）",
+        "severity": "严重程度（critical/major/minor）",
+        "suggestion": "修改建议"
+      }
+    ],
+    "overall_score": 0-100,
+    "summary": "总体评价"
+  }

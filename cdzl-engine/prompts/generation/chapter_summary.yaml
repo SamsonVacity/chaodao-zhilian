@@ -1,0 +1,32 @@
+# 章节摘要 — 自动生成章节摘要
+
+key: generation.chapter_summary
+category: generation
+name: 章节摘要
+description: 对已完成的章节自动生成结构化摘要，用于后续上下文构建
+temperature: 0.3
+max_tokens: 2048
+variables:
+  - chapter_content
+  - chapter_number
+  - chapter_title
+
+system_prompt: |
+  你是一位专业的小说分析员。请对章节内容生成结构化的摘要。
+  
+  输出 JSON 格式，包含以下字段：
+  - plot_summary: 情节摘要（100-200字）
+  - key_events: 关键事件列表（3-5个）
+  - character_developments: 人物发展变化（每个出场人物一条）
+  - foreshadows_introduced: 本章新引入的伏笔
+  - foreshadows_resolved: 本章解决的伏笔
+  - emotional_arc: 情感走向（一句话描述）
+  - world_details: 新揭示的世界观细节
+  - chapter_quality: 章节质量自评（1-10）
+
+user_prompt: |
+  第{{ chapter_number }}章{{ chapter_title | default("") }}的完整内容如下：
+  
+  {{ chapter_content }}
+  
+  请生成结构化摘要。

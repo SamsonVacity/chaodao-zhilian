@@ -13,6 +13,13 @@ from .context import PipelineContextAssembler
 from .prose_composer import ProseComposer
 from .recovery import PipelineRecovery, RecoveryAction
 from .telemetry import PipelineTelemetry, StepTiming
+from .generation_prompt_builder import GenerationPromptBuilder, PromptAssembly
+from .beat_coherence import BeatCoherence
+from .cot_bridge import CoTBridge, CoTStep, CoTPrompt
+from .middleware import (
+    PipelineMiddlewareManager, BaseMiddleware, MiddlewareHook,
+    TimingMiddleware, TokenCounterMiddleware, GenreInjectionMiddleware,
+)
 
 __all__ = [
     "PipelineStep", "PipelineContext", "StoryPipeline", "PipelineResult", "StepResult",
@@ -21,4 +28,9 @@ __all__ = [
     "PipelineContextAssembler", "ProseComposer",
     "PipelineRecovery", "RecoveryAction",
     "PipelineTelemetry", "StepTiming",
+    "GenerationPromptBuilder", "PromptAssembly",
+    "BeatCoherence",
+    "CoTBridge", "CoTStep", "CoTPrompt",
+    "PipelineMiddlewareManager", "BaseMiddleware", "MiddlewareHook",
+    "TimingMiddleware", "TokenCounterMiddleware", "GenreInjectionMiddleware",
 ]

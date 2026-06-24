@@ -1,0 +1,33 @@
+key: rules.pacing_check
+category: rules
+name: 节奏检查
+description: 检查章节的叙事节奏是否合理，是否有拖沓或过于仓促之处
+temperature: 0.3
+max_tokens: 1024
+variables:
+  - chapter_content
+  - target_pacing
+  - chapter_number
+  - phase
+system_prompt: |
+  你是一位专业的文学编辑，负责评估叙事节奏。
+  关注情节推进速度、描写密度、对话比例、场景切换频率等。
+
+user_prompt: |
+  ## 节奏检查任务
+
+  **章节**：第{{ chapter_number }}章
+  **阶段**：{{ phase }}
+  **目标节奏**：{{ target_pacing | default("中速") }}
+
+  **章节内容**：
+  ```
+  {{ chapter_content }}
+  ```
+
+  请评估：
+  1. 整体节奏是否与目标（{{ target_pacing }}）匹配
+  2. 是否有拖沓段落（描写过于冗长、情节推进停滞）
+  3. 是否有仓促段落（关键情节一笔带过）
+  4. 场景转换是否流畅自然
+  5. 给出具体调整建议（指出具体段落位置）

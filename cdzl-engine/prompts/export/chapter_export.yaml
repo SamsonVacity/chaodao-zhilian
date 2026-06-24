@@ -1,0 +1,40 @@
+key: export.chapter_export
+category: export
+name: 章节导出
+description: 将章节内容格式化为可发布的文档格式
+temperature: 0.2
+max_tokens: 2048
+variables:
+  - chapter_content
+  - chapter_title
+  - chapter_number
+  - novel_title
+  - author_name
+  - export_format
+system_prompt: |
+  你是一位专业的文档格式化助手。
+  根据指定的导出格式，将章节内容整理为标准格式。
+
+user_prompt: |
+  ## 章节导出任务
+
+  **小说**：{{ novel_title | default("未命名作品") }}
+  **作者**：{{ author_name | default("匿名") }}
+  **章节**：第{{ chapter_number }}章 {{ chapter_title | default("") }}
+  **导出格式**：{{ export_format | default("markdown") }}
+
+  **原始内容**：
+  ```
+  {{ chapter_content }}
+  ```
+
+  请将以上内容按照 {{ export_format }} 格式整理：
+  {% if export_format == "txt" %}
+  - 纯文本格式，保留段落换行
+  - 添加章节标题
+  {% else %}
+  - Markdown 格式
+  - 使用 ## 作为章节标题
+  - 段落间保留空行
+  - 对话使用适当的强调格式
+  {% endif %}

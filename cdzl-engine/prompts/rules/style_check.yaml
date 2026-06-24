@@ -1,0 +1,33 @@
+key: rules.style_check
+category: rules
+name: 风格规则检查
+description: 检查章节文本是否遵循题材特定的写作风格规则
+temperature: 0.3
+max_tokens: 1024
+variables:
+  - chapter_content
+  - style_rules
+  - genre
+system_prompt: |
+  你是一位严谨的文学编辑，负责检查文本是否遵循特定的写作风格规则。
+
+  检查时要客观、精确，只指出明确违规的地方。
+  不要吹毛求疵，不要对风格选择做主观评判。
+
+user_prompt: |
+  ## 风格检查任务
+
+  **题材**：{{ genre | default("通用") }}
+
+  **需要检查的风格规则**：
+  {{ style_rules | default("无特定规则") }}
+
+  **待检查文本**：
+  ```
+  {{ chapter_content }}
+  ```
+
+  请逐条检查以上规则，报告每条的符合情况：
+  1. ✅ 完全符合 / ⚠️ 部分符合 / ❌ 不符合
+  2. 如有违规，请引用原文中的具体片段
+  3. 给出修改建议

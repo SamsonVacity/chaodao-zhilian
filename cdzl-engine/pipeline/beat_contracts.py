@@ -107,8 +107,9 @@ class BeatContractBuilder:
         budget: Dict[str, Any],
         foreshadows: List[Dict] = None,
         emotion_ledger: Any = None,
+        beat_weights: Dict[str, float] = None,
     ) -> BeatContract:
-        """构建节拍合约"""
+        """构建节拍合约（支持题材权重调整）"""
         word_budget = budget.get("word_budget", 3000)
         contract = BeatContract(
             chapter_number=chapter_number,
@@ -116,8 +117,8 @@ class BeatContractBuilder:
             phase=phase,
         )
 
-        # 根据阶段选择默认节拍模板
-        beats = self._get_phase_beats(phase, word_budget)
+        # 根据阶段选择默认节拍模板（应用题材权重调整）
+        beats = self._get_phase_beats(phase, word_budget, beat_weights)
 
         # 如果有需要注入的伏笔，添加 revelation 节拍
         if foreshadows:
@@ -142,15 +143,41 @@ class BeatContractBuilder:
         contract.beats = beats
         return contract
 
-    def _get_phase_beats(self, phase: str, word_budget: int) -> List[BeatItem]:
-        """根据阶段返回默认节拍列表"""
-        transitions = int(word_budget * 0.05)
-        atmosphere = int(word_budget * 0.1)
-        hook = int(word_budget * 0.1)
-        escalation = int(word_budget * 0.2)
-        resolution = int(word_budget * 0.1)
-        character = int(word_budget * 0.15)
-        cliffhanger = int(word_budget * 0.1)
+    def _get_phase_beats(
+        self, phase: str, word_budget: int, beat_weights: Dict[str, float] = None
+    ) -> List[BeatItem]:
+        """根据阶段返回默认节拍列表（应用题材权重调整）"""
+        # 基础权重
+        weights = {
+            "OPENING_HOOK": 1.0,
+            "CONFLICT_ESCALATION": 1.0,
+            "REVELATION": 1.0,
+            "CHARACTER_MOMENT": 1.0,
+            "CLIFFHANGER": 1.0,
+            "RESOLUTION": 1.0,
+            "TRANSITION": 1.0,
+            "ATMOSPHERE": 1.0,
+            "ACTION_SEQUENCE": 1.0,
+        }
+        # 应用题材权重覆盖
+        if beat_weights:
+            for k, v in beat_weights.items():
+                if k in weights:
+                    weights[k] = v
+
+        def _w(key: str, base_ratio: float) -> int:
+            """计算加权后的字数预算"""
+            return int(word_budget * base_ratio * weights.get(key, 1.0))
+
+        transitions = _w("TRANSITION", 0.05)
+        atmosphere = _w("ATMOSPHERE", 0.1)
+        hook = _w("OPENING_HOOK", 0.1)
+        escalation = _w("CONFLICT_ESCALATION", 0.2)
+        resolution = _w("RESOLUTION", 0.1)
+        character = _w("CHARACTER_MOMENT", 0.15)
+        cliffhanger = _w("CLIFFHANGER", 0.1)
+        action = _w("ACTION_SEQUENCE", 0.2)
+        revelation = _w("REVELATION", 0.15)
 
         phase_lower = phase.lower()
 
