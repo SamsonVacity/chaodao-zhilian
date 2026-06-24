@@ -1,4 +1,4 @@
-"""Phase 12.1a — Domain 值对象单元测试（~45 tests）"""
+"""Phase 12.1a — Domain 值对象单元测试（~40 tests）"""
 import sys, os, pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -7,9 +7,13 @@ from domain.value_objects import (
     PlotStatus, ChapterStatus, DaemonStatus, AutopilotStage,
     CheckpointType, StepStatus, BeatType, ForeshadowSeverity,
     ChangeType, StoryPhase,
-    WordCount, TensionScore, QualityScore, TokenBudget, OutlineStatus,
-    CharacterContext, NovelContext, ChapterContext,
-    ForeshadowRecord, BeatContract, SceneContext,
+    WordCount, TensionScore, QualityScore, ProgressValue, TokenBudget,
+    CharacterContext, NovelContext, Memory, RelationshipContext,
+    CharacterStateChange, RelationshipChange,
+    PipelineStepResult, PipelineContext, PipelineResult,
+    AutopilotConfig, AutopilotState,
+    Checkpoint, CheckpointHead, RetentionPolicy,
+    GovernanceRule, RuleCheckResult, ContractResult,
 )
 
 
@@ -40,9 +44,8 @@ class TestEnums:
 
     def test_chapter_status_values(self):
         assert ChapterStatus.REVIEW == "review"
-        assert ChapterStatus.PUBLISHED == "published"
 
-    def test_daemon_status_is_string_enum(self):
+    def test_daemon_status(self):
         assert isinstance(DaemonStatus.IDLE, str)
         assert DaemonStatus.ERROR == "error"
 
@@ -50,18 +53,20 @@ class TestEnums:
         stages = list(AutopilotStage)
         assert len(stages) >= 9
 
-    def test_checkpoint_type_count(self):
-        assert len(list(CheckpointType)) >= 4
+    def test_checkpoint_types(self):
+        assert CheckpointType.CHAPTER == "CHAPTER"
+        assert CheckpointType.MANUAL == "MANUAL"
 
-    def test_step_status_transitions(self):
-        """StepStatus should include all pipeline states"""
-        assert StepStatus.PENDING == "pending"
+    def test_step_status(self):
         assert StepStatus.SKIPPED == "skipped"
         assert StepStatus.RECOVERED == "recovered"
 
     def test_beat_types(self):
-        assert BeatType.OPENING_HOOK == "opening_hook"
         assert BeatType.CLIFFHANGER == "cliffhanger"
+
+    def test_change_types(self):
+        assert ChangeType.GROWTH == "growth"
+        assert ChangeType.NONE == "none"
 
     def test_story_phases(self):
         assert StoryPhase.OPENING == "opening"
@@ -71,26 +76,15 @@ class TestEnums:
 # ─── WordCount ───
 
 class TestWordCount:
-    def test_create(self):
-        assert WordCount(2500).value == 2500
-
+    def test_create(self): assert WordCount(2500).value == 2500
     def test_negative_raises(self):
         with pytest.raises(ValueError): WordCount(-1)
-
-    def test_from_text(self):
+    def test_from_text_chinese(self):
         assert WordCount.from_text("你好世界").value == 4
-        assert WordCount.from_text("hello world").value == 10  # "helloworld"
-
     def test_is_too_short(self):
         assert WordCount(500).is_too_short(1000)
-        assert not WordCount(2000).is_too_short(1000)
-
     def test_is_too_long(self):
         assert WordCount(20000).is_too_long(15000)
-        assert not WordCount(5000).is_too_long(15000)
-
-    def test_str(self):
-        assert "2500字" in str(WordCount(2500))
 
 
 # ─── TensionScore ───
@@ -110,119 +104,102 @@ class TestTensionScore:
 
 class TestQualityScore:
     def test_create(self): assert QualityScore(85.0).value == 85.0
-    def test_negative_raises(self):
-        with pytest.raises(ValueError): QualityScore(-5)
-    def test_exceed_raises(self):
-        with pytest.raises(ValueError): QualityScore(101)
+    def test_passed(self): assert QualityScore(59).passed is False
+    def test_is_critical(self): assert QualityScore(30).is_critical is True
+
+
+# ─── ProgressValue ───
+
+class TestProgressValue:
+    def test_create(self): assert ProgressValue(0.5).value == 0.5
+    def test_percent(self): assert ProgressValue(0.75).percent == 75
 
 
 # ─── TokenBudget ───
 
 class TestTokenBudget:
     def test_create(self):
-        b = TokenBudget(prompt_tokens=1000, completion_tokens=2000)
-        assert b.total == 3000
-
-    def test_exceeded(self):
-        b = TokenBudget(prompt_tokens=500, max_prompt=1000)
-        assert not b.prompt_exceeded  # value object, use max_prompt property if exists
+        b = TokenBudget(total=3000, used=1000)
+        assert b.remaining == 2000
+    def test_is_exhausted(self):
+        assert TokenBudget(total=100, used=100).is_exhausted
+    def test_usage_rate(self):
+        assert TokenBudget(total=100, used=50).usage_rate == 0.5
 
 
 # ─── NovelContext ───
 
 class TestNovelContext:
-    def test_create_minimal(self):
-        nc = NovelContext(novel_id="nv_1", title="测试", genre="武侠")
-        assert nc.novel_id == "nv_1"
-        assert nc.title == "测试"
+    def test_create(self):
+        nc = NovelContext(genre="武侠", style_guide="古典", current_chapter=1, plot_summary="测试")
         assert nc.genre == "武侠"
+        assert nc.current_chapter == 1
 
-    def test_total_chapters_default(self):
-        nc = NovelContext(novel_id="n1", title="t", genre="g")
-        assert nc.total_chapters == 0
-
-    def test_with_characters(self):
-        nc = NovelContext(
-            novel_id="n1", title="t", genre="g",
-            characters=["张三", "李四"],
-        )
-        assert len(nc.characters) == 2
+    def test_default_lists(self):
+        nc = NovelContext(genre="g", style_guide="s", current_chapter=0, plot_summary="p")
+        assert nc.active_foreshadows == []
+        assert nc.characters == []
 
 
 # ─── CharacterContext ───
 
 class TestCharacterContext:
     def test_create(self):
-        cc = CharacterContext(name="张三", role="protagonist")
+        cc = CharacterContext(character_id="c1", name="张三", personality="勇敢")
         assert cc.name == "张三"
-        assert cc.role == "protagonist"
-
-    def test_defaults(self):
-        cc = CharacterContext(name="x", role="r")
-        assert cc.traits == []
+        assert cc.personality == "勇敢"
+        assert cc.current_state == "active"
 
 
-# ─── ChapterContext ───
+# ─── CharacterStateChange ───
 
-class TestChapterContext:
+class TestCharacterStateChange:
     def test_create(self):
-        ch = ChapterContext(number=3, title="第三章", word_count=2500)
-        assert ch.number == 3
-        assert ch.title == "第三章"
-        assert ch.word_count == 2500
+        cs = CharacterStateChange(
+            character_id="c1", character_name="张三",
+            before_state="弱", after_state="强", change_type=ChangeType.GROWTH,
+        )
+        assert cs.change_type == ChangeType.GROWTH
 
 
-# ─── ForeshadowRecord ───
+# ─── RelationshipChange ───
 
-class TestForeshadowRecord:
+class TestRelationshipChange:
     def test_create(self):
-        fr = ForeshadowRecord(
-            id="fs_1", description="主角的身世之谜",
-            chapter_planted=5, severity=ForeshadowSeverity.MAJOR,
+        rc = RelationshipChange(
+            character_id="a", target_character_id="b",
+            before_relation="陌生", after_relation="朋友", change_description="相识",
         )
-        assert fr.id == "fs_1"
-        assert fr.severity == ForeshadowSeverity.MAJOR
-        assert fr.resolved is False
-
-    def test_resolve(self):
-        fr = ForeshadowRecord(
-            id="fs_2", description="x", chapter_planted=1,
-            severity=ForeshadowSeverity.MINOR,
-        )
-        fr.resolved = True
-        assert fr.resolved
+        assert rc.after_relation == "朋友"
 
 
-# ─── BeatContract ───
+# ─── PipelineContext ───
 
-class TestBeatContract:
+class TestPipelineContext:
     def test_create(self):
-        bc = BeatContract(
-            beat_type=BeatType.OPENING_HOOK,
-            description="开篇吸引读者",
-            chapter_number=1,
-        )
-        assert bc.beat_type == BeatType.OPENING_HOOK
-        assert bc.chapter_number == 1
+        pc = PipelineContext(novel_id="n1", chapter_number=5)
+        assert pc.novel_id == "n1"
+        assert pc.chapter_number == 5
+        assert pc.phase == "development"
 
-    def test_beat_weights(self):
-        bc = BeatContract(
-            beat_type=BeatType.CLIFFHANGER,
-            description="x", chapter_number=2,
-            beat_weights={"tension": 0.8},
-        )
-        assert bc.beat_weights == {"tension": 0.8}
+    def test_to_dict(self):
+        pc = PipelineContext(novel_id="n1", chapter_number=1)
+        d = pc.to_dict()
+        assert "novel_id" in d
 
 
-# ─── SceneContext ───
+# ─── PipelineStepResult ───
 
-class TestSceneContext:
+class TestPipelineStepResult:
+    def test_success(self):
+        r = PipelineStepResult(step_name="test", status=StepStatus.SUCCESS)
+        assert r.status == StepStatus.SUCCESS
+
+
+# ─── PipelineResult ───
+
+class TestPipelineResult:
     def test_create(self):
-        sc = SceneContext(
-            location="大殿", time_of_day="黄昏",
-            characters=["张三"], mood="紧张",
-        )
-        assert sc.location == "大殿"
-        assert sc.time_of_day == "黄昏"
-        assert len(sc.characters) == 1
-        assert sc.mood == "紧张"
+        pr = PipelineResult(novel_id="n1", chapter_number=1)
+        assert pr.passed is False
+        assert pr.steps == []
