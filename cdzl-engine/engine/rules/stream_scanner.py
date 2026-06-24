@@ -162,7 +162,7 @@ class StreamScanner:
         # 规则 3: 元数据泄漏
         self.add_rule(ScanRule(
             name="metadata_leak",
-            description="AI 元数据泄漏（如"作为AI"等）",
+            description="AI 元数据泄漏",
             severity=ScanSeverity.ERROR,
             pattern=r"(作为AI|作为语言模型|As an AI|作为人工智能)",
         ))
