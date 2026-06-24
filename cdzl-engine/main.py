@@ -44,6 +44,7 @@ from routers import guardrails_router
 from routers import runtime_router, blueprint_router, audit_router, world_router
 from routers import autopilot_router
 from routers import style_analyzer_router, chapter_review_router, foreshadow_router, tension_ecg_router
+from routers import pipeline_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -73,6 +74,7 @@ app.include_router(style_analyzer_router.router)
 app.include_router(chapter_review_router.router)
 app.include_router(foreshadow_router.router)
 app.include_router(tension_ecg_router.router)
+app.include_router(pipeline_router.router)
 
 
 @app.get("/health")
@@ -128,6 +130,7 @@ async def root():
             "chapter_review": "/api/v1/engine/chapter-review",
             "foreshadow": "/api/v1/engine/foreshadow",
             "tension_ecg": "/api/v1/engine/tension-ecg",
+            "pipeline": "/api/v1/engine/pipeline",
         },
     }
 

@@ -1,18 +1,23 @@
-"""World Router — 世界观构建 API"""
+"""World Router — 世界观构建 API（重构：使用 WorldService）"""
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 
-from services.llm_service import llm_service
+from services.world_service import world_service
 
 router = APIRouter(tags=["world"])
 
 
 class GenerateSettingRequest(BaseModel):
     novel_id: str
-    category: str = "GEOGRAPHY"  # GEOGRAPHY/HISTORY/CULTURE/MAGIC/TECHNOLOGY/POLITICS
+    category: str = "GEOGRAPHY"
     name: str = ""
+    existing_settings: Optional[List[dict]] = []
+
+class GenerateBatchRequest(BaseModel):
+    novel_id: str
+    categories: List[str] = ["GEOGRAPHY", "HISTORY", "CULTURE"]
     existing_settings: Optional[List[dict]] = []
 
 class ExtractRelationsRequest(BaseModel):
@@ -26,31 +31,40 @@ class SuggestChronicleRequest(BaseModel):
     chapter_content: str = ""
     existing_chronicles: Optional[List[dict]] = []
 
+class ConsistencyCheckRequest(BaseModel):
+    novel_id: str
+    settings: List[dict]
+    chapter_content: str = ""
+
 
 @router.post("/api/v1/engine/world/generate-setting")
 async def generate_setting(req: GenerateSettingRequest):
     """LLM 生成世界观设定"""
-    prompt = f"""请为小说生成"{req.category}"类别的世界观设定，名称为"{req.name}"。
-
-已有设定：{req.existing_settings}
-
-请以 JSON 格式返回：
-{{
-  "name": "{req.name}",
-  "category": "{req.category}",
-  "description": "详细描述",
-  "details": {{
-    "历史渊源": "...",
-    "文化特点": "...",
-    "相关角色": "..."
-  }}
-}}"""
-
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        result = await world_service.generate_setting(
+            novel_id=req.novel_id,
+            category=req.category,
+            name=req.name,
+            existing_settings=req.existing_settings,
+        )
+        return {"code": 200, "data": result.to_dict()}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"世界观设定生成失败: {e}")
+
+
+@router.post("/api/v1/engine/world/generate-batch")
+async def generate_batch(req: GenerateBatchRequest):
+    """批量生成多个类别的世界观设定"""
+    try:
+        results = await world_service.generate_batch(
+            novel_id=req.novel_id,
+            categories=req.categories,
+            existing_settings=req.existing_settings,
+        )
+        return {"code": 200, "data": [r.to_dict() for r in results]}
+    except Exception as e:
+        raise HTTPException(500, f"批量生成失败: {e}")
+
 
 @router.post("/api/v1/engine/world/extract-relations")
 async def extract_relations(req: ExtractRelationsRequest):
@@ -58,23 +72,16 @@ async def extract_relations(req: ExtractRelationsRequest):
     if not req.chapter_content.strip():
         raise HTTPException(400, "章节内容不能为空")
 
-    prompt = f"""请从以下小说章节中提取实体之间的关系。
-
-【章节内容】
-{req.chapter_content[:3000]}
-
-请以 JSON 格式返回：
-{{
-  "relations": [
-    {{"source": "实体A", "source_type": "类型", "target": "实体B", "target_type": "类型", "relation": "关系描述", "relation_type": "关系种类"}}
-  ]
-}}"""
-
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        relations = await world_service.extract_relations(
+            novel_id=req.novel_id,
+            chapter_number=req.chapter_number,
+            chapter_content=req.chapter_content,
+        )
+        return {"code": 200, "data": [r.to_dict() for r in relations]}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"关系提取失败: {e}")
+
 
 @router.post("/api/v1/engine/world/suggest-chronicle")
 async def suggest_chronicle(req: SuggestChronicleRequest):
@@ -82,21 +89,27 @@ async def suggest_chronicle(req: SuggestChronicleRequest):
     if not req.chapter_content.strip():
         raise HTTPException(400, "章节内容不能为空")
 
-    prompt = f"""请从以下小说第{req.chapter_number}章中提取重要事件，编入时间线。
-
-【章节内容】
-{req.chapter_content[:3000]}
-已有事件：{req.existing_chronicles}
-
-请以 JSON 格式返回：
-{{
-  "events": [
-    {{"event_name": "事件名", "chapter": {req.chapter_number}, "description": "描述", "participants": ["角色"], "significance": "重要性"}}
-  ]
-}}"""
-
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        events = await world_service.suggest_chronicle(
+            novel_id=req.novel_id,
+            chapter_number=req.chapter_number,
+            chapter_content=req.chapter_content,
+            existing_chronicles=req.existing_chronicles,
+        )
+        return {"code": 200, "data": [e.to_dict() for e in events]}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"编年史提取失败: {e}")
+
+
+@router.post("/api/v1/engine/world/check-consistency")
+async def check_consistency(req: ConsistencyCheckRequest):
+    """检查设定一致性"""
+    try:
+        report = await world_service.check_consistency(
+            novel_id=req.novel_id,
+            settings=req.settings,
+            chapter_content=req.chapter_content,
+        )
+        return {"code": 200, "data": report.to_dict()}
+    except Exception as e:
+        raise HTTPException(500, f"一致性检查失败: {e}")

@@ -1,10 +1,10 @@
-"""Blueprint Router — 蓝图规划 API"""
+"""Blueprint Router — 蓝图规划 API（重构：使用 BlueprintService）"""
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
-from services.llm_service import llm_service
+from services.blueprint_service import blueprint_service
 
 router = APIRouter(tags=["blueprint"])
 
@@ -16,6 +16,8 @@ class PlanActRequest(BaseModel):
     end_chapter: int = 10
     structure_type: Optional[str] = "THREE_ACT"
     existing_events: Optional[List[Dict]] = []
+    novel_premise: str = ""
+    genre: str = ""
 
 class PlanChapterRequest(BaseModel):
     novel_id: str
@@ -24,6 +26,7 @@ class PlanChapterRequest(BaseModel):
     total_chapters: int = 50
     character_focus: Optional[Dict[str, Any]] = {}
     foreshadows: Optional[List[Dict]] = []
+    accumulated_outline: str = ""
 
 class EvaluateRequest(BaseModel):
     novel_id: str
@@ -31,54 +34,48 @@ class EvaluateRequest(BaseModel):
     chapter_content: str = ""
     plan_content: Optional[Dict[str, Any]] = {}
 
+class FullOutlineRequest(BaseModel):
+    novel_id: str
+    total_chapters: int = 50
+    structure_type: str = "THREE_ACT"
+    novel_premise: str = ""
+    genre: str = ""
+
 
 @router.post("/api/v1/engine/blueprint/plan-act")
 async def plan_act(req: PlanActRequest):
     """LLM 规划一幕"""
-    prompt = f"""请为一部小说的第{req.act_number}幕（第{req.start_chapter}章至第{req.end_chapter}章）进行规划。
-
-结构类型：{req.structure_type}
-已有事件：{req.existing_events}
-
-请以 JSON 格式返回：
-{{
-  "act_number": {req.act_number},
-  "major_events": [{{"chapter": 章节号, "event": "事件描述", "significance": "重要性"}}],
-  "character_arcs": [{{"name": "角色名", "arc": "弧线描述", "key_chapter": 关键章节}}],
-  "themes": ["主题1", "主题2"]
-}}"""
-
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        result = await blueprint_service.plan_act(
+            novel_id=req.novel_id,
+            act_number=req.act_number,
+            start_chapter=req.start_chapter,
+            end_chapter=req.end_chapter,
+            structure_type=req.structure_type,
+            existing_events=req.existing_events,
+            novel_premise=req.novel_premise,
+            genre=req.genre,
+        )
+        return {"code": 200, "data": result.to_dict()}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"幕级规划失败: {e}")
 
 @router.post("/api/v1/engine/blueprint/plan-chapter")
 async def plan_chapter(req: PlanChapterRequest):
-    """LLM 规划单章"""
-    prompt = f"""请为一部小说的第{req.chapter_number}章（阶段：{req.phase}，共{req.total_chapters}章）提供章节蓝图。
-
-角色关注：{req.character_focus}
-待注入伏笔：{req.foreshadows}
-
-请以 JSON 格式返回：
-{{
-  "chapter_number": {req.chapter_number},
-  "phase": "{req.phase}",
-  "beat_contract": {{
-    "beats": [{{"type": "节拍类型", "description": "节拍描述", "word_budget": 字数}}]
-  }},
-  "foreshadow_injections": [{{"id": "伏笔ID", "hint_text": "暗示文本"}}],
-  "character_focus": {{"主角": "本意角色弧线进展"}},
-  "word_budget": 3000
-}}"""
-
+    """LLM 规划单章蓝图"""
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        result = await blueprint_service.plan_chapter(
+            novel_id=req.novel_id,
+            chapter_number=req.chapter_number,
+            phase=req.phase,
+            total_chapters=req.total_chapters,
+            character_focus=req.character_focus,
+            foreshadows=req.foreshadows,
+            accumulated_outline=req.accumulated_outline,
+        )
+        return {"code": 200, "data": result.to_dict()}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"章节规划失败: {e}")
 
 @router.post("/api/v1/engine/blueprint/evaluate")
 async def evaluate_plan(req: EvaluateRequest):
@@ -86,23 +83,28 @@ async def evaluate_plan(req: EvaluateRequest):
     if not req.chapter_content.strip():
         raise HTTPException(400, "章节内容不能为空")
 
-    prompt = f"""请评估以下章节内容与规划的符合度。
-
-【章节内容】
-{req.chapter_content[:3000]}
-
-【规划】
-{req.plan_content}
-
-请以 JSON 格式返回：
-{{
-  "compliance_score": 0-100,
-  "issues": ["问题1", "问题2"],
-  "suggestions": ["建议1", "建议2"]
-}}"""
-
     try:
-        result = await llm_service.structured_json_generate(prompt)
-        return {"code": 200, "data": result}
+        result = await blueprint_service.evaluate_plan(
+            novel_id=req.novel_id,
+            chapter_number=req.chapter_number,
+            chapter_content=req.chapter_content,
+            plan_content=req.plan_content,
+        )
+        return {"code": 200, "data": result.to_dict()}
     except Exception as e:
-        raise HTTPException(500, f"LLM 调用失败: {e}")
+        raise HTTPException(500, f"规划评估失败: {e}")
+
+@router.post("/api/v1/engine/blueprint/full-outline")
+async def generate_full_outline(req: FullOutlineRequest):
+    """生成完整多幕大纲"""
+    try:
+        results = await blueprint_service.generate_full_outline(
+            novel_id=req.novel_id,
+            total_chapters=req.total_chapters,
+            structure_type=req.structure_type,
+            novel_premise=req.novel_premise,
+            genre=req.genre,
+        )
+        return {"code": 200, "data": [r.to_dict() for r in results]}
+    except Exception as e:
+        raise HTTPException(500, f"完整大纲生成失败: {e}")
