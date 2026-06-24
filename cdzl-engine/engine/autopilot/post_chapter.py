@@ -168,9 +168,13 @@ class PostChapterPipeline:
                     "chapterTitle": ctx["chapter"].get("title"),
                     "summary": analysis["summary"],
                 }) as resp:
-                    pass  # 尽力而为
-        except Exception:
-            pass
+                    if resp.status >= 400:
+                        body = await resp.text()
+                        raise RuntimeError(f"Backend returned {resp.status}: {body[:200]}")
+        except Exception as e:
+            logger.warning(f"saveSummary failed: {e}")
+            ctx["stepResults"]["saveSummary"] = {"passed": False, "message": str(e)}
+            return ctx
 
         ctx["stepResults"]["saveSummary"] = {"passed": True}
         return ctx
@@ -182,24 +186,35 @@ class PostChapterPipeline:
             return ctx
 
         saved = 0
+        failures = 0
         try:
             async with aiohttp.ClientSession() as session:
                 for event in events:
                     if not all([event.get("subject"), event.get("predicate"), event.get("object")]):
                         continue
-                    url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/knowledge/triples"
-                    async with session.post(url, json={
-                        "subject": event["subject"],
-                        "predicate": event["predicate"],
-                        "object": event["object"],
-                        "source": "post_chapter_pipeline",
-                    }) as resp:
-                        if resp.status in (200, 201):
-                            saved += 1
-        except Exception:
-            pass
+                    try:
+                        url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/knowledge/triples"
+                        async with session.post(url, json={
+                            "subject": event["subject"],
+                            "predicate": event["predicate"],
+                            "object": event["object"],
+                            "source": "post_chapter_pipeline",
+                        }) as resp:
+                            if resp.status in (200, 201):
+                                saved += 1
+                            else:
+                                failures += 1
+                    except Exception:
+                        failures += 1
+        except Exception as e:
+            logger.warning(f"saveTriples session error: {e}")
+            ctx["stepResults"]["saveTriples"] = {"passed": False, "message": str(e)}
+            return ctx
 
-        ctx["stepResults"]["saveTriples"] = {"passed": True, "message": f"Saved {saved} triples"}
+        msg = f"Saved {saved}/{len(events)} triples"
+        if failures > 0:
+            msg += f" ({failures} failed)"
+        ctx["stepResults"]["saveTriples"] = {"passed": saved > 0, "message": msg}
         return ctx
 
     async def _step_process_foreshadows(self, ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -210,45 +225,61 @@ class PostChapterPipeline:
 
         planted = 0
         revealed = 0
+        failures = 0
         try:
             active = await self._fetch_active_foreshadows(ctx["novel"]["id"])
             async with aiohttp.ClientSession() as session:
                 for item in foreshadows:
-                    if item.get("status") == "planted":
-                        url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/foreshadows"
-                        async with session.post(url, json={
-                            "title": item.get("title", ""),
-                            "description": item.get("description", ""),
-                            "severity": item.get("severity", "minor"),
-                            "status": "planted",
-                            "plantChapterId": ctx["chapter"].get("id"),
-                            "plantChapterTitle": ctx["chapter"].get("title"),
-                        }) as resp:
-                            if resp.status in (200, 201):
-                                planted += 1
-                    elif item.get("status") == "revealed":
-                        # 匹配并闭合
-                        match = next(
-                            (f for f in active if
-                             item.get("title", "").lower() in f.get("title", "").lower()
-                             or f.get("title", "").lower() in item.get("title", "").lower()),
-                            None
-                        )
-                        if match:
-                            url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/foreshadows/{match['id']}"
-                            async with session.patch(url, json={
-                                "status": "revealed",
-                                "revealChapterId": ctx["chapter"].get("id"),
-                                "revealChapterTitle": ctx["chapter"].get("title"),
+                    try:
+                        if item.get("status") == "planted":
+                            url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/foreshadows"
+                            async with session.post(url, json={
+                                "title": item.get("title", ""),
+                                "description": item.get("description", ""),
+                                "severity": item.get("severity", "minor"),
+                                "status": "planted",
+                                "plantChapterId": ctx["chapter"].get("id"),
+                                "plantChapterTitle": ctx["chapter"].get("title"),
                             }) as resp:
                                 if resp.status in (200, 201):
-                                    revealed += 1
-        except Exception:
-            pass
+                                    planted += 1
+                                else:
+                                    failures += 1
+                        elif item.get("status") == "revealed":
+                            # 匹配并闭合
+                            match = next(
+                                (f for f in active if
+                                 item.get("title", "").lower() in f.get("title", "").lower()
+                                 or f.get("title", "").lower() in item.get("title", "").lower()),
+                                None
+                            )
+                            if match:
+                                url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/foreshadows/{match['id']}"
+                                async with session.patch(url, json={
+                                    "status": "revealed",
+                                    "revealChapterId": ctx["chapter"].get("id"),
+                                    "revealChapterTitle": ctx["chapter"].get("title"),
+                                }) as resp:
+                                    if resp.status in (200, 201):
+                                        revealed += 1
+                                    else:
+                                        failures += 1
+                            else:
+                                failures += 1
+                    except Exception as e:
+                        logger.warning(f"processForeshadows item error: {e}")
+                        failures += 1
+        except Exception as e:
+            logger.warning(f"processForeshadows session error: {e}")
+            ctx["stepResults"]["processForeshadows"] = {"passed": False, "message": str(e)}
+            return ctx
 
+        msg = f"Planted {planted}, revealed {revealed}"
+        if failures > 0:
+            msg += f" ({failures} failed)"
         ctx["stepResults"]["processForeshadows"] = {
-            "passed": True,
-            "message": f"Planted {planted}, revealed {revealed}",
+            "passed": (planted + revealed) > 0 or len(foreshadows) == 0,
+            "message": msg,
         }
         return ctx
 
@@ -259,26 +290,40 @@ class PostChapterPipeline:
             return ctx
 
         updated = 0
+        failures = 0
         try:
             storylines = await self._fetch_storylines(ctx["novel"]["id"])
             async with aiohttp.ClientSession() as session:
                 for update in updates:
-                    match = next(
-                        (s for s in storylines if
-                         update.get("storylineName", "").lower() in s.get("title", "").lower()),
-                        None
-                    )
-                    if match:
-                        url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/storylines/{match['id']}"
-                        new_progress = min(100, (match.get("progress", 0) or 0) + (update.get("progress", 0) or 0))
-                        async with session.patch(url, json={"progress": new_progress}) as resp:
-                            if resp.status in (200, 201):
-                                updated += 1
-        except Exception:
-            pass
+                    try:
+                        match = next(
+                            (s for s in storylines if
+                             update.get("storylineName", "").lower() in s.get("title", "").lower()),
+                            None
+                        )
+                        if match:
+                            url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/storylines/{match['id']}"
+                            new_progress = min(100, (match.get("progress", 0) or 0) + (update.get("progress", 0) or 0))
+                            async with session.patch(url, json={"progress": new_progress}) as resp:
+                                if resp.status in (200, 201):
+                                    updated += 1
+                                else:
+                                    failures += 1
+                        else:
+                            failures += 1
+                    except Exception as e:
+                        logger.warning(f"updateStorylines item error: {e}")
+                        failures += 1
+        except Exception as e:
+            logger.warning(f"updateStorylines session error: {e}")
+            ctx["stepResults"]["updateStorylines"] = {"passed": False, "message": str(e)}
+            return ctx
 
+        msg = f"Updated {updated}/{len(updates)} storylines"
+        if failures > 0:
+            msg += f" ({failures} failed)"
         ctx["stepResults"]["updateStorylines"] = {
-            "passed": True, "message": f"Updated {updated} storylines"
+            "passed": updated > 0, "message": msg
         }
         return ctx
 
@@ -289,29 +334,43 @@ class PostChapterPipeline:
             return ctx
 
         updated = 0
+        failures = 0
         try:
             characters = await self._fetch_characters(ctx["novel"]["id"])
             async with aiohttp.ClientSession() as session:
                 for update in updates:
-                    match = next(
-                        (c for c in characters if
-                         update.get("characterName", "").lower() in c.get("name", "").lower()),
-                        None
-                    )
-                    if match and update.get("stateChange"):
-                        url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/bible/characters/{match['id']}"
-                        arc_update = match.get("arc", "") + f"\n[Ch{ctx['chapter'].get('number')}] {update['stateChange']}"
-                        async with session.patch(url, json={
-                            "status": "active",
-                            "arc": arc_update,
-                        }) as resp:
-                            if resp.status in (200, 201):
-                                updated += 1
-        except Exception:
-            pass
+                    try:
+                        match = next(
+                            (c for c in characters if
+                             update.get("characterName", "").lower() in c.get("name", "").lower()),
+                            None
+                        )
+                        if match and update.get("stateChange"):
+                            url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/bible/characters/{match['id']}"
+                            arc_update = match.get("arc", "") + f"\n[Ch{ctx['chapter'].get('number')}] {update['stateChange']}"
+                            async with session.patch(url, json={
+                                "status": "active",
+                                "arc": arc_update,
+                            }) as resp:
+                                if resp.status in (200, 201):
+                                    updated += 1
+                                else:
+                                    failures += 1
+                        else:
+                            failures += 1
+                    except Exception as e:
+                        logger.warning(f"updateCharacters item error: {e}")
+                        failures += 1
+        except Exception as e:
+            logger.warning(f"updateCharacters session error: {e}")
+            ctx["stepResults"]["updateCharacters"] = {"passed": False, "message": str(e)}
+            return ctx
 
+        msg = f"Updated {updated}/{len(updates)} characters"
+        if failures > 0:
+            msg += f" ({failures} failed)"
         ctx["stepResults"]["updateCharacters"] = {
-            "passed": True, "message": f"Updated {updated} characters"
+            "passed": updated > 0, "message": msg
         }
         return ctx
 
@@ -322,25 +381,36 @@ class PostChapterPipeline:
             return ctx
 
         saved = 0
+        failures = 0
         try:
             async with aiohttp.ClientSession() as session:
                 for edge in edges:
                     if not edge.get("sourceEvent") or not edge.get("targetEvent"):
                         continue
-                    url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/knowledge/triples"
-                    async with session.post(url, json={
-                        "subject": edge["sourceEvent"],
-                        "predicate": f"[因果:{edge.get('relation', '触发')}]",
-                        "object": edge["targetEvent"],
-                        "source": "post_chapter_pipeline:causal",
-                    }) as resp:
-                        if resp.status in (200, 201):
-                            saved += 1
-        except Exception:
-            pass
+                    try:
+                        url = f"{BACKEND_BASE_URL}/novels/{ctx['novel']['id']}/knowledge/triples"
+                        async with session.post(url, json={
+                            "subject": edge["sourceEvent"],
+                            "predicate": f"[因果:{edge.get('relation', '触发')}]",
+                            "object": edge["targetEvent"],
+                            "source": "post_chapter_pipeline:causal",
+                        }) as resp:
+                            if resp.status in (200, 201):
+                                saved += 1
+                            else:
+                                failures += 1
+                    except Exception:
+                        failures += 1
+        except Exception as e:
+            logger.warning(f"saveCausalEdges session error: {e}")
+            ctx["stepResults"]["saveCausalEdges"] = {"passed": False, "message": str(e)}
+            return ctx
 
+        msg = f"Saved {saved}/{len(edges)} causal edges"
+        if failures > 0:
+            msg += f" ({failures} failed)"
         ctx["stepResults"]["saveCausalEdges"] = {
-            "passed": True, "message": f"Saved {saved} causal edges"
+            "passed": saved > 0, "message": msg
         }
         return ctx
 
@@ -356,9 +426,13 @@ class PostChapterPipeline:
                         "chapterTitle": ctx["chapter"].get("title"),
                         "summary": ctx["analysis"]["summary"],
                     }) as resp:
-                        pass
-            except Exception:
-                pass
+                        if resp.status >= 400:
+                            body = await resp.text()
+                            raise RuntimeError(f"Backend returned {resp.status}: {body[:200]}")
+            except Exception as e:
+                logger.warning(f"bridgeContext failed: {e}")
+                ctx["stepResults"]["bridgeContext"] = {"passed": False, "message": str(e)}
+                return ctx
 
         ctx["stepResults"]["bridgeContext"] = {"passed": True}
         return ctx
@@ -376,8 +450,12 @@ class PostChapterPipeline:
                         data = await resp.json()
                         items = data if isinstance(data, list) else data.get("data", [])
                         return items
-        except Exception:
-            pass
+                    else:
+                        logger.warning(f"fetch_active_foreshadows: backend returned {resp.status}")
+        except aiohttp.ClientError as e:
+            logger.warning(f"fetch_active_foreshadows connection error: {e}")
+        except Exception as e:
+            logger.warning(f"fetch_active_foreshadows unexpected error: {e}")
         return []
 
     async def _fetch_storylines(self, novel_id: str) -> List[Dict[str, Any]]:
@@ -388,8 +466,12 @@ class PostChapterPipeline:
                     if resp.status == 200:
                         data = await resp.json()
                         return data if isinstance(data, list) else data.get("data", [])
-        except Exception:
-            pass
+                    else:
+                        logger.warning(f"fetch_storylines: backend returned {resp.status}")
+        except aiohttp.ClientError as e:
+            logger.warning(f"fetch_storylines connection error: {e}")
+        except Exception as e:
+            logger.warning(f"fetch_storylines unexpected error: {e}")
         return []
 
     async def _fetch_characters(self, novel_id: str) -> List[Dict[str, Any]]:
@@ -400,8 +482,12 @@ class PostChapterPipeline:
                     if resp.status == 200:
                         data = await resp.json()
                         return data if isinstance(data, list) else data.get("data", [])
-        except Exception:
-            pass
+                    else:
+                        logger.warning(f"fetch_characters: backend returned {resp.status}")
+        except aiohttp.ClientError as e:
+            logger.warning(f"fetch_characters connection error: {e}")
+        except Exception as e:
+            logger.warning(f"fetch_characters unexpected error: {e}")
         return []
 
     # ========================================================================
