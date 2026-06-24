@@ -26,10 +26,26 @@ class ThemeService:
             from ..engine.theme.agents.wuxia import WuxiaThemeAgent
             from ..engine.theme.agents.urban import UrbanThemeAgent
             from ..engine.theme.agents.fantasy import FantasyThemeAgent
+            from ..engine.theme.agents.xianxia import XianxiaThemeAgent
+            from ..engine.theme.agents.suspense import SuspenseThemeAgent
+            from ..engine.theme.agents.scifi import SciFiThemeAgent
+            from ..engine.theme.agents.historical import HistoricalThemeAgent
+            from ..engine.theme.agents.military import MilitaryThemeAgent
+            from ..engine.theme.agents.supernatural import SupernaturalThemeAgent
+            from ..engine.theme.agents.gaming import GamingThemeAgent
+            from ..engine.theme.agents.lightnovel import LightNovelThemeAgent
 
             theme_registry.register(WuxiaThemeAgent(), aliases=["武侠", "wuxia"])
             theme_registry.register(UrbanThemeAgent(), aliases=["都市", "urban", "city"])
             theme_registry.register(FantasyThemeAgent(), aliases=["奇幻", "fantasy", "magic"])
+            theme_registry.register(XianxiaThemeAgent(), aliases=["仙侠", "xianxia", "修仙"])
+            theme_registry.register(SuspenseThemeAgent(), aliases=["悬疑", "suspense", "推理", "侦探"])
+            theme_registry.register(SciFiThemeAgent(), aliases=["科幻", "scifi", "sci-fi", "未来"])
+            theme_registry.register(HistoricalThemeAgent(), aliases=["历史", "historical", "古代"])
+            theme_registry.register(MilitaryThemeAgent(), aliases=["军事", "military", "战争"])
+            theme_registry.register(SupernaturalThemeAgent(), aliases=["灵异", "supernatural", "恐怖", "horror"])
+            theme_registry.register(GamingThemeAgent(), aliases=["游戏", "gaming", "网游", "电竞"])
+            theme_registry.register(LightNovelThemeAgent(), aliases=["轻小说", "lightnovel", "light-novel"])
             logger.info(f"Registered {theme_registry.count} default theme agents")
 
     # ------------------------------------------------------------------

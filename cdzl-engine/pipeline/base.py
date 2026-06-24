@@ -170,11 +170,14 @@ class StoryPipeline:
         return ctx.assembled_context
 
     # ------------------------------------------------------------------
-    # Step 3: 构建节拍合约
+    # Step 3: 构建节拍合约（应用题材权重）
     # ------------------------------------------------------------------
     async def _step_build_beat_contract(self, ctx: PipelineContext) -> Any:
-        """为本章创建节拍合约"""
+        """为本章创建节拍合约，应用题材节拍权重调整"""
         from .beat_contracts import BeatContractBuilder
+
+        # 从题材上下文获取节拍权重
+        beat_weights = ctx.genre_context.get("beat_weights", {})
 
         builder = BeatContractBuilder()
         ctx.beat_contract = builder.build(
@@ -184,6 +187,7 @@ class StoryPipeline:
             budget=ctx.budget,
             foreshadows=ctx.foreshadows,
             emotion_ledger=ctx.emotion_ledger,
+            beat_weights=beat_weights,
         )
         return ctx.beat_contract
 
@@ -229,6 +233,21 @@ class StoryPipeline:
                 ctx.prompt = user
                 # 存储 system prompt 供下一步使用
                 ctx.genre_context["_rendered_system_prompt"] = system
+
+                # 应用题材 User Prompt 增强
+                try:
+                    from ..engine.theme.theme_integrator import ThemeIntegrator
+                    theme_id = ctx.genre_context.get("theme_id")
+                    if theme_id:
+                        integrator = ThemeIntegrator(theme_id)
+                        if integrator.has_theme:
+                            ctx.prompt = integrator.enhance_user_prompt(
+                                ctx.prompt,
+                                {"chapter_number": ctx.chapter_number},
+                            )
+                except Exception:
+                    pass
+
                 return ctx.prompt
         except Exception:
             pass  # 降级到硬编码模板
@@ -248,10 +267,10 @@ class StoryPipeline:
         return ctx.prompt
 
     # ------------------------------------------------------------------
-    # Step 5: 调用 LLM（支持题材增强）
+    # Step 5: 调用 LLM（支持题材增强参数）
     # ------------------------------------------------------------------
     async def _step_invoke_llm(self, ctx: PipelineContext) -> str:
-        """调用 LLM 生成章节文本，使用题材增强的 system prompt"""
+        """调用 LLM 生成章节文本，使用题材增强的 system prompt 和推荐参数"""
         from ..services.llm_service import llm_service
 
         # 使用 Prompt 模板渲染的 system prompt，或题材增强的默认 prompt
@@ -260,23 +279,39 @@ class StoryPipeline:
             "你是一位专业的中文小说作家，擅长情节构建和人物塑造。",
         )
 
+        # 题材推荐的温度和 max_tokens
+        temperature = ctx.genre_context.get("recommended_temperature", 0.8)
+        max_tokens = ctx.genre_context.get(
+            "recommended_max_tokens",
+            min(ctx.budget.get("word_budget", 3000) * 2, 8000),
+        )
+
         ctx.raw_output = await llm_service.generate_raw(
             system_prompt=system_prompt,
             user_prompt=ctx.prompt,
-            temperature=0.8,
-            max_tokens=min(ctx.budget.get("word_budget", 3000) * 2, 8000),
+            temperature=temperature,
+            max_tokens=max_tokens,
         )
         return ctx.raw_output
 
     # ------------------------------------------------------------------
-    # Step 6: 润色输出
+    # Step 6: 润色输出（应用题材风格规则）
     # ------------------------------------------------------------------
     async def _step_prose_compose(self, ctx: PipelineContext) -> str:
-        """润色 LLM 原始输出"""
+        """润色 LLM 原始输出，应用题材散文风格规则和词汇约束"""
         self._lazy_init()
+
+        # 获取题材风格规则
+        prose_style_rules = ctx.genre_context.get("prose_style_rules", [])
+        forbidden_words = ctx.genre_context.get("forbidden_words", [])
+        encouraged_words = ctx.genre_context.get("encouraged_words", [])
+
         ctx.composed_output = self._prose_composer.compose(
             raw_text=ctx.raw_output,
             beat_contract=ctx.beat_contract,
+            style_rules=prose_style_rules,
+            forbidden_words=forbidden_words,
+            encouraged_words=encouraged_words,
         )
         return ctx.composed_output
 
@@ -297,12 +332,19 @@ class StoryPipeline:
         return applied
 
     # ------------------------------------------------------------------
-    # Step 8: 质量护栏检查
+    # Step 8: 质量护栏检查（应用题材护栏调整）
     # ------------------------------------------------------------------
     async def _step_quality_guardrails(self, ctx: PipelineContext) -> Any:
-        """运行全部 7 个质量护栏"""
+        """运行全部 7 个质量护栏，应用题材护栏权重调整"""
         self._lazy_init()
-        ctx.guardrail_report = self._guardrail.run_all(ctx.composed_output, ctx)
+
+        # 获取题材护栏调整
+        guardrail_adjustments = ctx.genre_context.get("guardrail_adjustments", {})
+
+        ctx.guardrail_report = self._guardrail.run_all(
+            ctx.composed_output, ctx,
+            adjustments=guardrail_adjustments,
+        )
         return ctx.guardrail_report
 
     # ------------------------------------------------------------------

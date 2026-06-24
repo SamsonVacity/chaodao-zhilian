@@ -139,6 +139,8 @@ class ThemeIntegrator:
                 "prose_style_rules": [],
                 "forbidden_words": [],
                 "encouraged_words": [],
+                "recommended_temperature": 0.8,
+                "recommended_max_tokens": 4096,
             }
 
         return {
@@ -151,6 +153,8 @@ class ThemeIntegrator:
             "prose_style_rules": self._agent.get_prose_style_rules(),
             "forbidden_words": self._agent.get_forbidden_words(),
             "encouraged_words": self._agent.get_encouraged_words(),
+            "recommended_temperature": self._agent.get_recommended_temperature(),
+            "recommended_max_tokens": self._agent.get_recommended_max_tokens(),
         }
 
     @property
