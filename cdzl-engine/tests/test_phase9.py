@@ -207,15 +207,16 @@ loop.close()
 # ------------------------------------------------------------------
 # 6. Token 预算策略
 # ------------------------------------------------------------------
-import importlib.util
-spec = importlib.util.spec_from_file_location(
+import importlib.util, sys
+_spec = importlib.util.spec_from_file_location(
     "generation_token_policy",
     os.path.join(os.path.dirname(__file__), "..", "engine", "generation", "generation_token_policy.py")
 )
-gtp = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gtp)
-GenerationTokenPolicy = gtp.GenerationTokenPolicy
-TokenBudget = gtp.TokenBudget
+_gtp = importlib.util.module_from_spec(_spec)
+sys.modules["generation_token_policy"] = _gtp  # dataclass 需要模块注册
+_spec.loader.exec_module(_gtp)
+GenerationTokenPolicy = _gtp.GenerationTokenPolicy
+TokenBudget = _gtp.TokenBudget
 
 policy = GenerationTokenPolicy(total_limit=8192)
 budget = policy.build(
