@@ -27,7 +27,7 @@ export class BlueprintService {
     if (record) {
       Object.assign(record, data);
     } else {
-      record = this.structureRepo.create({ userId, novelId, ...data } as any);
+      record = this.structureRepo.create({ userId, novelId, ...data } as unknown as StoryStructure);
     }
     return this.structureRepo.save(record);
   }
