@@ -71,19 +71,19 @@ class ThemedPipeline:
     def _load_skills(self, skill_names: List[str]) -> Dict[str, Any]:
         """加载题材技能"""
         from engine.theme.skills import (
-            CombatChoreography,
-            CultivationSystem,
-            DeductionLogic,
-            EmotionRhythm,
-            CustomWrapper,
+            CombatChoreographySkill,
+            CultivationSystemSkill,
+            DeductionLogicSkill,
+            EmotionRhythmSkill,
+            CustomThemeWrapper,
         )
 
         skill_map = {
-            "combat_choreography": CombatChoreography,
-            "cultivation_system": CultivationSystem,
-            "deduction_logic": DeductionLogic,
-            "emotion_rhythm": EmotionRhythm,
-            "custom_wrapper": CustomWrapper,
+            "combat_choreography": CombatChoreographySkill,
+            "cultivation_system": CultivationSystemSkill,
+            "deduction_logic": DeductionLogicSkill,
+            "emotion_rhythm": EmotionRhythmSkill,
+            "custom_wrapper": CustomThemeWrapper,
         }
 
         skills: Dict[str, Any] = {}
