@@ -2348,12 +2348,11 @@ async def autopilot_chapter_stream(novel_id: str, user: dict = Depends(get_curre
     # ★ 多用户改造：校验小说所有权
     await verify_novel_ownership(novel_id, user)
 
-    优化点：
-    1. 批量获取 chunks 减少 SSE 事件数量
-    2. 审阅状态时快速断开，避免占用资源
-    3. 不再调用 clear()，避免数据丢失
-    4. 更快的轮询间隔，提高响应速度
-    """
+    # 优化点：
+    # 1. 批量获取 chunks 减少 SSE 事件数量
+    # 2. 审阅状态时快速断开，避免占用资源
+    # 3. 不再调用 clear()，避免数据丢失
+    # 4. 更快的轮询间隔，提高响应速度
     novel_repo = get_novel_repository()
     chapter_repo = get_chapter_repository()
 
