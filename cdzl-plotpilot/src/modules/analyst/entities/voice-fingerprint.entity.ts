@@ -5,8 +5,8 @@ import {
 import { Novel } from '../../novels/entities/novel.entity';
 import { User } from '../../users/entities/user.entity';
 
-/** 文风指纹统计 */
-@Entity('plot_voice_fingerprints')
+/** 文风指纹统计 — analyst 模块专用 */
+@Entity('plot_analyst_voice_fingerprints')
 export class VoiceFingerprint {
   @PrimaryGeneratedColumn('uuid')
   id: string;

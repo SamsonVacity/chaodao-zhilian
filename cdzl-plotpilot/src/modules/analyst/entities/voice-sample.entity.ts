@@ -5,8 +5,8 @@ import {
 import { Novel } from '../../novels/entities/novel.entity';
 import { User } from '../../users/entities/user.entity';
 
-/** 文风样本（AI原文 + 作者改稿对） */
-@Entity('plot_voice_samples')
+/** 文风样本（AI原文 + 作者改稿对） — analyst 模块专用 */
+@Entity('plot_analyst_voice_samples')
 export class VoiceSample {
   @PrimaryGeneratedColumn('uuid')
   id: string;

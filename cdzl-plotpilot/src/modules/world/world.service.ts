@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { WorldSetting } from './entities/world-setting.entity';
+import { WorldSetting } from '../bible/entities/world-setting.entity';
 import { KnowledgeGraph } from './entities/knowledge-graph.entity';
 import { Chronicle } from './entities/chronicle.entity';
 import { CharacterCast } from './entities/character-cast.entity';

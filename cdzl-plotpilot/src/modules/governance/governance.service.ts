@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import { Novel } from '../novels/entities/novel.entity';
 import { NarrativeContract } from './entities/narrative-contract.entity';
 import { NarrativeBudget } from './entities/narrative-budget.entity';
-import { Storyline } from './entities/storyline.entity';
+import { Storyline } from '../planning/entities/storyline.entity';
 import {
   UpsertContractDto,
   MergeStorylinesDto,

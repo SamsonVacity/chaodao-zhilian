@@ -209,6 +209,72 @@ class LLMService:
             response_format=response_format,
         )
 
+    async def structured_json_generate(
+        self,
+        system_prompt: Optional[str] = None,
+        user_prompt: str = "",
+        temperature: float = 0.7,
+        max_tokens: int = 2048,
+        model: Optional[str] = None,
+    ) -> dict:
+        """
+        调用 LLM 并以 JSON 格式返回结构化数据
+
+        自动设置 response_format={"type": "json_object"}，
+        将 LLM 返回的 JSON 字符串解析为 Python dict。
+
+        Args:
+            system_prompt: 系统提示词（可选）
+            user_prompt: 用户提示词
+            temperature: 温度参数，默认 0.7
+            max_tokens: 最大 token 数，默认 2048
+            model: 模型名称，默认使用配置中的默认模型
+
+        Returns:
+            解析后的 JSON dict，包含以下键：
+            - data: 解析后的 Python dict
+            - usage: token 使用情况
+            - model: 实际使用的模型名称
+
+        Raises:
+            ValueError: 当 LLM 返回的内容无法解析为合法 JSON 时抛出
+            RuntimeError: 当 LLM API 调用失败时抛出
+        """
+        result = await self.generate_raw(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            model=model,
+            response_format={"type": "json_object"},
+        )
+
+        raw_text = result.get("text", "")
+
+        if not raw_text or not raw_text.strip():
+            raise ValueError(
+                "LLM returned empty response when JSON was expected. "
+                f"model={result.get('model')}"
+            )
+
+        try:
+            parsed_data = json.loads(raw_text)
+        except json.JSONDecodeError as e:
+            logger.error(
+                f"Failed to parse LLM response as JSON: {e}. "
+                f"Raw text (first 500 chars): {raw_text[:500]}"
+            )
+            raise ValueError(
+                f"LLM response is not valid JSON: {e}. "
+                f"Raw text (first 200 chars): {raw_text[:200]}"
+            ) from e
+
+        return {
+            "data": parsed_data,
+            "usage": result.get("usage", {}),
+            "model": result.get("model", model or self.default_model),
+        }
+
     def health_check(self) -> dict:
         """同步健康检查（不调用 API，仅检查配置）"""
         return {

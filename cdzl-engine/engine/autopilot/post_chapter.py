@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from ..shared.enums import (
+from ...shared.enums import (
     LLM_ENGINE_URL,
     NARRATIVE_SYNC_PROMPT,
     BACKEND_BASE_URL,

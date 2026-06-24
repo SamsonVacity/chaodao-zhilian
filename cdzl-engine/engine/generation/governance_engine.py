@@ -17,11 +17,11 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from ..domain.value_objects import (
+from ...domain.value_objects import (
     ContractResult,
     RuleCheckResult,
 )
-from ..shared.enums import GUARDRAIL_CHECK_URL, GUARDRAIL_WEIGHTS
+from ...shared.enums import GUARDRAIL_CHECK_URL, GUARDRAIL_WEIGHTS
 
 logger = logging.getLogger(__name__)
 

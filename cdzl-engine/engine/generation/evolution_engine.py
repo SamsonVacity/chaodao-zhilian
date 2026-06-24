@@ -19,14 +19,14 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from ..domain.value_objects import (
+from ...domain.value_objects import (
     CharacterStateChange,
     RelationshipChange,
     WorldSettingChange,
     TimelineAdvance,
     ChangeType,
 )
-from ..shared.enums import LLM_ENGINE_URL, EVOLUTION_SYSTEM_PROMPT
+from ...shared.enums import LLM_ENGINE_URL, EVOLUTION_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 

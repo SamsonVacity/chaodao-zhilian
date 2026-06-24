@@ -25,14 +25,14 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 import aiohttp
 
-from ..domain.value_objects import (
+from ...domain.value_objects import (
     AutopilotStage,
     AutopilotConfig,
     AutopilotState,
     StreamingEvent,
     DaemonStatus,
 )
-from ..shared.enums import (
+from ...shared.enums import (
     LLM_ENGINE_URL,
     MAX_CONSECUTIVE_ERRORS,
     MAX_QUALITY_DROPS,

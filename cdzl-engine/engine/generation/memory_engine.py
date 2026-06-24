@@ -18,13 +18,13 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from ..domain.value_objects import (
+from ...domain.value_objects import (
     Memory,
     CharacterContext,
     NovelContext,
     RelationshipContext,
 )
-from ..shared.enums import LLM_ENGINE_URL
+from ...shared.enums import LLM_ENGINE_URL
 
 logger = logging.getLogger(__name__)
 

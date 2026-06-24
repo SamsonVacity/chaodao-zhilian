@@ -20,7 +20,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from ..domain.value_objects import (
+from ...domain.value_objects import (
     Checkpoint,
     CheckpointHead,
     CheckpointType,
