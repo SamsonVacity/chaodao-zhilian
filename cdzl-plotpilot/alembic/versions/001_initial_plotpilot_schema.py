@@ -24,6 +24,23 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Monkey-patch: 将 op.create_table 改为 IF NOT EXISTS 模式
+    # 因为超导智联主 app 和 PlotPilot 共用同一数据库，部分表已存在
+    _original_create_table = op.create_table
+
+    def _safe_create_table(name, *args, **kwargs):
+        import sqlalchemy as _sa
+        try:
+            return _original_create_table(name, *args, **kwargs)
+        except _sa.exc.ProgrammingError as e:
+            if "already exists" in str(e):
+                pass  # 表已存在，安全跳过
+            else:
+                raise
+
+    # 直接替换实例方法
+    op.create_table = _safe_create_table
+
     # ============================================================
     # 前置：启用 pgvector 扩展（向量元数据依赖）
     # ============================================================
