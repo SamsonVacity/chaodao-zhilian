@@ -12,10 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from ..engine.theme.theme_integrator import ThemeIntegrator
-from ..pipeline.base import StoryPipeline, PipelineContext
-from ..pipeline.beat_contracts import BeatContractBuilder
-from ..pipeline.generation_prompt_builder import GenerationPromptBuilder
+from engine.theme.theme_integrator import ThemeIntegrator
+from pipeline.base import StoryPipeline, PipelineContext
+from pipeline.beat_contracts import BeatContractBuilder
+from pipeline.generation_prompt_builder import GenerationPromptBuilder
 
 
 @dataclass
@@ -70,7 +70,7 @@ class ThemedPipeline:
 
     def _load_skills(self, skill_names: List[str]) -> Dict[str, Any]:
         """加载题材技能"""
-        from ..engine.theme.skills import (
+        from engine.theme.skills import (
             CombatChoreography,
             CultivationSystem,
             DeductionLogic,
