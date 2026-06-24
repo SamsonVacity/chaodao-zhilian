@@ -6,14 +6,16 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # 系统依赖（curl 用于 healthcheck，build-essential 用于编译部分 Python 包）
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# 国内环境使用清华镜像源加速 apt 下载
+RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
     curl \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Python 依赖（先拷 requirements 加速 Docker layer 缓存）
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple -r requirements.txt
 
 # 项目代码
 COPY . .
