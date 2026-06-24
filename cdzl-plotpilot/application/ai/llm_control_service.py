@@ -434,6 +434,51 @@ class LLMControlService:
             using_mock=False,
         )
 
+    def resolve_config_for_user(self, user_id: Optional[str] = None):
+        """解析最终生效的 LLM 配置（多用户改造：两级配置合并）
+
+        优先读 user_llm_config 覆盖，null 字段 fallback 到 llm_config 全局默认。
+        如果两级配置表无数据，回退到原版 llm_profiles 机制。
+
+        Args:
+            user_id: 用户 ID。传 None 只返回系统级配置。
+
+        Returns:
+            LLMResolvedConfig: 合并后的最终配置
+        """
+        try:
+            from application.ai.two_level_llm_config_service import (
+                get_llm_config_service, LLMResolvedConfig,
+            )
+            service = get_llm_config_service()
+            resolved = service.resolve_config(user_id)
+
+            # 如果两级配置表有数据（writing_model 非空），使用两级配置
+            if resolved.writing_model or resolved.system_model or resolved.knowledge_model:
+                return resolved
+        except Exception as e:
+            logger.debug("Two-level LLM config unavailable, falling back to llm_profiles: %s", e)
+
+        # 回退到原版 llm_profiles 机制
+        from application.ai.two_level_llm_config_service import LLMResolvedConfig
+        profile = self.get_active_profile()
+        if profile is None:
+            return LLMResolvedConfig(source="system")
+        return LLMResolvedConfig(
+            writing_model=profile.model or "",
+            system_model=profile.model or "",
+            knowledge_model=profile.model or "",
+            temperature=profile.temperature,
+            max_tokens=profile.max_tokens,
+            endpoint_mode="unified",
+            config_json={
+                "base_url": profile.base_url,
+                "api_key": profile.api_key,
+                "protocol": profile.protocol,
+            },
+            source="system",
+        )
+
     async def test_profile_model(
         self,
         profile: LLMProfile,
