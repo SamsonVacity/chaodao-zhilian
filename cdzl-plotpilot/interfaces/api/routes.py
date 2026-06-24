@@ -67,6 +67,7 @@ def register_api_routes(app: FastAPI) -> None:
         novels,
         scene_generation_routes,
         settings as llm_settings,
+        settings_routes as two_level_settings,
     )
     from interfaces.api.v1.engine import (
         ai_invocation_routes,
@@ -106,6 +107,7 @@ def register_api_routes(app: FastAPI) -> None:
             RouterRegistration(export.router, API_V1_PREFIX),
             RouterRegistration(llm_settings.router, API_V1_PREFIX),
             RouterRegistration(llm_settings.embedding_router, API_V1_PREFIX),
+            RouterRegistration(two_level_settings.router, API_V1_PREFIX),
             RouterRegistration(scene_generation_routes.router, API_V1_PREFIX),
             RouterRegistration(bible.router, API_V1_PREFIX),
             RouterRegistration(cast.router, API_V1_PREFIX),
