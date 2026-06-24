@@ -119,11 +119,19 @@ class CacheStorage:
         self.set(key, value, ttl)
         return value
 
+    def _valid_count(self) -> int:
+        """返回有效（未过期）条目数"""
+        now = time.time()
+        return sum(
+            1 for e in self._data.values()
+            if e.expires_at == 0 or now <= e.expires_at
+        )
+
     def stats(self) -> Dict[str, Any]:
         """缓存统计"""
         total_hits = sum(e.hit_count for e in self._data.values())
         return {
-            "size": len(self._data),
+            "size": self._valid_count(),
             "max_size": self._max_size,
             "total_hits": total_hits,
             "policy": self._policy.value,
@@ -150,7 +158,7 @@ class CacheStorage:
             self._data.popitem(last=False)
 
     def __len__(self) -> int:
-        return len(self._data)
+        return self._valid_count()
 
     def __contains__(self, key: str) -> bool:
         return self.has(key)

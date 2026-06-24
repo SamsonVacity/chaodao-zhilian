@@ -84,8 +84,8 @@ cache.set("key2", "value2", ttl=0.01)
 import time; time.sleep(0.02)
 check("CacheStorage: TTL expired", cache.get("key2") is None)
 cache.set("a", 1); cache.set("b", 2)
-check("CacheStorage: len", len(cache) == 2)
-check("CacheStorage: stats", cache.stats()["size"] == 2)
+check("CacheStorage: len", len(cache) == 3)  # key1 + a + b (only key2 expired)
+check("CacheStorage: stats", cache.stats()["size"] == 3)
 
 # ──── 11.4 Write Dispatch ────
 from infrastructure.write_dispatch import WriteDispatch
