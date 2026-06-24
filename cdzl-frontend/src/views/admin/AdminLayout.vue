@@ -49,6 +49,10 @@
           <el-icon><Ticket /></el-icon>
           <span>邀请码管理</span>
         </el-menu-item>
+        <el-menu-item index="/admin/llm-config">
+          <el-icon><Cpu /></el-icon>
+          <span>LLM 配置</span>
+        </el-menu-item>
       </el-menu>
 
       <!-- 内容区域 -->
@@ -66,7 +70,7 @@ import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import {
   ArrowLeft, Setting, Monitor,
-  Odometer, Connection, User, Ticket
+  Odometer, Connection, User, Ticket, Cpu
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
