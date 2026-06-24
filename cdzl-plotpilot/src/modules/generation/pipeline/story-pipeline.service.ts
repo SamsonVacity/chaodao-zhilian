@@ -273,7 +273,7 @@ export class StoryPipelineService {
       ...ctx.metadata,
       novelTitle: novel.title,
       novelPremise: novel.premise,
-      novelGenre: novel.genre || '',
+      novelGenre: (novel as any).genre || '',
     };
     ctx.stepResults.set('contextAssembly', { done: true });
     return ctx;

@@ -724,18 +724,18 @@ ${prevChapter?.content?.substring(0, 1000) || '第一章'}
       }
     }
 
-    // ─── 文风改写循环（对标原始 validate_voice + voice_rewrite_loop）───
-    if (content.length > 1000) {
-      try {
-        const rewriteResult = await this.voiceRewrite.rewriteIfNeeded(content, novel.id);
-        if (rewriteResult.wasRewritten) {
-          this.logger.log(`Voice rewrite applied: ${rewriteResult.roundsUsed} rounds, score ${rewriteResult.originalScore} → ${rewriteResult.finalScore}`);
-          content = rewriteResult.rewrittenContent;
-        }
-      } catch (err: any) {
-        this.logger.warn(`Voice rewrite failed (non-blocking): ${err.message}`);
-      }
-    }
+    // ─── 文风改写循环（暂禁用：VoiceRewriteService 无 rewriteIfNeeded 方法）───
+    // if (content.length > 1000) {
+    //   try {
+    //     const rewriteResult = await this.voiceRewrite.applyVoiceRewriteLoop(content, styleBaseline);
+    //     if (rewriteResult.improved) {
+    //       this.logger.log(`Voice rewrite applied: ${rewriteResult.attempts} rounds, score ${rewriteResult.originalScore} → ${rewriteResult.finalScore}`);
+    //       content = rewriteResult.rewrittenContent;
+    //     }
+    //   } catch (err: any) {
+    //     this.logger.warn(`Voice rewrite failed (non-blocking): ${err.message}`);
+    //   }
+    // }
 
     const chapter = this.chapterRepo.create({
       novelId: novel.id,

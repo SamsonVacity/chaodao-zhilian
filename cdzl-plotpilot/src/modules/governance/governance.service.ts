@@ -104,7 +104,7 @@ export class GovernanceService {
         debtClosuresAllowed: budgetData.debt_closures_allowed || 1,
         allowedRevealLevel: budgetData.allowed_reveal_level || 2,
         phase: budgetData.phase || 'development',
-      });
+      } as any) as NarrativeBudget;
       return this.budgetRepo.save(budget);
     } catch (err: any) {
       this.logger.warn(`Engine budget calculation failed: ${err.message}`);
@@ -131,7 +131,7 @@ export class GovernanceService {
         chapterNumber,
         ...config,
         phase,
-      } as any);
+      } as any) as NarrativeBudget;
       return this.budgetRepo.save(budget);
     }
   }

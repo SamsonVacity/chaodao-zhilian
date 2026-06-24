@@ -27,7 +27,7 @@ export class BlueprintService {
     if (record) {
       Object.assign(record, data);
     } else {
-      record = this.structureRepo.create({ userId, novelId, ...data });
+      record = this.structureRepo.create({ userId, novelId, ...data } as any);
     }
     return this.structureRepo.save(record);
   }
@@ -184,7 +184,7 @@ export class BlueprintService {
           goal: act.goal || '',
           keyMilestones: act.keyMilestones || [],
           climaxEvent: act.climaxEvent || '',
-        }));
+        } as any));
       }
 
       return { novelId, ...blueprint, generatedAt: new Date().toISOString() };

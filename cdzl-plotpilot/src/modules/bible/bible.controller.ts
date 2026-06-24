@@ -182,7 +182,7 @@ export class BibleController {
 
   @Post('relationships')
   createRelation(@CurrentUser('id') userId: string, @Param('novelId') novelId: string, @Body() dto: CreateCharacterRelationDto) {
-    return this.bibleService.createRelation(userId, { ...dto, novelId });
+    return this.bibleService.createRelation(userId, { ...dto, novelId } as any);
   }
 
   @Patch('relationships/:id')

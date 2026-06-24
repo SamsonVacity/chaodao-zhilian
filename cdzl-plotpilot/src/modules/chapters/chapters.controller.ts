@@ -85,21 +85,21 @@ export class ChaptersController {
   async reviewChapter(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<ChapterReview> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
     const novel: NovelSummary = { id: novelId, title: '', premise: '' };
-    return this.chapterReview.reviewChapter(chapter, novel);
+    return this.chapterReview.reviewChapter(chapter, novel as any);
   }
 
   @Get(':id/consistency')
   async checkConsistency(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<ConsistencyCheck> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
     const novel: NovelSummary = { id: novelId, title: '', premise: '' };
-    return this.chapterReview.checkNarrativeConsistency(chapter, novel);
+    return this.chapterReview.checkNarrativeConsistency(chapter, novel as any);
   }
 
   @Get(':id/revisions')
   async suggestRevisions(@Param('novelId') novelId: string, @Param('id') id: string, @CurrentUser('id') userId: string): Promise<RevisionSuggestion[]> {
     const chapter = await this.chaptersService.findOneByNovel(novelId, id, userId);
     const novel: NovelSummary = { id: novelId, title: '', premise: '' };
-    const review = await this.chapterReview.reviewChapter(chapter, novel);
+    const review = await this.chapterReview.reviewChapter(chapter, novel as any);
     return this.chapterReview.suggestRevisions(chapter, review);
   }
 
