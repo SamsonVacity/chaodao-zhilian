@@ -6,6 +6,7 @@ import { Channel } from '../channels/channel.entity';
 import { Token } from '../tokens/token.entity';
 import { Log } from '../logs/log.entity';
 import { CacheService } from '../cache/cache.service';
+import { Public } from '../common/decorators/public.decorator';
 
 @ApiTags('健康检查')
 @Controller()
@@ -19,6 +20,7 @@ export class HealthController {
     private readonly cacheService: CacheService,
   ) {}
 
+  @Public()
   @Get('health')
   @ApiOperation({ summary: '健康检查' })
   async check() {
@@ -52,6 +54,7 @@ export class HealthController {
     };
   }
 
+  @Public()
   @Get('health/ready')
   @ApiOperation({ summary: '就绪检查' })
   async ready() {
@@ -63,6 +66,7 @@ export class HealthController {
     }
   }
 
+  @Public()
   @Get('health/live')
   @ApiOperation({ summary: '存活检查' })
   live() {
