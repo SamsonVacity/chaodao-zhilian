@@ -44,7 +44,7 @@ from routers import guardrails_router
 from routers import runtime_router, blueprint_router, audit_router, world_router
 from routers import autopilot_router
 from routers import style_analyzer_router, chapter_review_router, foreshadow_router, tension_ecg_router
-from routers import pipeline_router
+from routers import pipeline_router, novels_router, planning_router, bible_router, knowledge_router, generation_router
 
 app.include_router(llm.router)
 app.include_router(vector.router)
@@ -75,6 +75,11 @@ app.include_router(chapter_review_router.router)
 app.include_router(foreshadow_router.router)
 app.include_router(tension_ecg_router.router)
 app.include_router(pipeline_router.router)
+app.include_router(novels_router.router)
+app.include_router(planning_router.router)
+app.include_router(bible_router.router)
+app.include_router(knowledge_router.router)
+app.include_router(generation_router.router)
 
 
 @app.get("/health")
@@ -131,8 +136,40 @@ async def root():
             "foreshadow": "/api/v1/engine/foreshadow",
             "tension_ecg": "/api/v1/engine/tension-ecg",
             "pipeline": "/api/v1/engine/pipeline",
+            "novels": "/api/v1/engine/novels",
+            "planning": "/api/v1/engine/planning",
+            "bible": "/api/v1/engine/bible",
+            "knowledge": "/api/v1/engine/knowledge",
+            "generation": "/api/v1/engine/generation",
         },
     }
+
+
+# ============================================================================
+# 初始化 P3 服务 & 注入到路由
+# ============================================================================
+
+from services.llm_service import LLMService
+from services.planning_service import PlanningService
+from services.novels_service import NovelsService
+from services.bible_service import BibleService
+from services.knowledge_service import KnowledgeService
+from services.generation_service import GenerationService
+
+_llm_service = LLMService()
+_planning_service = PlanningService(_llm_service)
+_novels_service = NovelsService()
+_bible_service = BibleService()
+_knowledge_service = KnowledgeService()
+_generation_service = GenerationService(_llm_service)
+
+planning_router.set_planning_service(_planning_service)
+novels_router.set_novels_service(_novels_service)
+bible_router.set_bible_service(_bible_service)
+knowledge_router.set_knowledge_service(_knowledge_service)
+generation_router.set_generation_service(_generation_service)
+
+logger.info("P3 services initialized: novels, planning, bible, knowledge, generation")
 
 
 if __name__ == "__main__":

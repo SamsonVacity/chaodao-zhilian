@@ -1516,6 +1516,326 @@ class ContextAssemblyResponse(BaseModel):
     compression_applied: List[str] = Field(default_factory=list)
 
 
+# ==================== P3: Novels 模型 ====================
+
+class NovelResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    title: str = ""
+    slug: str = ""
+    author: str = "未知作者"
+    target_chapters: int = 0
+    premise: str = ""
+    autopilot_status: str = "stopped"
+    auto_approve_mode: int = 0
+    current_stage: str = "planning"
+    current_act: int = 0
+    current_chapter_in_act: int = 0
+    max_auto_chapters: int = 9999
+    current_auto_chapters: int = 0
+    last_chapter_tension: int = 0
+    beats_completed: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class NovelStatisticsResponse(BaseModel):
+    total_chapters: int = 0
+    total_words: int = 0
+    character_count: int = 0
+    foreshadow_count: int = 0
+    avg_tension: float = 0
+    drafts_count: int = 0
+    completed_chapters: int = 0
+    last_chapter_date: Optional[str] = None
+
+
+# ==================== P3: Planning 模型 ====================
+
+class StoryNodeResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    parent_id: Optional[str] = None
+    title: str = ""
+    type: str = "scene"
+    description: str = ""
+    status: str = "draft"
+    sort_order: int = 0
+    depth: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class StorylineResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    description: str = ""
+    color: str = "#3b82f6"
+    status: str = "active"
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class PlotArcResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    type: str = "main"
+    description: str = ""
+    phases: str = ""
+    status: str = "draft"
+    progress: int = 0
+    total_beats: int = 10
+    completed_beats: int = 0
+    target_chapters: int = 20
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class PlotPointResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    storyline_id: Optional[str] = None
+    chapter_id: Optional[str] = None
+    title: str = ""
+    description: str = ""
+    type: str = "event"
+    status: str = "draft"
+    sort_order: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ForeshadowResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    title: str = ""
+    description: str = ""
+    severity: str = "minor"
+    status: str = "planted"
+    plant_chapter_id: Optional[str] = None
+    plant_chapter_title: str = ""
+    reveal_chapter_id: Optional[str] = None
+    reveal_chapter_title: str = ""
+    expected_reveal_after: int = 5
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ForeshadowHealthResponse(BaseModel):
+    total: int = 0
+    active: int = 0
+    revealed: int = 0
+    abandoned: int = 0
+    stale_count: int = 0
+    warnings: List[str] = Field(default_factory=list)
+
+
+class ForeshadowStatsResponse(BaseModel):
+    by_severity: Dict[str, int] = Field(default_factory=dict)
+    by_status: Dict[str, int] = Field(default_factory=dict)
+    avg_chapters_to_reveal: float = 0
+    closure_rate: float = 0
+
+
+class ChapterPlanResponse(BaseModel):
+    novel_id: str = ""
+    chapter_number: int = 0
+    chapter_title: str = ""
+    chapter_outline: str = ""
+    key_beats: List[str] = Field(default_factory=list)
+    plot_points_to_advance: List[str] = Field(default_factory=list)
+    foreshadows_to_plant: List[Dict[str, str]] = Field(default_factory=list)
+    foreshadows_to_reveal: List[str] = Field(default_factory=list)
+    character_focus: List[str] = Field(default_factory=list)
+    tension_target: int = 50
+    word_budget: int = 3000
+    pacing_note: str = "标准节奏"
+    planned_at: str = ""
+
+
+# ==================== P3: Bible 模型 ====================
+
+class CharacterResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    role: str = "supporting"
+    age: Optional[int] = None
+    gender: str = ""
+    appearance: str = ""
+    personality: str = ""
+    background: str = ""
+    motivation: str = ""
+    arc_summary: str = ""
+    notes: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class CharacterRelationResponse(BaseModel):
+    id: str = ""
+    user_id: str = ""
+    novel_id: str = ""
+    character_a_id: str = ""
+    character_b_id: str = ""
+    relation_type: str = "neutral"
+    description: str = ""
+    intensity: int = 5
+    history: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class WorldSettingResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    category: str = "general"
+    key: str = ""
+    value: str = ""
+    description: str = ""
+    sort_order: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class LocationResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    type: str = "general"
+    description: str = ""
+    significance: str = ""
+    parent_location_id: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class TimelineResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    title: str = ""
+    description: str = ""
+    event_date: str = ""
+    sort_order: int = 0
+    significance: str = "minor"
+    related_character_ids: str = ""
+    related_location_ids: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class BibleSnapshotResponse(BaseModel):
+    novelId: str = ""
+    characters: List[Dict[str, Any]] = Field(default_factory=list)
+    relations: List[Dict[str, Any]] = Field(default_factory=list)
+    worldSettings: List[Dict[str, Any]] = Field(default_factory=list)
+    locations: List[Dict[str, Any]] = Field(default_factory=list)
+    timelines: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# ==================== P3: Knowledge 模型 ====================
+
+class TripleResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    subject: str = ""
+    predicate: str = ""
+    object: str = ""
+    confidence: float = 1.0
+    source_chapter_id: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ChapterSummaryResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    chapter_number: int = 0
+    chapter_id: Optional[str] = None
+    summary: str = ""
+    key_events: str = "[]"
+    characters_appeared: str = "[]"
+    word_count: int = 0
+    tension_score: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class KnowledgeNoteResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    title: str = ""
+    content: str = ""
+    tags: str = "[]"
+    category: str = "general"
+    pinned: bool = False
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class KnowledgeSearchResponse(BaseModel):
+    triples: List[Dict[str, Any]] = Field(default_factory=list)
+    summaries: List[Dict[str, Any]] = Field(default_factory=list)
+    notes: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# ==================== P3: Generation 模型 ====================
+
+class GenerationRunResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    prompt_node_key: str = ""
+    input_params: str = "{}"
+    status: str = "pending"
+    chapter_title: str = ""
+    output_text: str = ""
+    token_usage: int = 0
+    duration_ms: int = 0
+    error_message: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class GenerationPresetResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    description: str = ""
+    config: str = "{}"
+    is_default: bool = False
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class GenerationTemplateResponse(BaseModel):
+    id: str = ""
+    novel_id: str = ""
+    user_id: str = ""
+    name: str = ""
+    description: str = ""
+    system_prompt: str = ""
+    user_prompt_template: str = ""
+    temperature: float = 0.7
+    max_tokens: int = 3000
+    created_at: str = ""
+    updated_at: str = ""
+
+
 # ==================== 通用模型 ====================
 
 class HealthResponse(BaseModel):
