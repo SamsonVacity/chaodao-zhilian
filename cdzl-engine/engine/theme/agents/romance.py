@@ -95,6 +95,17 @@ class RomanceThemeAgent(BaseThemeAgent):
             "理解", "陪伴", "守候", "在意", "勇敢",
         ]
 
+    def get_user_prompt_enhancement(self, chapter_context: dict) -> str:
+        chapter_num = chapter_context.get("chapter_number", "")
+        return f"""## 言情章节写作提示
+
+第{chapter_num}章写作时请注意：
+1. 聚焦角色之间的情感互动和心理变化
+2. 运用感官描写（触觉、视觉、嗅觉、听觉）增强沉浸感
+3. 情感发展要有层次，避免突兀的心动
+4. 对话中体现人物真实性格和情感状态
+5. 关键场景可采用内心独白增强代入感"""
+
     def get_recommended_temperature(self) -> float:
         return 0.85
 
