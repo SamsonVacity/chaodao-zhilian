@@ -59,6 +59,14 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/StarDetailView.vue'),
   },
 
+  // 墨枢叙事引擎（PlotPilot）— 星辰入口跳转
+  {
+    path: '/moshu',
+    name: 'Moshu',
+    component: () => import('@/views/MoshuHome.vue'),
+    meta: { requiresAuth: true, title: '墨枢 — 叙事引擎' },
+  },
+
   // 设置
   {
     path: '/settings/users',
