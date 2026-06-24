@@ -27,7 +27,6 @@ class RomanceThemeAgent(BaseThemeAgent):
             narrative_voice="第三人称（灵活切换多角色视角）",
             preferred_tone="温柔细腻，情感丰沛",
             pace_preference="中等节奏，情感爆发点密集",
-            typical_length=(2000, 5000),
         )
         super().__init__(config)
 
