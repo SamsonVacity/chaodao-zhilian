@@ -192,17 +192,19 @@ good_text = "春日的阳光透过窗棂洒在书桌上。李明放下手中的�
 result = loop.run_until_complete(audit.check(good_text))
 check("NovelistSurfaceAudit: clean text score ≥ 90", result.score >= 90)
 
-# 测试代词滥用（长度需 >100 才触发检测）
+# 测试代词滥用（长度需 >100 才触发检测，填充到 150+ 字）
 pronoun_text = ("他走到桌前。他看着窗外。他心里想着。他终于明白了。他转过头来。他叹了一口气。他决定离开。"
-                "他站起身。他走向门口。他停下脚步。他回头看去。他犹豫了。他还是推开了门。他走了出去。")
+                "他站起身。他走向门口。他停下脚步。他回头看去。他犹豫了。他还是推开了门。他走了出去。"
+                "天空是灰色的。街道是空旷的。风是冷的。时间是慢的。一切都是如此安静。")
 result2 = loop.run_until_complete(audit.check(pronoun_text))
 check("NovelistSurfaceAudit: pronoun abuse detected", result2.score < 95)
 
-# 测试重复句子（长度需 >100 才触发检测）
+# 测试重复句子（长度需 >100 才触发检测，填充到 150+ 字）
 repeat_text = ("她微微一笑。她微微一笑。她微微一笑。"
                "窗外的风吹动了窗帘。窗外的风吹动了窗帘。"
                "阳光洒在地板上。阳光洒在地板上。阳光洒在地板上。"
-               "他静静地看着这一切。他静静地看着这一切。")
+               "他静静地看着这一切。他静静地看着这一切。"
+               "房间里弥漫着花香。房间里弥漫着花香。一切都如此美好。")
 result3 = loop.run_until_complete(audit.check(repeat_text))
 check("NovelistSurfaceAudit: repetition detected", result3.score < 90)
 
