@@ -2,10 +2,14 @@
 
 提供 FastAPI 依赖注入函数，用于创建服务和仓储实例。
 """
+import os
 import logging
 from pathlib import Path
 from functools import lru_cache
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Dict, Any
+
+import jwt
+from fastapi import Header, HTTPException, status
 
 from domain.ai.services.llm_service import LLMService
 
@@ -62,6 +66,191 @@ logger = logging.getLogger(__name__)
 
 # 全局存储实例
 _storage = None
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 多用户改造：JWT 鉴权依赖（复用超导智联 JWT，只验不签）
+# ════════════════════════════════════════════════════════════════════════════
+
+# 超导智联 JWT 密钥与算法（从环境变量读取，与 cdzl-backend 共享同一密钥）
+_JWT_SECRET = os.environ.get("JWT_SECRET", "")
+_JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
+
+# 允许的角色值（与超导智联 cdzl-backend 的 role 枚举对齐）
+_ADMIN_ROLES = {"admin", "maintainer", "superadmin"}
+
+
+async def get_current_user(
+    authorization: str = Header(..., alias="Authorization"),
+) -> Dict[str, Any]:
+    """从 JWT 提取完整用户信息（id + role + username）
+
+    复用超导智联签发的 JWT，PlotPilot 只验不签。
+
+    Args:
+        authorization: HTTP Authorization 头，格式 "Bearer <token>"
+
+    Returns:
+        用户信息字典：
+        {
+            "id": "user-uuid",          # 超导智联 JWT sub 字段
+            "username": "zhangsan",
+            "role": "admin" | "user",   # 角色
+            "role_id": "uuid-or-null",
+        }
+
+    Raises:
+        HTTPException 401: 缺少 Authorization 头、token 格式错误、token 过期/无效
+    """
+    if not authorization:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="缺少 Authorization 头",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # 提取 token（支持 "Bearer xxx" 和 "xxx" 两种格式）
+    token = authorization
+    if token.lower().startswith("bearer "):
+        token = token[7:]
+    token = token.strip()
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token 为空",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not _JWT_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="JWT_SECRET 未配置，无法验证 token",
+        )
+
+    try:
+        payload = jwt.decode(token, _JWT_SECRET, algorithms=[_JWT_ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token 已过期",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except jwt.InvalidTokenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Token 无效: {e}",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # 提取用户信息（sub 为用户 ID，超导智联标准字段）
+    user_id = payload.get("sub") or payload.get("user_id") or ""
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token 中缺少用户 ID (sub)",
+        )
+
+    return {
+        "id": str(user_id),
+        "username": payload.get("username", ""),
+        "role": payload.get("role", "user"),
+        "role_id": payload.get("roleId") or payload.get("role_id"),
+    }
+
+
+async def get_current_user_id(
+    authorization: str = Header(..., alias="Authorization"),
+) -> str:
+    """从 JWT 仅提取用户 ID（轻量版，用于只需 user_id 的场景）
+
+    Returns:
+        用户 ID 字符串
+
+    Raises:
+        HTTPException 401: 同 get_current_user
+    """
+    user = await get_current_user(authorization)
+    return user["id"]
+
+
+async def require_admin(
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """管理员专属依赖（非 admin/maintainer/superadmin 直接 403）
+
+    FastAPI 会先解析 get_current_user（通过 Depends 声明依赖链），
+    然后检查角色。
+
+    用法:
+        @router.get("/admin/llm-configs")
+        async def list_llm_configs(
+            user = Depends(require_admin),
+            ...
+        ):
+            ...
+    """
+    if user.get("role") not in _ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="需要管理员权限",
+        )
+    return user
+
+
+def _resolve_user_filter(user: Dict[str, Any]) -> Optional[str]:
+    """根据用户角色解析数据过滤参数
+
+    管理员（admin/maintainer/superadmin）→ 返回 None（看全部）
+    普通用户 → 返回 user_id（只看自己的）
+
+    用法:
+        @router.get("/novels")
+        async def list_novels(
+            user = Depends(get_current_user),
+            service = Depends(get_novel_service),
+        ):
+            user_filter = _resolve_user_filter(user)
+            return service.list_novels(user_filter)
+    """
+    if user.get("role") in _ADMIN_ROLES:
+        return None
+    return user["id"]
+
+
+async def verify_novel_ownership(
+    novel_id: str,
+    user: Dict[str, Any],
+    novel_service=None,
+) -> None:
+    """验证小说所有权（用于非管理员访问特定小说时）
+
+    管理员直接放行；普通用户需验证 novel 是否属于自己。
+
+    Args:
+        novel_id: 小说 ID
+        user: 用户信息字典（来自 get_current_user）
+        novel_service: NovelService 实例（用于查询小说归属）
+
+    Raises:
+        HTTPException 404: 小说不存在或不属于该用户
+    """
+    if user.get("role") in _ADMIN_ROLES:
+        return  # 管理员放行
+
+    if novel_service is None:
+        novel_service = get_novel_service()
+
+    novel = novel_service.get_novel(novel_id, user["id"])
+    if novel is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"小说不存在或无权访问: {novel_id}",
+        )
+
+
+# 类型别名，供路由参数标注使用
+CurrentUser = Dict[str, Any]
 
 
 def _anthropic_api_key() -> Optional[str]:

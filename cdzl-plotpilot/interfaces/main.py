@@ -219,6 +219,12 @@ def create_app(app_settings: BackendSettings | None = None) -> FastAPI:
     from interfaces.api.middleware.error_handler import add_error_handlers
 
     add_error_handlers(created)
+
+    # ★ 多用户改造：全局 JWT 鉴权中间件（安全兜底层）
+    from interfaces.api.middleware.jwt_auth import JWTAuthMiddleware
+
+    created.add_middleware(JWTAuthMiddleware)
+
     register_api_routes(created)
 
     @created.middleware("http")

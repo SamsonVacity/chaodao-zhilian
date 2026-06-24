@@ -25,6 +25,9 @@ from interfaces.api.dependencies import (
     get_chapter_repository,
     get_knowledge_service,
     get_chapter_ai_review_service,
+    get_current_user,
+    _resolve_user_filter,
+    verify_novel_ownership,
 )
 from application.world.services.knowledge_service import KnowledgeService
 from infrastructure.persistence.database.chapter_draft_repository import ChapterDraftRepository
@@ -138,6 +141,7 @@ class EnsureChapterRequest(BaseModel):
 @router.get("/{novel_id}/chapters", response_model=List[ChapterDTO])
 async def list_chapters(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """列出小说的所有章节
@@ -149,6 +153,8 @@ async def list_chapters(
     Returns:
         章节 DTO 列表
     """
+    # 多用户改造：校验小说所有权
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     return service.list_chapters_by_novel(novel_id)
 
 
@@ -156,6 +162,7 @@ async def list_chapters(
 async def create_chapter(
     novel_id: str,
     request: CreateChapterRequest,
+    user: dict = Depends(get_current_user),
     novel_service: NovelService = Depends(get_novel_service)
 ):
     """创建章节
@@ -184,6 +191,7 @@ async def create_chapter(
 async def get_chapter(
     novel_id: str,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """获取章节详情
@@ -269,6 +277,7 @@ async def upsert_chapter_micro_beats(
 async def update_chapter(
     novel_id: str,
     request: UpdateChapterContentRequest,
+    user: dict = Depends(get_current_user),
     background_tasks: BackgroundTasks,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
     service: ChapterService = Depends(get_chapter_service),
