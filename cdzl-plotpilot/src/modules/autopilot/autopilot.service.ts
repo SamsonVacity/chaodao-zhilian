@@ -146,7 +146,7 @@ export class AutopilotService {
       userId,
       novelId,
       name: `自动写作 - ${novel.title}`,
-      taskType: 'autopilot',
+      task_type: 'autopilot',
       status: 'idle',
       trigger: 'autopilot',
       taskParams: JSON.stringify(config),
@@ -922,7 +922,7 @@ ${chapter.content?.substring(0, 4000) || ''}
       enablePostPipeline: true,
     };
 
-    if (task.taskType === 'autopilot') {
+    if (task.task_type === 'autopilot') {
       return this.startAutopilot(task.novelId, userId, config);
     }
 

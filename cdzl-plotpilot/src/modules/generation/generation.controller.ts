@@ -1,32 +1,16 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GenerationService } from './generation.service';
-import { StoryPipelineService, GenerationResult } from './pipeline/story-pipeline.service';
+import { StoryPipelineService } from './pipeline/story-pipeline.service';
+import { GenerationResult } from './pipeline/pipeline-step.interface';
 import { EvolutionEngineService } from './engines/evolution-engine.service';
 import { GovernanceEngineService, ContractResult } from './engines/governance-engine.service';
 import { MemoryEngineService, NovelContext, CharacterContext, Memory } from './engines/memory-engine.service';
 import { CreateGenerationRunDto } from './dto/create-generation-run.dto';
 import { CreateGenerationPresetDto, UpdateGenerationPresetDto } from './dto/create-generation-preset.dto';
 import { CreateGenerationTemplateDto, UpdateGenerationTemplateDto } from './dto/create-generation-template.dto';
-
-/** 引擎管线所需的章节引用（仅传递必要字段） */
-interface ChapterRef {
-  id: string;
-  novelId: string;
-  userId: string;
-  number: number;
-  title: string;
-  content: string;
-  tensionScore: number;
-}
-
-/** 引擎管线所需的小说引用 */
-interface NovelRef {
-  id: string;
-  userId: string;
-  title: string;
-  premise: string;
-}
+import { Chapter } from '../chapters/entities/chapter.entity';
+import { Novel } from '../novels/entities/novel.entity';
 
 @Controller('generation')
 export class GenerationController {
@@ -71,21 +55,21 @@ export class GenerationController {
   // ======================== Evolution Engine ========================
   @Post('evolution/character-states/:novelId/:chapterId')
   async evolveCharacterStates(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string) {
-    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
+    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as Chapter;
     return this.evolution.evolveCharacterStates(novelId, chapter);
   }
 
   @Post('evolution/relationships/:novelId/:chapterId')
   async evolveRelationships(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string) {
-    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
+    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as Chapter;
     return this.evolution.evolveRelationships(novelId, chapter);
   }
 
   // ======================== Governance Engine ========================
   @Post('governance/check/:novelId/:chapterId')
   async checkContract(@Param('novelId') novelId: string, @Param('chapterId') chapterId: string, @CurrentUser('id') uid: string): Promise<ContractResult> {
-    const chapter: ChapterRef = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 };
-    const novel: NovelRef = { id: novelId, userId: uid, title: '', premise: '' };
+    const chapter = { id: chapterId, novelId, userId: uid, number: 0, title: '', content: '', tensionScore: 50 } as Chapter;
+    const novel = { id: novelId, userId: uid, title: '', premise: '' } as Novel;
     return this.governance.enforceContract(chapter, novel);
   }
 

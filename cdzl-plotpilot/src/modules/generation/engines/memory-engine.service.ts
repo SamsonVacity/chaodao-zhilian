@@ -75,12 +75,12 @@ export class MemoryEngineService {
     });
 
     const myRelations = relations.filter(
-      r => r.character1Id === characterId || r.character2Id === characterId,
+      r => r.characterId === characterId || r.targetCharacterId === characterId,
     );
 
     const relationContexts: RelationshipContext[] = await Promise.all(
       myRelations.map(async (rel) => {
-        const otherId = rel.character1Id === characterId ? rel.character2Id : rel.character1Id;
+        const otherId = rel.characterId === characterId ? rel.targetCharacterId : rel.characterId;
         const other = await this.characterRepo.findOneBy({ id: otherId, novelId });
         return {
           targetName: other?.name || '未知',
@@ -225,12 +225,12 @@ export class MemoryEngineService {
     });
 
     const myRelations = relations.filter(
-      r => r.character1Id === characterId || r.character2Id === characterId,
+      r => r.characterId === characterId || r.targetCharacterId === characterId,
     );
 
     return Promise.all(
       myRelations.map(async (rel) => {
-        const otherId = rel.character1Id === characterId ? rel.character2Id : rel.character1Id;
+        const otherId = rel.characterId === characterId ? rel.targetCharacterId : rel.characterId;
         const other = await this.characterRepo.findOneBy({ id: otherId, novelId });
         return {
           targetName: other?.name || '未知角色',

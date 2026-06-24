@@ -49,6 +49,9 @@ export class Storyline {
   @Column({ type: 'varchar', length: 50, default: 'active' })
   status: string;
 
+  @Column({ type: 'int', default: 0 })
+  progress: number;
+
   @Column({ type: 'int', name: 'start_chapter', default: 0 })
   startChapter: number;
 
