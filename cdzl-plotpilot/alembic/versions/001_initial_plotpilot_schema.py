@@ -24,26 +24,42 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Monkey-patch: 将 op.create_table 改为 IF NOT EXISTS 模式
-    # 因为超导智联主 app 和 PlotPilot 共用同一数据库，部分表已存在
+    # Monkey-patch: 兼容共享数据库，已存在的表/索引/约束自动跳过
     _original_create_table = op.create_table
+    _original_create_index = op.create_index
+    _original_create_unique = op.create_unique_constraint
     _bind = op.get_bind()
 
-    def _safe_create_table(name, *args, **kwargs):
-        # 先检查表是否存在（不破坏事务）
-        result = _bind.execute(
-            sa.text(
-                "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = :name)"
-            ),
-            {"name": name},
+    def _table_exists(name):
+        r = _bind.execute(
+            sa.text("SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = :n)"),
+            {"n": name},
         )
-        if result.scalar():
-            # 表已存在，跳过（但需要确保后续操作不受影响）
-            return
-        return _original_create_table(name, *args, **kwargs)
+        return r.scalar()
 
-    # 直接替换实例方法
+    def _safe_create_table(name, *args, **kwargs):
+        if not _table_exists(name):
+            return _original_create_table(name, *args, **kwargs)
+
+    def _safe_create_index(name, *args, **kwargs):
+        r = _bind.execute(
+            sa.text("SELECT EXISTS (SELECT FROM pg_indexes WHERE indexname = :n)"),
+            {"n": name},
+        )
+        if not r.scalar():
+            return _original_create_index(name, *args, **kwargs)
+
+    def _safe_create_unique(name, *args, **kwargs):
+        r = _bind.execute(
+            sa.text("SELECT EXISTS (SELECT FROM pg_constraint WHERE conname = :n)"),
+            {"n": name},
+        )
+        if not r.scalar():
+            return _original_create_unique(name, *args, **kwargs)
+
     op.create_table = _safe_create_table
+    op.create_index = _safe_create_index
+    op.create_unique_constraint = _safe_create_unique
 
     # ============================================================
     # 前置：启用 pgvector 扩展（向量元数据依赖）
