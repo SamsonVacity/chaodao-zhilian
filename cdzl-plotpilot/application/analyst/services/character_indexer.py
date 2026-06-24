@@ -1,25 +1,49 @@
-from typing import List, Dict
+from typing import List, Dict, Optional
 from domain.bible.entities.character import Character
 from domain.bible.value_objects.character_id import CharacterId
 from domain.ai.services.embedding_service import EmbeddingService
 from domain.ai.services.vector_store import VectorStore
 
 
+def _characters_collection(novel_id: str) -> str:
+    """生成按小说隔离的 characters collection 名
+
+    多用户改造：避免不同小说/用户的角色向量混在一起。
+    """
+    return f"novel_{novel_id}_characters"
+
+
 class CharacterIndexer:
     """角色索引器应用服务
 
     使用向量存储实现角色的语义搜索功能。
+
+    多用户改造：collection 名按 novel_id 隔离，避免跨用户串数据。
     """
 
     def __init__(
         self,
         embedding_service: EmbeddingService,
         vector_store: VectorStore,
-        collection_name: str = "characters"
+        novel_id: Optional[str] = None,
+        collection_name: Optional[str] = None
     ):
+        """初始化角色索引器
+
+        Args:
+            embedding_service: 嵌入服务
+            vector_store: 向量存储
+            novel_id: 小说ID（多用户隔离，优先使用此参数生成 collection 名）
+            collection_name: 自定义 collection 名（兼容旧版；novel_id 优先）
+        """
         self.embedding_service = embedding_service
         self.vector_store = vector_store
-        self.collection_name = collection_name
+        self.novel_id = novel_id
+        # ★ 多用户改造：优先按 novel_id 生成隔离 collection 名
+        if novel_id:
+            self.collection_name = _characters_collection(novel_id)
+        else:
+            self.collection_name = collection_name or "characters"
         # 缓存角色向量
         self._character_vectors: Dict[str, List[float]] = {}
 
@@ -52,12 +76,13 @@ class CharacterIndexer:
         # 缓存向量
         self._character_vectors[character.character_id.value] = vector
 
-        # 存储到向量数据库
+        # 存储到向量数据库（★ payload 包含 novel_id，多用户隔离）
         await self.vector_store.insert(
             collection=self.collection_name,
             id=character.character_id.value,
             vector=vector,
             payload={
+                "novel_id": self.novel_id or "",
                 "name": character.name,
                 "description": character.description
             }

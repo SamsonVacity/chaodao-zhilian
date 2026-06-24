@@ -29,9 +29,11 @@ import time
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from interfaces.api.dependencies import get_current_user
 
 from application.engine.dag.models import (
     DAGDefinition,
@@ -176,8 +178,18 @@ async def get_dag_registry_linkage():
 
 
 @router.get("/events")
-async def dag_event_stream(novel_id: str = Query(..., description="小说 ID")):
-    """SSE 事件流 — 前端实时接收节点状态变更"""
+async def dag_event_stream(
+    novel_id: str = Query(..., description="小说 ID"),
+    user: dict = Depends(get_current_user),
+):
+    """SSE 事件流 — 前端实时接收节点状态变更
+
+    多用户改造：建立连接时一次性校验 novel_id 所有权。
+    """
+    # ★ 多用户改造：校验小说所有权（管理员放行，普通用户查归属）
+    from interfaces.api.dependencies import verify_novel_ownership
+    await verify_novel_ownership(novel_id, user)
+
     runtime_settings = get_dag_runtime_settings()
     queue: asyncio.Queue = asyncio.Queue(maxsize=runtime_settings.sse_queue_size)
 

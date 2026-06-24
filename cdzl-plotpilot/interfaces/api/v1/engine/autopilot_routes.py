@@ -6,7 +6,7 @@ import os
 import sqlite3
 import time
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,7 +14,7 @@ from domain.novel.entities.novel import AutopilotStatus, NovelStage
 from domain.novel.entities.chapter import ChapterStatus
 from domain.novel.value_objects.novel_id import NovelId
 from domain.novel.value_objects.word_count import WordCount
-from interfaces.api.dependencies import get_novel_repository, get_chapter_repository
+from interfaces.api.dependencies import get_novel_repository, get_chapter_repository, get_current_user, verify_novel_ownership
 from application.paths import get_db_path
 from application.core.chapter_target_limits import (
     CHAPTER_TARGET_WORDS_MAX,
@@ -1893,13 +1893,19 @@ async def reset_circuit_breaker(novel_id: str):
 async def autopilot_log_stream(
     novel_id: str,
     after_seq: int = Query(0, ge=0, description="仅推送 seq 大于该值的守护进程日志行；重连时传入上次最后一条 seq"),
+    user: dict = Depends(get_current_user),
 ):
     """
     SSE 实时日志流（用于监控大盘）
 
     - log_line: API 进程内存环 + LOG_FILE 增量 tail（独立守护进程日志，按书目过滤）
     - beat_start / beat_complete / stage_change / progress 等：状态机摘要
+
+    多用户改造：建立连接时校验 novel_id 所有权。
     """
+    # ★ 多用户改造：校验小说所有权
+    await verify_novel_ownership(novel_id, user)
+
     novel_repo = get_novel_repository()
     chapter_repo = get_chapter_repository()
 
@@ -2328,7 +2334,7 @@ async def autopilot_log_stream(
 
 
 @router.get("/{novel_id}/chapter-stream")
-async def autopilot_chapter_stream(novel_id: str):
+async def autopilot_chapter_stream(novel_id: str, user: dict = Depends(get_current_user)):
     """SSE 实时推送正在写作的章节内容（优化版 v2）
 
     推送事件类型：
@@ -2336,6 +2342,11 @@ async def autopilot_chapter_stream(novel_id: str):
     - chapter_chunk: 增量文字片段
     - chapter_start: 开始整章撰写正文
     - autopilot_stopped: 自动驾驶停止
+
+    多用户改造：建立连接时校验 novel_id 所有权。
+    """
+    # ★ 多用户改造：校验小说所有权
+    await verify_novel_ownership(novel_id, user)
 
     优化点：
     1. 批量获取 chunks 减少 SSE 事件数量
@@ -2577,8 +2588,14 @@ async def autopilot_chapter_stream(novel_id: str):
 
 
 @router.get("/{novel_id}/events")
-async def autopilot_events(novel_id: str):
-    """SSE 实时状态推送（每 3 秒，带 2 秒 DB 查询超时保护）。"""
+async def autopilot_events(novel_id: str, user: dict = Depends(get_current_user)):
+    """SSE 实时状态推送（每 3 秒，带 2 秒 DB 查询超时保护）。
+
+    多用户改造：建立连接时校验 novel_id 所有权。
+    """
+    # ★ 多用户改造：校验小说所有权
+    await verify_novel_ownership(novel_id, user)
+
     novel_repo = get_novel_repository()
     chapter_repo = get_chapter_repository()
 

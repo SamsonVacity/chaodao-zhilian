@@ -1,8 +1,17 @@
-"""索引服务 - 协调嵌入和向量存储"""
+"""索引服务 - 协调嵌入和向量存储
+
+多用户改造：向量 collection 按小说隔离，避免跨用户串数据。
+原版共享 "chapters" collection → 改为 "novel_{novel_id}_chapters"
+"""
 from typing import List
 from domain.ai.services.embedding_service import EmbeddingService
 from domain.ai.services.vector_store import VectorStore
 from domain.ai.services.chapter_summarizer import ChapterSummarizer
+
+
+def _chapters_collection(novel_id: str) -> str:
+    """生成按小说隔离的 chapters collection 名"""
+    return f"novel_{novel_id}_chapters"
 
 
 class IndexingService:
@@ -10,6 +19,8 @@ class IndexingService:
 
     协调 EmbeddingService、VectorStore 和 ChapterSummarizer，
     提供章节索引、搜索和删除功能。
+
+    多用户改造：collection 名按 novel_id 隔离，避免跨用户串数据。
     """
 
     def __init__(
@@ -38,6 +49,7 @@ class IndexingService:
         """索引一个章节
 
         将章节内容摘要化、向量化并存储到向量数据库中。
+        collection 按 novel_id 隔离，多用户不会串数据。
 
         Args:
             novel_id: 小说ID
@@ -54,7 +66,7 @@ class IndexingService:
         # 2. 生成嵌入向量
         vector = await self._embedding_service.embed(summary)
 
-        # 3. 存储到向量数据库
+        # 3. 存储到向量数据库（★ 按 novel_id 隔离 collection）
         chapter_id = f"{novel_id}_{chapter_number}"
         payload = {
             "novel_id": novel_id,
@@ -63,7 +75,7 @@ class IndexingService:
         }
 
         await self._vector_store.insert(
-            collection="chapters",
+            collection=_chapters_collection(novel_id),
             id=chapter_id,
             vector=vector,
             payload=payload
@@ -72,12 +84,16 @@ class IndexingService:
     async def search_chapters(
         self,
         query: str,
+        novel_id: str,
         limit: int = 5
     ) -> List[dict]:
-        """通过语义相似度搜索章节
+        """通过语义相似度搜索章节（限定在指定小说范围内）
+
+        多用户改造：必须传 novel_id，只搜索该小说的 chapters collection。
 
         Args:
             query: 搜索查询文本
+            novel_id: 小说ID（限定搜索范围，多用户隔离）
             limit: 返回结果数量限制，默认为 5
 
         Returns:
@@ -93,9 +109,9 @@ class IndexingService:
         # 1. 将查询文本向量化
         query_vector = await self._embedding_service.embed(query)
 
-        # 2. 在向量数据库中搜索
+        # 2. 在向量数据库中搜索（★ 限定 novel_id 的 collection）
         results = await self._vector_store.search(
-            collection="chapters",
+            collection=_chapters_collection(novel_id),
             query_vector=query_vector,
             limit=limit
         )
@@ -118,6 +134,6 @@ class IndexingService:
         """
         chapter_id = f"{novel_id}_{chapter_number}"
         await self._vector_store.delete(
-            collection="chapters",
+            collection=_chapters_collection(novel_id),
             id=chapter_id
         )

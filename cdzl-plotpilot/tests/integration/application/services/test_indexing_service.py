@@ -1,7 +1,7 @@
 """Integration tests for IndexingService"""
 import pytest
 from unittest.mock import AsyncMock, Mock
-from application.services.indexing_service import IndexingService
+from application.analyst.services.indexing_service import IndexingService
 
 
 @pytest.fixture
@@ -68,9 +68,9 @@ async def test_index_chapter_flow(indexing_service, mock_summarizer, mock_embedd
     # 2. Summary should be embedded
     mock_embedding_service.embed.assert_called_once_with("This is a summary of the chapter content.")
 
-    # 3. Vector should be stored with correct format
+    # 3. Vector should be stored with correct format (★ 多用户隔离 collection)
     mock_vector_store.insert.assert_called_once_with(
-        collection="chapters",
+        collection="novel_novel123_chapters",
         id="novel123_5",
         vector=[0.1, 0.2, 0.3],
         payload={
@@ -89,15 +89,15 @@ async def test_search_chapters(indexing_service, mock_embedding_service, mock_ve
     limit = 5
 
     # Act
-    results = await indexing_service.search_chapters(query, limit)
+    results = await indexing_service.search_chapters(query, "novel1", limit)
 
     # Assert
     # 1. Query should be embedded
     mock_embedding_service.embed.assert_called_once_with(query)
 
-    # 2. Vector store should be searched
+    # 2. Vector store should be searched (★ 多用户隔离 collection)
     mock_vector_store.search.assert_called_once_with(
-        collection="chapters",
+        collection="novel_novel1_chapters",
         query_vector=[0.1, 0.2, 0.3],
         limit=5
     )
@@ -117,11 +117,11 @@ async def test_search_chapters_default_limit(indexing_service, mock_embedding_se
     query = "What happened?"
 
     # Act
-    results = await indexing_service.search_chapters(query)
+    results = await indexing_service.search_chapters(query, "novel1")
 
     # Assert
     mock_vector_store.search.assert_called_once_with(
-        collection="chapters",
+        collection="novel_novel1_chapters",
         query_vector=[0.1, 0.2, 0.3],
         limit=5
     )
@@ -139,7 +139,7 @@ async def test_delete_chapter(indexing_service, mock_vector_store):
 
     # Assert
     mock_vector_store.delete.assert_called_once_with(
-        collection="chapters",
+        collection="novel_novel456_chapters",
         id="novel456_10"
     )
 
@@ -169,7 +169,7 @@ async def test_search_chapters_empty_results(indexing_service, mock_embedding_se
     query = "Non-existent content"
 
     # Act
-    results = await indexing_service.search_chapters(query)
+    results = await indexing_service.search_chapters(query, "novel1")
 
     # Assert
     assert results == []
