@@ -10,11 +10,9 @@ from interfaces.api.dependencies import (
     get_cast_service,
     get_character_narrative_kernel,
     get_character_projection_service,
-    get_narrative_memory_service,
     get_current_user,
-    verify_novel_ownership,    get_current_user,
+    get_narrative_memory_service,
     verify_novel_ownership,
-
 )
 
 logger = logging.getLogger(__name__)

@@ -4,7 +4,7 @@ import logging
 from typing import Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from application.analyst.services.narrative_entity_state_service import NarrativeEntityStateService
-from interfaces.api.dependencies import get_narrative_entity_state_service
+from interfaces.api.dependencies import get_narrative_entity_state_service, get_current_user
 
 logger = logging.getLogger(__name__)
 

@@ -13,7 +13,7 @@ from domain.novel.repositories.foreshadowing_repository import ForeshadowingRepo
 from domain.novel.entities.subtext_ledger_entry import SubtextLedgerEntry
 from domain.novel.value_objects.novel_id import NovelId
 from domain.shared.exceptions import InvalidOperationError
-from interfaces.api.dependencies import get_foreshadowing_repository
+from interfaces.api.dependencies import get_foreshadowing_repository, get_current_user
 
 
 router = APIRouter(tags=["foreshadow-ledger"])

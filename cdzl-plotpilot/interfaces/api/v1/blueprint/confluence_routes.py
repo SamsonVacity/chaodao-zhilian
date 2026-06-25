@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from infrastructure.persistence.database.sqlite_confluence_point_repository import SqliteConfluencePointRepository
 from domain.novel.entities.confluence_point import ConfluencePoint, VALID_MERGE_TYPES
-from interfaces.api.dependencies import get_confluence_point_repository
+from interfaces.api.dependencies import get_confluence_point_repository, get_current_user
 
 router = APIRouter(prefix="/novels/{novel_id}/confluence-points", tags=["confluence-points"])
 
