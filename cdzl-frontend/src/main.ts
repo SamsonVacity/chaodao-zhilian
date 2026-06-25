@@ -10,6 +10,7 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
 // 样式
 import './assets/styles/main.css'
+import './assets/styles/main.scss'
 
 // API 初始化
 import { initApiClient } from './api/config'
