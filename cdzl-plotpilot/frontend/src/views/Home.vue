@@ -25,6 +25,9 @@
           </n-button>
           <div class="header-content">
             <h1 class="title">墨枢 · 长篇叙事工作台</h1>
+            <p class="subtitle">
+              以梗概与类型开局，选定目标篇幅；宏观结构、幕次与节拍由后台自动编排，你专注把故事写下去即可。
+            </p>
           </div>
         </header>
 
@@ -834,6 +837,16 @@ onMounted(() => {
   margin: 0 0 12px;
   letter-spacing: -0.03em;
   color: var(--app-text-primary);
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--app-text-secondary);
+  margin: 0 0 8px;
+  line-height: 1.6;
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .create-card {

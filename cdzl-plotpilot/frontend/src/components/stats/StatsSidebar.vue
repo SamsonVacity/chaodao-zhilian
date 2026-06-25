@@ -3,7 +3,7 @@
     <!-- Brand Header -->
     <header class="sidebar-brand">
       <div class="brand-logo">
-        <a href="http://YOUR_DEPLOY_HOST" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
+        <a href="/" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
         </div>
@@ -133,6 +133,7 @@
           </span>
           <span>刷新列表</span>
         </button>
+        <GlobalLLMEntryButton appearance="sidebar" />
         <PromptPlazaEntryButton appearance="sidebar" />
       </div>
     </section>
@@ -161,6 +162,7 @@ import { storeToRefs } from 'pinia'
 import { NSkeleton } from 'naive-ui'
 import StatCard from './StatCard.vue'
 import { useStatsStore } from '@/stores/statsStore'
+import GlobalLLMEntryButton from '@/components/global/GlobalLLMEntryButton.vue'
 import PromptPlazaEntryButton from '@/components/global/PromptPlazaEntryButton.vue'
 import { storageKeys } from '@/config/storageKeys'
 import { runtimePerformance } from '@/config/performance'
