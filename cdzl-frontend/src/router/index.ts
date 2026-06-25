@@ -147,11 +147,7 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminServices',
         component: () => import('@/views/admin/ServiceManagement.vue'),
       },
-      {
-        path: 'llm-config',
-        name: 'AdminLLMConfig',
-        component: () => import('@/views/admin/LLMConfigView.vue'),
-      },
+
     ],
   },
 
