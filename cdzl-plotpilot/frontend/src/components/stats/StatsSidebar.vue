@@ -151,15 +151,7 @@
           </span>
           {{ updateTimeText }}
         </span>
-        <a href="/architecture.html" target="_blank" class="footer-link">
-          <span class="link-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M6.5 5.5h8.5a3 3 0 0 1 3 3v10H9.5a3 3 0 0 0-3 3V5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-              <path d="M6.5 5.5v16M9.5 21.5h8.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
-          </span>
-          架构文档
-        </a>
+
       </div>
     </footer>
   </aside>
