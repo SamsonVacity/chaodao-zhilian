@@ -78,7 +78,7 @@ export const settingsApi = {
 
   /** 检查本地 AI 扩展包安装状态 */
   getExtensionsStatus: () =>
-    apiClient.get<ExtensionsStatus>('/system/extensions-status'),
+    apiClient.get<ExtensionsStatus>('/system/extensions-status', { silentGlobalFeedback: true } as any),
 
   /**
    * 安装本地 AI 扩展包（SSE 流式）

@@ -18,7 +18,8 @@ export async function fetchBackendFeedbackAppendix(
       params: { max_lines, ring_limit },
       timeout: runtimePerformance.network.mediumTaskTimeoutMs,
       validateStatus: status => status === 200,
-    })
+      silentGlobalFeedback: true,
+    } as any)
     return body as BackendFeedbackAppendix
   } catch (e: unknown) {
     const ax = e as { response?: { status?: number; data?: unknown }; message?: string }
