@@ -53,8 +53,8 @@ onMounted(async () => {
 <style scoped>
 .announcement-bell {
   position: fixed;
-  top: 12px;
-  right: 80px;
+  bottom: 24px;
+  left: 32px;
   z-index: 1000;
 }
 .bell-btn {
