@@ -3,7 +3,7 @@
     <!-- Brand Header -->
     <header class="sidebar-brand">
       <div class="brand-logo">
-        <a href="/" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
+        <a href="http://YOUR_DEPLOY_HOST" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
         </div>

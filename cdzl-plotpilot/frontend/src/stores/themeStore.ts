@@ -8,7 +8,8 @@ export type ThemeMode = 'light' | 'dark' | 'anchor' | 'cosmic'
 function getStoredTheme(): ThemeMode {
   const stored = readStorageString(storageKeys.themeMode)
   if (stored === 'light' || stored === 'dark' || stored === 'anchor' || stored === 'cosmic') return stored
-  return 'light'
+  // 默认使用超导智联宇宙紫（星辉）主题，与主站配色一致
+  return 'cosmic'
 }
 
 export const useThemeStore = defineStore('theme', () => {
