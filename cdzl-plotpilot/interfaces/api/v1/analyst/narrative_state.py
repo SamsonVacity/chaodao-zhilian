@@ -14,28 +14,12 @@ router = APIRouter(prefix="/novels", tags=["narrative-state"])
 @router.get("/{novel_id}/entities/{entity_id}/state")
 async def get_entity_state(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     entity_id: str,
     chapter: int = Query(..., ge=1, description="Chapter number (must be >= 1)"),
     service: NarrativeEntityStateService = Depends(get_narrative_entity_state_service)
 ) -> Dict[str, Any]:
-    """
-    Get entity state at a specific chapter.
-
-    This endpoint retrieves the computed state of an entity at a given chapter
-    by replaying all narrative events up to that point.
-
-    Args:
-        novel_id: The novel ID (used for routing context)
-        entity_id: The entity ID to query
-        chapter: The chapter number (must be >= 1)
-        service: Injected narrative entity state service
-
-    Returns:
-        Dictionary containing the entity state at the specified chapter
-
-    Raises:
-        HTTPException: 404 if entity not found, 422 if validation fails
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         state = service.get_state(entity_id, chapter)
 

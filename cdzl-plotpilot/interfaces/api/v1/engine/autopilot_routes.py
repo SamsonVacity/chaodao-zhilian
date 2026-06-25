@@ -1376,7 +1376,7 @@ class StartRequest(BaseModel):
 
 
 @router.post("/{novel_id}/start")
-async def start_autopilot(novel_id: str, body: StartRequest = StartRequest()):
+async def start_autopilot(novel_id: str, body: StartRequest = StartRequest(), user: dict = Depends(get_current_user)):
     """启动自动驾驶（共享内存先行；目标章数字数原子落库后再发 IPC，避免与 PUT 竞态）。
 
     架构：
@@ -1384,6 +1384,7 @@ async def start_autopilot(novel_id: str, body: StartRequest = StartRequest()):
     2. 立即写入共享内存（含目标字数，供 /status 与前端进度条）。
     3. await 线程池中的 DB 持久化（RUNNING + 目标字段），再发布 IPC —— 守护进程下一轮读 DB 即可拿到正确每章字数。
     """
+    await verify_novel_ownership(novel_id, user)
     runtime_settings = get_autopilot_runtime_settings()
     loop = asyncio.get_running_loop()
 
@@ -1564,7 +1565,7 @@ async def start_autopilot(novel_id: str, body: StartRequest = StartRequest()):
 
 
 @router.post("/{novel_id}/stop")
-async def stop_autopilot(novel_id: str):
+async def stop_autopilot(novel_id: str, user: dict = Depends(get_current_user)):
     """停止自动驾驶（IPC 零延迟版）
 
     双通道停止机制：
@@ -1575,6 +1576,7 @@ async def stop_autopilot(novel_id: str):
 
     幂等性：如果已经是 stopped 状态，直接返回成功，避免重复发布停止信号和 DB 写入。
     """
+    await verify_novel_ownership(novel_id, user)
     # 🔥 幂等保护：检查共享内存状态，已是 stopped 则直接返回
     # 防止前端因响应延迟重复调 /stop 导致日志刷屏和 DB 竞争
     try:
@@ -1669,7 +1671,7 @@ async def stop_autopilot(novel_id: str):
 
 
 @router.post("/{novel_id}/resume")
-async def resume_from_review(novel_id: str):
+async def resume_from_review(novel_id: str, user: dict = Depends(get_current_user)):
     """从人工审阅点恢复（PAUSED_FOR_REVIEW → RUNNING）（非阻塞版）
 
     架构优化：与 start_autopilot 一致
@@ -1678,6 +1680,7 @@ async def resume_from_review(novel_id: str):
     3. 异步持久化到 DB（不阻塞事件循环）
     4. 发布 IPC 启动信号
     """
+    await verify_novel_ownership(novel_id, user)
     runtime_settings = get_autopilot_runtime_settings()
     loop = asyncio.get_running_loop()
 
@@ -1805,7 +1808,7 @@ async def resume_from_review(novel_id: str):
 
 
 @router.get("/{novel_id}/status")
-async def get_autopilot_status(novel_id: str):
+async def get_autopilot_status(novel_id: str, user: dict = Depends(get_current_user)):
     """获取完整运行状态。
 
     🔥 核心架构优化：纯内存读取，纳秒级响应，永不阻塞事件循环。
@@ -1813,6 +1816,7 @@ async def get_autopilot_status(novel_id: str):
     所有数据都从共享内存读取，完全不走 DB。
     这是"内存优先读取"架构的核心端点。
     """
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
 
     query = get_query_service()
@@ -1827,12 +1831,13 @@ async def get_autopilot_status(novel_id: str):
 
 
 @router.get("/{novel_id}/circuit-breaker")
-async def get_circuit_breaker(novel_id: str):
+async def get_circuit_breaker(novel_id: str, user: dict = Depends(get_current_user)):
     """
     熔断面板数据：基于小说落库的连续失败计数与自动驾驶状态。
 
     🔥 优化：从共享内存读取，不阻塞事件循环。
     """
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
 
     query = get_query_service()
@@ -1861,11 +1866,12 @@ async def get_circuit_breaker(novel_id: str):
 
 
 @router.post("/{novel_id}/circuit-breaker/reset")
-async def reset_circuit_breaker(novel_id: str):
+async def reset_circuit_breaker(novel_id: str, user: dict = Depends(get_current_user)):
     """清零连续失败计数；若因错误挂起则切回停止，需用户重新启动自动驾驶。
 
     🔥 优化：通过 StatePublisher 更新，避免直接 DB 操作。
     """
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.state_publisher import get_state_publisher
     from application.engine.services.query_service import get_query_service
 
@@ -2348,12 +2354,11 @@ async def autopilot_chapter_stream(novel_id: str, user: dict = Depends(get_curre
     # ★ 多用户改造：校验小说所有权
     await verify_novel_ownership(novel_id, user)
 
-    优化点：
-    1. 批量获取 chunks 减少 SSE 事件数量
-    2. 审阅状态时快速断开，避免占用资源
-    3. 不再调用 clear()，避免数据丢失
-    4. 更快的轮询间隔，提高响应速度
-    """
+    # 优化点：
+    # 1. 批量获取 chunks 减少 SSE 事件数量
+    # 2. 审阅状态时快速断开，避免占用资源
+    # 3. 不再调用 clear()，避免数据丢失
+    # 4. 更快的轮询间隔，提高响应速度
     novel_repo = get_novel_repository()
     chapter_repo = get_chapter_repository()
 
@@ -2649,8 +2654,9 @@ async def autopilot_events(novel_id: str, user: dict = Depends(get_current_user)
 
 
 @router.get("/{novel_id}/stream-debug")
-async def stream_debug(novel_id: str):
+async def stream_debug(novel_id: str, user: dict = Depends(get_current_user)):
     """调试端点：检查流式队列状态"""
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.streaming_bus import get_stream_queue, streaming_bus
     import multiprocessing as mp
 

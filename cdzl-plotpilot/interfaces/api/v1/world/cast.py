@@ -11,6 +11,10 @@ from interfaces.api.dependencies import (
     get_character_narrative_kernel,
     get_character_projection_service,
     get_narrative_memory_service,
+    get_current_user,
+    verify_novel_ownership,    get_current_user,
+    verify_novel_ownership,
+
 )
 
 logger = logging.getLogger(__name__)
@@ -59,21 +63,10 @@ class UpdateCastGraphRequest(BaseModel):
 @router.get("/novels/{novel_id}/cast", response_model=CastGraphDTO)
 async def get_cast_graph(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: CastService = Depends(get_cast_service)
 ):
-    """获取人物关系图（从三元组自动生成）
-
-    从 SQLite 知识库 triples 读取 facts。
-    - 人物节点：predicate="是" 且宾语含角色词，或 entity_type=character 的主/客体
-    - 人物关系：标准关系谓词，或谓词包含「师徒」「敌对」等子串，或 Bible 人物三元组
-
-    Args:
-        novel_id: Novel ID
-        service: Cast service
-
-    Returns:
-        Cast graph DTO（自动生成）
-    """
+    await verify_novel_ownership(novel_id, user)
     return service.get_cast_graph(novel_id)
 
 
@@ -99,40 +92,21 @@ async def get_cast_graph(
 @router.get("/novels/{novel_id}/cast/search", response_model=CastSearchResultDTO)
 async def search_cast(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     q: str,
     service: CastService = Depends(get_cast_service)
 ):
-    """Search characters and relationships in cast graph
-
-    Args:
-        novel_id: Novel ID
-        q: Search query
-        service: Cast service
-
-    Returns:
-        Search results DTO
-
-    """
+    await verify_novel_ownership(novel_id, user)
     return service.search_cast(novel_id, q)
 
 
 @router.get("/novels/{novel_id}/cast/coverage", response_model=CastCoverageDTO)
 async def get_cast_coverage(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: CastService = Depends(get_cast_service)
 ):
-    """Get cast coverage analysis for a novel
-
-    Analyzes character mentions in chapters and compares with cast graph.
-
-    Args:
-        novel_id: Novel ID
-        service: Cast service
-
-    Returns:
-        Cast coverage DTO
-
-    """
+    await verify_novel_ownership(novel_id, user)
     return service.get_cast_coverage(novel_id)
 
 
@@ -170,18 +144,11 @@ class CastScheduleResponse(BaseModel):
 @router.post("/novels/{novel_id}/cast/schedule", response_model=CastScheduleResponse)
 async def schedule_cast(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: CastScheduleRequest,
     kernel = Depends(get_character_narrative_kernel),
 ):
-    """章节选角调度
-
-    - mode='suggest'：运行 AppearanceScheduler，返回建议，不写库
-    - mode='apply'：同上 + 将建议写入 chapter_elements（仅插入，不覆盖已有作者设定）
-
-    返回字段说明：
-    - cast: 建议出场角色列表，importance 已按 Bible 角色重要性映射
-    - new_character_hints: 大纲中出现但不在 Bible 的名字（提示作者添加新角色）
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         plan = kernel.plan_cast(
             novel_id=novel_id,
@@ -225,10 +192,11 @@ async def schedule_cast(
 @router.get("/novels/{novel_id}/characters/{character_id}/narrative-profile")
 async def get_character_narrative_profile(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     character_id: str,
     kernel = Depends(get_character_narrative_kernel),
 ):
-    """角色聚合 read model：角色档案 / 状态 / 知识库 / 出场史 / 风险。"""
+    await verify_novel_ownership(novel_id, user)
     try:
         return kernel.get_character_narrative_profile(novel_id, character_id).to_dict()
     except Exception as e:
@@ -239,10 +207,11 @@ async def get_character_narrative_profile(
 @router.get("/novels/{novel_id}/entities/{entity_id}/memory")
 async def get_entity_memory(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     entity_id: str,
     memory = Depends(get_narrative_memory_service),
 ):
-    """Unified memory atom ledger for an entity."""
+    await verify_novel_ownership(novel_id, user)
     try:
         return {"entity_id": entity_id, "atoms": memory.atoms_for_entity(novel_id, entity_id)}
     except Exception as e:
@@ -253,10 +222,11 @@ async def get_entity_memory(
 @router.get("/novels/{novel_id}/characters/{character_id}/projection")
 async def get_character_projection(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     character_id: str,
     projection = Depends(get_character_projection_service),
 ):
-    """Character memory projection read model for frontend and context compiler."""
+    await verify_novel_ownership(novel_id, user)
     try:
         return projection.get_projection(novel_id, character_id)
     except Exception as e:
@@ -267,10 +237,11 @@ async def get_character_projection(
 @router.get("/novels/{novel_id}/chapters/{chapter_number}/memory-candidates")
 async def get_chapter_memory_candidates(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     chapter_number: int,
     memory = Depends(get_narrative_memory_service),
 ):
-    """Candidate MemoryAtoms extracted from a chapter and awaiting calibration."""
+    await verify_novel_ownership(novel_id, user)
     try:
         return {"chapter_number": chapter_number, "candidates": memory.candidates_for_chapter(novel_id, chapter_number)}
     except Exception as e:
@@ -285,10 +256,12 @@ class MemoryCalibrationRequest(BaseModel):
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/confirm")
 async def confirm_memory_atom(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
+    await verify_novel_ownership(novel_id, user)
     try:
         atom = memory.update_status(novel_id, atom_id, "confirmed", action="confirm", note=body.note)
         if not atom:
@@ -304,10 +277,12 @@ async def confirm_memory_atom(
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/reject")
 async def reject_memory_atom(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
+    await verify_novel_ownership(novel_id, user)
     try:
         atom = memory.update_status(novel_id, atom_id, "rejected", action="reject", note=body.note)
         if not atom:
@@ -323,11 +298,12 @@ async def reject_memory_atom(
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/promote")
 async def promote_memory_atom(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     atom_id: str,
     body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
-    """Promote a candidate to confirmed memory; Bible mutation is intentionally deferred."""
+    await verify_novel_ownership(novel_id, user)
     try:
         atom = memory.update_status(novel_id, atom_id, "confirmed", action="promote", note=body.note)
         if not atom:

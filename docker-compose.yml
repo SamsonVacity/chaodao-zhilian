@@ -126,7 +126,7 @@ services:
       timeout: 10s
       retries: 3
     environment:
-      - DATABASE_URL=postgresql://${DB_USERNAME:-superlink}:${DB_PASSWORD}@${DB_HOST:-192.168.31.168}:${DB_PORT:-5433}/${DB_DATABASE:-superlink}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://superlink:Superlink%402026%21@192.168.31.168:5433/superlink}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ALGORITHM=HS256
       - LOG_LEVEL=INFO
@@ -152,6 +152,6 @@ services:
     command: alembic upgrade head
     network_mode: host
     environment:
-      - DATABASE_URL=postgresql://${DB_USERNAME:-superlink}:${DB_PASSWORD}@${DB_HOST:-192.168.31.168}:${DB_PORT:-5433}/${DB_DATABASE:-superlink}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://superlink:Superlink%402026%21@192.168.31.168:5433/superlink}
     restart: "no"  # 执行完即退出
 

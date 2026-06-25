@@ -16,7 +16,7 @@ from application.world.dtos.knowledge_dto import (
 )
 from domain.knowledge.chapter_summary import ChapterSummary
 from domain.knowledge.story_knowledge import StoryKnowledge
-from interfaces.api.dependencies import get_knowledge_service
+from interfaces.api.dependencies import get_knowledge_service, get_current_user, verify_novel_ownership
 from domain.shared.exceptions import EntityNotFoundError
 
 
@@ -81,17 +81,10 @@ class UpdateKnowledgeRequest(BaseModel):
 @router.get("", response_model=StoryKnowledgeDTO)
 async def get_knowledge(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
-    """获取知识图谱
-
-    Args:
-        novel_id: 小说ID
-        service: 知识服务
-
-    Returns:
-        故事知识 DTO
-    """
+    await verify_novel_ownership(novel_id, user)
     knowledge = service.get_knowledge(novel_id)
     return _knowledge_to_dto(knowledge)
 
@@ -99,19 +92,11 @@ async def get_knowledge(
 @router.put("", response_model=StoryKnowledgeDTO)
 async def update_knowledge(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: UpdateKnowledgeRequest,
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
-    """更新知识图谱
-
-    Args:
-        novel_id: 小说ID
-        request: 更新请求
-        service: 知识服务
-
-    Returns:
-        更新后的故事知识 DTO
-    """
+    await verify_novel_ownership(novel_id, user)
     logger.debug("update_knowledge called for %s, facts: %d", novel_id, len(request.facts))
 
     try:
@@ -133,20 +118,11 @@ async def update_knowledge(
 @router.get("/search", response_model=KnowledgeSearchResponseDTO)
 async def search_knowledge(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     q: str = Query(..., description="搜索查询"),
     k: int = Query(6, ge=1, le=50, description="返回结果数量"),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
-    """搜索知识图谱
-
-    Args:
-        novel_id: 小说ID
-        q: 搜索查询
-        k: 返回结果数量
-        service: 知识服务
-
-    Returns:
-        搜索结果
-    """
+    await verify_novel_ownership(novel_id, user)
     result = service.search_knowledge(novel_id, q, k)
     return KnowledgeSearchResponseDTO(**result)

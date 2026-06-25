@@ -175,6 +175,7 @@ async def create_chapter(
     Returns:
         更新后的小说 DTO
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         return novel_service.add_chapter(
             novel_id=novel_id,
@@ -228,12 +229,14 @@ async def get_chapter(
 async def get_guardrail_snapshot(
     novel_id: str,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
 ):
     """最近一次保存后自动护栏（建议模式）的快照。
 
     尚无快照时返回 HTTP 200 + JSON ``null``（避免客户端轮询刷 404 日志）。
     快照在章节 PUT 保存并由章后管线写入 ``chapter_guardrail_snapshots`` 后可用。
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     from infrastructure.persistence.database.chapter_guardrail_snapshot_repository import (
         ChapterGuardrailSnapshotRepository,
     )
@@ -251,12 +254,14 @@ async def ensure_chapter(
     novel_id: str,
     request: EnsureChapterRequest,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """确保章节在正文库中存在；若不存在则创建空白记录（不校验章节号连续性）。
 
     适用于结构树手动添加章节节点后、用户点击想直接开始写作的场景。
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     return service.ensure_chapter(novel_id, chapter_number, request.title)
 
 
@@ -265,9 +270,11 @@ async def upsert_chapter_micro_beats(
     novel_id: str,
     request: ChapterMicroBeatsRequest,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     knowledge_service: KnowledgeService = Depends(get_knowledge_service),
 ):
     """将指挥器微观节拍写入 chapter_summaries（不触发章后叙事 LLM）。"""
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     beats = [b.model_dump() for b in request.micro_beats]
     knowledge_service.patch_chapter_micro_beats(novel_id, chapter_number, beats)
     return {"ok": True, "chapter_number": chapter_number, "count": len(beats)}
@@ -277,9 +284,9 @@ async def upsert_chapter_micro_beats(
 async def update_chapter(
     novel_id: str,
     request: UpdateChapterContentRequest,
-    user: dict = Depends(get_current_user),
-    background_tasks: BackgroundTasks,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
     service: ChapterService = Depends(get_chapter_service),
     pipeline: ChapterAftermathPipeline = Depends(get_chapter_aftermath_pipeline),
     knowledge_service: KnowledgeService = Depends(get_knowledge_service),
@@ -329,9 +336,11 @@ async def update_chapter_hint(
     novel_id: str,
     request: UpdateChapterHintRequest,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service),
 ):
     """更新章节生成约束文本，直接注入 AI 上下文（不触发章后管线）。"""
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     try:
         return service.update_chapter_generation_hint(novel_id, chapter_number, request.generation_hint)
     except EntityNotFoundError as e:
@@ -342,6 +351,7 @@ async def update_chapter_hint(
 async def get_chapter_review(
     novel_id: str,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """获取章节审阅
@@ -357,6 +367,7 @@ async def get_chapter_review(
     Raises:
         HTTPException: 如果章节不存在
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     try:
         review = service.get_chapter_review(novel_id, chapter_number)
         return ChapterReviewResponse(
@@ -374,6 +385,7 @@ async def save_chapter_review(
     novel_id: str,
     request: SaveChapterReviewRequest,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """保存章节审阅
@@ -390,6 +402,7 @@ async def save_chapter_review(
     Raises:
         HTTPException: 如果章节不存在
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     try:
         review = service.save_chapter_review(
             novel_id,
@@ -412,6 +425,7 @@ async def ai_review_chapter(
     novel_id: str,
     request: ChapterAIReviewRequest = ChapterAIReviewRequest(),
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service),
     ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
 ):
@@ -428,6 +442,7 @@ async def ai_review_chapter(
     Raises:
         HTTPException: 如果章节不存在或内容为空
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     try:
         # 获取章节
         chapter = service.get_chapter_by_novel_and_number(novel_id, chapter_number)
@@ -472,6 +487,7 @@ async def ai_review_chapter(
 async def get_chapter_structure(
     novel_id: str,
     chapter_number: int = Path(..., gt=0, description="章节编号"),
+    user: dict = Depends(get_current_user),
     service: ChapterService = Depends(get_chapter_service)
 ):
     """获取章节结构分析
@@ -487,6 +503,7 @@ async def get_chapter_structure(
     Raises:
         HTTPException: 如果章节不存在
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     try:
         structure = service.get_chapter_structure(novel_id, chapter_number)
         return ChapterStructureResponse(
@@ -531,6 +548,7 @@ async def save_chapter_draft(
     novel_id: str,
     chapter_number: int = Path(..., gt=0),
     request: SaveDraftRequest = SaveDraftRequest(),
+    user: dict = Depends(get_current_user),
     chapter_service: ChapterService = Depends(get_chapter_service),
     draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
 ):
@@ -538,6 +556,7 @@ async def save_chapter_draft(
 
     章节不存在或内容为空时返回 404 / 422。
     """
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     chapter = chapter_service.get_chapter_by_novel_and_number(novel_id, chapter_number)
     if chapter is None:
         raise HTTPException(status_code=404, detail=f"章节 {chapter_number} 不存在")
@@ -572,9 +591,11 @@ async def save_chapter_draft(
 async def list_chapter_drafts(
     novel_id: str,
     chapter_number: int = Path(..., gt=0),
+    user: dict = Depends(get_current_user),
     draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
 ):
     """列出章节的历史草稿（最新在前，最多 10 条）。"""
+    await verify_novel_ownership(novel_id, user, get_novel_service())
     records = draft_repo.list_drafts(novel_id, chapter_number)
     return [
         ChapterDraftResponse(

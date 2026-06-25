@@ -149,18 +149,10 @@ def get_service() -> ContinuousPlanningService:
 @router.get("/novels/{novel_id}/macro/stream")
 async def stream_macro_plan_sse(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service),
 ):
-    """宏观规划 SSE 流式端点：LLM 生成阶段推送原始文本片段（chunk），完成后逐节点推送部→卷→幕。
-
-    事件格式（text/event-stream）：
-      event: status   data: {phase, message, current, total, percent}
-      event: chunk    data: {text}   # LLM 增量输出（原始文本）
-      event: node     data: {type, part_index, volume_index?, act_index?, title, description, estimated_chapters?}
-      event: done     data: {structure, quality_metrics, generation_time}
-      event: error    data: {message}
-    """
-
+    await verify_novel_ownership(novel_id, user)
     def _sse(event: str, data: dict) -> str:
         return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -294,14 +286,12 @@ async def stream_macro_plan_sse(
 @router.post("/novels/{novel_id}/macro/generate", status_code=202)
 async def generate_macro_plan(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: MacroPlanRequest,
     background_tasks: BackgroundTasks,
     service: ContinuousPlanningService = Depends(get_service)
 ):
-    """生成宏观规划
-
-    生成部-卷-幕结构框架，不保存，返回供用户编辑
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         print(f"[DEBUG] 路由层: 收到请求 novel_id={novel_id}, request={request}")
         service.initialize_macro_plan_task(novel_id)
@@ -340,7 +330,10 @@ async def generate_macro_plan(
 
 @router.get("/novels/{novel_id}/macro/progress")
 async def get_macro_plan_generation_progress(novel_id: str):
-    """获取精密结构规划的实时进度。"""
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
     return {
         "success": True,
         "data": get_macro_plan_progress(novel_id)
@@ -349,20 +342,10 @@ async def get_macro_plan_generation_progress(novel_id: str):
 
 @router.get("/novels/{novel_id}/macro/progress/stream")
 async def watch_macro_plan_progress_sse(novel_id: str):
-    """旁观宏观规划内存进度（不启动 LLM）。
-
-    用于全托管守护进程已在进程内调用 ``generate_macro_plan`` 的场景：前端通过本 SSE
-    订阅 ``llm_stream_text`` 增量与状态，无需点击「刷新」即可确认模型在输出。
-
-    事件：
-      event: status    data: {phase, status, message, current, total, percent}
-      event: chunk      data: {text}   # LLM 增量（重连时从 last_len=0 重放当前缓冲全文）
-      event: node      data: 部/卷/幕 节点（running 时随增量解析推送；completed 时补齐剩余）
-      event: done       data: {success}  # 节点序列结束，随后仍会发 terminal
-      event: heartbeat data: {tick}
-      event: terminal   data: {status, message}  # status 为 completed | failed | timeout
-    """
-
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
     def _sse(event: str, data: dict) -> str:
         return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -517,7 +500,10 @@ async def watch_macro_plan_progress_sse(novel_id: str):
 
 @router.get("/novels/{novel_id}/macro/result")
 async def get_macro_plan_generation_result(novel_id: str):
-    """获取精密结构规划生成结果。"""
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
     return {
         "success": True,
         "data": get_macro_plan_result(novel_id)
@@ -527,18 +513,11 @@ async def get_macro_plan_generation_result(novel_id: str):
 @router.post("/novels/{novel_id}/macro/confirm")
 async def confirm_macro_plan(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: MacroPlanConfirmRequest,
     service: ContinuousPlanningService = Depends(get_service)
 ):
-    """确认宏观规划（安全版本，带智能合并）
-
-    用户编辑后，保存所有部-卷-幕节点（不创建章节）
-
-    安全机制：
-    - 绿色通路：纯空框架覆盖
-    - 黄色通路：安全合并（保留已写正文）
-    - 红色阻断：冲突检测（试图删除包含正文的节点）
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         result = await service.confirm_macro_plan_safe(
             novel_id=novel_id,
@@ -746,13 +725,11 @@ async def confirm_act_chapters(
 @router.post("/novels/{novel_id}/continue")
 async def continue_planning(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: ContinuePlanningRequest,
     service: ContinuousPlanningService = Depends(get_service)
 ):
-    """AI 续规划
-
-    写完章节后自动调用，判断当前幕是否完成，是否需要创建新幕
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         result = await service.continue_planning(
             novel_id=novel_id,
@@ -793,9 +770,10 @@ async def create_next_act(
 @router.get("/novels/{novel_id}/structure")
 async def get_novel_structure(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service)
 ):
-    """获取小说的完整结构树"""
+    await verify_novel_ownership(novel_id, user)
     try:
         tree = await service.story_node_repo.get_tree(novel_id)
         return {

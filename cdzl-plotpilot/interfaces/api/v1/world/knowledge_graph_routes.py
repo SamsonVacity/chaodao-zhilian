@@ -13,7 +13,7 @@ from infrastructure.persistence.database.story_node_repository import StoryNodeR
 from application.paths import get_db_path
 from domain.bible.triple import SourceType
 from infrastructure.persistence.database.sqlite_knowledge_repository import SqliteKnowledgeRepository
-from interfaces.api.dependencies import get_knowledge_repository
+from interfaces.api.dependencies import get_knowledge_repository, get_current_user, verify_novel_ownership
 
 
 router = APIRouter(prefix="/knowledge-graph", tags=["knowledge-graph"])
@@ -41,12 +41,11 @@ def get_triple_repo() -> TripleRepository:
 @router.get("/novels/{novel_id}/chapters/by-number/{chapter_number}/inference-evidence")
 async def get_chapter_inference_evidence(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     chapter_number: int,
     kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
-    """
-    按正文章节号解析 story_nodes 章节节点，返回本章关联的推断三元组及证据行（chapter_inferred）。
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         snid = kr.find_story_node_id_for_chapter_number(novel_id, chapter_number)
         if not snid:
@@ -75,13 +74,11 @@ async def get_chapter_inference_evidence(
 @router.delete("/novels/{novel_id}/chapters/by-number/{chapter_number}/inference")
 async def revoke_chapter_inference_for_chapter_number(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     chapter_number: int,
     kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
-    """
-    撤销本章下的推断：删除 triple_provenance 中本 story_node 的证据；
-    若某三元组不再有任何证据且为 chapter_inferred，则删除该三元组。
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         snid = kr.find_story_node_id_for_chapter_number(novel_id, chapter_number)
         if not snid:
@@ -100,10 +97,11 @@ async def revoke_chapter_inference_for_chapter_number(
 @router.delete("/novels/{novel_id}/inferred-triples/{triple_id}")
 async def revoke_single_chapter_inferred_triple(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     triple_id: str,
     kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
-    """仅删除 source_type=chapter_inferred 的三元组（级联删除其 triple_provenance）。"""
+    await verify_novel_ownership(novel_id, user)
     try:
         outcome = kr.try_delete_chapter_inferred_triple(novel_id, triple_id)
         if outcome == "not_found":
@@ -123,14 +121,10 @@ async def revoke_single_chapter_inferred_triple(
 @router.post("/novels/{novel_id}/infer")
 async def infer_novel_knowledge_graph(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: KnowledgeGraphService = Depends(get_kg_service)
 ):
-    """
-    推断整部小说的知识图谱
-
-    分析所有章节的元素关联，自动生成三元组关系。
-    这是一个耗时操作，建议在后台执行。
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         stats = await service.infer_from_novel(novel_id)
 
@@ -170,18 +164,11 @@ async def infer_chapter_knowledge_graph(
 @router.get("/novels/{novel_id}/triples")
 async def get_novel_triples(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     source_type: Optional[str] = None,
     min_confidence: float = 0.0,
 ):
-    """
-    获取小说的所有三元组
-
-    🔥 优化：从共享内存读取，不阻塞事件循环。
-
-    可选参数：
-    - source_type: 过滤来源类型 (manual/auto_inferred/ai_generated)
-    - min_confidence: 最低置信度阈值 (0.0-1.0)
-    """
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
 
     try:
@@ -267,11 +254,12 @@ class StarTripleRequest(BaseModel):
 @router.patch("/novels/{novel_id}/triples/{triple_id}/star")
 async def star_triple(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     triple_id: str,
     request: StarTripleRequest,
     repo: TripleRepository = Depends(get_triple_repo),
 ):
-    """切换三元组星标状态。星标三元组保证进入 AI 上下文图谱子网优先位置。"""
+    await verify_novel_ownership(novel_id, user)
     found = repo.star_triple_sync(triple_id, request.starred)
     if not found:
         raise HTTPException(status_code=404, detail="三元组不存在")
@@ -347,13 +335,8 @@ async def get_element_relations(
 
 @router.get("/novels/{novel_id}/statistics")
 async def get_knowledge_graph_statistics(novel_id: str):
-    """
-    获取知识图谱统计信息
-
-    🔥 优化：从共享内存读取，不阻塞事件循环。
-
-    返回三元组的统计数据，包括总数、来源分布、置信度分布等。
-    """
+    user: dict = Depends(get_current_user),
+    await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
 
     try:
@@ -406,14 +389,10 @@ async def get_knowledge_graph_statistics(novel_id: str):
 @router.post("/novels/{novel_id}/index")
 async def index_novel_triples(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     repo: TripleRepository = Depends(get_triple_repo)
 ):
-    """
-    将小说的所有三元组索引到向量数据库
-    
-    建立向量索引后，支持通过语义相似度检索三元组。
-    这是一个耗时操作，建议在后台执行。
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         from interfaces.api.dependencies import get_triple_indexing_service
         
@@ -468,22 +447,12 @@ async def index_novel_triples(
 @router.post("/novels/{novel_id}/search")
 async def semantic_search_triples(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     query: str,
     limit: int = 10,
     min_score: float = 0.5,
 ):
-    """
-    语义检索三元组
-    
-    使用向量相似度搜索找到与查询语义相关的三元组。
-    需要先调用 /novels/{novel_id}/index 建立索引。
-    
-    Args:
-        novel_id: 小说 ID
-        query: 查询文本（如 "战斗技能"、"武器属性"）
-        limit: 返回结果数量（默认 10）
-        min_score: 最小相似度阈值（默认 0.5）
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         from interfaces.api.dependencies import get_triple_indexing_service
         

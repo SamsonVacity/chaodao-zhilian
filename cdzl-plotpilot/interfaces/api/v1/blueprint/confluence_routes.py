@@ -51,17 +51,21 @@ def _to_dict(cp: ConfluencePoint) -> Dict[str, Any]:
 @router.get("")
 async def list_confluence_points(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 ) -> List[Dict[str, Any]]:
+    await verify_novel_ownership(novel_id, user)
     return [_to_dict(cp) for cp in repo.get_by_novel_id(novel_id)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_confluence_point(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     body: ConfluencePointCreate,
     repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 ) -> Dict[str, Any]:
+    await verify_novel_ownership(novel_id, user)
     if body.merge_type not in VALID_MERGE_TYPES:
         raise HTTPException(status_code=422, detail=f"merge_type must be one of {list(VALID_MERGE_TYPES)}")
     cp = ConfluencePoint(
@@ -82,10 +86,12 @@ async def create_confluence_point(
 @router.patch("/{cp_id}")
 async def update_confluence_point(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     cp_id: str,
     body: ConfluencePointUpdate,
     repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 ) -> Dict[str, Any]:
+    await verify_novel_ownership(novel_id, user)
     cp = repo.get_by_id(cp_id)
     if not cp or cp.novel_id != novel_id:
         raise HTTPException(status_code=404, detail="Confluence point not found")
@@ -110,9 +116,11 @@ async def update_confluence_point(
 @router.delete("/{cp_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_confluence_point(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     cp_id: str,
     repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 ):
+    await verify_novel_ownership(novel_id, user)
     cp = repo.get_by_id(cp_id)
     if not cp or cp.novel_id != novel_id:
         raise HTTPException(status_code=404, detail="Confluence point not found")

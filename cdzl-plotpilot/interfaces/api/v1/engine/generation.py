@@ -62,6 +62,9 @@ from interfaces.api.dependencies import (
     get_setup_main_plot_suggestion_service,
     get_setup_plot_outline_service,
     get_storyline_manager,
+    get_current_user,
+    verify_novel_ownership,
+    _resolve_user_filter,
 )
 
 logger = logging.getLogger(__name__)
@@ -473,6 +476,7 @@ class HostedWriteStreamRequest(BaseModel):
 async def generate_chapter_stream(
     novel_id: str,
     request: GenerateChapterRequest,
+    user: dict = Depends(get_current_user),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow)
 ):
     """流式生成章节（SSE）
@@ -483,6 +487,7 @@ async def generate_chapter_stream(
     - ``done``: 完整 ``content``、``consistency_report``、``token_count``
     - ``error``: ``message``
     """
+    await verify_novel_ownership(novel_id, user)
     logger.info(f"API 请求: POST /{novel_id}/generate-chapter-stream (SSE)")
     logger.info(f"  章节号: {request.chapter_number}")
     logger.info(f"  大纲长度: {len(request.outline)} 字符")
@@ -542,6 +547,7 @@ async def generate_chapter_stream(
 async def hosted_write_stream(
     novel_id: str,
     request: HostedWriteStreamRequest,
+    user: dict = Depends(get_current_user),
     service: HostedWriteService = Depends(get_hosted_write_service),
 ):
     """托管多章连写（SSE）：自动大纲 → 每章流式正文 → 一致性 → 可选落库。
@@ -549,6 +555,7 @@ async def hosted_write_stream(
     额外事件：``session``、``chapter_start``、``outline``、``saved``、``session_done``；
     单章事件均带 ``chapter`` 字段。
     """
+    await verify_novel_ownership(novel_id, user)
     logger.info(f"API 请求: POST /{novel_id}/hosted-write-stream (SSE)")
     logger.info(f"  章节范围: {request.from_chapter}-{request.to_chapter}")
     logger.info(f"  auto_save: {request.auto_save}, auto_outline: {request.auto_outline}")
@@ -588,10 +595,12 @@ async def hosted_write_stream(
 )
 async def suggest_main_plot_options(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_main_plot_suggestion_service),
 ):
     """向导 Step 4：根据 Bible 与小说元数据，由 LLM 推演 3 条主线候选。"""
+    await verify_novel_ownership(novel_id, user)
     if novel_service.get_novel(novel_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
     try:
@@ -630,10 +639,12 @@ async def suggest_main_plot_options(
 )
 async def suggest_main_plot_options_stream(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_main_plot_suggestion_service),
 ):
     """向导 Step 4：流式推演主线候选，解析到一条推送一条。"""
+    await verify_novel_ownership(novel_id, user)
     if novel_service.get_novel(novel_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
 
@@ -679,9 +690,10 @@ async def suggest_main_plot_options_stream(
     response_model=GeneratePlotOutlineResponse,
     status_code=status.HTTP_200_OK,
 )
-def get_plot_outline(novel_id: str, novel_service=Depends(get_novel_service)):
-    if novel_service.get_novel(novel_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+def get_plot_outline(novel_id: str, user: dict = Depends(get_current_user), novel_service=Depends(get_novel_service)):
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None and novel_service.get_novel(novel_id, user_filter) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
     try:
         from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
 
@@ -707,11 +719,13 @@ def get_plot_outline(novel_id: str, novel_service=Depends(get_novel_service)):
 def save_plot_outline(
     novel_id: str,
     request: SavePlotOutlineRequest,
+    user: dict = Depends(get_current_user),
     novel_service=Depends(get_novel_service),
 ):
-    novel = novel_service.get_novel(novel_id)
+    user_filter = _resolve_user_filter(user)
+    novel = novel_service.get_novel(novel_id, user_filter) if user_filter else novel_service.get_novel(novel_id)
     if novel is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
     try:
         from application.ai_invocation.variable_hub import VariableWrite
         from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
@@ -768,9 +782,11 @@ def save_plot_outline(
 )
 async def generate_plot_outline(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_plot_outline_service),
 ):
+    await verify_novel_ownership(novel_id, user)
     if novel_service.get_novel(novel_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
     try:
@@ -809,9 +825,11 @@ async def generate_plot_outline(
 )
 async def generate_plot_outline_stream(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     novel_service=Depends(get_novel_service),
     setup_svc=Depends(get_setup_plot_outline_service),
 ):
+    await verify_novel_ownership(novel_id, user)
     if novel_service.get_novel(novel_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Novel not found")
 
@@ -857,11 +875,17 @@ async def generate_plot_outline_stream(
     response_model=List[StorylineResponse],
     status_code=status.HTTP_200_OK
 )
-def get_storylines(novel_id: str):
+def get_storylines(novel_id: str, user: dict = Depends(get_current_user)):
     """获取小说的所有故事线
 
     🔥 优化：从共享内存读取，不阻塞事件循环。
     """
+    from interfaces.api.dependencies import get_novel_service as _get_novel_service
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        ns = _get_novel_service()
+        if ns.get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
     from application.engine.services.query_service import get_query_service
 
     try:
@@ -909,11 +933,17 @@ def get_storylines(novel_id: str):
     response_model=StorylineGraphData,
     status_code=status.HTTP_200_OK
 )
-def get_storyline_graph_data(novel_id: str):
+def get_storyline_graph_data(novel_id: str, user: dict = Depends(get_current_user)):
     """获取 Git Graph 视图所需的全量数据（故事线 + 合并点）
 
     🔥 优化：从共享内存读取，不阻塞事件循环。
     """
+    from interfaces.api.dependencies import get_novel_service as _get_novel_service
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        ns = _get_novel_service()
+        if ns.get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
     from application.engine.services.query_service import get_query_service
 
     try:
@@ -1023,10 +1053,17 @@ def _compute_merge_points(storylines: List[StorylineResponse]) -> List[Storyline
 def create_storyline(
     novel_id: str,
     request: CreateStorylineRequest,
+    user: dict = Depends(get_current_user),
     manager: StorylineManager = Depends(get_storyline_manager)
 ):
     """创建新的故事线"""
     try:
+        from interfaces.api.dependencies import get_novel_service as _get_novel_service
+        user_filter = _resolve_user_filter(user)
+        if user_filter is not None:
+            ns = _get_novel_service()
+            if ns.get_novel(novel_id, user_filter) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
         from domain.novel.value_objects.storyline_role import StorylineRole
 
         role = StorylineRole.MAIN
@@ -1079,10 +1116,17 @@ def update_storyline(
     novel_id: str,
     storyline_id: str,
     request: UpdateStorylineRequest,
+    user: dict = Depends(get_current_user),
     manager: StorylineManager = Depends(get_storyline_manager)
 ):
     """更新故事线"""
     try:
+        from interfaces.api.dependencies import get_novel_service as _get_novel_service
+        user_filter = _resolve_user_filter(user)
+        if user_filter is not None:
+            ns = _get_novel_service()
+            if ns.get_novel(novel_id, user_filter) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
         storyline = manager.repository.get_by_id(storyline_id)
         if storyline is None or str(storyline.novel_id) != novel_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storyline not found")
@@ -1124,10 +1168,17 @@ def update_storyline(
 def delete_storyline(
     novel_id: str,
     storyline_id: str,
+    user: dict = Depends(get_current_user),
     manager: StorylineManager = Depends(get_storyline_manager)
 ):
     """删除故事线"""
     try:
+        from interfaces.api.dependencies import get_novel_service as _get_novel_service
+        user_filter = _resolve_user_filter(user)
+        if user_filter is not None:
+            ns = _get_novel_service()
+            if ns.get_novel(novel_id, user_filter) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
         storyline = manager.repository.get_by_id(storyline_id)
         if storyline is None or str(storyline.novel_id) != novel_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storyline not found")
@@ -1147,11 +1198,17 @@ def delete_storyline(
     response_model=PlotArcResponse,
     status_code=status.HTTP_200_OK
 )
-def get_plot_arc(novel_id: str):
+def get_plot_arc(novel_id: str, user: dict = Depends(get_current_user)):
     """获取小说的情节弧
 
     🔥 优化：从共享内存读取，不阻塞事件循环。
     """
+    from interfaces.api.dependencies import get_novel_service as _get_novel_service
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        ns = _get_novel_service()
+        if ns.get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
     from application.engine.services.query_service import get_query_service
 
     try:
@@ -1196,10 +1253,17 @@ def get_plot_arc(novel_id: str):
 def create_or_update_plot_arc(
     novel_id: str,
     request: CreatePlotArcRequest,
+    user: dict = Depends(get_current_user),
     repository: PlotArcRepository = Depends(get_plot_arc_repository)
 ):
     """创建或更新情节弧"""
     try:
+        from interfaces.api.dependencies import get_novel_service as _get_novel_service
+        user_filter = _resolve_user_filter(user)
+        if user_filter is not None:
+            ns = _get_novel_service()
+            if ns.get_novel(novel_id, user_filter) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="小说不存在或无权访问")
         # 尝试获取现有的情节弧
         plot_arc = repository.get_by_novel_id(NovelId(novel_id))
 
@@ -1296,6 +1360,7 @@ class ExtendOutlineResponse(BaseModel):
 async def plan_novel(
     novel_id: str,
     request: PlanRequest,
+    user: dict = Depends(get_current_user),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
     bible_service = Depends(get_bible_service),
     novel_service = Depends(get_novel_service),
@@ -1310,6 +1375,7 @@ async def plan_novel(
 
     AI 会根据 Bible 中的世界观、角色、地点等信息，自主决定部/卷/幕的数量和结构
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         logger.info(f"[PlanNovel] Starting plan for novel {novel_id}")
 
@@ -1392,11 +1458,13 @@ async def plan_novel(
 async def review_chapter(
     novel_id: str,
     chapter_number: int,
+    user: dict = Depends(get_current_user),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
     chapter_service = Depends(get_chapter_service),
     ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
 ):
     """章节审稿：AI 审稿并返回修改建议"""
+    await verify_novel_ownership(novel_id, user)
     try:
         # 读取章节内容
         chapter = chapter_service.get_chapter_by_novel_and_number(novel_id, chapter_number)
@@ -1448,9 +1516,11 @@ async def review_chapter(
 async def extend_outline(
     novel_id: str,
     request: ExtendOutlineRequest,
+    user: dict = Depends(get_current_user),
     workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow)
 ):
     """续写大纲：基于当前进度生成后续章节大纲"""
+    await verify_novel_ownership(novel_id, user)
     try:
         # 使用 workflow 的 suggest_outline 为后续章节生成大纲
         outlines = []
@@ -1507,6 +1577,7 @@ class GenerateKnowledgeResponse(BaseModel):
 )
 async def generate_bible(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
     novel_service=Depends(get_novel_service),
 ):
@@ -1515,6 +1586,7 @@ async def generate_bible(
     - 会覆盖现有 Bible 中的角色、地点与文风数据
     - 需要 ANTHROPIC_API_KEY
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         novel = novel_service.get_novel(novel_id)
         if not novel:
@@ -1549,6 +1621,7 @@ async def generate_bible(
 )
 async def generate_knowledge(
     novel_id: str,
+    user: dict = Depends(get_current_user),
     knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
     novel_service=Depends(get_novel_service),
     bible_service=Depends(get_bible_service),
@@ -1558,6 +1631,7 @@ async def generate_knowledge(
     - 会读取已有 Bible 作为参考
     - 需要 ANTHROPIC_API_KEY
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         novel = novel_service.get_novel(novel_id)
         if not novel:
