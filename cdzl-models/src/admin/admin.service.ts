@@ -57,7 +57,7 @@ export class AdminService {
     const todayStats = await this.logRepo
       .createQueryBuilder('log')
       .select('COUNT(*)', 'totalRequests')
-      .addSelect('SUM(CASE WHEN log.success = 1 THEN 1 ELSE 0 END)', 'successRequests')
+      .addSelect('SUM(CASE WHEN log.success THEN 1 ELSE 0 END)', 'successRequests')
       .addSelect('SUM(log.totalTokens)', 'totalTokens')
       .addSelect('SUM(log.cost)', 'totalCost')
       .addSelect('AVG(log.latencyMs)', 'avgLatency')
