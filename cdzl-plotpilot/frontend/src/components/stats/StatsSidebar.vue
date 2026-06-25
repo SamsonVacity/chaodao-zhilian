@@ -3,10 +3,9 @@
     <!-- Brand Header -->
     <header class="sidebar-brand">
       <div class="brand-logo">
-        <span class="logo-icon">✦</span>
+        <a href="/" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
-          <p class="brand-slogan">墨枢 · 作者的领航员</p>
         </div>
       </div>
       <button
@@ -370,6 +369,18 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   border: 1px solid var(--app-text-inverse, rgba(255, 255, 255, 0.2));
 }
 
+.logo-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.logo-link:hover {
+  background: var(--app-text-inverse, rgba(255, 255, 255, 0.35));
+  transform: scale(1.06);
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.18);
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;
@@ -382,14 +393,6 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   color: var(--app-text-inverse, #fff);
   margin: 0;
   letter-spacing: -0.02em;
-}
-
-.brand-slogan {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.82);
-  margin: 0;
-  font-weight: 400;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
 /* Stats Section */
