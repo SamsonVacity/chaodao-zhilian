@@ -634,30 +634,6 @@ rt { font-size: 0.6em; color: var(--app-text-muted); }
   border-color: var(--color-brand-border);
 }
 
-/* ═══════════════════════════════════════════════════
-   GlobalLLMEntryButton Drawer — 使用统一变量
-   ═══════════════════════════════════════════════════ */
-.global-llm-drawer-title { color: var(--app-text-primary); }
-.global-llm-drawer-subtitle { color: var(--app-text-muted); }
-.global-llm-runtime-bar {
-  background: var(--runtime-bar-bg);
-  border-color: var(--runtime-bar-border);
-}
-.global-llm-runtime-model { color: var(--runtime-model-color); font-weight: 800; }
-.global-llm-runtime-label { color: var(--app-text-muted); }
-.global-llm-runtime-name { color: var(--app-text-secondary); }
-.global-llm-runtime-chip {
-  background: var(--color-brand-light);
-  color: var(--color-brand);
-}
-.global-llm-runtime-bar.is-mock {
-  background: var(--runtime-mock-bg);
-  border-color: var(--runtime-mock-border);
-}
-.global-llm-runtime-bar.is-mock .global-llm-runtime-model {
-  color: var(--runtime-mock-model-color);
-}
-
 /* 嵌入模型区域 */
 .embedding-section-title { color: var(--app-text-primary); }
 .embedding-section-desc { color: var(--app-text-muted); }

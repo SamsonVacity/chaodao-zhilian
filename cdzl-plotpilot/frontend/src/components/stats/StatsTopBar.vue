@@ -7,31 +7,20 @@
     <n-button size="small" secondary style="margin-left: 12px" @click="retryLoad">重试</n-button>
   </div>
   <div v-else class="stats-top-bar">
-    <!-- 左侧：AI 工具统一入口（隐藏原始按钮，通过 ref 触发） -->
+    <!-- 左侧：提示词广场入口 -->
     <div class="topbar-left">
       <!-- 隐藏的原始组件，仅用于保留其 drawer/modal 功能 -->
       <div class="ai-hidden-entries" aria-hidden="true">
-        <GlobalLLMEntryButton ref="llmRef" appearance="topbar" />
         <PromptPlazaEntryButton ref="plazaRef" appearance="topbar" />
       </div>
 
-      <!-- 可见的统一触发按钮 -->
-      <n-dropdown
-        trigger="click"
-        placement="bottom-start"
-        :options="aiToolsOptions"
-        @select="handleAiToolSelect"
-      >
-        <div class="ai-tools-trigger" role="button" aria-label="AI 工具">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16">
-            <path fill="currentColor" d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1v2h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2v-2h1a7 7 0 0 1 7-7h1V5.73A2 2 0 0 1 10 4a2 2 0 0 1 2-2m0 2a.5.5 0 0 0 0 1 .5.5 0 0 0 0-1M7.5 13a5 5 0 0 0-4.95 4.5H21.45A5 5 0 0 0 16.5 13h-9M9 18v1h2v-1H9m4 0v1h2v-1h-2z"/>
-          </svg>
-          <span class="ai-tools-label">AI 工具</span>
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="12" height="12">
-            <path fill="currentColor" d="M7 10l5 5 5-5z"/>
-          </svg>
-        </div>
-      </n-dropdown>
+      <!-- 可见的提示词广场触发按钮 -->
+      <div class="ai-tools-trigger" role="button" aria-label="提示词广场" @click="handlePlazaClick">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16">
+          <path fill="currentColor" d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1v2h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2v-2h1a7 7 0 0 1 7-7h1V5.73A2 2 0 0 1 10 4a2 2 0 0 1 2-2m0 2a.5.5 0 0 0 0 1 .5.5 0 0 0 0-1M7.5 13a5 5 0 0 0-4.95 4.5H21.45A5 5 0 0 0 16.5 13h-9M9 18v1h2v-1H9m4 0v1h2v-1h-2z"/>
+        </svg>
+        <span class="ai-tools-label">提示词广场</span>
+      </div>
     </div>
 
     <!-- 中间：统计数据 -->
@@ -86,7 +75,6 @@ import { computed, onMounted, ref } from 'vue'
 import { NTooltip, NSpin, NDropdown, NButton, useMessage } from 'naive-ui'
 import { useStatsStore } from '@/stores/statsStore'
 import { novelApi } from '@/api/novel'
-import GlobalLLMEntryButton from '@/components/global/GlobalLLMEntryButton.vue'
 import PromptPlazaEntryButton from '@/components/global/PromptPlazaEntryButton.vue'
 
 const props = defineProps<{
@@ -99,21 +87,11 @@ defineEmits<{
 
 const message = useMessage()
 
-// AI 工具组件引用（用于以编程方式触发各组件内部按钮）
-const llmRef = ref<{ $el: HTMLElement } | null>(null)
+// 提示词广场入口（通过 ref 触发内部按钮）
 const plazaRef = ref<{ $el: HTMLElement } | null>(null)
 
-const aiToolsOptions = [
-  { label: '⚙️ AI 控制台', key: 'llm' },
-  { label: '✦ 提示词广场', key: 'plaza' },
-]
-
-function handleAiToolSelect(key: string) {
-  if (key === 'llm') {
-    llmRef.value?.$el?.querySelector('button')?.click()
-  } else if (key === 'plaza') {
-    plazaRef.value?.$el?.querySelector('button')?.click()
-  }
+function handlePlazaClick() {
+  plazaRef.value?.$el?.querySelector('button')?.click()
 }
 
 // 导出选项
@@ -487,7 +465,6 @@ onMounted(loadStats)
     flex-shrink: 0;
   }
 
-  .topbar-left :deep(.global-llm-main.variant-topbar),
   .topbar-left :deep(.plaza-main.variant-topbar) {
     min-height: 42px;
     padding: 6px 10px;
