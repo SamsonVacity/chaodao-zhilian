@@ -45,8 +45,40 @@ function onVisibleChange(visible: boolean) {
   popVisible.value = visible
 }
 
-onMounted(async () => {
-  // TODO: 接入公告 API
+async function fetchAnnouncements() {
+  try {
+    const res = await fetch('/api/announcements/published')
+    if (!res.ok) return
+    const data = await res.json()
+    announcements.value = (Array.isArray(data) ? data : data?.data || []).map(
+      (item: any) => ({
+        id: item.id,
+        title: item.title,
+        time: formatTime(item.createdAt),
+      })
+    )
+  } catch {
+    // 静默失败，保持「暂无公告」
+  }
+}
+
+function formatTime(iso: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const now = new Date()
+  const diff = now.getTime() - d.getTime()
+  const minutes = Math.floor(diff / 60000)
+  const hours = Math.floor(diff / 3600000)
+  const days = Math.floor(diff / 86400000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  if (hours < 24) return `${hours} 小时前`
+  if (days < 7) return `${days} 天前`
+  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+}
+
+onMounted(() => {
+  fetchAnnouncements()
 })
 </script>
 
