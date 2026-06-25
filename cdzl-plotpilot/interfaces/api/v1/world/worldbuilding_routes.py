@@ -15,7 +15,7 @@ from infrastructure.persistence.database.connection import get_database
 from infrastructure.persistence.database.sqlite_ai_invocation_repository import SqliteVariableHubRepository
 from application.paths import get_db_path
 
-from interfaces.api.dependencies import get_bible_service
+from interfaces.api.dependencies import get_bible_service, get_current_user, verify_novel_ownership, _resolve_user_filter
 from application.world.services.narrative_contract_loader import load_merged_worldbuilding_slices
 
 
@@ -23,6 +23,12 @@ router = APIRouter(prefix="/novels", tags=["worldbuilding"])
 
 
 def _sync_worldbuilding_variable_hub(novel_id: str, slices: dict[str, dict[str, str]]) -> None:
+    user: dict = Depends(get_current_user),
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        from interfaces.api.dependencies import get_novel_service as _gns
+        if _gns().get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=404, detail="小说不存在或无权访问")
     context_key = f"novel_id:{novel_id}"
     repo = SqliteVariableHubRepository(get_database())
     aggregate = compose_worldbuilding_dimensions(slices)

@@ -86,9 +86,10 @@ class ReorderRequest(BaseModel):
 @router.get("/novels/{novel_id}/structure")
 async def get_structure_tree(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
-    """获取小说的完整结构树"""
+    await verify_novel_ownership(novel_id, user)
     try:
         return await service.get_tree(novel_id)
     except Exception as e:
@@ -98,10 +99,11 @@ async def get_structure_tree(
 @router.get("/novels/{novel_id}/structure/children")
 async def get_children(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     parent_id: Optional[str] = None,
     service: StoryStructureService = Depends(get_service)
 ):
-    """获取子节点（用于渐进式加载）"""
+    await verify_novel_ownership(novel_id, user)
     try:
         return {
             "parent_id": parent_id,
@@ -114,10 +116,11 @@ async def get_children(
 @router.post("/novels/{novel_id}/structure/nodes")
 async def create_node(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: CreateNodeRequest,
     service: StoryStructureService = Depends(get_service)
 ):
-    """创建节点"""
+    await verify_novel_ownership(novel_id, user)
     try:
         node = await service.create_node(
             novel_id=novel_id,
@@ -138,11 +141,12 @@ async def create_node(
 @router.put("/novels/{novel_id}/structure/nodes/{node_id}")
 async def update_node(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     node_id: str,
     request: UpdateNodeRequest,
     service: StoryStructureService = Depends(get_service)
 ):
-    """更新节点"""
+    await verify_novel_ownership(novel_id, user)
     try:
         node = await service.update_node(
             node_id=node_id,
@@ -160,10 +164,11 @@ async def update_node(
 @router.delete("/novels/{novel_id}/structure/nodes/{node_id}")
 async def delete_node(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     node_id: str,
     service: StoryStructureService = Depends(get_service)
 ):
-    """删除节点"""
+    await verify_novel_ownership(novel_id, user)
     try:
         success = await service.delete_node(node_id)
         if not success:
@@ -178,10 +183,11 @@ async def delete_node(
 @router.post("/novels/{novel_id}/structure/reorder")
 async def reorder_nodes(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: ReorderRequest,
     service: StoryStructureService = Depends(get_service)
 ):
-    """重新排序节点"""
+    await verify_novel_ownership(novel_id, user)
     try:
         nodes = await service.reorder_nodes(request.node_ids)
         return {"success": True, "nodes": nodes}
@@ -192,9 +198,10 @@ async def reorder_nodes(
 @router.post("/novels/{novel_id}/structure/update-ranges")
 async def update_chapter_ranges(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
-    """更新章节范围"""
+    await verify_novel_ownership(novel_id, user)
     try:
         await service.update_chapter_ranges(novel_id)
         return {"success": True}
@@ -211,15 +218,11 @@ class CreateDefaultStructureRequest(BaseModel):
 @router.post("/novels/{novel_id}/structure/create-default")
 async def create_default_structure(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: CreateDefaultStructureRequest,
     service: StoryStructureService = Depends(get_service)
 ):
-    """创建默认结构（AI 动态规划）
-
-    支持两种模式：
-    - 极速模式：structure_preference=None，AI 自主决定最优结构
-    - 精密模式：structure_preference={"parts": 3, "volumes_per_part": 3, "acts_per_volume": 3}
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         result = await service.create_default_structure(
             novel_id=novel_id,

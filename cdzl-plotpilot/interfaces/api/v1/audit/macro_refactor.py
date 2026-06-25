@@ -21,7 +21,11 @@ from interfaces.api.dependencies import (
     get_macro_refactor_scanner,
     get_macro_refactor_proposal_service,
     get_mutation_applier,
-    get_macro_diagnosis_service
+    get_macro_diagnosis_service    get_current_user,
+    verify_novel_ownership,    get_current_user,
+    verify_novel_ownership,
+
+
 )
 
 logger = logging.getLogger(__name__)
@@ -32,28 +36,12 @@ router = APIRouter(prefix="/novels", tags=["macro-refactor"])
 @router.get("/{novel_id}/macro-refactor/breakpoints", response_model=List[LogicBreakpoint])
 async def scan_breakpoints(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     trait: str = Query(..., description="Target character trait (e.g., '冷酷')"),
     conflict_tags: Optional[str] = Query(None, description="Custom conflict tags (comma-separated)"),
     scanner: MacroRefactorScanner = Depends(get_macro_refactor_scanner)
 ) -> List[LogicBreakpoint]:
-    """
-    Scan for logic breakpoints where events conflict with character traits.
-
-    This endpoint analyzes all narrative events in a novel to identify points
-    where event tags conflict with a specified character trait.
-
-    Args:
-        novel_id: The novel ID
-        trait: Target character trait to check for conflicts (e.g., "冷酷", "理性")
-        conflict_tags: Optional comma-separated list of custom conflict tags
-        scanner: Injected macro refactor scanner service
-
-    Returns:
-        List of logic breakpoints with conflict details
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         # Parse conflict_tags if provided
         parsed_conflict_tags = None
@@ -78,26 +66,11 @@ async def scan_breakpoints(
 @router.post("/{novel_id}/macro-refactor/proposals", response_model=RefactorProposal)
 async def generate_proposal(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: RefactorProposalRequest = Body(...),
     proposal_service: MacroRefactorProposalService = Depends(get_macro_refactor_proposal_service)
 ) -> RefactorProposal:
-    """
-    Generate refactor proposal using LLM.
-
-    This endpoint analyzes a narrative event and generates structured suggestions
-    for fixing character trait conflicts or narrative inconsistencies.
-
-    Args:
-        novel_id: The novel ID
-        request: Refactor proposal request with event details and author intent
-        proposal_service: Injected macro refactor proposal service
-
-    Returns:
-        RefactorProposal with natural language suggestions and structured mutations
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         # Generate proposal using LLM
         proposal = await proposal_service.generate_proposal(request)
@@ -119,26 +92,11 @@ async def generate_proposal(
 @router.post("/{novel_id}/macro-refactor/apply", response_model=ApplyMutationResponse)
 async def apply_mutations(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     request: ApplyMutationRequest = Body(...),
     mutation_applier: MutationApplier = Depends(get_mutation_applier)
 ) -> ApplyMutationResponse:
-    """
-    Apply mutations to a narrative event.
-
-    This endpoint applies a list of mutations (add_tag, remove_tag, replace_summary)
-    to a specific narrative event, updating it atomically.
-
-    Args:
-        novel_id: The novel ID
-        request: Apply mutation request with event_id, mutations, and optional reason
-        mutation_applier: Injected mutation applier service
-
-    Returns:
-        ApplyMutationResponse with success status, updated event, and applied mutations
-
-    Raises:
-        HTTPException: 400 if event not found, 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         # Apply mutations
         result = mutation_applier.apply_mutations(
@@ -172,27 +130,10 @@ async def apply_mutations(
 @router.get("/{novel_id}/macro-refactor/diagnosis/latest")
 async def get_latest_diagnosis(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Optional[Dict[str, Any]]:
-    """
-    获取最新的宏观诊断结果。
-
-    返回最近一次自动或手动触发的诊断结果，包括：
-    - 触发原因
-    - 扫描的人设标签
-    - 发现的冲突断点列表
-    - 诊断状态和创建时间
-
-    Args:
-        novel_id: 小说 ID
-        diagnosis_service: 宏观诊断服务
-
-    Returns:
-        最新诊断结果，无结果返回 null
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         result = diagnosis_service.get_latest_result(novel_id)
         return result
@@ -204,25 +145,11 @@ async def get_latest_diagnosis(
 @router.get("/{novel_id}/macro-refactor/diagnosis/history")
 async def list_diagnosis_history(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> List[Dict[str, Any]]:
-    """
-    获取宏观诊断历史列表。
-
-    按时间倒序返回诊断结果列表，可用于追踪诊断历史。
-
-    Args:
-        novel_id: 小说 ID
-        limit: 最大返回数量（默认 10，最大 50）
-        diagnosis_service: 宏观诊断服务
-
-    Returns:
-        诊断结果列表
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         results = diagnosis_service.list_results(novel_id, limit)
         return results
@@ -234,25 +161,11 @@ async def list_diagnosis_history(
 @router.post("/{novel_id}/macro-refactor/diagnosis/run")
 async def run_manual_diagnosis(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     traits: Optional[str] = Query(None, description="Comma-separated traits to scan (optional, defaults to built-in)"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
-    """
-    手动触发宏观诊断。
-
-    立即执行全人设扫描并返回结果。结果会存储到数据库供后续查询。
-
-    Args:
-        novel_id: 小说 ID
-        traits: 可选的人设标签列表（逗号分隔），不提供则使用内置规则
-        diagnosis_service: 宏观诊断服务
-
-    Returns:
-        诊断结果
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         # 解析 traits 参数
         scan_traits = None
@@ -274,26 +187,11 @@ async def run_manual_diagnosis(
 @router.post("/{novel_id}/macro-refactor/diagnosis/{diagnosis_id}/resolve")
 async def mark_diagnosis_resolved(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     diagnosis_id: str,
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
-    """
-    标记诊断结果为已解决。
-
-    已解决的诊断结果不会再注入到后续章节生成的提示词中。
-    适用于作者已处理完冲突断点（修复或确认忽略）的情况。
-
-    Args:
-        novel_id: 小说 ID
-        diagnosis_id: 诊断结果 ID
-        diagnosis_service: 宏观诊断服务
-
-    Returns:
-        {"success": true/false, "message": "..."}
-
-    Raises:
-        HTTPException: 500 if internal error occurs
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         success = diagnosis_service.mark_resolved(novel_id, diagnosis_id, resolved_by="manual")
         

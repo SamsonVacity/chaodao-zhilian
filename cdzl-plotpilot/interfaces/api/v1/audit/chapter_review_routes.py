@@ -34,19 +34,11 @@ class ChapterReviewResponse(BaseModel):
 @router.post("/{novel_id}/chapters/{chapter_number}", response_model=ChapterReviewResponse)
 async def review_chapter(
     novel_id: str,
+        user: dict = Depends(get_current_user),
     chapter_number: int,
     service: ChapterReviewService = Depends(get_chapter_review_service)
 ):
-    """
-    审稿章节
-
-    对指定章节进行一致性检查和质量审核，包括：
-    - 人物一致性检查
-    - 时间线一致性检查
-    - 故事线连贯性检查
-    - 伏笔使用检查
-    - 改进建议生成
-    """
+    await verify_novel_ownership(novel_id, user)
     try:
         result = await service.review_chapter(novel_id, chapter_number)
 

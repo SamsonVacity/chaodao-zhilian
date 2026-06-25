@@ -103,10 +103,11 @@ def _run_sync(fn, timeout: float = _DB_TIMEOUT_SECONDS):
 @router.post("/novels/{novel_id}/foreshadow-ledger", response_model=SubtextEntryResponse, status_code=201)
 async def create_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     request: CreateSubtextEntryRequest = ...,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 ):
-    """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    await verify_novel_ownership(novel_id, user)
     def _sync_create():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))
@@ -134,12 +135,11 @@ async def create_subtext_entry(
 @router.get("/novels/{novel_id}/foreshadow-ledger", response_model=List[SubtextEntryResponse])
 async def list_subtext_entries(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     status: Optional[str] = None,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 ):
-    """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池，
-    避免阻塞 FastAPI 事件循环导致 /status 等 API 也超时。
-    """
+    await verify_novel_ownership(novel_id, user)
     def _sync_list():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))
@@ -208,10 +208,11 @@ async def list_subtext_entries(
 @router.get("/novels/{novel_id}/foreshadow-ledger/{entry_id}", response_model=SubtextEntryResponse)
 async def get_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     entry_id: str = Path(..., description="条目 ID"),
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 ):
-    """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    await verify_novel_ownership(novel_id, user)
     def _sync_get():
         registry = repo.get_by_novel_id(NovelId(novel_id))
         if not registry:
@@ -229,11 +230,12 @@ async def get_subtext_entry(
 @router.put("/novels/{novel_id}/foreshadow-ledger/{entry_id}", response_model=SubtextEntryResponse)
 async def update_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     entry_id: str = Path(..., description="条目 ID"),
     request: UpdateSubtextEntryRequest = ...,
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 ):
-    """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    await verify_novel_ownership(novel_id, user)
     def _sync_update():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))
@@ -279,10 +281,11 @@ async def update_subtext_entry(
 @router.delete("/novels/{novel_id}/foreshadow-ledger/{entry_id}", status_code=204)
 async def delete_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     entry_id: str = Path(..., description="条目 ID"),
     repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 ):
-    """🔥 异步端点：通过 run_in_executor 将同步 DB 操作移到线程池。"""
+    await verify_novel_ownership(novel_id, user)
     def _sync_delete():
         try:
             registry = repo.get_by_novel_id(NovelId(novel_id))

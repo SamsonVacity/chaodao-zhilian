@@ -8,7 +8,9 @@ from application.analyst.services.voice_sample_service import VoiceSampleService
 from interfaces.api.dependencies import (
     get_voice_sample_service,
     get_voice_fingerprint_service,
-    get_voice_drift_service,
+    get_voice_drift_service,    get_current_user,
+    verify_novel_ownership,
+
 )
 from domain.shared.exceptions import EntityNotFoundError
 
@@ -49,20 +51,15 @@ class VoiceFingerprintResponse(BaseModel):
 )
 def create_voice_sample(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     request: VoiceSampleRequest = ...,
     service: VoiceSampleService = Depends(get_voice_sample_service)
 ) -> VoiceSampleResponse:
-    """
-    创建文风样本
-
-    Args:
-        novel_id: 小说 ID
-        request: 文风样本请求
-        service: 文风样本服务
-
-    Returns:
-        VoiceSampleResponse: 包含样本 ID 的响应
-    """
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        from interfaces.api.dependencies import get_novel_service as _gns, get_current_user, verify_novel_ownership
+        if _gns().get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=404, detail="小说不存在或无权访问")
     try:
         sample_id = service.append_sample(
             novel_id=novel_id,
@@ -87,20 +84,15 @@ def create_voice_sample(
 )
 def get_voice_fingerprint(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     pov_character_id: Optional[str] = Query(None, description="POV 角色 ID"),
     service=Depends(get_voice_fingerprint_service)
 ) -> VoiceFingerprintResponse:
-    """
-    获取文风指纹
-
-    Args:
-        novel_id: 小说 ID
-        pov_character_id: 可选的 POV 角色 ID
-        service: 文风指纹服务
-
-    Returns:
-        VoiceFingerprintResponse: 文风指纹数据
-    """
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        from interfaces.api.dependencies import get_novel_service as _gns, get_current_user, verify_novel_ownership
+        if _gns().get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=404, detail="小说不存在或无权访问")
     try:
         fingerprint = service.fingerprint_repo.get_by_novel(novel_id, pov_character_id)
         if not fingerprint:
@@ -166,9 +158,15 @@ class ScoreChapterResponse(BaseModel):
 )
 def score_chapter_style(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     request: ScoreChapterRequest = ...,
     service=Depends(get_voice_drift_service),
 ) -> ScoreChapterResponse:
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        from interfaces.api.dependencies import get_novel_service as _gns, get_current_user, verify_novel_ownership
+        if _gns().get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=404, detail="小说不存在或无权访问")
     try:
         result = service.score_chapter(
             novel_id=novel_id,
@@ -194,8 +192,14 @@ def score_chapter_style(
 )
 def get_drift_report(
     novel_id: str = Path(..., description="小说 ID"),
+        user: dict = Depends(get_current_user),
     service=Depends(get_voice_drift_service),
 ) -> DriftReportResponse:
+    user_filter = _resolve_user_filter(user)
+    if user_filter is not None:
+        from interfaces.api.dependencies import get_novel_service as _gns, get_current_user, verify_novel_ownership
+        if _gns().get_novel(novel_id, user_filter) is None:
+            raise HTTPException(status_code=404, detail="小说不存在或无权访问")
     try:
         report = service.get_drift_report(novel_id)
         return DriftReportResponse(

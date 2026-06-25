@@ -33,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Query, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from interfaces.api.dependencies import get_current_user
+from interfaces.api.dependencies import get_current_user, verify_novel_ownership
 
 from application.engine.dag.models import (
     DAGDefinition,
@@ -269,8 +269,9 @@ async def dag_event_stream(
 
 
 @router.get("/{novel_id}")
-async def get_dag(novel_id: str):
+async def get_dag(novel_id: str, user: dict = Depends(get_current_user)):
     """获取当前 DAG 定义（只读展示）"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
     return dag.model_dump(mode="json")
 
@@ -279,8 +280,9 @@ async def get_dag(novel_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}")
-async def get_node(novel_id: str, node_id: str):
+async def get_node(novel_id: str, node_id: str, user: dict = Depends(get_current_user)):
     """获取节点详情（只读展示）"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
 
     node = dag.get_node(node_id)
@@ -302,8 +304,9 @@ async def get_node(novel_id: str, node_id: str):
 
 
 @router.post("/{novel_id}/nodes/{node_id}/toggle")
-async def toggle_node(novel_id: str, node_id: str):
+async def toggle_node(novel_id: str, node_id: str, user: dict = Depends(get_current_user)):
     """切换启用/禁用"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
     node = dag.get_node(node_id)
     if not node:
@@ -325,8 +328,9 @@ async def toggle_node(novel_id: str, node_id: str):
 
 
 @router.get("/{novel_id}/status")
-async def get_dag_status(novel_id: str):
+async def get_dag_status(novel_id: str, user: dict = Depends(get_current_user)):
     """获取运行状态（含所有节点状态）— 由全托管共享状态投影，与 DAG 定义节点 id 对齐。"""
+    await verify_novel_ownership(novel_id, user)
     from interfaces.runtime_state import get_shared_novel_state
 
     dag = _get_dag_for_novel(novel_id)
@@ -347,8 +351,9 @@ async def get_dag_status(novel_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}/prompt-live")
-async def get_node_prompt_live(novel_id: str, node_id: str):
+async def get_node_prompt_live(novel_id: str, node_id: str, user: dict = Depends(get_current_user)):
     """获取节点当前的实时提示词"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
 
     node_def = next((n for n in dag.nodes if n.id == node_id), None)
@@ -397,8 +402,9 @@ async def get_node_prompt_live(novel_id: str, node_id: str):
 
 
 @router.get("/{novel_id}/nodes/{node_id}/prompt")
-async def get_rendered_prompt(novel_id: str, node_id: str):
+async def get_rendered_prompt(novel_id: str, node_id: str, user: dict = Depends(get_current_user)):
     """获取渲染后的 Prompt（预览）"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
 
     node = dag.get_node(node_id)
@@ -437,8 +443,9 @@ class UpdateNodeConfigRequest(BaseModel):
 
 
 @router.put("/{novel_id}/nodes/{node_id}")
-async def update_node_config(novel_id: str, node_id: str, request: UpdateNodeConfigRequest):
+async def update_node_config(novel_id: str, node_id: str, request: UpdateNodeConfigRequest, user: dict = Depends(get_current_user)):
     """更新节点配置（运行参数）"""
+    await verify_novel_ownership(novel_id, user)
     dag = _get_dag_for_novel(novel_id)
     node = dag.get_node(node_id)
     if not node:
@@ -470,12 +477,14 @@ async def update_node_config(novel_id: str, node_id: str, request: UpdateNodeCon
 
 
 @router.post("/{novel_id}/run")
-async def run_dag(novel_id: str):
+async def run_dag(novel_id: str, user: dict = Depends(get_current_user)):
     """启动 DAG 运行"""
+    await verify_novel_ownership(novel_id, user)
     return {"status": "started", "novel_id": novel_id}
 
 
 @router.post("/{novel_id}/stop")
-async def stop_dag(novel_id: str):
+async def stop_dag(novel_id: str, user: dict = Depends(get_current_user)):
     """停止 DAG 运行"""
+    await verify_novel_ownership(novel_id, user)
     return {"status": "stopped", "novel_id": novel_id}
