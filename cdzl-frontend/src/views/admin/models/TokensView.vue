@@ -852,7 +852,7 @@ const fetchTokens = async () => {
       }
     })
     const data = res
-    tokens.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    tokens.value = Array.isArray(data) ? data : (data?.data || data?.list || data?.items || [])
     total.value = data?.total ?? tokens.value.length
   } catch (error) {
     handleApiError(error, '获取令牌列表失败')
