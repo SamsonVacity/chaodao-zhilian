@@ -1,4 +1,4 @@
-import { resolveHttpUrl } from './config'
+import { getAuthToken, resolveHttpUrl } from './config'
 
 export class HttpError extends Error {
   status: number
@@ -23,6 +23,11 @@ function mergeHeaders(headers?: HeadersInit, hasBody = false): Headers {
   const merged = new Headers(headers)
   if (hasBody && !merged.has('Content-Type')) {
     merged.set('Content-Type', 'application/json')
+  }
+  // 确保 fetch() 调用也携带 JWT token（axios 拦截器只对 axios 实例生效）
+  if (!merged.has('Authorization')) {
+    const token = getAuthToken()
+    if (token) merged.set('Authorization', `Bearer ${token}`)
   }
   return merged
 }

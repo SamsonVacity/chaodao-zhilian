@@ -625,6 +625,7 @@ const resolveStoryNode = async () => {
     }
   } catch {
     storyNodeNotFound.value = true
+    message.error('加载章节结构树失败')
   }
 }
 
@@ -639,6 +640,7 @@ async function loadKnowledgeChapter() {
     knowledgeChapter.value = row ?? null
   } catch {
     /* 保留上一份，避免托管轮询触发 deskTick 时整卡清空闪烁 */
+    message.error('加载知识库章节失败')
   }
 }
 
@@ -649,6 +651,7 @@ async function loadBible() {
     bibleCharacters.value = bible.characters || []
   } catch {
     bibleCharacters.value = []
+    message.error('加载 Bible 数据失败')
   }
 }
 

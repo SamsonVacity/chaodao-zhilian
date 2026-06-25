@@ -275,7 +275,7 @@ function formatAxiosUserSummary(err: AxiosError): string {
 }
 
 // ── JWT 认证拦截器（Web 模式：读取主站登录 token） ──
-function getAuthToken(): string | null {
+export function getAuthToken(): string | null {
   try {
     return localStorage.getItem('token')
   } catch {

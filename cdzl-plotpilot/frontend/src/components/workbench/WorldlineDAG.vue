@@ -334,6 +334,7 @@ async function loadStorylines() {
     storylines.value = data || []
   } catch {
     storylines.value = []
+    message.error('加载故事线失败')
   }
 }
 
@@ -342,6 +343,7 @@ async function loadConfluencePoints() {
     confluencePoints.value = await confluenceApi.list(props.slug)
   } catch {
     confluencePoints.value = []
+    message.error('加载汇流点失败')
   }
 }
 const graphWrap = ref<HTMLElement | null>(null)

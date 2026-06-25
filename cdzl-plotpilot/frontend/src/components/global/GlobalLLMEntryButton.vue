@@ -311,7 +311,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NModal, NTag, NButton, NSwitch, NForm, NFormItem, NInput, NSelect, NSpin, NAlert, NProgress } from 'naive-ui'
+import { NModal, NTag, NButton, NSwitch, NForm, NFormItem, NInput, NSelect, NSpin, NAlert, NProgress, useMessage } from 'naive-ui'
 import {
   llmControlApi,
   type LLMControlPanelData,
@@ -331,6 +331,7 @@ const props = withDefaults(defineProps<{
   ariaLabel: '打开 AI 控制台',
 })
 
+const message = useMessage()
 const showPanel = ref(false)
 const llmPanelInitialized = ref(false) // 缓存 LLM 面板是否已初始化
 const drawerTab = ref<DrawerTab>('llm')
@@ -352,6 +353,7 @@ async function refreshRuntimeSummary() {
     runtimeSummary.value = data.runtime
   } catch {
     runtimeSummary.value = null
+    message.error('加载 LLM 运行时状态失败')
   } finally {
     runtimeLoading.value = false
   }
@@ -390,7 +392,7 @@ async function checkExtensionsStatus() {
   try {
     extensionsStatus.value = await settingsApi.getExtensionsStatus()
   } catch {
-    // 静默失败
+    message.error('加载扩展包状态失败')
   } finally {
     extensionsChecking.value = false
   }
@@ -457,7 +459,7 @@ async function loadEmbeddingConfig() {
       embeddingModelOptions.value = [{ label: cfg.model, value: cfg.model }]
     }
   } catch {
-    // 静默失败，使用默认值
+    message.error('加载嵌入模型配置失败')
   } finally {
     embeddingLoading.value = false
   }
@@ -468,8 +470,9 @@ async function handleSaveEmbedding() {
   try {
     const result = await settingsApi.updateEmbeddingConfig({ ...embeddingForm.value })
     embeddingForm.value = result
-  } catch {
-    // 由 naive-ui form 处理错误提示
+    message.success('嵌入模型配置已保存')
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : '保存嵌入模型配置失败')
   } finally {
     embeddingSaving.value = false
   }
@@ -484,8 +487,8 @@ async function handleFetchEmbeddingModels() {
       base_url: embeddingForm.value.base_url,
     })
     embeddingModelOptions.value = models.map((m: string) => ({ label: m, value: m }))
-  } catch {
-    // 静默失败
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : '获取嵌入模型列表失败')
   } finally {
     fetchingEmbeddingModels.value = false
   }

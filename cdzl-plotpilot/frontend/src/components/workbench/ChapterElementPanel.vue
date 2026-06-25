@@ -310,6 +310,7 @@ const resolveStoryNode = async () => {
     }
   } catch {
     /* 保留上一份，避免 deskTick 抖动时整块清空 */
+    message.error('加载章节结构树失败')
   }
 }
 
@@ -335,6 +336,7 @@ async function loadBible() {
   } catch {
     bibleCharacters.value = []
     bibleLocations.value = []
+    message.error('加载 Bible 数据失败')
   }
 }
 

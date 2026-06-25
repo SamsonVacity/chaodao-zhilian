@@ -177,9 +177,14 @@ async function loadNovel() {
 async function mergePrefs(patch: Partial<GenerationPrefsDTO>) {
   const slug = novelSlug.value
   if (!slug) return
-  const n = await novelApi.updateNovel(slug, { generation_prefs: patch })
-  applyNovel(n)
-  window.dispatchEvent(new CustomEvent(WORKBENCH_GENERATION_PREFS_UPDATED_EVENT))
+  try {
+    const n = await novelApi.updateNovel(slug, { generation_prefs: patch })
+    applyNovel(n)
+    window.dispatchEvent(new CustomEvent(WORKBENCH_GENERATION_PREFS_UPDATED_EVENT))
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : '保存写作偏好失败')
+    throw e
+  }
 }
 
 async function onBoolPref(key: 'inline_prose_aggregation_enabled', value: boolean) {

@@ -2,7 +2,7 @@ import type { AxiosRequestConfig } from 'axios'
 
 import { WIZARD_STEP_TIMEOUT_MS } from '@/constants/wizard'
 import { runtimePerformance } from '@/config/performance'
-import { apiClient, resolveHttpUrl } from './config'
+import { apiClient, getAuthToken, resolveHttpUrl } from './config'
 
 /** Bible 人物关系：字符串 或 LLM 结构化对象 */
 export type BibleRelationshipEntry =
@@ -360,10 +360,13 @@ export async function consumeBibleGenerateStream(
     signal?: AbortSignal
   }
 ): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getAuthToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
   const url = resolveHttpUrl(`/api/v1/bible/novels/${novelId}/generate-stream?stage=${stage}`)
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: '{}',
     signal: handlers.signal,
   })

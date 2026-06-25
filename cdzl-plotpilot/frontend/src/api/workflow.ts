@@ -2,7 +2,7 @@
  * 工作流 / 长任务 / 一致性 / 故事线
  */
 import { WIZARD_STEP_TIMEOUT_MS } from '@/constants/wizard'
-import { apiClient, resolveHttpUrl } from './config'
+import { apiClient, getAuthToken, resolveHttpUrl } from './config'
 import type { JobStatusResponse } from '../types/api'
 
 export interface StorylineMilestoneDTO {
@@ -591,9 +591,12 @@ export async function consumeMainPlotOptionsStream(
     signal?: AbortSignal
   }
 ): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getAuthToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
   const res = await fetch(resolveHttpUrl(`/api/v1/novels/${novelId}/setup/suggest-main-plot-options-stream`), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: '{}',
     signal: handlers.signal,
   })
@@ -690,9 +693,12 @@ export async function consumePlotOutlineStream(
     signal?: AbortSignal
   }
 ): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getAuthToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
   const res = await fetch(resolveHttpUrl(`/api/v1/novels/${novelId}/setup/generate-plot-outline-stream`), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: '{}',
     signal: handlers.signal,
   })

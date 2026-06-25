@@ -366,6 +366,7 @@ const loadCoverage = async () => {
     coverage.value = await castApi.getCastCoverage(slug)
   } catch {
     coverage.value = null
+    message.error('加载人物覆盖分析失败')
   } finally {
     covLoading.value = false
   }
