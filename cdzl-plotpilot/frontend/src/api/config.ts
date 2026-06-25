@@ -6,14 +6,14 @@ import { apiRoutes } from './endpoints'
 
 // ---------------------------------------------------------------------------
 // 单一数据源：axiosInstance.defaults.baseURL
-// - 浏览器：`/api/v1`（相对路径，走 Vite 代理）
+// - 浏览器（Web）：`/api/v1/plot`（走云端 Nginx 反代到 PlotPilot 后端）
 // - Tauri：`http://127.0.0.1:<port>/api/v1`（initApiClient 内 IPC 写入）
 // fetch / EventSource 使用 resolveHttpUrl()，从同一 baseURL 推导 origin。
 // Legacy `/api`（非 v1）使用 legacyBookHttp / legacyStatsHttp，由 syncLegacyRootsFromV1 同步主机。
 // ---------------------------------------------------------------------------
 let _isTauri: boolean | null = null
 
-function isTauri(): boolean {
+export function isTauri(): boolean {
   if (_isTauri === null) {
     if (typeof window === 'undefined') {
       _isTauri = false
@@ -28,7 +28,8 @@ function isTauri(): boolean {
   return _isTauri
 }
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
+/** Web 模式下的 API 根路径（云端 Nginx 通过 /api/v1/plot/ 反代到 PlotPilot） */
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (isTauri() ? '/api/v1' : '/api/v1/plot')
 
 const axiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -214,6 +215,13 @@ async function ensureTauriBackendReady(): Promise<void> {
  * 初始化 API（应用启动时调用一次）
  */
 export async function initApiClient(): Promise<void> {
+  // Web 模式：跳过 Tauri IPC，直接使用 baseURL
+  if (!isTauri()) {
+    console.log(`[API] Web 模式 baseURL: ${axiosInstance.defaults.baseURL}`)
+    syncLegacyRootsFromV1()
+    return
+  }
+
   let port: number | null = null
   try {
     const { invoke } = await import('@tauri-apps/api/core')
@@ -266,8 +274,22 @@ function formatAxiosUserSummary(err: AxiosError): string {
   return msg.length > 0 ? msg : '网络或接口异常'
 }
 
+// ── JWT 认证拦截器（Web 模式：读取主站登录 token） ──
+function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem('token')
+  } catch {
+    return null
+  }
+}
+
 axiosInstance.interceptors.request.use(async config => {
   await ensureTauriBackendReady()
+  // Web 模式下注入 JWT token（与主站共享登录态）
+  const token = getAuthToken()
+  if (token) {
+    config.headers.set('Authorization', `Bearer ${token}`)
+  }
   return config
 })
 

@@ -1,4 +1,10 @@
-const API_V1_ROOT = '/api/v1'
+// Web 模式下 PlotPilot API 经云端 Nginx /api/v1/plot/ 反代
+function isTauriEnv(): boolean {
+  if (typeof window === 'undefined') return false
+  const w = window as Window & { __TAURI__?: unknown; __TAURI_INTERNALS__?: unknown }
+  return !!(w.__TAURI__ || w.__TAURI_INTERNALS__)
+}
+const API_V1_ROOT = isTauriEnv() ? '/api/v1' : '/api/v1/plot'
 
 type QueryValue = string | number | boolean | null | undefined
 type QueryParams = Record<string, QueryValue | QueryValue[]>
