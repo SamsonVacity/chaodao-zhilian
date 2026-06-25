@@ -1,6 +1,8 @@
 /**
- * 后端错误消息翻译工具
+ * 后端错误消息翻译与解析工具
  */
+import { ElMessage } from 'element-plus'
+
 const MSG_MAP: Record<string, string> = {
   'Invalid credentials': '用户名或密码错误',
   'User not found': '用户不存在',
@@ -25,4 +27,33 @@ export function translateBackendMessage(message?: string): string | null {
     }
   }
   return null
+}
+
+/**
+ * 从各类错误对象中提取友好的错误消息字符串
+ * 支持 AxiosError、普通 Error、字符串等
+ */
+export function parseApiError(err: unknown): string | null {
+  if (!err) return null
+  if (typeof err === 'string') return err
+  const e = err as Record<string, unknown>
+  const axiosData = e?.response as Record<string, unknown> | undefined
+  const data = axiosData?.data as Record<string, unknown> | undefined
+  const backendMsg = (data?.message as string) || (data?.error as string)
+  if (backendMsg) {
+    const translated = translateBackendMessage(backendMsg)
+    if (translated) return translated
+    return backendMsg
+  }
+  const msg = e?.message as string | undefined
+  if (msg) return msg
+  return null
+}
+
+/**
+ * 统一的 API 错误处理：显示 ElMessage 错误提示
+ */
+export function handleApiError(error: unknown, defaultMsg = '操作失败'): void {
+  const msg = parseApiError(error) || defaultMsg
+  ElMessage.error(msg)
 }
