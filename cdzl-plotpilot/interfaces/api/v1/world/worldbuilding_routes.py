@@ -22,8 +22,7 @@ from application.world.services.narrative_contract_loader import load_merged_wor
 router = APIRouter(prefix="/novels", tags=["worldbuilding"])
 
 
-def _sync_worldbuilding_variable_hub(novel_id: str, slices: dict[str, dict[str, str]]) -> None:
-    user: dict = Depends(get_current_user),
+def _sync_worldbuilding_variable_hub(novel_id: str, slices: dict[str, dict[str, str]], user: dict) -> None:
     user_filter = _resolve_user_filter(user)
     if user_filter is not None:
         from interfaces.api.dependencies import get_novel_service as _gns
@@ -160,7 +159,8 @@ def create_worldbuilding(
 def update_worldbuilding(
     slug: str,
     request: UpdateWorldbuildingRequest,
-    service: WorldbuildingService = Depends(get_worldbuilding_service)
+    service: WorldbuildingService = Depends(get_worldbuilding_service),
+    user: dict = Depends(get_current_user)
 ):
     """更新世界观"""
     worldbuilding = service.update_worldbuilding(
@@ -178,5 +178,5 @@ def update_worldbuilding(
         pass
     slices = worldbuilding.normalized_dimensions() if hasattr(worldbuilding, "normalized_dimensions") else {}
     if isinstance(slices, dict):
-        _sync_worldbuilding_variable_hub(slug, slices)
+        _sync_worldbuilding_variable_hub(slug, slices, user)
     return worldbuilding.to_dict()
