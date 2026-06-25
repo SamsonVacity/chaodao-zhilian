@@ -1056,7 +1056,7 @@ async def create_bible(
 # 注意：必须先注册比 `/novels/{id}/bible` 更长的路径，避免与 `{novel_id}` 匹配歧义
 @router.get("/novels/{novel_id}/bible/generation-feedback")
 async def get_bible_generation_feedback(novel_id: str, user: dict = Depends(get_current_user)):
-    """新书向导轮询用：最近一次 Bible 异步生成失败原因（成功或未失败时为 null）。"""
+    """新书向导轮询用: 最近一次 Bible 异步生成失败原因（成功或未失败时为 null）。"""
     await verify_novel_ownership(novel_id, user)
     state = get_bible_generation_state(novel_id)
     if not state:
