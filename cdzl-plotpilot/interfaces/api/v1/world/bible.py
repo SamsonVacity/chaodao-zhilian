@@ -1049,7 +1049,6 @@ async def create_bible(
         创建的 Bible DTO
     """
     await verify_novel_ownership(novel_id, user)
-    """
     return service.create_bible(request.bible_id, novel_id)
 
 
@@ -1275,12 +1274,12 @@ async def add_style_note(
         service: Bible 服务
 
     Returns:
-        更新后的 Bible DTO"""
-    await verify_novel_ownership(novel_id, user)
+        更新后的 Bible DTO
 
     Raises:
         HTTPException: 如果 Bible 不存在
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         return service.add_style_note(
             novel_id=novel_id,
@@ -1299,8 +1298,7 @@ async def bulk_update_bible(
     user: dict = Depends(get_current_user),
     service: BibleService = Depends(get_bible_service)
 ):
-    """批量更新 Bible 的所有数据"""
-    await verify_novel_ownership(novel_id, user)
+    """批量更新 Bible 的所有数据
 
     Args:
         novel_id: 小说 ID
@@ -1313,6 +1311,7 @@ async def bulk_update_bible(
     Raises:
         HTTPException: 如果 Bible 不存在或参数无效
     """
+    await verify_novel_ownership(novel_id, user)
     try:
         dto = service.update_bible(
             novel_id=novel_id,
