@@ -51,8 +51,8 @@ async function enterPlotPilot() {
   loading.value = true
   error.value = ''
   try {
-    // 验证 PlotPilot 服务是否可用
-    await request.get('/api/v1/plot/health', { timeout: 5000 })
+    // 验证 PlotPilot 服务是否可用（baseURL 已包含 /api/v1）
+    await request.get('/plot/health', { timeout: 5000 })
     // 服务可用，跳转到 PlotPilot 原版前端（FastAPI 挂载的静态页面）
     window.location.href = '/api/v1/plot/'
   } catch (e: any) {
@@ -67,8 +67,8 @@ function goBack() {
 }
 
 onMounted(() => {
-  // 确保用户已登录
-  if (!authStore.isAuthenticated) {
+  // 路由守卫已确保登录态，此处仅做冗余校验
+  if (!authStore.isLoggedIn) {
     router.push({ path: '/login', query: { redirect: '/moshu' } })
   }
 })

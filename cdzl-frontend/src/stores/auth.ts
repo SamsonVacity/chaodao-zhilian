@@ -117,6 +117,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     refreshToken,
     isLoggedIn,
+    isAuthenticated: isLoggedIn,  // 别名，兼容旧用法
     login,
     register,
     fetchProfile,
