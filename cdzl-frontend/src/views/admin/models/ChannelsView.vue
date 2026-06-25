@@ -750,7 +750,7 @@ const fetchChannels = async () => {
       }
     })
     const data = res
-    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    const list = Array.isArray(data) ? data : (data?.data || data?.list || data?.items || [])
     channels.value = list.map((ch: any) => ({
       ...ch,
       models: typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || []),
