@@ -17,7 +17,7 @@ export async function fetchBackendFeedbackAppendix(
     const body = await apiAxios.get<BackendFeedbackAppendix>('/system/feedback-log-snapshot', {
       params: { max_lines, ring_limit },
       timeout: runtimePerformance.network.mediumTaskTimeoutMs,
-      validateStatus: status => status === 200,
+      validateStatus: (status: number) => status === 200,
       silentGlobalFeedback: true,
     } as any)
     return body as BackendFeedbackAppendix
