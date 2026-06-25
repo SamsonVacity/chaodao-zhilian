@@ -329,10 +329,10 @@ async def generate_macro_plan(
 
 
 @router.get("/novels/{novel_id}/macro/progress")
-async def get_macro_plan_generation_progress(novel_id: str):
+async def get_macro_plan_generation_progress(
+    novel_id: str,
     user: dict = Depends(get_current_user),
-    await verify_novel_ownership(novel_id, user)
-    user: dict = Depends(get_current_user),
+):
     await verify_novel_ownership(novel_id, user)
     return {
         "success": True,
@@ -341,10 +341,10 @@ async def get_macro_plan_generation_progress(novel_id: str):
 
 
 @router.get("/novels/{novel_id}/macro/progress/stream")
-async def watch_macro_plan_progress_sse(novel_id: str):
+async def watch_macro_plan_progress_sse(
+    novel_id: str,
     user: dict = Depends(get_current_user),
-    await verify_novel_ownership(novel_id, user)
-    user: dict = Depends(get_current_user),
+):
     await verify_novel_ownership(novel_id, user)
     def _sse(event: str, data: dict) -> str:
         return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
@@ -499,10 +499,10 @@ async def watch_macro_plan_progress_sse(novel_id: str):
 
 
 @router.get("/novels/{novel_id}/macro/result")
-async def get_macro_plan_generation_result(novel_id: str):
+async def get_macro_plan_generation_result(
+    novel_id: str,
     user: dict = Depends(get_current_user),
-    await verify_novel_ownership(novel_id, user)
-    user: dict = Depends(get_current_user),
+):
     await verify_novel_ownership(novel_id, user)
     return {
         "success": True,

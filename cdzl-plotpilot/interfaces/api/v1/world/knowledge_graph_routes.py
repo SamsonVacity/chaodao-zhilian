@@ -334,8 +334,10 @@ async def get_element_relations(
 
 
 @router.get("/novels/{novel_id}/statistics")
-async def get_knowledge_graph_statistics(novel_id: str):
+async def get_knowledge_graph_statistics(
+    novel_id: str,
     user: dict = Depends(get_current_user),
+):
     await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
 
