@@ -351,12 +351,6 @@ const apiGroups = ref<ApiGroup[]>([
         path: '/api/v1/models/channels/test-all',
         summary: '批量测试所有渠道'
       },
-      {
-        method: 'PUT',
-        path: '/api/v1/models/settings',
-        summary: '更新系统设置（含负载均衡策略）',
-        body: `{ "balanceStrategy": "weight" }`
-      }
     ]
   },
   {
