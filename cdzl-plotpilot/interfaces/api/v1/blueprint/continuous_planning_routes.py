@@ -148,9 +148,9 @@ def get_service() -> ContinuousPlanningService:
 
 @router.get("/novels/{novel_id}/macro/stream")
 async def stream_macro_plan_sse(
-    novel_id: str,
+    novel_id: str,    service: ContinuousPlanningService = Depends(get_service),
+
         user: dict = Depends(get_current_user),
-    service: ContinuousPlanningService = Depends(get_service),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sse(event: str, data: dict) -> str:
@@ -285,10 +285,10 @@ async def stream_macro_plan_sse(
 
 @router.post("/novels/{novel_id}/macro/generate", status_code=202)
 async def generate_macro_plan(
-    novel_id: str,
+    novel_id: str,    request: MacroPlanRequest,    background_tasks: BackgroundTasks,
+
+
         user: dict = Depends(get_current_user),
-    request: MacroPlanRequest,
-    background_tasks: BackgroundTasks,
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -512,9 +512,9 @@ async def get_macro_plan_generation_result(novel_id: str):
 
 @router.post("/novels/{novel_id}/macro/confirm")
 async def confirm_macro_plan(
-    novel_id: str,
+    novel_id: str,    request: MacroPlanConfirmRequest,
+
         user: dict = Depends(get_current_user),
-    request: MacroPlanConfirmRequest,
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -724,9 +724,9 @@ async def confirm_act_chapters(
 
 @router.post("/novels/{novel_id}/continue")
 async def continue_planning(
-    novel_id: str,
+    novel_id: str,    request: ContinuePlanningRequest,
+
         user: dict = Depends(get_current_user),
-    request: ContinuePlanningRequest,
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)

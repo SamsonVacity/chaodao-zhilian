@@ -269,9 +269,9 @@ async def ensure_chapter(
 async def upsert_chapter_micro_beats(
     novel_id: str,
     request: ChapterMicroBeatsRequest,
-    chapter_number: int = Path(..., gt=0, description="章节编号"),
+    chapter_number: int = Path(..., gt=0, description="章节编号"),    knowledge_service: KnowledgeService = Depends(get_knowledge_service),
+
     user: dict = Depends(get_current_user),
-    knowledge_service: KnowledgeService = Depends(get_knowledge_service),
 ):
     """将指挥器微观节拍写入 chapter_summaries（不触发章后叙事 LLM）。"""
     await verify_novel_ownership(novel_id, user, get_novel_service())
@@ -284,12 +284,12 @@ async def upsert_chapter_micro_beats(
 async def update_chapter(
     novel_id: str,
     request: UpdateChapterContentRequest,
-    chapter_number: int = Path(..., gt=0, description="章节编号"),
+    chapter_number: int = Path(..., gt=0, description="章节编号"),    background_tasks: BackgroundTasks = None,    service: ChapterService = Depends(get_chapter_service),    pipeline: ChapterAftermathPipeline = Depends(get_chapter_aftermath_pipeline),    knowledge_service: KnowledgeService = Depends(get_knowledge_service),
+
+
+
+
     user: dict = Depends(get_current_user),
-    background_tasks: BackgroundTasks = None,
-    service: ChapterService = Depends(get_chapter_service),
-    pipeline: ChapterAftermathPipeline = Depends(get_chapter_aftermath_pipeline),
-    knowledge_service: KnowledgeService = Depends(get_knowledge_service),
 ):
     """更新章节内容，保存成功后后台执行统一章后管线（见 ChapterAftermathPipeline）。"""
     try:
@@ -335,9 +335,9 @@ class UpdateChapterHintRequest(BaseModel):
 async def update_chapter_hint(
     novel_id: str,
     request: UpdateChapterHintRequest,
-    chapter_number: int = Path(..., gt=0, description="章节编号"),
+    chapter_number: int = Path(..., gt=0, description="章节编号"),    service: ChapterService = Depends(get_chapter_service),
+
     user: dict = Depends(get_current_user),
-    service: ChapterService = Depends(get_chapter_service),
 ):
     """更新章节生成约束文本，直接注入 AI 上下文（不触发章后管线）。"""
     await verify_novel_ownership(novel_id, user, get_novel_service())
@@ -424,10 +424,10 @@ async def save_chapter_review(
 async def ai_review_chapter(
     novel_id: str,
     request: ChapterAIReviewRequest = ChapterAIReviewRequest(),
-    chapter_number: int = Path(..., gt=0, description="章节编号"),
+    chapter_number: int = Path(..., gt=0, description="章节编号"),    service: ChapterService = Depends(get_chapter_service),    ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
+
+
     user: dict = Depends(get_current_user),
-    service: ChapterService = Depends(get_chapter_service),
-    ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
 ):
     """AI 审阅章节
 
@@ -547,10 +547,10 @@ class SaveDraftRequest(BaseModel):
 async def save_chapter_draft(
     novel_id: str,
     chapter_number: int = Path(..., gt=0),
-    request: SaveDraftRequest = SaveDraftRequest(),
+    request: SaveDraftRequest = SaveDraftRequest(),    chapter_service: ChapterService = Depends(get_chapter_service),    draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
+
+
     user: dict = Depends(get_current_user),
-    chapter_service: ChapterService = Depends(get_chapter_service),
-    draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
 ):
     """将当前章节内容快照为历史草稿（在触发重新生成之前调用）。
 
@@ -590,9 +590,9 @@ async def save_chapter_draft(
 )
 async def list_chapter_drafts(
     novel_id: str,
-    chapter_number: int = Path(..., gt=0),
+    chapter_number: int = Path(..., gt=0),    draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
+
     user: dict = Depends(get_current_user),
-    draft_repo: ChapterDraftRepository = Depends(_get_draft_repo),
 ):
     """列出章节的历史草稿（最新在前，最多 10 条）。"""
     await verify_novel_ownership(novel_id, user, get_novel_service())

@@ -283,9 +283,9 @@ class BulkUpdateBibleRequest(BaseModel):
 async def generate_bible(
     novel_id: str,
     background_tasks: BackgroundTasks,
-    stage: str = "all",  # all / worldbuilding / characters / locations
+    stage: str = "all",  # all / worldbuilding / characters / locations    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
+
     user: dict = Depends(get_current_user),
-    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
     knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator)
 ):
     """手动触发 Bible 和 Knowledge 生成（异步）
@@ -1004,10 +1004,10 @@ async def _sse_bible_generator(
 @router.post("/novels/{novel_id}/generate-stream")
 async def generate_bible_stream(
     novel_id: str,
-    stage: str = "worldbuilding",
+    stage: str = "worldbuilding",    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
+
+
     user: dict = Depends(get_current_user),
-    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
-    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
 ):
     """SSE 流式 Bible 生成接口。
 

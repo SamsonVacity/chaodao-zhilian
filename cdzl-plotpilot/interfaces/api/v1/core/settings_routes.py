@@ -106,9 +106,9 @@ async def update_system_llm_config(
 # ============================================================
 
 @router.get("/llm/user", response_model=LLMConfigResponse)
-async def get_user_llm_config(
+async def get_user_llm_config(    service: LLMConfigService = Depends(get_llm_config_service),
+
     user: dict = Depends(get_current_user),
-    service: LLMConfigService = Depends(get_llm_config_service),
 ):
     """获取当前用户的 LLM 覆盖配置 + 解析后的最终配置"""
     user_override = service.get_user_override(user["id"])
@@ -125,9 +125,9 @@ async def get_user_llm_config(
 
 @router.put("/llm/user", response_model=LLMConfigResponse)
 async def update_user_llm_config(
-    request: UpdateUserLLMConfigRequest,
+    request: UpdateUserLLMConfigRequest,    service: LLMConfigService = Depends(get_llm_config_service),
+
     user: dict = Depends(get_current_user),
-    service: LLMConfigService = Depends(get_llm_config_service),
 ):
     """更新当前用户的 LLM 覆盖配置"""
     config = LLMUserOverride(
@@ -147,9 +147,9 @@ async def update_user_llm_config(
 
 
 @router.post("/llm/user/reset", response_model=LLMConfigResponse)
-async def reset_user_llm_config(
+async def reset_user_llm_config(    service: LLMConfigService = Depends(get_llm_config_service),
+
     user: dict = Depends(get_current_user),
-    service: LLMConfigService = Depends(get_llm_config_service),
 ):
     """重置当前用户的 LLM 覆盖配置（回退到系统默认）"""
     service.reset_user_override(user["id"])
@@ -165,9 +165,9 @@ async def reset_user_llm_config(
 # ============================================================
 
 @router.get("/llm/resolved", response_model=LLMConfigResponse)
-async def get_resolved_llm_config(
+async def get_resolved_llm_config(    service: LLMConfigService = Depends(get_llm_config_service),
+
     user: dict = Depends(get_current_user),
-    service: LLMConfigService = Depends(get_llm_config_service),
 ):
     """获取当前用户解析后的最终 LLM 配置（user 覆盖 system，null fallback）"""
     resolved = service.resolve_config(user["id"])

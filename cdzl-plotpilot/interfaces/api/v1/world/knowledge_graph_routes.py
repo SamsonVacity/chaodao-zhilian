@@ -40,10 +40,10 @@ def get_triple_repo() -> TripleRepository:
 
 @router.get("/novels/{novel_id}/chapters/by-number/{chapter_number}/inference-evidence")
 async def get_chapter_inference_evidence(
-    novel_id: str,
+    novel_id: str,    chapter_number: int,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
+
+
         user: dict = Depends(get_current_user),
-    chapter_number: int,
-    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -73,10 +73,10 @@ async def get_chapter_inference_evidence(
 
 @router.delete("/novels/{novel_id}/chapters/by-number/{chapter_number}/inference")
 async def revoke_chapter_inference_for_chapter_number(
-    novel_id: str,
+    novel_id: str,    chapter_number: int,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
+
+
         user: dict = Depends(get_current_user),
-    chapter_number: int,
-    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -96,10 +96,10 @@ async def revoke_chapter_inference_for_chapter_number(
 
 @router.delete("/novels/{novel_id}/inferred-triples/{triple_id}")
 async def revoke_single_chapter_inferred_triple(
-    novel_id: str,
+    novel_id: str,    triple_id: str,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
+
+
         user: dict = Depends(get_current_user),
-    triple_id: str,
-    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -163,10 +163,10 @@ async def infer_chapter_knowledge_graph(
 
 @router.get("/novels/{novel_id}/triples")
 async def get_novel_triples(
-    novel_id: str,
+    novel_id: str,    source_type: Optional[str] = None,    min_confidence: float = 0.0,
+
+
         user: dict = Depends(get_current_user),
-    source_type: Optional[str] = None,
-    min_confidence: float = 0.0,
 ):
     await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
@@ -253,11 +253,11 @@ class StarTripleRequest(BaseModel):
 
 @router.patch("/novels/{novel_id}/triples/{triple_id}/star")
 async def star_triple(
-    novel_id: str,
+    novel_id: str,    triple_id: str,    request: StarTripleRequest,    repo: TripleRepository = Depends(get_triple_repo),
+
+
+
         user: dict = Depends(get_current_user),
-    triple_id: str,
-    request: StarTripleRequest,
-    repo: TripleRepository = Depends(get_triple_repo),
 ):
     await verify_novel_ownership(novel_id, user)
     found = repo.star_triple_sync(triple_id, request.starred)
@@ -446,11 +446,11 @@ async def index_novel_triples(
 
 @router.post("/novels/{novel_id}/search")
 async def semantic_search_triples(
-    novel_id: str,
+    novel_id: str,    query: str,    limit: int = 10,    min_score: float = 0.5,
+
+
+
         user: dict = Depends(get_current_user),
-    query: str,
-    limit: int = 10,
-    min_score: float = 0.5,
 ):
     await verify_novel_ownership(novel_id, user)
     try:

@@ -89,9 +89,9 @@ async def get_cast_graph(
 
 @router.get("/novels/{novel_id}/cast/search", response_model=CastSearchResultDTO)
 async def search_cast(
-    novel_id: str,
+    novel_id: str,    q: str,
+
         user: dict = Depends(get_current_user),
-    q: str,
     service: CastService = Depends(get_cast_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -141,9 +141,9 @@ class CastScheduleResponse(BaseModel):
 # 重要性文字 → chapter_elements importance 值
 @router.post("/novels/{novel_id}/cast/schedule", response_model=CastScheduleResponse)
 async def schedule_cast(
-    novel_id: str,
+    novel_id: str,    request: CastScheduleRequest,
+
         user: dict = Depends(get_current_user),
-    request: CastScheduleRequest,
     kernel = Depends(get_character_narrative_kernel),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -189,9 +189,9 @@ async def schedule_cast(
 
 @router.get("/novels/{novel_id}/characters/{character_id}/narrative-profile")
 async def get_character_narrative_profile(
-    novel_id: str,
+    novel_id: str,    character_id: str,
+
         user: dict = Depends(get_current_user),
-    character_id: str,
     kernel = Depends(get_character_narrative_kernel),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -204,9 +204,9 @@ async def get_character_narrative_profile(
 
 @router.get("/novels/{novel_id}/entities/{entity_id}/memory")
 async def get_entity_memory(
-    novel_id: str,
+    novel_id: str,    entity_id: str,
+
         user: dict = Depends(get_current_user),
-    entity_id: str,
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -219,9 +219,9 @@ async def get_entity_memory(
 
 @router.get("/novels/{novel_id}/characters/{character_id}/projection")
 async def get_character_projection(
-    novel_id: str,
+    novel_id: str,    character_id: str,
+
         user: dict = Depends(get_current_user),
-    character_id: str,
     projection = Depends(get_character_projection_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -234,9 +234,9 @@ async def get_character_projection(
 
 @router.get("/novels/{novel_id}/chapters/{chapter_number}/memory-candidates")
 async def get_chapter_memory_candidates(
-    novel_id: str,
+    novel_id: str,    chapter_number: int,
+
         user: dict = Depends(get_current_user),
-    chapter_number: int,
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -253,10 +253,10 @@ class MemoryCalibrationRequest(BaseModel):
 
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/confirm")
 async def confirm_memory_atom(
-    novel_id: str,
+    novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
+
+
         user: dict = Depends(get_current_user),
-    atom_id: str,
-    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -274,10 +274,10 @@ async def confirm_memory_atom(
 
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/reject")
 async def reject_memory_atom(
-    novel_id: str,
+    novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
+
+
         user: dict = Depends(get_current_user),
-    atom_id: str,
-    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -295,10 +295,10 @@ async def reject_memory_atom(
 
 @router.post("/novels/{novel_id}/memory-atoms/{atom_id}/promote")
 async def promote_memory_atom(
-    novel_id: str,
+    novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
+
+
         user: dict = Depends(get_current_user),
-    atom_id: str,
-    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)

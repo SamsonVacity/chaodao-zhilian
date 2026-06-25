@@ -98,9 +98,9 @@ async def get_structure_tree(
 
 @router.get("/novels/{novel_id}/structure/children")
 async def get_children(
-    novel_id: str,
+    novel_id: str,    parent_id: Optional[str] = None,
+
         user: dict = Depends(get_current_user),
-    parent_id: Optional[str] = None,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -115,9 +115,9 @@ async def get_children(
 
 @router.post("/novels/{novel_id}/structure/nodes")
 async def create_node(
-    novel_id: str,
+    novel_id: str,    request: CreateNodeRequest,
+
         user: dict = Depends(get_current_user),
-    request: CreateNodeRequest,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -140,10 +140,10 @@ async def create_node(
 
 @router.put("/novels/{novel_id}/structure/nodes/{node_id}")
 async def update_node(
-    novel_id: str,
+    novel_id: str,    node_id: str,    request: UpdateNodeRequest,
+
+
         user: dict = Depends(get_current_user),
-    node_id: str,
-    request: UpdateNodeRequest,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -163,9 +163,9 @@ async def update_node(
 
 @router.delete("/novels/{novel_id}/structure/nodes/{node_id}")
 async def delete_node(
-    novel_id: str,
+    novel_id: str,    node_id: str,
+
         user: dict = Depends(get_current_user),
-    node_id: str,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -182,9 +182,9 @@ async def delete_node(
 
 @router.post("/novels/{novel_id}/structure/reorder")
 async def reorder_nodes(
-    novel_id: str,
+    novel_id: str,    request: ReorderRequest,
+
         user: dict = Depends(get_current_user),
-    request: ReorderRequest,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -217,9 +217,9 @@ class CreateDefaultStructureRequest(BaseModel):
 
 @router.post("/novels/{novel_id}/structure/create-default")
 async def create_default_structure(
-    novel_id: str,
+    novel_id: str,    request: CreateDefaultStructureRequest,
+
         user: dict = Depends(get_current_user),
-    request: CreateDefaultStructureRequest,
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)

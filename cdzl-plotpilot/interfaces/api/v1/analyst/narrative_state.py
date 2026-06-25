@@ -14,9 +14,9 @@ router = APIRouter(prefix="/novels", tags=["narrative-state"])
 @router.get("/{novel_id}/entities/{entity_id}/state")
 async def get_entity_state(
     novel_id: str,
-        user: dict = Depends(get_current_user),
-    entity_id: str,
-    chapter: int = Query(..., ge=1, description="Chapter number (must be >= 1)"),
+    entity_id: str,    chapter: int = Query(..., ge=1, description="Chapter number (must be >= 1)"),
+
+    user: dict = Depends(get_current_user),
     service: NarrativeEntityStateService = Depends(get_narrative_entity_state_service)
 ) -> Dict[str, Any]:
     await verify_novel_ownership(novel_id, user)

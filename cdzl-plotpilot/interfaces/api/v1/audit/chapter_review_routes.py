@@ -34,8 +34,8 @@ class ChapterReviewResponse(BaseModel):
 @router.post("/{novel_id}/chapters/{chapter_number}", response_model=ChapterReviewResponse)
 async def review_chapter(
     novel_id: str,
-        user: dict = Depends(get_current_user),
     chapter_number: int,
+    user: dict = Depends(get_current_user),
     service: ChapterReviewService = Depends(get_chapter_review_service)
 ):
     await verify_novel_ownership(novel_id, user)

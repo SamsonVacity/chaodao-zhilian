@@ -546,9 +546,9 @@ async def generate_chapter_stream(
 )
 async def hosted_write_stream(
     novel_id: str,
-    request: HostedWriteStreamRequest,
+    request: HostedWriteStreamRequest,    service: HostedWriteService = Depends(get_hosted_write_service),
+
     user: dict = Depends(get_current_user),
-    service: HostedWriteService = Depends(get_hosted_write_service),
 ):
     """托管多章连写（SSE）：自动大纲 → 每章流式正文 → 一致性 → 可选落库。
 
@@ -1359,9 +1359,9 @@ class ExtendOutlineResponse(BaseModel):
 )
 async def plan_novel(
     novel_id: str,
-    request: PlanRequest,
+    request: PlanRequest,    workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
+
     user: dict = Depends(get_current_user),
-    workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
     bible_service = Depends(get_bible_service),
     novel_service = Depends(get_novel_service),
     chapter_service = Depends(get_chapter_service),
@@ -1457,9 +1457,9 @@ async def plan_novel(
 )
 async def review_chapter(
     novel_id: str,
-    chapter_number: int,
+    chapter_number: int,    workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
+
     user: dict = Depends(get_current_user),
-    workflow: AutoNovelGenerationWorkflow = Depends(get_auto_workflow),
     chapter_service = Depends(get_chapter_service),
     ai_review_service: ChapterAIReviewService = Depends(get_chapter_ai_review_service),
 ):
@@ -1576,9 +1576,9 @@ class GenerateKnowledgeResponse(BaseModel):
     summary="AI 生成 Bible 设定"
 )
 async def generate_bible(
-    novel_id: str,
+    novel_id: str,    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
+
     user: dict = Depends(get_current_user),
-    bible_generator: AutoBibleGenerator = Depends(get_auto_bible_generator),
     novel_service=Depends(get_novel_service),
 ):
     """为指定小说 AI 生成（或重新生成）Bible 设定。
@@ -1620,9 +1620,9 @@ async def generate_bible(
     summary="AI 生成初始 Knowledge 知识图谱"
 )
 async def generate_knowledge(
-    novel_id: str,
+    novel_id: str,    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
+
     user: dict = Depends(get_current_user),
-    knowledge_generator: AutoKnowledgeGenerator = Depends(get_auto_knowledge_generator),
     novel_service=Depends(get_novel_service),
     bible_service=Depends(get_bible_service),
 ):

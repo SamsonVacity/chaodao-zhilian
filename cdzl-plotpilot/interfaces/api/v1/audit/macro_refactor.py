@@ -33,10 +33,10 @@ router = APIRouter(prefix="/novels", tags=["macro-refactor"])
 
 @router.get("/{novel_id}/macro-refactor/breakpoints", response_model=List[LogicBreakpoint])
 async def scan_breakpoints(
-    novel_id: str,
+    novel_id: str,    trait: str = Query(..., description="Target character trait (e.g., '冷酷')"),    conflict_tags: Optional[str] = Query(None, description="Custom conflict tags (comma-separated)"),
+
+
         user: dict = Depends(get_current_user),
-    trait: str = Query(..., description="Target character trait (e.g., '冷酷')"),
-    conflict_tags: Optional[str] = Query(None, description="Custom conflict tags (comma-separated)"),
     scanner: MacroRefactorScanner = Depends(get_macro_refactor_scanner)
 ) -> List[LogicBreakpoint]:
     await verify_novel_ownership(novel_id, user)
@@ -63,9 +63,9 @@ async def scan_breakpoints(
 
 @router.post("/{novel_id}/macro-refactor/proposals", response_model=RefactorProposal)
 async def generate_proposal(
-    novel_id: str,
+    novel_id: str,    request: RefactorProposalRequest = Body(...),
+
         user: dict = Depends(get_current_user),
-    request: RefactorProposalRequest = Body(...),
     proposal_service: MacroRefactorProposalService = Depends(get_macro_refactor_proposal_service)
 ) -> RefactorProposal:
     await verify_novel_ownership(novel_id, user)
@@ -89,9 +89,9 @@ async def generate_proposal(
 
 @router.post("/{novel_id}/macro-refactor/apply", response_model=ApplyMutationResponse)
 async def apply_mutations(
-    novel_id: str,
+    novel_id: str,    request: ApplyMutationRequest = Body(...),
+
         user: dict = Depends(get_current_user),
-    request: ApplyMutationRequest = Body(...),
     mutation_applier: MutationApplier = Depends(get_mutation_applier)
 ) -> ApplyMutationResponse:
     await verify_novel_ownership(novel_id, user)
@@ -142,9 +142,9 @@ async def get_latest_diagnosis(
 
 @router.get("/{novel_id}/macro-refactor/diagnosis/history")
 async def list_diagnosis_history(
-    novel_id: str,
+    novel_id: str,    limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
+
         user: dict = Depends(get_current_user),
-    limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> List[Dict[str, Any]]:
     await verify_novel_ownership(novel_id, user)
@@ -158,9 +158,9 @@ async def list_diagnosis_history(
 
 @router.post("/{novel_id}/macro-refactor/diagnosis/run")
 async def run_manual_diagnosis(
-    novel_id: str,
+    novel_id: str,    traits: Optional[str] = Query(None, description="Comma-separated traits to scan (optional, defaults to built-in)"),
+
         user: dict = Depends(get_current_user),
-    traits: Optional[str] = Query(None, description="Comma-separated traits to scan (optional, defaults to built-in)"),
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
     await verify_novel_ownership(novel_id, user)
@@ -184,9 +184,9 @@ async def run_manual_diagnosis(
 
 @router.post("/{novel_id}/macro-refactor/diagnosis/{diagnosis_id}/resolve")
 async def mark_diagnosis_resolved(
-    novel_id: str,
+    novel_id: str,    diagnosis_id: str,
+
         user: dict = Depends(get_current_user),
-    diagnosis_id: str,
     diagnosis_service: MacroDiagnosisService = Depends(get_macro_diagnosis_service)
 ) -> Dict[str, Any]:
     await verify_novel_ownership(novel_id, user)

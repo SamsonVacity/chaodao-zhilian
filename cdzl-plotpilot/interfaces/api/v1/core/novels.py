@@ -190,9 +190,9 @@ async def get_novel(
 
 @router.get("/", response_model=List[NovelDTO])
 async def list_novels(
-    response: Response,
+    response: Response,    service: NovelService = Depends(get_novel_service),
+
     user: dict = Depends(get_current_user),
-    service: NovelService = Depends(get_novel_service),
 ):
     """列出小说（管理员看全部，普通用户只看自己的）
 

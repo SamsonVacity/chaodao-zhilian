@@ -50,9 +50,9 @@ class VoiceFingerprintResponse(BaseModel):
     description="添加 AI 原文和作者改稿的文风样本对"
 )
 def create_voice_sample(
-    novel_id: str = Path(..., description="小说 ID"),
+    novel_id: str = Path(..., description="小说 ID"),    request: VoiceSampleRequest = ...,
+
         user: dict = Depends(get_current_user),
-    request: VoiceSampleRequest = ...,
     service: VoiceSampleService = Depends(get_voice_sample_service)
 ) -> VoiceSampleResponse:
     user_filter = _resolve_user_filter(user)
@@ -83,9 +83,9 @@ def create_voice_sample(
     description="获取小说的文风指纹统计数据"
 )
 def get_voice_fingerprint(
-    novel_id: str = Path(..., description="小说 ID"),
+    novel_id: str = Path(..., description="小说 ID"),    pov_character_id: Optional[str] = Query(None, description="POV 角色 ID"),
+
         user: dict = Depends(get_current_user),
-    pov_character_id: Optional[str] = Query(None, description="POV 角色 ID"),
     service=Depends(get_voice_fingerprint_service)
 ) -> VoiceFingerprintResponse:
     user_filter = _resolve_user_filter(user)
@@ -157,9 +157,9 @@ class ScoreChapterResponse(BaseModel):
     description="计算指定章节内容与作者指纹的相似度并持久化"
 )
 def score_chapter_style(
-    novel_id: str = Path(..., description="小说 ID"),
+    novel_id: str = Path(..., description="小说 ID"),    request: ScoreChapterRequest = ...,
+
         user: dict = Depends(get_current_user),
-    request: ScoreChapterRequest = ...,
     service=Depends(get_voice_drift_service),
 ) -> ScoreChapterResponse:
     user_filter = _resolve_user_filter(user)
