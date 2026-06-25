@@ -1814,7 +1814,14 @@ async function detectWizardProgress(): Promise<number> {
 
     resumedFromStep.value = 5
     return 5
-  } catch (err) {
+  } catch (err: unknown) {
+    const axErr = err as { response?: { status?: number }; message?: string }
+    if (axErr?.response?.status === 404) {
+      message.error('该小说不存在或已被删除，无法打开设置向导')
+      emit('update:show', false)
+      return 1
+    }
+    message.error('加载向导数据失败，请稍后重试')
     console.warn('[NovelSetupGuide] detectWizardProgress failed:', err)
     return 1
   }
