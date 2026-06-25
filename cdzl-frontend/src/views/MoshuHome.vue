@@ -51,10 +51,10 @@ async function enterPlotPilot() {
   loading.value = true
   error.value = ''
   try {
-    // 验证 PlotPilot 服务是否可用（baseURL 已包含 /api/v1）
+    // 验证 PlotPilot 服务是否可用
     await request.get('/plot/health', { timeout: 5000 })
-    // 服务可用，跳转到 PlotPilot 原版前端（FastAPI 挂载的静态页面）
-    window.location.href = '/api/v1/plot/'
+    // 服务可用，跳转到墨枢 SPA 前端
+    window.location.href = '/moshu/'
   } catch (e: any) {
     error.value = '墨枢服务暂未启动，请稍后再试或联系管理员'
   } finally {

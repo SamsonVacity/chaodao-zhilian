@@ -4,6 +4,7 @@ import { resolve } from 'path'
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: '/moshu/',
   build: {
     // 大型 SPA；配合路由懒加载 + manualChunks 控制主包体
     chunkSizeWarningLimit: 1200,
