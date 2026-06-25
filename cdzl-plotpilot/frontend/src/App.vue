@@ -71,6 +71,24 @@ const ANCHOR_PALETTE = {
   selectBorder:   '#c9a227',
 } as const
 
+const COSMIC_PALETTE = {
+  primary:        '#7C3AED',
+  primaryHover:   '#8B5CF6',
+  primaryPressed: '#6D28D9',
+  primarySuppl:   '#A78BFA',
+  text1:          '#e8e4f0',
+  text2:          '#b4aec8',
+  text3:          '#7e78a0',
+  border:         'rgba(124, 58, 237, 0.14)',
+  divider:        'rgba(124, 58, 237, 0.06)',
+  surface:        '#0C0C1D',
+  tableStriped:   '#080818',
+  tableHover:     '#12122A',
+  inputBg:        '#080818',
+  drawerBg:       '#050510',
+  selectBorder:   '#7C3AED',
+} as const
+
 /** Naive UI 形体：随字体档位缩放，基准见 design/layoutDensity */
 function naiveShapeOverrides(fz: FontSizePreset): GlobalThemeOverrides {
   const r = scaledUiPx(NAIVE_DENSITY_BASE.borderRadius, fz)
@@ -107,6 +125,7 @@ function naiveShapeOverrides(fz: FontSizePreset): GlobalThemeOverrides {
 // ─── 颜色 + 字号档位是动态的，量少性能好 ─────────────────────────────────────
 const themeOverrides = computed<GlobalThemeOverrides>(() => {
   const p = themeStore.isAnchor ? ANCHOR_PALETTE
+          : themeStore.isCosmic ? COSMIC_PALETTE
           : themeStore.isDark   ? DARK_PALETTE
           :                       LIGHT_PALETTE
   const fz = fontSizeStore.preset

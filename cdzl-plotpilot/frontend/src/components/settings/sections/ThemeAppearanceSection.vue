@@ -148,10 +148,10 @@ const themeOptions = computed(() => [
     icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="14" height="14"><defs><linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#d4a843"/><stop offset="100%" stop-color="#f5d485"/></linearGradient></defs><path d="M10 2l2.09 4.26L17 7.27l-3.5 3.41.83 4.82L10 13.27l-4.33 2.23.83-4.82L3 7.27l4.91-.71z" fill="url(#g1)"/></svg>',
   },
   {
-    value: 'auto' as ThemeMode,
-    label: '跟随系统',
-    previewClass: 'prev-auto',
-    icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="14" height="14"><rect x="2" y="3" width="16" height="12" rx="2" stroke="#94a3b8" stroke-width="1.5" fill="none"/><path d="M7 15v2m6-2v2M5 17h10" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    value: 'cosmic' as ThemeMode,
+    label: '星辉',
+    previewClass: 'prev-cosmic',
+    icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="14" height="14"><defs><linearGradient id="gc" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#7C3AED"/><stop offset="60%" stop-color="#8B5CF6"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs><circle cx="10" cy="10" r="7.2" fill="url(#gc)" opacity="0.35"/><path d="M10 3l1.16 3.56L10 10l1.16-3.44L10 3zm0 0l-1.16 3.56L10 10l-1.16-3.44L10 3zm-3.5 5l2.5 1.5-3.5.5 1-2zm7 0l-2.5 1.5 3.5.5-1-2zM10 10l-2 5 3-3.5-1-1.5zm0 0l2 5-3-3.5 1-1.5z" fill="url(#gc)"/></svg>',
   },
 ])
 
@@ -251,6 +251,11 @@ function handleThemeChange(newMode: ThemeMode) {
   box-shadow: 0 0 0 3px rgba(212, 168, 67, 0.12), 0 3px 12px rgba(212, 168, 67, 0.15);
 }
 
+.theme-tile.active[data-mode='cosmic'] {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12), 0 3px 12px rgba(124, 58, 237, 0.15);
+}
+
 /* 缩略预览 */
 .tile-preview {
   height: 4rem;
@@ -264,7 +269,7 @@ function handleThemeChange(newMode: ThemeMode) {
 .prev-light  { background: #f8fafc; }
 .prev-dark   { background: #0d1120; }
 .prev-anchor { background: linear-gradient(135deg, #0d0e14, #12141c); }
-.prev-auto   { background: linear-gradient(135deg, #f8fafc 50%, #0d1120 50%); }
+.prev-cosmic { background: linear-gradient(135deg, #050510 0%, #0e0828 60%, #0C0C1D 100%); }
 
 .tile-preview-bar {
   display: flex;
@@ -280,7 +285,7 @@ function handleThemeChange(newMode: ThemeMode) {
 .prev-light  .tile-dot { background: #cbd5e1; }
 .prev-dark   .tile-dot { background: #334155; }
 .prev-anchor .tile-dot { background: rgba(212, 168, 67, 0.35); }
-.prev-auto   .tile-dot { background: #94a3b8; }
+.prev-cosmic .tile-dot { background: rgba(139, 92, 246, 0.35); }
 
 .tile-preview-lines {
   display: flex;
@@ -300,7 +305,7 @@ function handleThemeChange(newMode: ThemeMode) {
 .prev-light  .tile-line { background: #e2e8f0; }
 .prev-dark   .tile-line { background: #1e293b; }
 .prev-anchor .tile-line { background: rgba(212, 168, 67, 0.18); }
-.prev-auto   .tile-line { background: #cbd5e1; }
+.prev-cosmic .tile-line { background: rgba(124, 58, 237, 0.2); }
 
 /* 底部标签区 */
 .tile-meta {
@@ -334,6 +339,10 @@ function handleThemeChange(newMode: ThemeMode) {
 
 .theme-tile.active[data-mode='anchor'] .tile-check {
   color: var(--color-gold, #d4a843);
+}
+
+.theme-tile.active[data-mode='cosmic'] .tile-check {
+  color: #7C3AED;
 }
 
 /* ── 字号卡 + 预览 ── */
