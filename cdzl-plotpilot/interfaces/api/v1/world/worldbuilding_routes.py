@@ -1,6 +1,7 @@
 """
 API routes for Worldbuilding
 """
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -17,6 +18,10 @@ from application.paths import get_db_path
 
 from interfaces.api.dependencies import get_bible_service, get_current_user, verify_novel_ownership, _resolve_user_filter
 from application.world.services.narrative_contract_loader import load_merged_worldbuilding_slices
+
+logger = logging.getLogger(__name__)
+
+
 
 
 router = APIRouter(prefix="/novels", tags=["worldbuilding"])
@@ -174,8 +179,8 @@ def update_worldbuilding(
     try:
         from application.engine.services.state_bootstrap import refresh_narrative_contract_in_shared_state
         refresh_narrative_contract_in_shared_state(slug)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("Shared state refresh skipped in worldbuilding update: %s", e)
     slices = worldbuilding.normalized_dimensions() if hasattr(worldbuilding, "normalized_dimensions") else {}
     if isinstance(slices, dict):
         _sync_worldbuilding_variable_hub(slug, slices, user)

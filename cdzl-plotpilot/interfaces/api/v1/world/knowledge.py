@@ -81,7 +81,7 @@ class UpdateKnowledgeRequest(BaseModel):
 @router.get("", response_model=StoryKnowledgeDTO)
 async def get_knowledge(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -93,7 +93,7 @@ async def get_knowledge(
 async def update_knowledge(
     novel_id: str,    request: UpdateKnowledgeRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -120,7 +120,7 @@ async def search_knowledge(
     novel_id: str,    q: str = Query(..., description="搜索查询"),    k: int = Query(6, ge=1, le=50, description="返回结果数量"),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: KnowledgeService = Depends(get_knowledge_service)
 ):
     await verify_novel_ownership(novel_id, user)

@@ -150,7 +150,7 @@ def get_service() -> ContinuousPlanningService:
 async def stream_macro_plan_sse(
     novel_id: str,    service: ContinuousPlanningService = Depends(get_service),
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sse(event: str, data: dict) -> str:
@@ -169,8 +169,8 @@ async def stream_macro_plan_sse(
             )
             if _row and _row["target_chapters"]:
                 target_chapters = int(_row["target_chapters"])
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("target_chapters DB fallback in SSE macro plan: %s", e)
 
         yield _sse("status", {"phase": "start", "message": "正在初始化宏观规划…", "percent": 0})
 
@@ -288,7 +288,7 @@ async def generate_macro_plan(
     novel_id: str,    request: MacroPlanRequest,    background_tasks: BackgroundTasks,
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -514,7 +514,7 @@ async def get_macro_plan_generation_result(
 async def confirm_macro_plan(
     novel_id: str,    request: MacroPlanConfirmRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -726,7 +726,7 @@ async def confirm_act_chapters(
 async def continue_planning(
     novel_id: str,    request: ContinuePlanningRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -770,7 +770,7 @@ async def create_next_act(
 @router.get("/novels/{novel_id}/structure")
 async def get_novel_structure(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: ContinuousPlanningService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)

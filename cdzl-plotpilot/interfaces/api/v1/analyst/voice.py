@@ -53,7 +53,7 @@ class VoiceFingerprintResponse(BaseModel):
 def create_voice_sample(
     novel_id: str = Path(..., description="小说 ID"),    request: VoiceSampleRequest = ...,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: VoiceSampleService = Depends(get_voice_sample_service)
 ) -> VoiceSampleResponse:
     user_filter = _resolve_user_filter(user)
@@ -86,7 +86,7 @@ def create_voice_sample(
 def get_voice_fingerprint(
     novel_id: str = Path(..., description="小说 ID"),    pov_character_id: Optional[str] = Query(None, description="POV 角色 ID"),
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service=Depends(get_voice_fingerprint_service)
 ) -> VoiceFingerprintResponse:
     user_filter = _resolve_user_filter(user)
@@ -160,7 +160,7 @@ class ScoreChapterResponse(BaseModel):
 def score_chapter_style(
     novel_id: str = Path(..., description="小说 ID"),    request: ScoreChapterRequest = ...,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service=Depends(get_voice_drift_service),
 ) -> ScoreChapterResponse:
     user_filter = _resolve_user_filter(user)
@@ -193,7 +193,7 @@ def score_chapter_style(
 )
 def get_drift_report(
     novel_id: str = Path(..., description="小说 ID"),
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service=Depends(get_voice_drift_service),
 ) -> DriftReportResponse:
     user_filter = _resolve_user_filter(user)

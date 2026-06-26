@@ -86,7 +86,7 @@ class ReorderRequest(BaseModel):
 @router.get("/novels/{novel_id}/structure")
 async def get_structure_tree(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -100,7 +100,7 @@ async def get_structure_tree(
 async def get_children(
     novel_id: str,    parent_id: Optional[str] = None,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -117,7 +117,7 @@ async def get_children(
 async def create_node(
     novel_id: str,    request: CreateNodeRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -143,7 +143,7 @@ async def update_node(
     novel_id: str,    node_id: str,    request: UpdateNodeRequest,
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -165,7 +165,7 @@ async def update_node(
 async def delete_node(
     novel_id: str,    node_id: str,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -184,7 +184,7 @@ async def delete_node(
 async def reorder_nodes(
     novel_id: str,    request: ReorderRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -198,7 +198,7 @@ async def reorder_nodes(
 @router.post("/novels/{novel_id}/structure/update-ranges")
 async def update_chapter_ranges(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -219,7 +219,7 @@ class CreateDefaultStructureRequest(BaseModel):
 async def create_default_structure(
     novel_id: str,    request: CreateDefaultStructureRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: StoryStructureService = Depends(get_service)
 ):
     await verify_novel_ownership(novel_id, user)

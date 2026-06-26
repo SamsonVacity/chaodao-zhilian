@@ -696,8 +696,8 @@ async def _sse_bible_generator(
                             category="文风公约",
                             content=style_text,
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("Style note save skipped in SSE: %s", e)
             except Exception as e:
                 logger.error("Style generation failed: %s", e)
                 raise RuntimeError(f"文风公约生成失败，已阻塞后续 Bible 流程: {e}") from e
@@ -908,8 +908,8 @@ async def _sse_bible_generator(
                             active_wounds=char_data.get("active_wounds") or [],
                         )
                         character_ids.append((character_id, char_data))
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("Character parse skipped in SSE: %s", e)
                 elif item["type"] == "chunk":
                     # 透传 LLM 原始 chunk（前端可用于打字效果）
                     yield _sse_fmt("data", {
@@ -960,8 +960,8 @@ async def _sse_bible_generator(
                                 parent_id=pd.get("parent_id"),
                             )
                             location_ids.append((pd["location_id"], pd))
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("Location parse skipped in SSE: %s", e)
                 elif item["type"] == "chunk":
                     yield _sse_fmt("data", {
                         "type": "location_chunk",
@@ -1328,7 +1328,7 @@ async def bulk_update_bible(
     try:
         from application.engine.services.state_bootstrap import refresh_narrative_contract_in_shared_state
         refresh_narrative_contract_in_shared_state(novel_id)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("Shared state refresh skipped in bible PUT: %s", e)
     _sync_bible_variable_hub(novel_id, dto)
     return dto

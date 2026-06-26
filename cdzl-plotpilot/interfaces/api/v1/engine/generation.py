@@ -1651,8 +1651,8 @@ async def generate_knowledge(
                     bible_summary += f"重要地点：{loc_desc}。"
                 if bible.style_notes:
                     bible_summary += f"文风：{list(bible.style_notes)[0].content[:80]}。"
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Bible summary extraction skipped during generation: %s", e)
 
         knowledge_data = await knowledge_generator.generate_and_save(
             novel_id=novel_id,

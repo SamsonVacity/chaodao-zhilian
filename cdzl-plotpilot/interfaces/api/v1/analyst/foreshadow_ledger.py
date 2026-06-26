@@ -105,7 +105,7 @@ async def create_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),    request: CreateSubtextEntryRequest = ...,    repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sync_create():
@@ -137,7 +137,7 @@ async def list_subtext_entries(
     novel_id: str = Path(..., description="小说 ID"),    status: Optional[str] = None,    repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sync_list():
@@ -210,7 +210,7 @@ async def get_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),    entry_id: str = Path(..., description="条目 ID"),    repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sync_get():
@@ -233,7 +233,7 @@ async def update_subtext_entry(
 
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sync_update():
@@ -283,7 +283,7 @@ async def delete_subtext_entry(
     novel_id: str = Path(..., description="小说 ID"),    entry_id: str = Path(..., description="条目 ID"),    repo: ForeshadowingRepository = Depends(get_foreshadowing_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     def _sync_delete():

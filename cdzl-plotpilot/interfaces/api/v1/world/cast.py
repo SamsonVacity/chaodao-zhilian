@@ -61,7 +61,7 @@ class UpdateCastGraphRequest(BaseModel):
 @router.get("/novels/{novel_id}/cast", response_model=CastGraphDTO)
 async def get_cast_graph(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: CastService = Depends(get_cast_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -91,7 +91,7 @@ async def get_cast_graph(
 async def search_cast(
     novel_id: str,    q: str,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: CastService = Depends(get_cast_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -101,7 +101,7 @@ async def search_cast(
 @router.get("/novels/{novel_id}/cast/coverage", response_model=CastCoverageDTO)
 async def get_cast_coverage(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: CastService = Depends(get_cast_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -143,7 +143,7 @@ class CastScheduleResponse(BaseModel):
 async def schedule_cast(
     novel_id: str,    request: CastScheduleRequest,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     kernel = Depends(get_character_narrative_kernel),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -191,7 +191,7 @@ async def schedule_cast(
 async def get_character_narrative_profile(
     novel_id: str,    character_id: str,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     kernel = Depends(get_character_narrative_kernel),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -206,7 +206,7 @@ async def get_character_narrative_profile(
 async def get_entity_memory(
     novel_id: str,    entity_id: str,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -221,7 +221,7 @@ async def get_entity_memory(
 async def get_character_projection(
     novel_id: str,    character_id: str,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     projection = Depends(get_character_projection_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -236,7 +236,7 @@ async def get_character_projection(
 async def get_chapter_memory_candidates(
     novel_id: str,    chapter_number: int,
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -256,7 +256,7 @@ async def confirm_memory_atom(
     novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -277,7 +277,7 @@ async def reject_memory_atom(
     novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)
@@ -298,7 +298,7 @@ async def promote_memory_atom(
     novel_id: str,    atom_id: str,    body: MemoryCalibrationRequest = Body(default_factory=MemoryCalibrationRequest),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     memory = Depends(get_narrative_memory_service),
 ):
     await verify_novel_ownership(novel_id, user)

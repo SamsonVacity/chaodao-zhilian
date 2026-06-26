@@ -52,7 +52,7 @@ def _to_dict(cp: ConfluencePoint) -> Dict[str, Any]:
 async def list_confluence_points(
     novel_id: str,    repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
     await verify_novel_ownership(novel_id, user)
     return [_to_dict(cp) for cp in repo.get_by_novel_id(novel_id)]
@@ -63,7 +63,7 @@ async def create_confluence_point(
     novel_id: str,    body: ConfluencePointCreate,    repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ) -> Dict[str, Any]:
     await verify_novel_ownership(novel_id, user)
     if body.merge_type not in VALID_MERGE_TYPES:
@@ -89,7 +89,7 @@ async def update_confluence_point(
 
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ) -> Dict[str, Any]:
     await verify_novel_ownership(novel_id, user)
     cp = repo.get_by_id(cp_id)
@@ -118,7 +118,7 @@ async def delete_confluence_point(
     novel_id: str,    cp_id: str,    repo: SqliteConfluencePointRepository = Depends(get_confluence_point_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     cp = repo.get_by_id(cp_id)

@@ -1,6 +1,7 @@
 """Bible onboarding continuation handlers."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Mapping
 
 from application.ai_invocation.continuation import ContinuationContext, register_continuation_handler
@@ -12,6 +13,7 @@ from application.ai_invocation.output_binding_resolution import (
 from application.world.dtos.bible_dto import CharacterDTO, LocationDTO, StyleNoteDTO
 from application.world.worldbuilding_schema import validate_complete_dimension_fields
 
+logger = logging.getLogger(__name__)
 
 WORLDBUILDING_DIMENSION_KEYS = ("core_rules", "geography", "society", "culture", "daily_life")
 
@@ -111,8 +113,8 @@ def _refresh_shared_state(novel_id: str) -> None:
         from application.engine.services.state_bootstrap import refresh_narrative_contract_in_shared_state
 
         refresh_narrative_contract_in_shared_state(novel_id)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("refresh_narrative_contract_in_shared_state failed for novel_id=%s: %s", novel_id, e)
 
 
 def _compose_character_description(role: str, description: str) -> str:

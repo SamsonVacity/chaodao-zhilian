@@ -43,7 +43,7 @@ async def get_chapter_inference_evidence(
     novel_id: str,    chapter_number: int,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -76,7 +76,7 @@ async def revoke_chapter_inference_for_chapter_number(
     novel_id: str,    chapter_number: int,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -99,7 +99,7 @@ async def revoke_single_chapter_inferred_triple(
     novel_id: str,    triple_id: str,    kr: SqliteKnowledgeRepository = Depends(get_knowledge_repository),
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     try:
@@ -121,7 +121,7 @@ async def revoke_single_chapter_inferred_triple(
 @router.post("/novels/{novel_id}/infer")
 async def infer_novel_knowledge_graph(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     service: KnowledgeGraphService = Depends(get_kg_service)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -166,7 +166,7 @@ async def get_novel_triples(
     novel_id: str,    source_type: Optional[str] = None,    min_confidence: float = 0.0,
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     from application.engine.services.query_service import get_query_service
@@ -257,7 +257,7 @@ async def star_triple(
 
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     found = repo.star_triple_sync(triple_id, request.starred)
@@ -391,7 +391,7 @@ async def get_knowledge_graph_statistics(
 @router.post("/novels/{novel_id}/index")
 async def index_novel_triples(
     novel_id: str,
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
     repo: TripleRepository = Depends(get_triple_repo)
 ):
     await verify_novel_ownership(novel_id, user)
@@ -452,7 +452,7 @@ async def semantic_search_triples(
 
 
 
-        user: dict = Depends(get_current_user),
+    user: dict = Depends(get_current_user),
 ):
     await verify_novel_ownership(novel_id, user)
     try:

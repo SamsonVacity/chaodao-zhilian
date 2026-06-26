@@ -1,6 +1,7 @@
 """Bible onboarding AI Invocation contracts."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Mapping
 
 from application.ai_invocation.dtos import InvocationPolicy, InvocationSpec, VariableBinding
@@ -21,6 +22,8 @@ from infrastructure.ai.prompt_registry import get_prompt_registry
 BIBLE_SETUP_WORLD_NODE = BIBLE_WORLDBUILDING
 BIBLE_SETUP_CHARACTERS_NODE = BIBLE_CHARACTERS
 BIBLE_SETUP_LOCATIONS_NODE = BIBLE_LOCATIONS
+
+logger = logging.getLogger(__name__)
 
 _BINDING_SET_BY_NODE = {
     BIBLE_SETUP_WORLD_NODE: f"{BIBLE_SETUP_WORLD_NODE}:input:v1",
@@ -165,8 +168,8 @@ def _ensure_node_synced(node_key: str) -> None:
             node_key=node_key,
             change_summary="变量中心最终重构同步",
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("force_sync_builtin_prompt_node failed for node_key=%s: %s", node_key, e)
 
 
 def _active_version_id(node_key: str) -> str:
