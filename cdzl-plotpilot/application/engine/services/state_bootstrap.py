@@ -505,6 +505,58 @@ class StateBootstrap:
             logger.debug(f"加载快照失败（可能不存在）: {novel_id}, {e}")
             return []
 
+    def _load_knowledge(self, novel_id: str) -> Optional[Dict[str, Any]]:
+        """加载叙事知识到共享内存"""
+        try:
+            from domain.novel.value_objects.novel_id import NovelId
+            from infrastructure.persistence.database.connection import get_database
+            from infrastructure.persistence.database.sqlite_knowledge_repository import SqliteKnowledgeRepository
+
+            db = get_database()
+            repo = SqliteKnowledgeRepository(db)
+            knowledge = repo.get_by_novel_id(NovelId(novel_id))
+
+            if knowledge:
+                knowledge_dict = {
+                    "novel_id": knowledge.novel_id,
+                    "version": getattr(knowledge, 'version', 1),
+                    "premise_lock": getattr(knowledge, 'premise_lock', ''),
+                    "facts": [
+                        {
+                            "id": f.id,
+                            "subject": f.subject,
+                            "predicate": f.predicate,
+                            "object": f.object,
+                            "chapter_id": f.chapter_id,
+                            "note": f.note,
+                            "entity_type": getattr(f, 'entity_type', None),
+                            "importance": getattr(f, 'importance', None),
+                            "source_type": getattr(f, 'source_type', None),
+                            "confidence": getattr(f, 'confidence', None),
+                            "is_starred": getattr(f, 'is_starred', False),
+                        }
+                        for f in (knowledge.facts or [])
+                    ],
+                    "chapters": [
+                        {
+                            "chapter_id": c.chapter_id,
+                            "summary": getattr(c, 'summary', ''),
+                            "key_events": getattr(c, 'key_events', ''),
+                            "open_threads": getattr(c, 'open_threads', ''),
+                            "consistency_note": getattr(c, 'consistency_note', ''),
+                        }
+                        for c in (knowledge.chapters or [])
+                    ],
+                }
+                self._shared.set_knowledge(novel_id, knowledge_dict)
+                return knowledge_dict
+
+            return None
+
+        except Exception as e:
+            logger.debug(f"加载叙事知识失败（可能不存在）: {novel_id}, {e}")
+            return None
+
     def _load_chronicles(self, novel_id: str) -> List[Dict[str, Any]]:
         """从共享内存已有的 Bible timeline_notes + snapshots + chapters 实时聚合编年史，写入共享内存缓存。
 

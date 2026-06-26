@@ -1,6 +1,8 @@
 """Autopilot writing invocation contracts."""
 from __future__ import annotations
 
+import logging
+
 from application.ai_invocation.dtos import InvocationPolicy, InvocationSpec, VariableBinding
 from infrastructure.ai.prompt_keys import (
     ANTI_AI_CHAPTER_AUDIT,
@@ -9,6 +11,8 @@ from infrastructure.ai.prompt_keys import (
     CHAPTER_PROSE_GENERATION,
 )
 from infrastructure.persistence.database.write_dispatch import sqlite_writes_bypass_queue
+
+logger = logging.getLogger(__name__)
 
 AUTOPILOT_CHAPTER_PROSE_OPERATION = "autopilot.chapter.prose"
 AUTOPILOT_STREAM_BEAT_OPERATION = "autopilot.prose.from_script"
@@ -23,6 +27,8 @@ def _active_node_version(node_key: str) -> str:
         get_prompt_manager().ensure_seeded()
     except Exception as e:
         logger.debug("autopilot_writing: silent exception suppressed: %s", e)
+    registry = get_prompt_registry()
+    node = registry.get_node(node_key)
     node_version_id = getattr(node, "active_version_id", None) or ""
     if not node_version_id:
         raise RuntimeError(f"CPMS 节点缺少 active version: {node_key}")
@@ -80,8 +86,6 @@ def ensure_autopilot_stream_beat_contract(db=None) -> None:
 def ensure_autopilot_chapter_prose_contract(db=None) -> None:
     """Publish the full-chapter prose composer used by StoryPipeline.
 
-import logging
-logger = logging.getLogger(__name__)
     It deliberately reuses the workbench prose CPMS node but has its own
     autopilot operation and continuation. The manual operation still owns the
     chapters-table projection; StoryPipeline owns persistence through its normal
