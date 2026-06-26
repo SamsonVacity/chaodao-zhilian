@@ -366,6 +366,13 @@ _pg_confluence_point_repo = None
 _pg_cast_repo = None
 _pg_character_state_repo = None
 _pg_narrative_debt_repo = None
+_pg_chapter_element_repo = None
+_pg_chapter_scene_repo = None
+_pg_unified_character_repo = None
+_pg_unified_prop_repo = None
+_pg_evolution_repo = None
+_pg_prop_event_repo = None
+_pg_narrative_event_repo = None
 
 
 def _ensure_pg_repos():
@@ -376,6 +383,9 @@ def _ensure_pg_repos():
     global _pg_story_node_repo, _pg_voice_vault_repo, _pg_voice_fingerprint_repo
     global _pg_timeline_repo, _pg_beat_sheet_repo, _pg_confluence_point_repo
     global _pg_cast_repo, _pg_character_state_repo, _pg_narrative_debt_repo
+    global _pg_chapter_element_repo, _pg_chapter_scene_repo
+    global _pg_unified_character_repo, _pg_unified_prop_repo
+    global _pg_evolution_repo, _pg_prop_event_repo, _pg_narrative_event_repo
     if _PG_REPOS_LOADED:
         return
     if not _use_pg():
@@ -488,6 +498,55 @@ def _ensure_pg_repos():
     except Exception as e:
         logger.debug("PG NarrativeDebt 仓储尚未实现: %s", e)
 
+    try:
+        from infrastructure.persistence.database.pg_chapter_element_repository import PgChapterElementRepository
+        _pg_chapter_element_repo = PgChapterElementRepository()
+        logger.info("PG 仓储已初始化 (ChapterElement)")
+    except Exception as e:
+        logger.debug("PG ChapterElement 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_chapter_scene_repository import PgChapterSceneRepository
+        _pg_chapter_scene_repo = PgChapterSceneRepository()
+        logger.info("PG 仓储已初始化 (ChapterScene)")
+    except Exception as e:
+        logger.debug("PG ChapterScene 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_unified_character_repository import PgUnifiedCharacterRepository
+        _pg_unified_character_repo = PgUnifiedCharacterRepository()
+        logger.info("PG 仓储已初始化 (UnifiedCharacter)")
+    except Exception as e:
+        logger.debug("PG UnifiedCharacter 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_unified_prop_repository import PgUnifiedPropRepository
+        _pg_unified_prop_repo = PgUnifiedPropRepository()
+        logger.info("PG 仓储已初始化 (UnifiedProp)")
+    except Exception as e:
+        logger.debug("PG UnifiedProp 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_evolution_repository import PgEvolutionRepository
+        _pg_evolution_repo = PgEvolutionRepository()
+        logger.info("PG 仓储已初始化 (Evolution)")
+    except Exception as e:
+        logger.debug("PG Evolution 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_prop_event_repository import PgPropEventRepository
+        _pg_prop_event_repo = PgPropEventRepository()
+        logger.info("PG 仓储已初始化 (PropEvent)")
+    except Exception as e:
+        logger.debug("PG PropEvent 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_narrative_event_repository import PgNarrativeEventRepository
+        _pg_narrative_event_repo = PgNarrativeEventRepository()
+        logger.info("PG 仓储已初始化 (NarrativeEvent)")
+    except Exception as e:
+        logger.debug("PG NarrativeEvent 仓储尚未实现: %s", e)
+
     _PG_REPOS_LOADED = True
 
 
@@ -519,23 +578,26 @@ def get_chapter_repository():
 
 
 def get_chapter_element_repository():
-    """获取章节元素仓储
-
-    Returns:
-        ChapterElementRepository 实例
-    """
+    """获取章节元素仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_chapter_element_repo is not None:
+            return _pg_chapter_element_repo
     from infrastructure.persistence.database.chapter_element_repository import ChapterElementRepository
     from application.paths import get_db_path
     return ChapterElementRepository(get_db_path())
 
 
 def get_chapter_scene_repository():
-    """获取章节场景仓储"""
+    """获取章节场景仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_chapter_scene_repo is not None:
+            return _pg_chapter_scene_repo
     from application.paths import get_db_path
     from infrastructure.persistence.database.chapter_scene_repository import (
         ChapterSceneRepository,
     )
-
     return ChapterSceneRepository(get_db_path())
 
 
@@ -557,6 +619,16 @@ def get_narrative_debt_repository():
             return _pg_narrative_debt_repo
     from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
     return SqliteNarrativeDebtRepository(get_database())
+
+
+def get_narrative_event_repository():
+    """获取叙事事件仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_narrative_event_repo is not None:
+            return _pg_narrative_event_repo
+    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
+    return SqliteNarrativeEventRepository(get_database())
 
 
 def get_character_narrative_kernel():
@@ -599,7 +671,11 @@ def get_character_projection_service():
 
 
 def get_unified_character_repository():
-    """获取统一角色仓储（unified_characters 表）。"""
+    """获取统一角色仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_unified_character_repo is not None:
+            return _pg_unified_character_repo
     from infrastructure.persistence.database.unified_character_repository import SqliteUnifiedCharacterRepository
     return SqliteUnifiedCharacterRepository(get_database())
 
@@ -632,11 +708,12 @@ def get_knowledge_repository():
 
 
 # TODO(PG 多用户改造): 以下仓储待实现 PG 版本，当前仅 SQLite
-# 已实现(16): novel, chapter, bible, knowledge, storyline, plot_arc, story_node,
+# 已实现(23): novel, chapter, bible, knowledge, storyline, plot_arc, story_node,
 #             foreshadowing, voice_vault, voice_fingerprint, timeline, beat_sheet,
-#             confluence_point, cast, character_state, narrative_debt
-# 待实现: chapter_element, chapter_scene, triple, unified_character, unified_prop,
-#         evolution, prop_event, memory, causal_edge, ...
+#             confluence_point, cast, character_state, narrative_debt,
+#             chapter_element, chapter_scene, unified_character, unified_prop,
+#             evolution, prop_event, narrative_event
+# 待实现: triple, worldbuilding, memory, causal_edge, ...
 
 def get_storyline_repository():
     """获取 Storyline 仓储（PG 优先，SQLite 回退）"""
@@ -764,7 +841,6 @@ def get_background_task_service():
     from application.engine.services.background_task_service import BackgroundTaskService
     from infrastructure.persistence.database.triple_repository import TripleRepository
     from infrastructure.persistence.database.sqlite_storyline_repository import SqliteStorylineRepository
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
     from infrastructure.persistence.database.connection import get_database
 
     db = get_database()
@@ -778,7 +854,7 @@ def get_background_task_service():
         storyline_repository=SqliteStorylineRepository(db),
         chapter_repository=get_chapter_repository(),
         plot_arc_repository=get_plot_arc_repository(),
-        narrative_event_repository=SqliteNarrativeEventRepository(db),
+        narrative_event_repository=get_narrative_event_repository(),
     )
 
 
@@ -800,7 +876,6 @@ def get_chapter_aftermath_pipeline():
     from application.engine.services.chapter_aftermath_pipeline import ChapterAftermathPipeline
     from infrastructure.persistence.database.triple_repository import TripleRepository
     from infrastructure.persistence.database.sqlite_storyline_repository import SqliteStorylineRepository
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
     from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
     from infrastructure.persistence.database.connection import get_database
 
@@ -846,7 +921,7 @@ def get_chapter_aftermath_pipeline():
         storyline_repository=SqliteStorylineRepository(db),
         chapter_repository=get_chapter_repository(),
         plot_arc_repository=get_plot_arc_repository(),
-        narrative_event_repository=SqliteNarrativeEventRepository(db),
+        narrative_event_repository=get_narrative_event_repository(),
         causal_edge_repository=causal_edge_repo,
         character_state_repository=character_state_repo,
         debt_repository=debt_repo,
@@ -1348,10 +1423,9 @@ def get_narrative_entity_state_service() -> "NarrativeEntityStateService":
     """
     from application.analyst.services.narrative_entity_state_service import NarrativeEntityStateService
     from infrastructure.persistence.database.sqlite_entity_base_repository import SqliteEntityBaseRepository
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
 
     entity_base_repo = SqliteEntityBaseRepository(get_database())
-    narrative_event_repo = SqliteNarrativeEventRepository(get_database())
+    narrative_event_repo = get_narrative_event_repository()
 
     return NarrativeEntityStateService(entity_base_repo, narrative_event_repo)
 
@@ -1414,9 +1488,8 @@ def get_macro_refactor_scanner():
         MacroRefactorScanner 实例
     """
     from application.audit.services.macro_refactor_scanner import MacroRefactorScanner
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
 
-    narrative_event_repo = SqliteNarrativeEventRepository(get_database())
+    narrative_event_repo = get_narrative_event_repository()
     return MacroRefactorScanner(narrative_event_repo)
 
 
@@ -1444,9 +1517,8 @@ def get_mutation_applier():
         MutationApplier 实例
     """
     from application.audit.services.mutation_applier import MutationApplier
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
 
-    narrative_event_repo = SqliteNarrativeEventRepository(get_database())
+    narrative_event_repo = get_narrative_event_repository()
     return MutationApplier(narrative_event_repo)
 
 
@@ -1458,10 +1530,9 @@ def get_macro_diagnosis_service():
     """
     from application.audit.services.macro_diagnosis_service import MacroDiagnosisService
     from application.audit.services.macro_refactor_scanner import MacroRefactorScanner
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
 
     db = get_database()
-    narrative_event_repo = SqliteNarrativeEventRepository(db)
+    narrative_event_repo = get_narrative_event_repository()
     scanner = MacroRefactorScanner(narrative_event_repo)
     return MacroDiagnosisService(db, scanner)
 
@@ -1473,7 +1544,6 @@ def get_tension_analyzer():
         TensionAnalyzer 实例
     """
     from application.analyst.services.tension_analyzer import TensionAnalyzer
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
     from infrastructure.ai.llm_client import LLMClient
 
     llm_provider = get_llm_service()
@@ -1483,7 +1553,7 @@ def get_tension_analyzer():
         logger.info(f"Using {llm_provider.__class__.__name__} for tension analyzer")
 
     llm_client = LLMClient(provider=llm_provider)
-    narrative_event_repo = SqliteNarrativeEventRepository(get_database())
+    narrative_event_repo = get_narrative_event_repository()
     return TensionAnalyzer(
         narrative_event_repo,
         llm_client,
@@ -1499,9 +1569,8 @@ def get_sandbox_dialogue_service():
         SandboxDialogueService 实例
     """
     from application.workbench.services.sandbox_dialogue_service import SandboxDialogueService
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
 
-    narrative_event_repo = SqliteNarrativeEventRepository(get_database())
+    narrative_event_repo = get_narrative_event_repository()
     return SandboxDialogueService(narrative_event_repo)
 
 
@@ -1606,7 +1675,11 @@ def get_narrative_engine_read_facade():
 
 
 def get_evolution_repository():
-    """章节演化仓储。TODO(PG): PgEvolutionRepository"""
+    """章节演化仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_evolution_repo is not None:
+            return _pg_evolution_repo
     from infrastructure.persistence.database.sqlite_evolution_repository import SqliteEvolutionRepository
     return SqliteEvolutionRepository(get_database())
 
@@ -1663,13 +1736,21 @@ def get_unified_checkpoint_service():
 
 
 def get_unified_prop_repository():
-    """统一道具仓储。TODO(PG): PgUnifiedPropRepository"""
+    """统一道具仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_unified_prop_repo is not None:
+            return _pg_unified_prop_repo
     from infrastructure.persistence.database.unified_prop_repository import SqliteUnifiedPropRepository
     return SqliteUnifiedPropRepository(get_database())
 
 
 def get_prop_event_repository():
-    """道具事件仓储。TODO(PG): PgPropEventRepository"""
+    """道具事件仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_prop_event_repo is not None:
+            return _pg_prop_event_repo
     from infrastructure.persistence.database.sqlite_prop_event_repository import SqlitePropEventRepository
     return SqlitePropEventRepository(get_database())
 
@@ -1692,9 +1773,6 @@ def get_prop_lifecycle_syncer():
     from application.prop.extractors.llm_extractor import LlmExtractor
     from application.prop.handlers.narrative_event_handler import NarrativePropEventHandler
     from application.prop.handlers.triple_handler import TriplePropEventHandler
-    from infrastructure.persistence.database.sqlite_narrative_event_repository import (
-        SqliteNarrativeEventRepository,
-    )
 
     prop_repo = get_unified_prop_repository()
     event_repo = get_prop_event_repository()
@@ -1709,7 +1787,7 @@ def get_prop_lifecycle_syncer():
         logger.debug("dependencies: silent exception suppressed: %s", e)
     db = get_database()
     handlers = [
-        NarrativePropEventHandler(SqliteNarrativeEventRepository(db)),
+        NarrativePropEventHandler(get_narrative_event_repository()),
         TriplePropEventHandler(db),
     ]
     return PropLifecycleSyncer(prop_repo, event_repo, extractors, handlers)
