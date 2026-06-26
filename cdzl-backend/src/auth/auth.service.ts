@@ -211,6 +211,34 @@ export class AuthService {
     catch { throw new UnauthorizedException('Token 无效或已过期'); }
   }
 
+  /**
+   * 验证 Token 并在即将过期（剩余 < 1 小时）时自动换发新 Token
+   * 用于 Nginx auth_request 滑动续期
+   */
+  async verifyWithRefresh(token: string): Promise<{ valid: true; user: any; newToken?: string }> {
+    try {
+      const payload: any = this.jwtService.verify(token);
+      const now = Math.floor(Date.now() / 1000);
+      const timeLeft = (payload.exp || 0) - now;
+
+      // 剩余不足 1 小时 → 换发新 Token
+      if (timeLeft < 3600) {
+        const newPayload = {
+          sub: payload.sub,
+          username: payload.username,
+          role: payload.role,
+          roleId: payload.roleId || null,
+        };
+        const newToken = this.jwtService.sign(newPayload);
+        return { valid: true, user: payload, newToken };
+      }
+
+      return { valid: true, user: payload };
+    } catch {
+      throw new UnauthorizedException('Token 无效或已过期');
+    }
+  }
+
   private generateTokens(user: any) {
     const payload = { 
       sub: user.id, 

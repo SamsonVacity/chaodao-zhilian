@@ -3,10 +3,10 @@
  *
  * 基于 axios 创建统一的请求实例，处理：
  * - 请求拦截：自动附加 Authorization Bearer Token
- * - 响应拦截：统一错误处理、401 自动跳转登录
+ * - 响应拦截：401 自动 refreshToken → 重试；刷新失败跳转登录
  * - 提供 get/post/put/patch/del 便捷方法
  */
-import axios, { type AxiosInstance, type AxiosError } from 'axios'
+import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
@@ -15,9 +15,15 @@ import { getFriendlyMessage } from './error-messages'
 // API 基础地址，可通过环境变量 VITE_API_BASE_URL 覆盖
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
-// 401 去重：避免 token 过期时多个请求同时弹出错误
-let authErrorShown = false
-let authErrorTimer: ReturnType<typeof setTimeout> | null = null
+// ── Token 刷新队列（防止多个 401 请求同时触发刷新）──
+let isRefreshing = false
+let refreshQueue: Array<() => void> = []
+
+function processQueue() {
+  const q = refreshQueue
+  refreshQueue = []
+  q.forEach(fn => fn())
+}
 
 // 创建 axios 实例
 const request: AxiosInstance = axios.create({
@@ -42,32 +48,79 @@ request.interceptors.request.use(
   }
 )
 
-// 响应拦截器 — 统一错误处理
+// 响应拦截器 — 统一错误处理 + 401 自动刷新
 request.interceptors.response.use(
   (response) => {
     return response.data
   },
-  (error: AxiosError<{ message?: string; error?: { message?: string } }>) => {
-    const message = getFriendlyMessage(error)
+  async (error: AxiosError<{ message?: string; error?: { message?: string } }>) => {
+    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
 
-    // 401 未授权 → 仅主后端的 401 才清除登录态（models 等子服务的 401 只报错）
-    if (error.response?.status === 401) {
-      const url = error.config?.url || ''
+    // ── 401 自动刷新 Token ──
+    if (error.response?.status === 401 && !originalRequest?._retry) {
+      const url = originalRequest?.url || ''
       const isMainBackend = !url.includes('/models/')
-      if (isMainBackend && !authErrorShown) {
-        authErrorShown = true
+      const isAuthRequest = url.includes('/auth/')
+
+      // models 等子服务的 401 不刷新；auth 自身请求不刷新（避免死循环）
+      if (!isMainBackend || isAuthRequest) {
+        const message = getFriendlyMessage(error)
+        ElMessage.error(message)
+        return Promise.reject(error)
+      }
+
+      // 已经在刷新中，加入队列等待
+      if (isRefreshing) {
+        return new Promise(resolve => {
+          refreshQueue.push(() => {
+            originalRequest.headers.Authorization = `Bearer ${useAuthStore().token}`
+            resolve(request(originalRequest))
+          })
+        })
+      }
+
+      originalRequest._retry = true
+      isRefreshing = true
+
+      try {
+        const authStore = useAuthStore()
+        const storedRefreshToken = authStore.refreshToken || localStorage.getItem('refreshToken')
+        if (!storedRefreshToken) throw new Error('no refresh token')
+
+        // 用原始 axios（不走拦截器）调 refresh 接口，避免死循环
+        const res = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken: storedRefreshToken })
+        const { accessToken, refreshToken: newRefreshToken } = res.data
+
+        // 更新 store 和 localStorage
+        authStore.token = accessToken
+        if (newRefreshToken) {
+          authStore.refreshToken = newRefreshToken
+          localStorage.setItem('refreshToken', newRefreshToken)
+        }
+        localStorage.setItem('token', accessToken)
+
+        // 重放排队请求
+        processQueue()
+
+        // 重试原请求
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`
+        return request(originalRequest)
+      } catch (refreshError) {
+        processQueue()
+        // 刷新失败 → 清除登录态
         const authStore = useAuthStore()
         authStore.logout()
-        router.push('/login')
         ElMessage.error('登录已过期，请重新登录')
-        // 3 秒后重置，允许后续错误再次提示（防止登录后仍被屏蔽）
-        if (authErrorTimer) clearTimeout(authErrorTimer)
-        authErrorTimer = setTimeout(() => { authErrorShown = false }, 3000)
+        router.push('/login')
+        return Promise.reject(refreshError)
+      } finally {
+        isRefreshing = false
       }
-    } else {
-      ElMessage.error(message)
     }
 
+    // ── 非 401 错误或二次 401（刷新后仍失败）──
+    const message = getFriendlyMessage(error)
+    ElMessage.error(message)
     return Promise.reject(error)
   }
 )
