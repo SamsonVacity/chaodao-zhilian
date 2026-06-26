@@ -49,12 +49,38 @@ _install_status: dict = {
 
 
 def _assert_localhost(request: Request) -> None:
-    """仅允许本机访问"""
+    """允许本机 / 内网 / 可信代理（Nginx）访问"""
     if not request.client:
         raise HTTPException(status_code=403, detail="Forbidden")
     host = request.client.host or ""
-    if host not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
-        raise HTTPException(status_code=403, detail="Only localhost access allowed")
+
+    # 1) 本地回环
+    if host in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        return
+
+    # 2) 私有网络（192.168.x, 10.x, 172.16-31.x）及 Docker bridge
+    try:
+        import ipaddress
+        addr = ipaddress.ip_address(host)
+        if addr.is_private:
+            return
+        # CGNAT（电信/移动大内网：100.64.0.0/10）
+        if addr in ipaddress.ip_network("100.64.0.0/10"):
+            return
+    except (ValueError, ImportError):
+        # 兜底：172.16-31 手动检查
+        if host.startswith("172."):
+            parts = host.split(".")
+            if len(parts) == 4 and 16 <= int(parts[1]) <= 31:
+                return
+
+    # 3) 经过可信 Nginx 代理：有 X-Real-IP 头即放行
+    #    JWT 中间件已在这一层之上完成身份认证
+    x_real_ip = request.headers.get("X-Real-IP", "").strip()
+    if x_real_ip:
+        return
+
+    raise HTTPException(status_code=403, detail="Only localhost / trusted proxy access allowed")
 
 
 def _get_project_root() -> Path:
