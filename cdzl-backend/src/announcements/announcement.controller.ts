@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Delete, Body, Param, Query, Req, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Public } from '../common/decorators/public.decorator';
 import { AnnouncementService } from './announcement.service';
 import { CreateAnnouncementDto } from './dto/announcement.dto';
 
@@ -8,6 +9,7 @@ import { CreateAnnouncementDto } from './dto/announcement.dto';
 export class AnnouncementController {
   constructor(private svc: AnnouncementService) {}
 
+  @Public()
   @Get('published')
   @ApiOperation({ summary: '获取已发布公告（公开接口）' })
   async findPublished() {
