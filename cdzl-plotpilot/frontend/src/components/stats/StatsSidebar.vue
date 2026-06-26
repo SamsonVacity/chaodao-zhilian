@@ -2,12 +2,13 @@
   <aside class="stats-sidebar" :class="{ 'is-collapsed': collapsed }">
     <!-- Brand Header -->
     <header class="sidebar-brand">
-      <div class="brand-logo">
-        <a href="/" class="logo-icon logo-link" title="返回超导智联首页" aria-label="返回超导智联首页">✦</a>
+      <a href="/" class="brand-logo" title="返回超导智联首页">
+        <span class="logo-icon">✦</span>
         <div class="brand-text">
           <h1 class="brand-name">PlotPilot</h1>
+          <p class="brand-slogan">墨枢 · 作者的领航员</p>
         </div>
-      </div>
+      </a>
       <button
         class="collapse-toggle"
         :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'"
@@ -353,6 +354,9 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   display: flex;
   align-items: center;
   gap: 14px;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
 }
 
 .logo-icon {
@@ -369,18 +373,6 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   border: 1px solid var(--app-text-inverse, rgba(255, 255, 255, 0.2));
 }
 
-.logo-link {
-  text-decoration: none;
-  cursor: pointer;
-  transition: all 0.22s ease;
-}
-
-.logo-link:hover {
-  background: var(--app-text-inverse, rgba(255, 255, 255, 0.35));
-  transform: scale(1.06);
-  box-shadow: 0 0 16px rgba(255, 255, 255, 0.18);
-}
-
 .brand-text {
   display: flex;
   flex-direction: column;
@@ -393,6 +385,14 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   color: var(--app-text-inverse, #fff);
   margin: 0;
   letter-spacing: -0.02em;
+}
+
+.brand-slogan {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+  margin: 0;
+  font-weight: 400;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
 /* Stats Section */
@@ -669,34 +669,5 @@ const updateTimeText = computed(() => formatTime(lastUpdateTime.value))
   height: 14px;
 }
 
-.footer-link {
-  font-size: 12px;
-  color: var(--app-text-muted, #64748b);
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
 
-.footer-link:hover {
-  color: var(--color-brand, #4f46e5);
-  background: var(--app-surface-subtle);
-}
-
-.link-icon {
-  width: 14px;
-  height: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.link-icon svg {
-  width: 14px;
-  height: 14px;
-}
 </style>
