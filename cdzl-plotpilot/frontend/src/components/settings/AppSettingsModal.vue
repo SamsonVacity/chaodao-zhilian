@@ -7,32 +7,39 @@
     :style="{ width: 'min(920px, 96vw)', maxHeight: '90vh' }"
     :mask-closable="false"
     :segmented="{ content: 'soft', footer: 'soft' }"
+    :auto-focus="true"
+    :trap-focus="true"
+    :close-on-esc="true"
+    @after-enter="onAfterEnter"
+    @after-leave="onAfterLeave"
   >
-    <n-tabs
-      v-model:value="activeSectionId"
-      type="line"
-      placement="left"
-      size="large"
-      class="app-settings-tabs"
-    >
-      <n-tab-pane
-        v-for="meta in sections"
-        :key="meta.id"
-        :name="meta.id"
-        :tab="meta.label"
-        display-directive="if"
+    <div ref="modalContentRef" tabindex="-1" class="modal-content-focus-trap">
+      <n-tabs
+        v-model:value="activeSectionId"
+        type="line"
+        placement="left"
+        size="large"
+        class="app-settings-tabs"
       >
-        <div v-if="meta.description" class="pane-desc">
-          {{ meta.description }}
-        </div>
-        <component :is="panels[meta.id]" />
-      </n-tab-pane>
-    </n-tabs>
+        <n-tab-pane
+          v-for="meta in sections"
+          :key="meta.id"
+          :name="meta.id"
+          :tab="meta.label"
+          display-directive="if"
+        >
+          <div v-if="meta.description" class="pane-desc">
+            {{ meta.description }}
+          </div>
+          <component :is="panels[meta.id]" />
+        </n-tab-pane>
+      </n-tabs>
+    </div>
   </n-modal>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, watch } from 'vue'
+import { defineAsyncComponent, watch, ref, nextTick } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppSettingsShellStore } from '@/stores/appSettingsShellStore'
 import {
@@ -50,14 +57,33 @@ const panels = Object.fromEntries(
   sections.map((s) => [s.id, defineAsyncComponent(s.component)]),
 )
 
+const modalContentRef = ref<HTMLElement | null>(null)
+
 watch(visible, (v) => {
   if (v && !isRegisteredSettingsSectionId(activeSectionId.value)) {
     activeSectionId.value = DEFAULT_SETTINGS_SECTION_ID
   }
 })
+
+function onAfterEnter() {
+  // 确保焦点在弹窗内部 — 异步面板渲染时 auto-focus 可能失效
+  nextTick(() => {
+    if (modalContentRef.value) {
+      modalContentRef.value.focus()
+    }
+  })
+}
+
+function onAfterLeave() {
+  // 无需额外处理，Naive UI 会自动归还焦点到触发按钮
+}
 </script>
 
 <style scoped>
+.modal-content-focus-trap {
+  outline: none;
+}
+
 /* 整个 Modal card 最高 90vh，内容区超出时平滑滚动且不显示滚动条 */
 :deep(.n-card) {
   display: flex;
