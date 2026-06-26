@@ -8,9 +8,10 @@ from application.analyst.services.voice_sample_service import VoiceSampleService
 from interfaces.api.dependencies import (
     get_voice_sample_service,
     get_voice_fingerprint_service,
-    get_voice_drift_service,    get_current_user,
+    get_voice_drift_service,
+    get_current_user,
     verify_novel_ownership,
-
+    _resolve_user_filter,
 )
 from domain.shared.exceptions import EntityNotFoundError
 

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from application.audit.services.chapter_review_service import ChapterReviewService
-from interfaces.api.dependencies import get_chapter_review_service, get_current_user
+from interfaces.api.dependencies import get_chapter_review_service, get_current_user, verify_novel_ownership
 
 
 router = APIRouter(prefix="/chapter-reviews", tags=["chapter-reviews"])
