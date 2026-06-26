@@ -185,8 +185,8 @@ class DaemonHostMixin:
                     if key.startswith("novel:") and isinstance(shared[key], dict):
                         shared[key]["_updated_at"] = now
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
         try:
             import multiprocessing
             if multiprocessing.current_process().daemon:
@@ -200,8 +200,8 @@ class DaemonHostMixin:
             from interfaces.runtime_state import _get_shared_state
             state = _get_shared_state()
             state["_daemon_heartbeat"] = now
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
 
 
     def _save_novel_ephemeral(self, novel: Novel) -> bool:
@@ -523,8 +523,8 @@ class DaemonHostMixin:
             from application.engine.services.novel_stop_signal import is_novel_stopped
             if is_novel_stopped(novel_id.value) or is_novel_stopped("__all__"):
                 return False
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
 
         # 通道 2：DB 降级
         return self._novel_is_running_in_db(novel_id)
@@ -1034,8 +1034,8 @@ class DaemonHostMixin:
                     (novel_id.value,)
                 )
                 return row['cnt'] if row else 0
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
         # 降级：使用原有方法
         chapters = self.chapter_repository.list_by_novel(novel_id)
         return sum(1 for c in chapters if c.status == ChapterStatus.COMPLETED)
@@ -1086,8 +1086,8 @@ class DaemonHostMixin:
                 shared["_daemon_heartbeat"] = time.time()
                 shared[key] = current
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
         try:
             import multiprocessing
             if multiprocessing.current_process().daemon:
@@ -1099,8 +1099,8 @@ class DaemonHostMixin:
         try:
             from interfaces.runtime_state import update_shared_novel_state
             update_shared_novel_state(novel_id, **fields)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("daemon_host: silent exception suppressed: %s", e)
 
     async def _call_with_timeout(
         self,
@@ -1136,14 +1136,14 @@ class DaemonHostMixin:
                     if is_novel_stopped(novel_id) or is_novel_stopped("__all__"):
                         stop_detected.set()
                         return
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_host: silent exception suppressed: %s", e)
                 # 通道 2：主动消费 mp.Queue
                 try:
                     from application.engine.services.streaming_bus import streaming_bus
                     streaming_bus.consume_control_signals(novel_id)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_host: silent exception suppressed: %s", e)
 
         watch_task = None
         if novel_id:
@@ -1679,15 +1679,15 @@ class DaemonHostMixin:
                         logger.info(f"[{nid}] IPC 停止信号已触发，结束流式")
                         stop_detected.set()
                         return
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_host: silent exception suppressed: %s", e)
 
                 # 通道 2：主动消费 mp.Queue（确保停止消息被及时处理）
                 try:
                     from application.engine.services.streaming_bus import streaming_bus
                     streaming_bus.consume_control_signals(novel_id_ref.value)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_host: silent exception suppressed: %s", e)
 
                 # 🔥 消费后下一轮循环的通道 1 会立即检查，无需重复
 
@@ -1925,8 +1925,8 @@ class DaemonHostMixin:
 
                     streaming_bus.publish(str(novel_id), "", content=_live_snapshot())
                     self._write_daemon_heartbeat()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_host: silent exception suppressed: %s", e)
                 last_push_time = now
             return True
 

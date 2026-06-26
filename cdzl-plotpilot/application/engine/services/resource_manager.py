@@ -623,8 +623,8 @@ class ResourceManager:
                     idle_time = now - metrics.last_used_at
                     if idle_time > idle_threshold_seconds:
                         to_clean.append(rid)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("resource_manager: silent exception suppressed: %s", e)
 
             for rid in to_clean:
                 try:

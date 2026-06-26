@@ -1238,8 +1238,8 @@ class AutoBibleGenerator:
                     for ch in result.get("characters", []):
                         yield {"type": "character", "index": char_index, "content": ch}
                         char_index += 1
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("auto_bible_generator: silent exception suppressed: %s", e)
 
         yield {"type": "done", "count": char_index}
 
@@ -1303,8 +1303,8 @@ class AutoBibleGenerator:
                     for loc in result.get("locations", []):
                         yield {"type": "location", "index": loc_index, "content": loc}
                         loc_index += 1
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("auto_bible_generator: silent exception suppressed: %s", e)
 
         yield {"type": "done", "count": loc_index}
 

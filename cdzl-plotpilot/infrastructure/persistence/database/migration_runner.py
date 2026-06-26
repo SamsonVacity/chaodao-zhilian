@@ -53,8 +53,8 @@ def apply_migration_files(conn: sqlite3.Connection, migrations_dir: Path) -> Non
     try:
         cursor = conn.execute("SELECT migration_file FROM migrations_applied")
         applied = {row[0] for row in cursor.fetchall()}
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("migration_runner: silent exception suppressed: %s", e)
 
     if not migrations_dir.is_dir():
         logger.warning(
@@ -136,5 +136,5 @@ def _mark_applied(conn: sqlite3.Connection, migration_file: str) -> None:
             (migration_file,),
         )
         conn.commit()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("migration_runner: silent exception suppressed: %s", e)

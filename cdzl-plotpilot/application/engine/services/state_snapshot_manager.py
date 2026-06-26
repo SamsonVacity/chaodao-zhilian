@@ -155,8 +155,8 @@ class AtomicStateTransaction:
             logger.error(f"[AtomicTransaction] 提交失败: {e}")
             try:
                 self._conn.rollback()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("state_snapshot_manager: silent exception suppressed: %s", e)
             self._rolled_back = True
             return False
 
@@ -168,8 +168,8 @@ class AtomicStateTransaction:
         if self._conn and not self._committed and not self._rolled_back:
             try:
                 self._conn.rollback()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("state_snapshot_manager: silent exception suppressed: %s", e)
             self._rolled_back = True
         self._close_connection()
         self._changes.clear()
@@ -178,8 +178,8 @@ class AtomicStateTransaction:
         if self._conn:
             try:
                 self._conn.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("state_snapshot_manager: silent exception suppressed: %s", e)
             self._conn = None
 
     def _write_chapter(self, data: Dict) -> None:
@@ -364,8 +364,8 @@ class StateSnapshotManager:
                 try:
                     path.unlink()
                     deleted = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("state_snapshot_manager: silent exception suppressed: %s", e)
         return deleted
 
     def cleanup_old_snapshots(self, max_age_hours: float = 24.0) -> int:
@@ -381,8 +381,8 @@ class StateSnapshotManager:
                 if timestamp < threshold:
                     path.unlink()
                     cleaned += 1
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("state_snapshot_manager: silent exception suppressed: %s", e)
 
         if cleaned > 0:
             logger.info(f"[StateSnapshot] 清理了 {cleaned} 个过期快照")

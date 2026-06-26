@@ -21,8 +21,8 @@ def get_chapter_generation_hint(novel_id: str, chapter_number: int) -> str:
         )
         if row:
             return (row["generation_hint"] or "").strip()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("context_brief: silent exception suppressed: %s", e)
     return ""
 
 

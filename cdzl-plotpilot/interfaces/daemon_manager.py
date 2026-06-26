@@ -187,8 +187,8 @@ def run_autopilot_daemon_process(
                     from application.engine.services.streaming_bus import streaming_bus
 
                     streaming_bus.consume_stop_signals()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_manager: silent exception suppressed: %s", e)
 
                 try:
                     from application.engine.services.shared_state_repository import (
@@ -196,8 +196,8 @@ def run_autopilot_daemon_process(
                     )
 
                     get_shared_state_repository().update_daemon_heartbeat()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("daemon_manager: silent exception suppressed: %s", e)
 
                 active_novels = daemon._get_active_novels()
                 if active_novels:

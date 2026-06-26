@@ -323,8 +323,8 @@ def _try_parse_parts_from_llm_buffer(raw: str) -> Optional[List[Dict]]:
     if tail.endswith("}") or tail.endswith("]"):
         try:
             candidates.append(repair_json(cleaned))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("continuous_planning_service: silent exception suppressed: %s", e)
     seen: set[str] = set()
     for cand in candidates:
         if not cand or cand in seen:
@@ -2128,8 +2128,8 @@ class ContinuousPlanningService:
         try:
             repaired = repair_json(cleaned)
             return json.loads(repaired)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("continuous_planning_service: silent exception suppressed: %s", e)
 
         cleaned = _repair_json_string(cleaned)
         try:

@@ -150,8 +150,8 @@ class SQLiteConnectionPool:
                     logger.warning("连接池已满，关闭连接")
                     try:
                         conn.close()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("connection_pool: silent exception suppressed: %s", e)
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         """执行 SQL 语句（自动获取连接）"""
@@ -220,8 +220,8 @@ class SQLiteConnectionPool:
                 # 尝试 checkpoint
                 try:
                     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("connection_pool: silent exception suppressed: %s", e)
 
                 conn.close()
                 closed += 1
@@ -238,8 +238,8 @@ class SQLiteConnectionPool:
         pool_size = 0
         try:
             pool_size = self._pool.qsize()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("connection_pool: silent exception suppressed: %s", e)
 
         avg_wait = 0.0
         if self._stats["wait_count"] > 0:

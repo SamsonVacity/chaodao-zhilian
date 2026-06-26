@@ -339,8 +339,8 @@ class PersistenceQueue:
             try:
                 # 尝试获取队列大小（不保证准确）
                 queue_size = self._queue.qsize()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("persistence_queue: silent exception suppressed: %s", e)
 
         return {
             **self._stats,
@@ -436,8 +436,8 @@ def register_persistence_handlers() -> None:
         except Exception:
             try:
                 conn.rollback()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("persistence_queue: silent exception suppressed: %s", e)
             raise
         db.commit()
 

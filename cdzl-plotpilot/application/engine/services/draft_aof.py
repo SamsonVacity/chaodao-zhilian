@@ -150,8 +150,8 @@ def recover_all_drafts() -> int:
                 try:
                     path.unlink()
                     logger.info("[AOF] 已删除孤立 .draft 文件（小说已不存在）: %s", path)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("draft_aof: silent exception suppressed: %s", e)
 
     if recovered > 0:
         logger.info("[AOF] 共恢复 %d 个章节的草稿数据", recovered)
@@ -205,8 +205,8 @@ def _recover_draft_to_db(novel_id: str, chapter_number: int, content: str) -> No
                 node_id = target_node.id
                 title = target_node.title or title
                 outline = target_node.outline or ""
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("draft_aof: silent exception suppressed: %s", e)
 
         chapter = Chapter(
             id=node_id,

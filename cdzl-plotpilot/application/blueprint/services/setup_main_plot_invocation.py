@@ -1,5 +1,8 @@
 """AI Invocation contract for the setup-guide main plot stage."""
 from __future__ import annotations
+import logging
+
+logger = logging.getLogger(__name__)
 
 import json
 from typing import Any, Mapping
@@ -32,8 +35,8 @@ def _ensure_node_synced(node_key: str) -> None:
             node_key=node_key,
             change_summary="变量中心最终重构同步",
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("setup_main_plot_invocation: silent exception suppressed: %s", e)
 
 
 def _active_version_id(node_key: str) -> str:

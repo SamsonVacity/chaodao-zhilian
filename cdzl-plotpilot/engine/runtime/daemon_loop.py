@@ -53,8 +53,8 @@ def run_daemon_loop(host: DaemonLoopHost, *, banner: str | None = None) -> None:
                 from application.engine.services.streaming_bus import streaming_bus
 
                 streaming_bus.consume_stop_signals()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("daemon_loop: silent exception suppressed: %s", e)
 
             active_novels = host._get_active_novels()
 

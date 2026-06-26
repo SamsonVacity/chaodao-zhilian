@@ -99,8 +99,8 @@ class BibleService:
                     try:
                         n = len(self._chapter_repository.list_by_novel(NovelId(novel_id)))
                         target = max(target, n or 0)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("bible_service: silent exception suppressed: %s", e)
                 placeholder = Novel(
                     id=NovelId(novel_id),
                     title=novel_id,

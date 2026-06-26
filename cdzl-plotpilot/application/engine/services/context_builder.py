@@ -575,8 +575,8 @@ class ContextBuilder:
             reg = get_prompt_registry()
             drifts = reg.get_directives_dict(self._BEAT_PROMPT_ID, "_forbidden_drifts")
             forbidden = drifts.get(focus, drifts.get("default", ""))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("context_builder: silent exception suppressed: %s", e)
         return make_minimal_card(segment, focus, target_words, forbidden_drift=forbidden)
 
     # 节拍聚焦指令：CPMS 节点 beat-focus-instructions（prompt_packages）

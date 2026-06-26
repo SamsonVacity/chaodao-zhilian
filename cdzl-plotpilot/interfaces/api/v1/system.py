@@ -136,8 +136,8 @@ def _snapshot_feedback_bundle_sync(max_lines: int, ring_limit: int) -> Dict[str,
         st = getattr(app_main, "STARTUP_TIME", None)
         if isinstance(st, (int, float)):
             uptime_sec = round(time.time() - st, 2)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("system: silent exception suppressed: %s", e)
 
     ring_out: List[Dict[str, Any]] = []
     if ring_limit > 0:

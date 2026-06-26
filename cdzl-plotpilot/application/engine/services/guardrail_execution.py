@@ -46,8 +46,8 @@ def _character_masks_for_novel(novel_id: str) -> Dict[str, Any]:
                 core_belief="",
             )
             masks[ch.name] = mask
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("guardrail_execution: silent exception suppressed: %s", e)
     return masks
 
 

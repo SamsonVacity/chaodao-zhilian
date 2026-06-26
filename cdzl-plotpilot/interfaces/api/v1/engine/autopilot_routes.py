@@ -584,8 +584,8 @@ def _build_autopilot_status_sync(novel_id: str) -> Optional[Dict[str, Any]]:
         daemon_heartbeat = g_state.get("_daemon_heartbeat")
         if daemon_heartbeat:
             daemon_alive = (time.time() - daemon_heartbeat) < 60.0  # 60 秒内有心跳视为存活
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("autopilot_routes: silent exception suppressed: %s", e)
 
     return with_review_gate({
         "autopilot_status": _ap_status_str,
@@ -687,8 +687,8 @@ def _build_status_pure_memory(novel_id: str, shared: Dict[str, Any]) -> Dict[str
         daemon_heartbeat = g_state.get("_daemon_heartbeat")
         if daemon_heartbeat:
             daemon_alive = (time.time() - daemon_heartbeat) < 60.0
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("autopilot_routes: silent exception suppressed: %s", e)
 
     # 构建 last_chapter_audit
     lacn = shared.get("last_audit_chapter_number")
@@ -923,8 +923,8 @@ def _build_status_with_shared(novel_id: str, shared: Dict[str, Any]) -> Dict[str
         daemon_heartbeat = g_state.get("_daemon_heartbeat")
         if daemon_heartbeat:
             daemon_alive = (time.time() - daemon_heartbeat) < 60.0
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("autopilot_routes: silent exception suppressed: %s", e)
 
     return with_review_gate({
         "autopilot_status": autopilot_status,
@@ -1542,8 +1542,8 @@ async def start_autopilot(novel_id: str, body: StartRequest = StartRequest(), us
                 autopilot_recovery_reason=decision.reason,
                 autopilot_run_epoch=run_epoch,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("autopilot_routes: silent exception suppressed: %s", e)
 
     # ── 第四步：发布 IPC 启动信号 ──
     try:

@@ -889,8 +889,8 @@ def persist_character_mutations(
                                 elif hasattr(char, 'description') and char.description:
                                     base_traits = [char.description[:50]]
                                 break
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("chapter_narrative_sync: silent exception suppressed: %s", e)
 
             state = CharacterState(
                 character_id=character_id,
@@ -1515,8 +1515,8 @@ def _auto_generate_plot_point(
                 )
                 if row and row['tension_score'] is not None and row['tension_score'] != UNEVALUATED:
                     prev_tension = float(row['tension_score'])
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("chapter_narrative_sync: silent exception suppressed: %s", e)
 
         if prev_tension is None:
             return  # 第一章不生成剧情点
@@ -2172,8 +2172,8 @@ async def sync_chapter_narrative_after_save(
                 break
         if existing and getattr(existing, "beat_sections", None):
             existing_beats = list(existing.beat_sections or [])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("chapter_narrative_sync: silent exception suppressed: %s", e)
 
     # 获取待回收伏笔列表（用于 LLM 消费检测）
     pending_foreshadow_descs: List[str] = []
@@ -2235,8 +2235,8 @@ async def sync_chapter_narrative_after_save(
                     prev_ch = next((ch for ch in chapters if ch.number == chapter_number - 1), None)
                     if prev_ch:
                         prev_tension = prev_ch.tension_score
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("chapter_narrative_sync: silent exception suppressed: %s", e)
 
         tension_svc = TensionScoringService(llm_service)
         tension_dimensions = await tension_svc.score_chapter(

@@ -194,8 +194,8 @@ class ContextAssembler:
                             nm = (getattr(c, "name", None) or "").strip()
                             if raw and nm:
                                 id_to_name[str(raw)] = nm
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("context_assembler: silent exception suppressed: %s", e)
 
             parts = []
             for state in states:

@@ -110,8 +110,8 @@ class StoryPipelineRunner(DaemonHostMixin, BaseStoryPipeline):
                 db_pool=get_connection_pool(),
                 llm_service=self.llm_service,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("runner: silent exception suppressed: %s", e)
 
         return ctx
 

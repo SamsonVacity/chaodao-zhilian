@@ -1,5 +1,8 @@
 """Autopilot planning invocation contracts."""
 from __future__ import annotations
+import logging
+
+logger = logging.getLogger(__name__)
 
 from application.ai_invocation.dtos import InvocationPolicy, InvocationSpec, VariableBinding
 from infrastructure.ai.prompt_keys import OUTLINE_BEAT_PARTITION, PLANNING_ACT, PLANNING_QUICK_MACRO
@@ -16,8 +19,8 @@ def _active_node_version(node_key: str) -> str:
 
     try:
         get_prompt_manager().ensure_seeded()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("autopilot_planning: silent exception suppressed: %s", e)
     node = get_prompt_registry().get_node(node_key)
     if node is None:
         raise RuntimeError(f"CPMS 节点未发布: {node_key}")

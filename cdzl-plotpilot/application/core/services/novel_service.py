@@ -48,8 +48,8 @@ class NovelService:
             chapters = self.chapter_repository.list_by_novel(novel.novel_id)
             if isinstance(chapters, list):
                 novel.chapters = chapters
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("novel_service: silent exception suppressed: %s", e)
         return novel
 
     def ensure_default_act_for_chapters(self, novel_id: str) -> None:
@@ -250,8 +250,8 @@ class NovelService:
         if storage is not None and hasattr(storage, "exists"):
             try:
                 return bool(storage.exists(f"novels/{novel_id}/bible.json"))
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("novel_service: silent exception suppressed: %s", e)
 
         try:
             from infrastructure.persistence.database.sqlite_bible_repository import SqliteBibleRepository

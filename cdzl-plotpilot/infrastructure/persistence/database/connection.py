@@ -647,8 +647,8 @@ class DatabaseConnection:
             conn = self._local.connection
             try:
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("connection: silent exception suppressed: %s", e)
             conn.close()
             with self._all_connections_lock:
                 try:
@@ -675,12 +675,12 @@ class DatabaseConnection:
                     busy_timeout_ms = get_sqlite_pragma_settings().busy_timeout_ms
                     conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
                     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("connection: silent exception suppressed: %s", e)
             try:
                 conn.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("connection: silent exception suppressed: %s", e)
         logger.info("All database connections closed (%d, skip_checkpoint=%s)", len(connections), skip_checkpoint)
 
     def _maybe_checkpoint(self) -> None:

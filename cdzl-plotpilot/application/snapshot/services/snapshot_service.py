@@ -341,13 +341,13 @@ class SnapshotService:
         if "storylines" in story_state:
             try:
                 shared.set_storylines(novel_id, story_state["storylines"])
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("snapshot_service: silent exception suppressed: %s", e)
         if "plot_arc" in story_state:
             try:
                 shared.set_plot_arc(novel_id, story_state.get("plot_arc"))
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("snapshot_service: silent exception suppressed: %s", e)
         logger.info("[SnapshotRollback] 引擎状态已尝试恢复 novel=%s", novel_id)
 
     def branch_from_snapshot(

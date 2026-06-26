@@ -21,11 +21,8 @@ def _active_node_version(node_key: str) -> str:
 
     try:
         get_prompt_manager().ensure_seeded()
-    except Exception:
-        pass
-    node = get_prompt_registry().get_node(node_key)
-    if node is None:
-        raise RuntimeError(f"CPMS 节点未发布: {node_key}")
+    except Exception as e:
+        logger.debug("autopilot_writing: silent exception suppressed: %s", e)
     node_version_id = getattr(node, "active_version_id", None) or ""
     if not node_version_id:
         raise RuntimeError(f"CPMS 节点缺少 active version: {node_key}")
@@ -83,6 +80,8 @@ def ensure_autopilot_stream_beat_contract(db=None) -> None:
 def ensure_autopilot_chapter_prose_contract(db=None) -> None:
     """Publish the full-chapter prose composer used by StoryPipeline.
 
+import logging
+logger = logging.getLogger(__name__)
     It deliberately reuses the workbench prose CPMS node but has its own
     autopilot operation and continuation. The manual operation still owns the
     chapters-table projection; StoryPipeline owns persistence through its normal

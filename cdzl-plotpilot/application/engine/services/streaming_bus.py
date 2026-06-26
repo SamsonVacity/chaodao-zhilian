@@ -366,8 +366,8 @@ class StreamingBus:
                             else:
                                 set_local_novel_stop(msg_novel_id)
                                 logger.info("[StreamingBus] get_chunks_batch: 消费到停止信号: %s", msg_novel_id)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("streaming_bus: silent exception suppressed: %s", e)
                         continue
 
                     # 启动信号：清除本地 Event
@@ -376,8 +376,8 @@ class StreamingBus:
                             from application.engine.services.novel_stop_signal import clear_local_novel_stop
                             clear_local_novel_stop(msg_novel_id)
                             logger.info("[StreamingBus] get_chunks_batch: 消费到启动信号: %s", msg_novel_id)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("streaming_bus: silent exception suppressed: %s", e)
                         continue
 
                     # 普通流式正文
@@ -455,8 +455,8 @@ class StreamingBus:
                             else:
                                 set_local_novel_stop(msg_novel_id)
                                 logger.info("[StreamingBus] get_chunks_and_events_batch: 消费到停止信号: %s", msg_novel_id)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("streaming_bus: silent exception suppressed: %s", e)
                         continue
 
                     # 启动信号：清除本地 Event
@@ -465,8 +465,8 @@ class StreamingBus:
                             from application.engine.services.novel_stop_signal import clear_local_novel_stop
                             clear_local_novel_stop(msg_novel_id)
                             logger.info("[StreamingBus] get_chunks_and_events_batch: 消费到启动信号: %s", msg_novel_id)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("streaming_bus: silent exception suppressed: %s", e)
                         continue
 
                     # 审计事件

@@ -72,8 +72,8 @@ async def process_novel(host: Any, novel: Novel) -> None:
                 if db_status == AutopilotStatus.RUNNING:
                     clear_local_novel_stop(novel.novel_id.value)
                     logger.info("[%s] process_novel: 清除残留停止信号", novel.novel_id)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("novel_lifecycle: silent exception suppressed: %s", e)
 
         if not host._is_still_running(novel):
             logger.info("[%s] 用户已停止自动驾驶，跳过本轮", novel.novel_id)

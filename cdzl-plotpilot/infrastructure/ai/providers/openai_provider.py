@@ -325,8 +325,8 @@ class OpenAIProvider(BaseProvider):
                      content = getattr(delta, "content", None)
                      if isinstance(content, str):
                          return content
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("openai_provider: silent exception suppressed: %s", e)
         return ""
 
     @staticmethod

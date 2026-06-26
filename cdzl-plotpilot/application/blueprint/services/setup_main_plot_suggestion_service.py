@@ -390,8 +390,8 @@ class SetupMainPlotSuggestionService:
                         emitted_ids.add(item["id"])
                         parsed_options.append(item)
                         yield {"type": "option", "option": item, "index": len(parsed_options) - 1}
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("setup_main_plot_suggestion_service: silent exception suppressed: %s", e)
 
             if len(parsed_options) < 3:
                 raise MainPlotSuggestionContractError("主线候选数量不足：需要至少 3 条有效方案")

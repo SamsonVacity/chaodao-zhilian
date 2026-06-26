@@ -1005,8 +1005,8 @@ async def list_character_psyches(novel_id: str):
             cast_graph = _get_cast_graph(novel_id)
             for ch in (cast_graph.characters or []):
                 cast_index[ch.name] = ch
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("checkpoint_routes: silent exception suppressed: %s", e)
 
         # 尝试从 CharacterPsycheEngine 叠加四维数据
         psyche_engine = _get_character_psyche_engine()
@@ -1031,8 +1031,8 @@ async def list_character_psyches(novel_id: str):
                             wound=psyche_data.active_wounds[0].description if psyche_data.active_wounds else dto.wound,
                             trauma_count=len(psyche_data.evolution_patches),
                         )
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("checkpoint_routes: silent exception suppressed: %s", e)
 
             characters.append(dto)
 
@@ -1076,8 +1076,8 @@ async def get_character_psyche(novel_id: str, character_name: str):
                 if ch.name == character_name:
                     cast_char = ch
                     break
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("checkpoint_routes: silent exception suppressed: %s", e)
 
         # 构建基础画像
         base_dto = _build_psyche_from_bible(target_bible, cast_char)

@@ -32,6 +32,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from json_repair import repair_json as _json_repair_lib
 
 from application.ai.llm_output_sanitize import strip_reasoning_artifacts
+import logging
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -147,8 +149,8 @@ def repair_json(text: str) -> str:
             return repaired
         # 某些版本可能直接返回对象
         return json.dumps(repaired, ensure_ascii=False)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("llm_json_extract: silent exception suppressed: %s", e)
 
     # 降级：提取最外层 { } 后再修复
     fragment = extract_outer_json_object(text)
@@ -159,8 +161,8 @@ def repair_json(text: str) -> str:
                 json.loads(repaired)
                 return repaired
             return json.dumps(repaired, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("llm_json_extract: silent exception suppressed: %s", e)
 
     # 最终降级：返回原文
     return text

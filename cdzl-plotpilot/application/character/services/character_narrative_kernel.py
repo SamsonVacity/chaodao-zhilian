@@ -513,8 +513,8 @@ class CharacterNarrativeKernel:
                         needs_review=bool(data.get("needs_review", False)),
                         risk_flags=list(data.get("risk_flags") or []),
                     )
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("character_narrative_kernel: silent exception suppressed: %s", e)
         return CastSlotNotes()
 
     def _format_t0_lock(self, char: Any, slot: CastSlot, chapter_number: int) -> str:

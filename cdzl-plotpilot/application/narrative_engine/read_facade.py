@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from application.narrative_engine.story_phase_resolution import resolve_story_phase_payload
 from application.engine.services.query_service import get_query_service
 
+logger = logging.getLogger(__name__)
+
 
 class NarrativeEngineReadFacade:
     """面向「故事演进 / 角色声线」工作台的引擎读模型组装器。"""
-
     def __init__(
         self,
         *,
@@ -73,8 +75,8 @@ class NarrativeEngineReadFacade:
                     "stale": int(counts.get("stale", 0)),
                     "blocked": int(counts.get("blocked", 0)),
                 }
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("read_facade: silent exception suppressed: %s", e)
         return {
             "novel_id": novel_id,
             "schema_version": "1",

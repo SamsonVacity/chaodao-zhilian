@@ -1,5 +1,8 @@
 """Daemon-safe shared state helpers for autopilot invocation."""
 from __future__ import annotations
+import logging
+
+logger = logging.getLogger(__name__)
 
 import multiprocessing
 import sys
@@ -12,8 +15,8 @@ def read_autopilot_shared_state(novel_id: str) -> dict[str, Any]:
         shared = sys.modules.get("__shared_state")
         if shared is not None:
             return dict(shared.get(f"novel:{novel_id}", {}) or {})
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("shared_state: silent exception suppressed: %s", e)
     try:
         if multiprocessing.current_process().daemon:
             return {}
@@ -39,8 +42,8 @@ def write_autopilot_shared_state(novel_id: str, **fields: Any) -> bool:
             shared["_daemon_heartbeat"] = time.time()
             shared[key] = current
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("shared_state: silent exception suppressed: %s", e)
     try:
         if multiprocessing.current_process().daemon:
             return False

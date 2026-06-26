@@ -1264,8 +1264,8 @@ async def run_legacy_writing(host: Any, novel: Novel) -> None:
     try:
         from application.engine.services.draft_aof import delete_draft
         delete_draft(novel.novel_id.value, chapter_num)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("legacy_writing_delegate: silent exception suppressed: %s", e)
 
     host._flush_novel(novel)
 

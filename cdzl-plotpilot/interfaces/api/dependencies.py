@@ -1492,8 +1492,8 @@ def get_prop_lifecycle_syncer():
     extractors = [PatternExtractor()]
     try:
         extractors.append(LlmExtractor(get_llm_service(), entity_resolver))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("dependencies: silent exception suppressed: %s", e)
     db = get_database()
     handlers = [
         NarrativePropEventHandler(SqliteNarrativeEventRepository(db)),

@@ -22,6 +22,8 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+import logging
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -304,8 +306,8 @@ class ThemeAgent(ABC):
             user = registry.get_user_template(node_key)
             if user:
                 return user
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("theme_agent: silent exception suppressed: %s", e)
         return ""
 
     # ─── 1. 人设注入（_build_prompt 系统消息开头） ───
@@ -579,8 +581,8 @@ class ThemeAgent(ABC):
                 )
                 if text:
                     parts.append(text)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("theme_agent: silent exception suppressed: %s", e)
         return "\n".join(parts) if parts else ""
 
     def invoke_skills_audit(
@@ -601,8 +603,8 @@ class ThemeAgent(ABC):
                     chapter_number, chapter_content, outline
                 )
                 checks.extend(items)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("theme_agent: silent exception suppressed: %s", e)
         return checks
 
     def invoke_skills_prompt(
@@ -622,8 +624,8 @@ class ThemeAgent(ABC):
                 text = skill.on_prompt_build(phase, current_prompt, **kwargs)
                 if text:
                     parts.append(text)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("theme_agent: silent exception suppressed: %s", e)
         return "\n".join(parts) if parts else ""
 
     # ─── 工具方法 ───

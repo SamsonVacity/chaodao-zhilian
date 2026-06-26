@@ -18,6 +18,7 @@ from pathlib import Path
 
 from domain.ai.services.vector_store import VectorStore
 from domain.novel.value_objects.chapter_renumber_spec import ChapterRenumberSpec
+logger = logging.getLogger(__name__)
 
 
 
@@ -411,8 +412,8 @@ class ChromaDBVectorStore(VectorStore):
             try:
                 self._maybe_compact(collection)
                 count += 1
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("chromadb_vector_store: silent exception suppressed: %s", e)
         return count
 
     async def list_collections(self) -> List[str]:

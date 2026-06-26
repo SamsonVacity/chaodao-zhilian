@@ -44,8 +44,8 @@ class WuxiaPipeline(ThemedStoryPipeline):
                 knowledge = ctx.knowledge_service.get_knowledge(ctx.novel_id)
                 if knowledge and hasattr(knowledge, "cultivation_system"):
                     ctx.context_text += f"\n\n【修炼体系】\n{knowledge.cultivation_system}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("wuxia_pipeline: silent exception suppressed: %s", e)
 
         return result
 

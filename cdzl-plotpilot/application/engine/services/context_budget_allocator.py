@@ -1494,8 +1494,8 @@ class ContextBudgetAllocator:
                             # 也添加角色 ID
                             if hasattr(char, 'character_id'):
                                 entities.append(char.character_id.value)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("context_budget_allocator: silent exception suppressed: %s", e)
         
         return list(set(entities))
     

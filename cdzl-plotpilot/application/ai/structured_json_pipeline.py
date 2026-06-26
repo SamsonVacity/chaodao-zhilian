@@ -98,8 +98,8 @@ def parse_and_repair_json(cleaned: str) -> Tuple[Optional[dict], List[str]]:
             if isinstance(data, dict):
                 logger.debug("外层花括号提取 + json_repair 修复成功")
                 return data, []
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("structured_json_pipeline: silent exception suppressed: %s", e)
 
     return None, errors
 

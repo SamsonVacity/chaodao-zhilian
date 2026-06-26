@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+
+logger = logging.getLogger(__name__)
 import os
 import sqlite3
 import time
@@ -277,8 +279,8 @@ class BackendLifecycle:
                     loop.run_until_complete(service.aclose())
             except RuntimeError:
                 pass
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("runtime: silent exception suppressed: %s", e)
 
     def log_stopped(self, title: str) -> None:
         from interfaces.api.middleware.logging_config import log_lifecycle_banner
@@ -338,8 +340,8 @@ class BackendLifecycle:
 
                 try:
                     db.get_connection().execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("runtime: silent exception suppressed: %s", e)
                 return
 
             except sqlite3.OperationalError as exc:
@@ -365,8 +367,8 @@ class BackendLifecycle:
                     try:
                         if db_connection._db_instance is not None:
                             db_connection._db_instance.close_all(skip_checkpoint=True)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("runtime: silent exception suppressed: %s", e)
                     db_connection._db_instance = None
                     time.sleep(settings.startup_reset_retry_backoff_seconds * attempt)
                 else:

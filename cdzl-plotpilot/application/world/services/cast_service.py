@@ -551,8 +551,8 @@ class CastService:
                     content = chapter_file.read_text(encoding='utf-8')
                     if name in content:
                         chapter_ids.add(chapter_id)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("cast_service: silent exception suppressed: %s", e)
 
             result.append(BibleCharacterDTO(
                 name=name,
@@ -601,8 +601,8 @@ class CastService:
                         if text not in quoted_mentions:
                             quoted_mentions[text] = set()
                         quoted_mentions[text].add(chapter_id)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("cast_service: silent exception suppressed: %s", e)
 
         # 构建结果
         result = []

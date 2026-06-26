@@ -167,8 +167,8 @@ async def run_story_pipeline_writing(daemon: Any, novel: Any) -> None:
             policy = AutopilotRecoveryPolicy(workspace=ChapterGenerationWorkspace())
             decision = policy.decide_on_daemon_tick(novel)
             policy.apply_transient_cleanup(decision)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("writing_delegate: silent exception suppressed: %s", e)
         daemon._update_shared_state(
             novel_id,
             writing_substep="interrupted",

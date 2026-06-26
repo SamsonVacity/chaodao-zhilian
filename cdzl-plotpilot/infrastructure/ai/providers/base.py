@@ -36,8 +36,8 @@ class BaseProvider(LLMService, ABC):
                 try:
                     client.close()
                     closed_any = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("base: silent exception suppressed: %s", e)
         # 关闭异步 httpx.AsyncClient
         for attr in ('_http_client_async', '_http_client', '_stream_http_client'):
             client = getattr(self, attr, None)
@@ -45,7 +45,7 @@ class BaseProvider(LLMService, ABC):
                 try:
                     await client.aclose()
                     closed_any = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("base: silent exception suppressed: %s", e)
         if closed_any:
             logger.debug("Provider HTTP 连接池已关闭: %s", self.__class__.__name__)

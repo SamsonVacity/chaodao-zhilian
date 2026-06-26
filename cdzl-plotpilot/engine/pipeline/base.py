@@ -240,8 +240,8 @@ class BaseStoryPipeline(ABC):
                         existing = ctx.chapter_repository.get_by_novel_and_number(
                             NovelId(ctx.novel_id), node.number
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("base: silent exception suppressed: %s", e)
                 if existing is None or getattr(existing, 'status', '') != 'completed':
                     ctx.chapter_node = node
                     ctx.chapter_number = node.number
@@ -1029,15 +1029,15 @@ class BaseStoryPipeline(ABC):
         try:
             if host is not None and hasattr(host, "_update_shared_state"):
                 host._update_shared_state(ctx.novel_id, **payload)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("base: silent exception suppressed: %s", e)
         try:
             if host is not None and hasattr(host, "_patch_novel_ephemeral") and ctx.novel_id:
                 from domain.novel.value_objects.novel_id import NovelId
 
                 host._patch_novel_ephemeral(NovelId(ctx.novel_id), payload)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("base: silent exception suppressed: %s", e)
 
     def _novel_stream_should_stop(self, novel_id: str) -> bool:
         """与 legacy 写作一致：IPC 停止信号 + 控制队列消费。"""
@@ -1046,8 +1046,8 @@ class BaseStoryPipeline(ABC):
 
             if is_novel_stopped(novel_id):
                 return True
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("base: silent exception suppressed: %s", e)
         try:
             from application.engine.services.streaming_bus import streaming_bus
 

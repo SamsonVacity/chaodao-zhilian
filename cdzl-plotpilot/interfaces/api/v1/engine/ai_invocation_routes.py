@@ -69,8 +69,8 @@ try:
     register_setup_main_plot_continuation()
     register_setup_plot_outline_continuation()
     register_bible_setup_continuations()
-except Exception:
-    pass
+except Exception as e:
+    logger.debug("ai_invocation_routes: silent exception suppressed: %s", e)
 
 
 router = APIRouter(prefix="/ai-invocations", tags=["ai-invocation"])

@@ -110,13 +110,13 @@ class ChapterGenerationWorkspace:
             if tmp_fd >= 0:
                 try:
                     os.close(tmp_fd)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("chapter_generation_workspace: silent exception suppressed: %s", e)
             if tmp_name:
                 try:
                     Path(tmp_name).unlink(missing_ok=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("chapter_generation_workspace: silent exception suppressed: %s", e)
 
     def read_latest_preview(
         self,

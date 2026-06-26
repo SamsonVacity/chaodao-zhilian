@@ -102,8 +102,8 @@ class ReaderSimulationService:
                     ch_sum = knowledge.get_chapter(chapter_number - 1)
                     if ch_sum:
                         prev_summary = ch_sum.summary or ""
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("reader_simulation_service: silent exception suppressed: %s", e)
 
         context = self._build_context(
             current_content=content,
