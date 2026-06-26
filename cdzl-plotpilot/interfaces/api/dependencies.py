@@ -373,6 +373,10 @@ _pg_unified_prop_repo = None
 _pg_evolution_repo = None
 _pg_prop_event_repo = None
 _pg_narrative_event_repo = None
+_pg_triple_repo = None
+_pg_worldbuilding_repo = None
+_pg_causal_edge_repo = None
+_pg_memory_repo = None
 
 
 def _ensure_pg_repos():
@@ -386,6 +390,7 @@ def _ensure_pg_repos():
     global _pg_chapter_element_repo, _pg_chapter_scene_repo
     global _pg_unified_character_repo, _pg_unified_prop_repo
     global _pg_evolution_repo, _pg_prop_event_repo, _pg_narrative_event_repo
+    global _pg_triple_repo, _pg_worldbuilding_repo, _pg_causal_edge_repo, _pg_memory_repo
     if _PG_REPOS_LOADED:
         return
     if not _use_pg():
@@ -547,6 +552,34 @@ def _ensure_pg_repos():
     except Exception as e:
         logger.debug("PG NarrativeEvent 仓储尚未实现: %s", e)
 
+    try:
+        from infrastructure.persistence.database.pg_triple_repository import PgTripleRepository
+        _pg_triple_repo = PgTripleRepository()
+        logger.info("PG 仓储已初始化 (Triple)")
+    except Exception as e:
+        logger.debug("PG Triple 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_worldbuilding_repository import PgWorldbuildingRepository
+        _pg_worldbuilding_repo = PgWorldbuildingRepository()
+        logger.info("PG 仓储已初始化 (Worldbuilding)")
+    except Exception as e:
+        logger.debug("PG Worldbuilding 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_causal_edge_repository import PgCausalEdgeRepository
+        _pg_causal_edge_repo = PgCausalEdgeRepository()
+        logger.info("PG 仓储已初始化 (CausalEdge)")
+    except Exception as e:
+        logger.debug("PG CausalEdge 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_memory_repository import PgNarrativeMemoryRepository
+        _pg_memory_repo = PgNarrativeMemoryRepository()
+        logger.info("PG 仓储已初始化 (NarrativeMemory)")
+    except Exception as e:
+        logger.debug("PG NarrativeMemory 仓储尚未实现: %s", e)
+
     _PG_REPOS_LOADED = True
 
 
@@ -631,17 +664,57 @@ def get_narrative_event_repository():
     return SqliteNarrativeEventRepository(get_database())
 
 
+def get_triple_repository():
+    """获取三元组仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_triple_repo is not None:
+            return _pg_triple_repo
+    from infrastructure.persistence.database.triple_repository import TripleRepository
+    return TripleRepository()
+
+
+def get_worldbuilding_repository():
+    """获取世界观仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_worldbuilding_repo is not None:
+            return _pg_worldbuilding_repo
+    from application.paths import get_db_path
+    from infrastructure.persistence.database.worldbuilding_repository import WorldbuildingRepository
+    return WorldbuildingRepository(get_db_path())
+
+
+def get_causal_edge_repository():
+    """获取因果边仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_causal_edge_repo is not None:
+            return _pg_causal_edge_repo
+    from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
+    return SqliteCausalEdgeRepository(get_database())
+
+
+def get_narrative_memory_repository():
+    """获取叙事记忆仓储（PG 优先，SQLite 回退）。"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_memory_repo is not None:
+            return _pg_memory_repo
+    from infrastructure.persistence.database.sqlite_memory_repository import SqliteNarrativeMemoryRepository
+    return SqliteNarrativeMemoryRepository(get_database())
+
+
 def get_character_narrative_kernel():
     """获取角色叙事内核（统一选角、上下文锁、章后对账与角色 read model）。"""
     from application.character.services.character_narrative_kernel import CharacterNarrativeKernel
-    from infrastructure.persistence.database.triple_repository import TripleRepository
 
     return CharacterNarrativeKernel(
         bible_service=get_bible_service(),
         bible_repository=get_bible_repository(),
         chapter_element_repository=get_chapter_element_repository(),
         story_node_repository=get_story_node_repository(),
-        triple_repository=TripleRepository(get_database()),
+        triple_repository=get_triple_repository(),
         character_state_repository=get_character_state_repository(),
         debt_repository=get_narrative_debt_repository(),
         unified_character_repository=get_unified_character_repository(),
@@ -651,21 +724,19 @@ def get_character_narrative_kernel():
 def get_narrative_memory_service():
     """获取统一叙事记忆服务。"""
     from application.memory.services.narrative_memory_service import NarrativeMemoryService
-    from infrastructure.persistence.database.sqlite_memory_repository import SqliteNarrativeMemoryRepository
 
-    return NarrativeMemoryService(SqliteNarrativeMemoryRepository(get_database()))
+    return NarrativeMemoryService(get_narrative_memory_repository())
 
 
 def get_character_projection_service():
     """获取角色记忆投影服务。"""
     from application.memory.services.character_projection_service import CharacterProjectionService
-    from infrastructure.persistence.database.triple_repository import TripleRepository
 
     return CharacterProjectionService(
         memory_service=get_narrative_memory_service(),
         unified_character_repository=get_unified_character_repository(),
         character_state_repository=get_character_state_repository(),
-        triple_repository=TripleRepository(get_database()),
+        triple_repository=get_triple_repository(),
         debt_repository=get_narrative_debt_repository(),
     )
 
@@ -708,12 +779,13 @@ def get_knowledge_repository():
 
 
 # TODO(PG 多用户改造): 以下仓储待实现 PG 版本，当前仅 SQLite
-# 已实现(23): novel, chapter, bible, knowledge, storyline, plot_arc, story_node,
+# 已实现(27+): novel, chapter, bible, knowledge, storyline, plot_arc, story_node,
 #             foreshadowing, voice_vault, voice_fingerprint, timeline, beat_sheet,
 #             confluence_point, cast, character_state, narrative_debt,
 #             chapter_element, chapter_scene, unified_character, unified_prop,
-#             evolution, prop_event, narrative_event
-# 待实现: triple, worldbuilding, memory, causal_edge, ...
+#             evolution, prop_event, narrative_event,
+#             triple, worldbuilding, causal_edge, narrative_memory
+# ✅ 所有业务仓储 PG 版本已全部实现！
 
 def get_storyline_repository():
     """获取 Storyline 仓储（PG 优先，SQLite 回退）"""
@@ -839,7 +911,6 @@ def get_chapter_service() -> ChapterService:
 def get_background_task_service():
     """单例后台任务队列（API 进程内）：文风；章末 bundle（叙事+三元组+伏笔+故事线+张力+对话+剧情点）与管线同源单次 LLM。"""
     from application.engine.services.background_task_service import BackgroundTaskService
-    from infrastructure.persistence.database.triple_repository import TripleRepository
     from infrastructure.persistence.database.sqlite_storyline_repository import SqliteStorylineRepository
     from infrastructure.persistence.database.connection import get_database
 
@@ -848,7 +919,7 @@ def get_background_task_service():
         voice_drift_service=get_voice_drift_service(),
         llm_service=get_llm_service(),
         foreshadowing_repo=get_foreshadowing_repository(),
-        triple_repository=TripleRepository(db),
+        triple_repository=get_triple_repository(),
         knowledge_service=get_knowledge_service(),
         chapter_indexing_service=get_chapter_indexing_service(),
         storyline_repository=SqliteStorylineRepository(db),
@@ -874,9 +945,7 @@ def get_chapter_aftermath_pipeline():
     叙事/向量、文风、KG 推断；三元组与伏笔、故事线、张力、对话、剧情点、因果边、人物状态、债务在叙事同步中一次 LLM 落库。
     """
     from application.engine.services.chapter_aftermath_pipeline import ChapterAftermathPipeline
-    from infrastructure.persistence.database.triple_repository import TripleRepository
     from infrastructure.persistence.database.sqlite_storyline_repository import SqliteStorylineRepository
-    from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
     from infrastructure.persistence.database.connection import get_database
 
     db = get_database()
@@ -888,7 +957,7 @@ def get_chapter_aftermath_pipeline():
     bible_repo = None
 
     try:
-        causal_edge_repo = SqliteCausalEdgeRepository(db)
+        causal_edge_repo = get_causal_edge_repository()
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning("CausalEdgeRepository 初始化失败: %s", e)
@@ -916,7 +985,7 @@ def get_chapter_aftermath_pipeline():
         chapter_indexing_service=get_chapter_indexing_service(),
         llm_service=get_llm_service(),
         voice_drift_service=get_voice_drift_service(),
-        triple_repository=TripleRepository(db),
+        triple_repository=get_triple_repository(),
         foreshadowing_repository=get_foreshadowing_repository(),
         storyline_repository=SqliteStorylineRepository(db),
         chapter_repository=get_chapter_repository(),
@@ -984,9 +1053,7 @@ def get_bible_service() -> BibleService:
         BibleService 实例
     """
     from application.world.services.bible_location_triple_sync import BibleLocationTripleSyncService
-    from infrastructure.persistence.database.triple_repository import TripleRepository
-
-    sync = BibleLocationTripleSyncService(TripleRepository())
+    sync = BibleLocationTripleSyncService(get_triple_repository())
     return BibleService(
         get_bible_repository(),
         novel_repository=get_novel_repository(),
@@ -1185,16 +1252,11 @@ def get_context_builder() -> ContextBuilder:
     Returns:
         ContextBuilder 实例
     """
-    from infrastructure.persistence.database.triple_repository import TripleRepository
-    from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
-    from infrastructure.persistence.database.worldbuilding_repository import WorldbuildingRepository
-    from application.paths import get_db_path
-
     db = get_database()
 
     causal_edge_repo = None
     try:
-        causal_edge_repo = SqliteCausalEdgeRepository(db)
+        causal_edge_repo = get_causal_edge_repository()
     except Exception as e:
         logger.debug("CausalEdgeRepository 不可用（context_builder）: %s", e)
 
@@ -1223,13 +1285,13 @@ def get_context_builder() -> ContextBuilder:
         story_node_repository=get_story_node_repository(),
         bible_repository=get_bible_repository(),
         chapter_element_repository=get_chapter_element_repository(),
-        triple_repository=TripleRepository(),
+        triple_repository=get_triple_repository(),
         causal_edge_repository=causal_edge_repo,
         character_state_repository=character_state_repo,
         narrative_debt_repository=debt_repo,
         storyline_repository=get_storyline_manager().repository,
         confluence_point_repository=get_confluence_point_repository(),
-        worldbuilding_repository=WorldbuildingRepository(get_db_path()),
+        worldbuilding_repository=get_worldbuilding_repository(),
         evolution_presenter=get_context_presenter(),
         evolution_repository=get_evolution_repository(),
     )
@@ -1284,16 +1346,12 @@ def get_auto_bible_generator() -> AutoBibleGenerator:
     else:
         logger.info(f"Using {llm_service.__class__.__name__} for Bible generation")
 
-    # 导入 WorldbuildingService 和 TripleRepository
+    # 导入 WorldbuildingService
     from application.world.services.worldbuilding_service import WorldbuildingService
-    from infrastructure.persistence.database.worldbuilding_repository import WorldbuildingRepository
-    from infrastructure.persistence.database.triple_repository import TripleRepository
-    from application.paths import get_db_path
 
-    db_path = get_db_path()
-    worldbuilding_repo = WorldbuildingRepository(db_path)
+    worldbuilding_repo = get_worldbuilding_repository()
     worldbuilding_service = WorldbuildingService(worldbuilding_repo)
-    triple_repo = TripleRepository()
+    triple_repo = get_triple_repository()
 
     return AutoBibleGenerator(
         llm_service=llm_service,
