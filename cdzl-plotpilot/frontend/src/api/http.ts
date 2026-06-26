@@ -1,4 +1,4 @@
-import { getAuthToken, resolveHttpUrl } from './config'
+import { getAuthToken, refreshAccessToken, resolveHttpUrl } from './config'
 
 export class HttpError extends Error {
   status: number
@@ -69,12 +69,35 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
 }
 
+/** 一次 fetch 后处理 401：刷新 token 并重试一次 */
+async function fetchWithTokenRetry(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  const resp = await fetch(url, init)
+  if (resp.status !== 401) return resp
+
+  const newToken = await refreshAccessToken()
+  if (!newToken) {
+    localStorage.removeItem('token')
+    localStorage.removeItem('refreshToken')
+    localStorage.removeItem('user')
+    window.location.href = '/login'
+    return resp
+  }
+
+  // 重试：注入新 token
+  const h = new Headers(init.headers)
+  h.set('Authorization', `Bearer ${newToken}`)
+  return fetch(url, { ...init, headers: h })
+}
+
 export async function fetchJson<T>(absolutePathFromRoot: string, options: FetchJsonOptions = {}): Promise<T> {
   const { body, timeoutMs, signal, headers, ...rest } = options
   const hasBody = body !== undefined
   const abort = composeAbortSignal(signal, timeoutMs)
   try {
-    const response = await fetch(resolveHttpUrl(absolutePathFromRoot), {
+    const response = await fetchWithTokenRetry(resolveHttpUrl(absolutePathFromRoot), {
       ...rest,
       signal: abort.signal,
       headers: mergeHeaders(headers, hasBody),
@@ -95,7 +118,7 @@ export async function fetchOk(absolutePathFromRoot: string, options: FetchJsonOp
   const hasBody = body !== undefined
   const abort = composeAbortSignal(signal, timeoutMs)
   try {
-    const response = await fetch(resolveHttpUrl(absolutePathFromRoot), {
+    const response = await fetchWithTokenRetry(resolveHttpUrl(absolutePathFromRoot), {
       ...rest,
       signal: abort.signal,
       headers: mergeHeaders(headers, hasBody),

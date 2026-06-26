@@ -293,18 +293,87 @@ axiosInstance.interceptors.request.use(async config => {
   return config
 })
 
+// ── 401 自动刷新 Token ──
+let isRefreshing = false
+let refreshQueue: Array<() => void> = []
+
+export async function refreshAccessToken(): Promise<string | null> {
+  try {
+    const stored = localStorage.getItem('refreshToken')
+    if (!stored) return null
+
+    const res = await fetch('/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: stored }),
+    })
+    if (!res.ok) return null
+
+    const data = await res.json()
+    const accessToken: string | undefined = data?.accessToken
+    const newRefreshToken: string | undefined = data?.refreshToken
+
+    if (accessToken) {
+      localStorage.setItem('token', accessToken)
+      if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken)
+      return accessToken
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 axiosInstance.interceptors.response.use(
   response => response.data,
-  err => {
+  async err => {
     const axErr = err as AxiosError
-    const cfg = axErr.config as (AxiosRequestConfig & { silentGlobalFeedback?: boolean }) | undefined
+    const originalRequest = axErr.config as (AxiosRequestConfig & { _retry?: boolean; silentGlobalFeedback?: boolean }) | undefined
+
     if (
       axErr.code === 'ERR_CANCELED' ||
       axErr.name === 'CanceledError'
     ) {
       return Promise.reject(axErr)
     }
-    if (cfg?.silentGlobalFeedback === true) {
+
+    // 401 自动刷新
+    if (axErr.response?.status === 401 && originalRequest && !originalRequest._retry) {
+      // 已在刷新中 → 排队
+      if (isRefreshing) {
+        return new Promise(resolve => {
+          refreshQueue.push(() => {
+            resolve(axiosInstance(originalRequest))
+          })
+        })
+      }
+
+      originalRequest._retry = true
+      isRefreshing = true
+
+      try {
+        const newToken = await refreshAccessToken()
+        if (newToken) {
+          originalRequest.headers?.set?.('Authorization', `Bearer ${newToken}`)
+          refreshQueue.forEach(cb => cb())
+          refreshQueue = []
+          return axiosInstance(originalRequest)
+        }
+
+        // 刷新失败 → 清除登录态并跳转登录页
+        refreshQueue.forEach(cb => cb())
+        refreshQueue = []
+        localStorage.removeItem('token')
+        localStorage.removeItem('refreshToken')
+        localStorage.removeItem('user')
+        window.location.href = '/login'
+        return Promise.reject(axErr)
+      } finally {
+        isRefreshing = false
+      }
+    }
+
+    if (originalRequest?.silentGlobalFeedback === true) {
       return Promise.reject(axErr)
     }
     emitAxiosFeedbackIncident(formatAxiosUserSummary(axErr), axErr)
@@ -381,12 +450,15 @@ export function subscribeChapterStream(
     let streamTerminal: 'stopped' | 'review' | 'idle' | null = null
     try {
       const streamUrl = resolveHttpUrl(apiRoutes.novels.chapterStream(novelId))
+      const reqHeaders: Record<string, string> = {
+        'Accept': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+      }
+      const token = getAuthToken()
+      if (token) reqHeaders['Authorization'] = `Bearer ${token}`
       const res = await fetch(streamUrl, {
         signal: ctrl.signal,
-        headers: {
-          'Accept': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        },
+        headers: reqHeaders,
       })
 
       if (!res.ok || !res.body) {
