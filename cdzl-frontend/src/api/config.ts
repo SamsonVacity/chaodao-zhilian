@@ -2,6 +2,7 @@ import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 
 import { runtimePerformance } from '../config/performance'
 import { emitAxiosFeedbackIncident } from '../support/feedbackNotifier'
+import { useAuthStore } from '@/stores/auth'
 import { apiRoutes } from './endpoints'
 
 // ---------------------------------------------------------------------------
@@ -367,12 +368,17 @@ export function subscribeChapterStream(
     let streamTerminal: 'stopped' | 'review' | 'idle' | null = null
     try {
       const streamUrl = resolveHttpUrl(apiRoutes.novels.chapterStream(novelId))
+      const headers: Record<string, string> = {
+        'Accept': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+      }
+      try {
+        const token = useAuthStore().token
+        if (token) headers['Authorization'] = `Bearer ${token}`
+      } catch { /* auth store not available */ }
       const res = await fetch(streamUrl, {
         signal: ctrl.signal,
-        headers: {
-          'Accept': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        },
+        headers,
       })
 
       if (!res.ok || !res.body) {
