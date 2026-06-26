@@ -1,6 +1,9 @@
 """依赖注入配置
 
 提供 FastAPI 依赖注入函数，用于创建服务和仓储实例。
+
+多用户改造：当 DATABASE_URL 环境变量存在时，优先使用 PostgreSQL 仓储；
+否则回退到 SQLite（单用户模式）。
 """
 import os
 import logging
@@ -332,22 +335,85 @@ def get_storage() -> FileStorage:
     return _storage
 
 
+# ════════════════════════════════════════════════════════════════════════════
+# 多用户改造：数据库引擎选择
+# ════════════════════════════════════════════════════════════════════════════
+
+def _use_pg() -> bool:
+    """是否启用 PostgreSQL（多用户模式）
+
+    通过环境变量 DATABASE_URL 控制。
+    当 DATABASE_URL 存在时启用 PG，否则使用 SQLite。
+    """
+    return bool(os.environ.get("DATABASE_URL"))
+
+
+# PG 仓储（延迟导入，避免未配置时加载 asyncpg）
+_PG_REPOS_LOADED = False
+_pg_novel_repo = None
+_pg_chapter_repo = None
+_pg_bible_repo = None
+_pg_knowledge_repo = None
+
+
+def _ensure_pg_repos():
+    """延迟初始化 PG 仓储单例"""
+    global _PG_REPOS_LOADED, _pg_novel_repo, _pg_chapter_repo, _pg_bible_repo, _pg_knowledge_repo
+    if _PG_REPOS_LOADED:
+        return
+    if not _use_pg():
+        _PG_REPOS_LOADED = True
+        return
+    try:
+        from infrastructure.persistence.database.pg_novel_repository import PgNovelRepository
+        from infrastructure.persistence.database.pg_chapter_repository import PgChapterRepository
+        _pg_novel_repo = PgNovelRepository()
+        _pg_chapter_repo = PgChapterRepository()
+        logger.info("PG 仓储已初始化 (Novel + Chapter)")
+    except Exception as e:
+        logger.warning("PG 仓储初始化失败，回退 SQLite: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_bible_repository import PgBibleRepository
+        _pg_bible_repo = PgBibleRepository()
+        logger.info("PG 仓储已初始化 (Bible)")
+    except Exception as e:
+        logger.debug("PG Bible 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_knowledge_repository import PgKnowledgeRepository
+        _pg_knowledge_repo = PgKnowledgeRepository()
+        logger.info("PG 仓储已初始化 (Knowledge)")
+    except Exception as e:
+        logger.debug("PG Knowledge 仓储尚未实现: %s", e)
+
+    _PG_REPOS_LOADED = True
+
+
 # Repository 依赖
-def get_novel_repository() -> SqliteNovelRepository:
-    """获取 Novel 仓储（SQLite）
+def get_novel_repository():
+    """获取 Novel 仓储（PG 优先，SQLite 回退）
 
     Returns:
-        SqliteNovelRepository 实例
+        PgNovelRepository 或 SqliteNovelRepository 实例
     """
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_novel_repo is not None:
+            return _pg_novel_repo
     return SqliteNovelRepository(get_database())
 
 
-def get_chapter_repository() -> SqliteChapterRepository:
-    """获取 Chapter 仓储（SQLite）
+def get_chapter_repository():
+    """获取 Chapter 仓储（PG 优先，SQLite 回退）
 
     Returns:
-        SqliteChapterRepository 实例
+        PgChapterRepository 或 SqliteChapterRepository 实例
     """
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_chapter_repo is not None:
+            return _pg_chapter_repo
     return SqliteChapterRepository(get_database())
 
 
@@ -423,41 +489,47 @@ def get_unified_character_repository():
     return SqliteUnifiedCharacterRepository(get_database())
 
 
-def get_bible_repository() -> SqliteBibleRepository:
-    """获取 Bible 仓储（SQLite 唯一数据源）。"""
+def get_bible_repository():
+    """获取 Bible 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_bible_repo is not None:
+            return _pg_bible_repo
     return SqliteBibleRepository(get_database())
 
 
 def get_cast_repository() -> SqliteCastRepository:
     """获取 Cast 仓储（SQLite JSON Blob）
 
-    Returns:
-        SqliteCastRepository 实例
+    TODO(PG 多用户改造): 待实现 PgCastRepository
     """
     return SqliteCastRepository(get_database())
 
 
-def get_knowledge_repository() -> SqliteKnowledgeRepository:
-    """获取 Knowledge 仓储（SQLite）
-
-    Returns:
-        SqliteKnowledgeRepository 实例
-    """
+def get_knowledge_repository():
+    """获取 Knowledge 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_knowledge_repo is not None:
+            return _pg_knowledge_repo
     return SqliteKnowledgeRepository(get_database())
 
 
+# TODO(PG 多用户改造): 以下仓储待实现 PG 版本，当前仅 SQLite
+# 优先级：storyline > plot_arc > story_node > foreshadowing > voice_vault
+
 def get_storyline_repository() -> SqliteStorylineRepository:
-    """获取 Storyline 仓储（SQLite）。"""
+    """获取 Storyline 仓储（SQLite）。TODO(PG): PgStorylineRepository"""
     return SqliteStorylineRepository(get_database())
 
 
 def get_plot_arc_repository() -> SqlitePlotArcRepository:
-    """获取 PlotArc 仓储（SQLite）。"""
+    """获取 PlotArc 仓储（SQLite）。TODO(PG): PgPlotArcRepository"""
     return SqlitePlotArcRepository(get_database())
 
 
 def get_foreshadowing_repository() -> SqliteForeshadowingRepository:
-    """伏笔与潜台词账本仓储（SQLite，与 novels 同库；不再使用 foreshadowings/*.json）。"""
+    """伏笔与潜台词账本仓储（SQLite）。TODO(PG): PgForeshadowingRepository"""
     return SqliteForeshadowingRepository(get_database())
 
 
@@ -473,27 +545,24 @@ def get_snapshot_service():
 
 
 def get_timeline_repository() -> SqliteTimelineRepository:
-    """获取时间线仓储"""
+    """获取时间线仓储。TODO(PG): PgTimelineRepository"""
     return SqliteTimelineRepository(get_database())
 
 
 def get_beat_sheet_repository():
-    """获取节拍表仓储"""
+    """获取节拍表仓储。TODO(PG): PgBeatSheetRepository"""
     from infrastructure.persistence.database.sqlite_beat_sheet_repository import SqliteBeatSheetRepository
     return SqliteBeatSheetRepository(get_database())
 
 
 @lru_cache(maxsize=None)
 def get_confluence_point_repository() -> SqliteConfluencePointRepository:
+    """汇聚点仓储。TODO(PG): PgConfluencePointRepository"""
     return SqliteConfluencePointRepository(get_database())
 
 
 def get_story_node_repository() -> StoryNodeRepository:
-    """获取 StoryNode 仓储
-
-    Returns:
-        StoryNodeRepository 实例（复用 DatabaseConnection 线程本地连接）
-    """
+    """获取 StoryNode 仓储。TODO(PG): PgStoryNodeRepository"""
     return StoryNodeRepository(get_database())
 
 
@@ -1144,20 +1213,12 @@ def get_narrative_entity_state_service() -> "NarrativeEntityStateService":
 
 
 def get_voice_vault_repository() -> SqliteVoiceVaultRepository:
-    """获取 Voice Vault 仓储（SQLite）
-
-    Returns:
-        SqliteVoiceVaultRepository 实例
-    """
+    """获取 Voice Vault 仓储（SQLite）。TODO(PG): PgVoiceVaultRepository"""
     return SqliteVoiceVaultRepository(get_database())
 
 
 def get_voice_fingerprint_repository() -> SQLiteVoiceFingerprintRepository:
-    """获取 Voice Fingerprint 仓储（SQLite）
-
-    Returns:
-        SQLiteVoiceFingerprintRepository 实例
-    """
+    """获取 Voice Fingerprint 仓储（SQLite）。TODO(PG): PgVoiceFingerprintRepository"""
     return SQLiteVoiceFingerprintRepository(get_database())
 
 
@@ -1393,8 +1454,8 @@ def get_narrative_engine_read_facade():
 
 
 def get_evolution_repository():
+    """章节演化仓储。TODO(PG): PgEvolutionRepository"""
     from infrastructure.persistence.database.sqlite_evolution_repository import SqliteEvolutionRepository
-
     return SqliteEvolutionRepository(get_database())
 
 
@@ -1450,13 +1511,13 @@ def get_unified_checkpoint_service():
 
 
 def get_unified_prop_repository():
-    """统一道具仓储。"""
+    """统一道具仓储。TODO(PG): PgUnifiedPropRepository"""
     from infrastructure.persistence.database.unified_prop_repository import SqliteUnifiedPropRepository
     return SqliteUnifiedPropRepository(get_database())
 
 
 def get_prop_event_repository():
-    """道具事件仓储。"""
+    """道具事件仓储。TODO(PG): PgPropEventRepository"""
     from infrastructure.persistence.database.sqlite_prop_event_repository import SqlitePropEventRepository
     return SqlitePropEventRepository(get_database())
 
