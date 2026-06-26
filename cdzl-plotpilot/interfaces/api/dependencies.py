@@ -354,11 +354,20 @@ _pg_novel_repo = None
 _pg_chapter_repo = None
 _pg_bible_repo = None
 _pg_knowledge_repo = None
+_pg_storyline_repo = None
+_pg_plot_arc_repo = None
+_pg_foreshadowing_repo = None
+_pg_story_node_repo = None
+_pg_voice_vault_repo = None
+_pg_voice_fingerprint_repo = None
 
 
 def _ensure_pg_repos():
     """延迟初始化 PG 仓储单例"""
-    global _PG_REPOS_LOADED, _pg_novel_repo, _pg_chapter_repo, _pg_bible_repo, _pg_knowledge_repo
+    global _PG_REPOS_LOADED
+    global _pg_novel_repo, _pg_chapter_repo, _pg_bible_repo, _pg_knowledge_repo
+    global _pg_storyline_repo, _pg_plot_arc_repo, _pg_foreshadowing_repo
+    global _pg_story_node_repo, _pg_voice_vault_repo, _pg_voice_fingerprint_repo
     if _PG_REPOS_LOADED:
         return
     if not _use_pg():
@@ -386,6 +395,48 @@ def _ensure_pg_repos():
         logger.info("PG 仓储已初始化 (Knowledge)")
     except Exception as e:
         logger.debug("PG Knowledge 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_storyline_repository import PgStorylineRepository
+        _pg_storyline_repo = PgStorylineRepository()
+        logger.info("PG 仓储已初始化 (Storyline)")
+    except Exception as e:
+        logger.debug("PG Storyline 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_plot_arc_repository import PgPlotArcRepository
+        _pg_plot_arc_repo = PgPlotArcRepository()
+        logger.info("PG 仓储已初始化 (PlotArc)")
+    except Exception as e:
+        logger.debug("PG PlotArc 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_foreshadowing_repository import PgForeshadowingRepository
+        _pg_foreshadowing_repo = PgForeshadowingRepository()
+        logger.info("PG 仓储已初始化 (Foreshadowing)")
+    except Exception as e:
+        logger.debug("PG Foreshadowing 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_story_node_repository import PgStoryNodeRepository
+        _pg_story_node_repo = PgStoryNodeRepository()
+        logger.info("PG 仓储已初始化 (StoryNode)")
+    except Exception as e:
+        logger.debug("PG StoryNode 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_voice_vault_repository import PgVoiceVaultRepository
+        _pg_voice_vault_repo = PgVoiceVaultRepository()
+        logger.info("PG 仓储已初始化 (VoiceVault)")
+    except Exception as e:
+        logger.debug("PG VoiceVault 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_voice_fingerprint_repository import PgVoiceFingerprintRepository
+        _pg_voice_fingerprint_repo = PgVoiceFingerprintRepository()
+        logger.info("PG 仓储已初始化 (VoiceFingerprint)")
+    except Exception as e:
+        logger.debug("PG VoiceFingerprint 仓储尚未实现: %s", e)
 
     _PG_REPOS_LOADED = True
 
@@ -516,20 +567,33 @@ def get_knowledge_repository():
 
 
 # TODO(PG 多用户改造): 以下仓储待实现 PG 版本，当前仅 SQLite
-# 优先级：storyline > plot_arc > story_node > foreshadowing > voice_vault
+# 已实现: storyline, plot_arc, story_node, foreshadowing, voice_vault, voice_fingerprint
+# 待实现: timeline, beat_sheet, confluence_point, unified_character, cast, ...
 
-def get_storyline_repository() -> SqliteStorylineRepository:
-    """获取 Storyline 仓储（SQLite）。TODO(PG): PgStorylineRepository"""
+def get_storyline_repository():
+    """获取 Storyline 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_storyline_repo is not None:
+            return _pg_storyline_repo
     return SqliteStorylineRepository(get_database())
 
 
-def get_plot_arc_repository() -> SqlitePlotArcRepository:
-    """获取 PlotArc 仓储（SQLite）。TODO(PG): PgPlotArcRepository"""
+def get_plot_arc_repository():
+    """获取 PlotArc 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_plot_arc_repo is not None:
+            return _pg_plot_arc_repo
     return SqlitePlotArcRepository(get_database())
 
 
-def get_foreshadowing_repository() -> SqliteForeshadowingRepository:
-    """伏笔与潜台词账本仓储（SQLite）。TODO(PG): PgForeshadowingRepository"""
+def get_foreshadowing_repository():
+    """伏笔与潜台词账本仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_foreshadowing_repo is not None:
+            return _pg_foreshadowing_repo
     return SqliteForeshadowingRepository(get_database())
 
 
@@ -561,8 +625,12 @@ def get_confluence_point_repository() -> SqliteConfluencePointRepository:
     return SqliteConfluencePointRepository(get_database())
 
 
-def get_story_node_repository() -> StoryNodeRepository:
-    """获取 StoryNode 仓储。TODO(PG): PgStoryNodeRepository"""
+def get_story_node_repository():
+    """获取 StoryNode 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_story_node_repo is not None:
+            return _pg_story_node_repo
     return StoryNodeRepository(get_database())
 
 
@@ -1212,13 +1280,21 @@ def get_narrative_entity_state_service() -> "NarrativeEntityStateService":
     return NarrativeEntityStateService(entity_base_repo, narrative_event_repo)
 
 
-def get_voice_vault_repository() -> SqliteVoiceVaultRepository:
-    """获取 Voice Vault 仓储（SQLite）。TODO(PG): PgVoiceVaultRepository"""
+def get_voice_vault_repository():
+    """获取 Voice Vault 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_voice_vault_repo is not None:
+            return _pg_voice_vault_repo
     return SqliteVoiceVaultRepository(get_database())
 
 
-def get_voice_fingerprint_repository() -> SQLiteVoiceFingerprintRepository:
-    """获取 Voice Fingerprint 仓储（SQLite）。TODO(PG): PgVoiceFingerprintRepository"""
+def get_voice_fingerprint_repository():
+    """获取 Voice Fingerprint 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_voice_fingerprint_repo is not None:
+            return _pg_voice_fingerprint_repo
     return SQLiteVoiceFingerprintRepository(get_database())
 
 
