@@ -360,6 +360,12 @@ _pg_foreshadowing_repo = None
 _pg_story_node_repo = None
 _pg_voice_vault_repo = None
 _pg_voice_fingerprint_repo = None
+_pg_timeline_repo = None
+_pg_beat_sheet_repo = None
+_pg_confluence_point_repo = None
+_pg_cast_repo = None
+_pg_character_state_repo = None
+_pg_narrative_debt_repo = None
 
 
 def _ensure_pg_repos():
@@ -368,6 +374,8 @@ def _ensure_pg_repos():
     global _pg_novel_repo, _pg_chapter_repo, _pg_bible_repo, _pg_knowledge_repo
     global _pg_storyline_repo, _pg_plot_arc_repo, _pg_foreshadowing_repo
     global _pg_story_node_repo, _pg_voice_vault_repo, _pg_voice_fingerprint_repo
+    global _pg_timeline_repo, _pg_beat_sheet_repo, _pg_confluence_point_repo
+    global _pg_cast_repo, _pg_character_state_repo, _pg_narrative_debt_repo
     if _PG_REPOS_LOADED:
         return
     if not _use_pg():
@@ -438,6 +446,48 @@ def _ensure_pg_repos():
     except Exception as e:
         logger.debug("PG VoiceFingerprint 仓储尚未实现: %s", e)
 
+    try:
+        from infrastructure.persistence.database.pg_timeline_repository import PgTimelineRepository
+        _pg_timeline_repo = PgTimelineRepository()
+        logger.info("PG 仓储已初始化 (Timeline)")
+    except Exception as e:
+        logger.debug("PG Timeline 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_beat_sheet_repository import PgBeatSheetRepository
+        _pg_beat_sheet_repo = PgBeatSheetRepository()
+        logger.info("PG 仓储已初始化 (BeatSheet)")
+    except Exception as e:
+        logger.debug("PG BeatSheet 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_confluence_point_repository import PgConfluencePointRepository
+        _pg_confluence_point_repo = PgConfluencePointRepository()
+        logger.info("PG 仓储已初始化 (ConfluencePoint)")
+    except Exception as e:
+        logger.debug("PG ConfluencePoint 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_cast_repository import PgCastRepository
+        _pg_cast_repo = PgCastRepository()
+        logger.info("PG 仓储已初始化 (Cast)")
+    except Exception as e:
+        logger.debug("PG Cast 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_character_state_repository import PgCharacterStateRepository
+        _pg_character_state_repo = PgCharacterStateRepository()
+        logger.info("PG 仓储已初始化 (CharacterState)")
+    except Exception as e:
+        logger.debug("PG CharacterState 仓储尚未实现: %s", e)
+
+    try:
+        from infrastructure.persistence.database.pg_narrative_debt_repository import PgNarrativeDebtRepository
+        _pg_narrative_debt_repo = PgNarrativeDebtRepository()
+        logger.info("PG 仓储已初始化 (NarrativeDebt)")
+    except Exception as e:
+        logger.debug("PG NarrativeDebt 仓储尚未实现: %s", e)
+
     _PG_REPOS_LOADED = True
 
 
@@ -489,22 +539,39 @@ def get_chapter_scene_repository():
     return ChapterSceneRepository(get_db_path())
 
 
+def get_character_state_repository():
+    """获取人物状态仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_character_state_repo is not None:
+            return _pg_character_state_repo
+    from infrastructure.persistence.database.sqlite_character_state_repository import SqliteCharacterStateRepository
+    return SqliteCharacterStateRepository(get_database())
+
+
+def get_narrative_debt_repository():
+    """获取叙事债务仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_narrative_debt_repo is not None:
+            return _pg_narrative_debt_repo
+    from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
+    return SqliteNarrativeDebtRepository(get_database())
+
+
 def get_character_narrative_kernel():
     """获取角色叙事内核（统一选角、上下文锁、章后对账与角色 read model）。"""
     from application.character.services.character_narrative_kernel import CharacterNarrativeKernel
     from infrastructure.persistence.database.triple_repository import TripleRepository
-    from infrastructure.persistence.database.sqlite_character_state_repository import SqliteCharacterStateRepository
-    from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
 
-    db = get_database()
     return CharacterNarrativeKernel(
         bible_service=get_bible_service(),
         bible_repository=get_bible_repository(),
         chapter_element_repository=get_chapter_element_repository(),
         story_node_repository=get_story_node_repository(),
-        triple_repository=TripleRepository(db),
-        character_state_repository=SqliteCharacterStateRepository(db),
-        debt_repository=SqliteNarrativeDebtRepository(db),
+        triple_repository=TripleRepository(get_database()),
+        character_state_repository=get_character_state_repository(),
+        debt_repository=get_narrative_debt_repository(),
         unified_character_repository=get_unified_character_repository(),
     )
 
@@ -520,17 +587,14 @@ def get_narrative_memory_service():
 def get_character_projection_service():
     """获取角色记忆投影服务。"""
     from application.memory.services.character_projection_service import CharacterProjectionService
-    from infrastructure.persistence.database.sqlite_character_state_repository import SqliteCharacterStateRepository
-    from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
     from infrastructure.persistence.database.triple_repository import TripleRepository
 
-    db = get_database()
     return CharacterProjectionService(
         memory_service=get_narrative_memory_service(),
         unified_character_repository=get_unified_character_repository(),
-        character_state_repository=SqliteCharacterStateRepository(db),
-        triple_repository=TripleRepository(db),
-        debt_repository=SqliteNarrativeDebtRepository(db),
+        character_state_repository=get_character_state_repository(),
+        triple_repository=TripleRepository(get_database()),
+        debt_repository=get_narrative_debt_repository(),
     )
 
 
@@ -549,11 +613,12 @@ def get_bible_repository():
     return SqliteBibleRepository(get_database())
 
 
-def get_cast_repository() -> SqliteCastRepository:
-    """获取 Cast 仓储（SQLite JSON Blob）
-
-    TODO(PG 多用户改造): 待实现 PgCastRepository
-    """
+def get_cast_repository():
+    """获取 Cast 仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_cast_repo is not None:
+            return _pg_cast_repo
     return SqliteCastRepository(get_database())
 
 
@@ -567,8 +632,11 @@ def get_knowledge_repository():
 
 
 # TODO(PG 多用户改造): 以下仓储待实现 PG 版本，当前仅 SQLite
-# 已实现: storyline, plot_arc, story_node, foreshadowing, voice_vault, voice_fingerprint
-# 待实现: timeline, beat_sheet, confluence_point, unified_character, cast, ...
+# 已实现(16): novel, chapter, bible, knowledge, storyline, plot_arc, story_node,
+#             foreshadowing, voice_vault, voice_fingerprint, timeline, beat_sheet,
+#             confluence_point, cast, character_state, narrative_debt
+# 待实现: chapter_element, chapter_scene, triple, unified_character, unified_prop,
+#         evolution, prop_event, memory, causal_edge, ...
 
 def get_storyline_repository():
     """获取 Storyline 仓储（PG 优先，SQLite 回退）"""
@@ -608,20 +676,32 @@ def get_snapshot_service():
     )
 
 
-def get_timeline_repository() -> SqliteTimelineRepository:
-    """获取时间线仓储。TODO(PG): PgTimelineRepository"""
+def get_timeline_repository():
+    """获取时间线仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_timeline_repo is not None:
+            return _pg_timeline_repo
     return SqliteTimelineRepository(get_database())
 
 
 def get_beat_sheet_repository():
-    """获取节拍表仓储。TODO(PG): PgBeatSheetRepository"""
+    """获取节拍表仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_beat_sheet_repo is not None:
+            return _pg_beat_sheet_repo
     from infrastructure.persistence.database.sqlite_beat_sheet_repository import SqliteBeatSheetRepository
     return SqliteBeatSheetRepository(get_database())
 
 
 @lru_cache(maxsize=None)
-def get_confluence_point_repository() -> SqliteConfluencePointRepository:
-    """汇聚点仓储。TODO(PG): PgConfluencePointRepository"""
+def get_confluence_point_repository():
+    """汇聚点仓储（PG 优先，SQLite 回退）"""
+    if _use_pg():
+        _ensure_pg_repos()
+        if _pg_confluence_point_repo is not None:
+            return _pg_confluence_point_repo
     return SqliteConfluencePointRepository(get_database())
 
 
@@ -722,8 +802,6 @@ def get_chapter_aftermath_pipeline():
     from infrastructure.persistence.database.sqlite_storyline_repository import SqliteStorylineRepository
     from infrastructure.persistence.database.sqlite_narrative_event_repository import SqliteNarrativeEventRepository
     from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
-    from infrastructure.persistence.database.sqlite_character_state_repository import SqliteCharacterStateRepository
-    from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
     from infrastructure.persistence.database.connection import get_database
 
     db = get_database()
@@ -741,13 +819,13 @@ def get_chapter_aftermath_pipeline():
         logging.getLogger(__name__).warning("CausalEdgeRepository 初始化失败: %s", e)
 
     try:
-        character_state_repo = SqliteCharacterStateRepository(db)
+        character_state_repo = get_character_state_repository()
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning("CharacterStateRepository 初始化失败: %s", e)
 
     try:
-        debt_repo = SqliteNarrativeDebtRepository(db)
+        debt_repo = get_narrative_debt_repository()
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning("NarrativeDebtRepository 初始化失败: %s", e)
@@ -1034,8 +1112,6 @@ def get_context_builder() -> ContextBuilder:
     """
     from infrastructure.persistence.database.triple_repository import TripleRepository
     from infrastructure.persistence.database.sqlite_causal_edge_repository import SqliteCausalEdgeRepository
-    from infrastructure.persistence.database.sqlite_character_state_repository import SqliteCharacterStateRepository
-    from infrastructure.persistence.database.sqlite_narrative_debt_repository import SqliteNarrativeDebtRepository
     from infrastructure.persistence.database.worldbuilding_repository import WorldbuildingRepository
     from application.paths import get_db_path
 
@@ -1049,13 +1125,13 @@ def get_context_builder() -> ContextBuilder:
 
     character_state_repo = None
     try:
-        character_state_repo = SqliteCharacterStateRepository(db)
+        character_state_repo = get_character_state_repository()
     except Exception as e:
         logger.debug("CharacterStateRepository 不可用（context_builder）: %s", e)
 
     debt_repo = None
     try:
-        debt_repo = SqliteNarrativeDebtRepository(db)
+        debt_repo = get_narrative_debt_repository()
     except Exception as e:
         logger.debug("NarrativeDebtRepository 不可用（context_builder）: %s", e)
 
