@@ -49,38 +49,24 @@ _install_status: dict = {
 
 
 def _assert_localhost(request: Request) -> None:
-    """允许本机 / 内网 / 可信代理（Nginx）访问"""
-    if not request.client:
-        raise HTTPException(status_code=403, detail="Forbidden")
-    host = request.client.host or ""
+    """仅允许本机访问（同时信任 Nginx 反向代理转发的本地请求）"""
+    # 直接连接检查
+    if request.client:
+        host = request.client.host or ""
+        if host in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            return
 
-    # 1) 本地回环
-    if host in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+    # 通过反向代理时检查 X-Real-IP / X-Forwarded-For
+    x_real_ip = (request.headers.get("X-Real-IP") or "").strip()
+    x_forwarded_for = (request.headers.get("X-Forwarded-For") or "").strip()
+    if x_real_ip in ("127.0.0.1", "::1"):
+        return
+    # X-Forwarded-For 第一跳
+    first_hop = x_forwarded_for.split(",")[0].strip() if x_forwarded_for else ""
+    if first_hop in ("127.0.0.1", "::1"):
         return
 
-    # 2) 私有网络（192.168.x, 10.x, 172.16-31.x）及 Docker bridge
-    try:
-        import ipaddress
-        addr = ipaddress.ip_address(host)
-        if addr.is_private:
-            return
-        # CGNAT（电信/移动大内网：100.64.0.0/10）
-        if addr in ipaddress.ip_network("100.64.0.0/10"):
-            return
-    except (ValueError, ImportError):
-        # 兜底：172.16-31 手动检查
-        if host.startswith("172."):
-            parts = host.split(".")
-            if len(parts) == 4 and 16 <= int(parts[1]) <= 31:
-                return
-
-    # 3) 经过可信 Nginx 代理：有 X-Real-IP 头即放行
-    #    JWT 中间件已在这一层之上完成身份认证
-    x_real_ip = request.headers.get("X-Real-IP", "").strip()
-    if x_real_ip:
-        return
-
-    raise HTTPException(status_code=403, detail="Only localhost / trusted proxy access allowed")
+    raise HTTPException(status_code=403, detail="Only localhost access allowed")
 
 
 def _get_project_root() -> Path:
@@ -162,8 +148,8 @@ def _snapshot_feedback_bundle_sync(max_lines: int, ring_limit: int) -> Dict[str,
         st = getattr(app_main, "STARTUP_TIME", None)
         if isinstance(st, (int, float)):
             uptime_sec = round(time.time() - st, 2)
-    except Exception as e:
-        logger.debug("system: silent exception suppressed: %s", e)
+    except Exception:
+        pass
 
     ring_out: List[Dict[str, Any]] = []
     if ring_limit > 0:
