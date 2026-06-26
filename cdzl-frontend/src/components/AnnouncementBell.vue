@@ -47,7 +47,7 @@ function onVisibleChange(visible: boolean) {
 
 async function fetchAnnouncements() {
   try {
-    const res = await fetch('/api/announcements/published')
+    const res = await fetch('/api/v1/announcements/published')
     if (!res.ok) return
     const data = await res.json()
     announcements.value = (Array.isArray(data) ? data : data?.data || []).map(
