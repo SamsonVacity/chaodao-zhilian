@@ -76,22 +76,6 @@ deploy_metrics() {
     log "metrics 已重启"
 }
 
-deploy_plotpilot() {
-    log "构建 plotpilot 前端..."
-    cd "$PROJECT_DIR/cdzl-plotpilot/frontend"
-    if [ -f package.json ]; then
-        npm install --legacy-peer-deps 2>&1 | tail -3
-        npm run build 2>&1 | tail -5
-        log "前端构建完成"
-    else
-        warn "未找到 package.json，跳过前端构建"
-    fi
-
-    log "构建并重启 plotpilot Docker 镜像..."
-    cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-plotpilot 2>/dev/null || true && docker rm cdzl-plotpilot 2>/dev/null || true && docker compose --project-name cdzl build --no-cache plotpilot && docker compose --project-name cdzl up -d plotpilot'
-    log "plotpilot 已重启"
-}
 
 # ===== 验证 =====
 verify() {
@@ -260,7 +244,6 @@ case "$SERVICE" in
         deploy_frontend
         deploy_models
         deploy_metrics
-        deploy_plotpilot
         verify
         publish_announcement
         sync_cloud_nginx
@@ -282,10 +265,6 @@ case "$SERVICE" in
         deploy_metrics
         verify
         ;;
-    plotpilot)
-        deploy_plotpilot
-        verify
-        ;;
     verify)
         verify
         ;;
@@ -297,7 +276,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|plotpilot|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|verify|push|cloud]"
         exit 1
         ;;
 esac
