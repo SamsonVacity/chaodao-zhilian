@@ -135,7 +135,7 @@ function handleProductAction(product: Product) {
   } else if (product.id === 'webssh') {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'plotpilot') {
-    window.location.href = 'https://www.cdzl.cloud:8006/'
+    window.location.href = '/moshu/'
   } else if (product.id === 'drama-workshop') {
     window.open('https://cdzl.cloud/drama/', '_blank')
   } else {
