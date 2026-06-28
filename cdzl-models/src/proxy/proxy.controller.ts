@@ -2,9 +2,11 @@ import { Controller, All, Req, Res, Get } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { ProxyService } from './proxy.service';
 import { Request, Response } from 'express';
+import { Public } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('AI 代理转发')
 @Controller('api/v1/models')
+@Public()
 export class ProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
