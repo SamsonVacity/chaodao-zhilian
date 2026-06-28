@@ -151,7 +151,7 @@ export class ProxyService {
       // Auto 策略：跨模型收集所有候选渠道，合并池统一选择
       if (strategy === RoutingStrategy.AUTO && searchModels.length > 1) {
         const autoResult = await this.abilitiesService.pickAutoChannelAcrossModels(
-          group, searchModels, context!,
+          group, searchModels, context!, triedChannels,
         );
         if (autoResult && autoResult.channel) {
           channel = autoResult.channel;
@@ -187,6 +187,13 @@ export class ProxyService {
         const url = this.buildProxyUrl(channel, type);
         const headers = this.buildProxyHeaders(channel, body);
         const proxyBody = { ...body, model: resolvedModel };
+
+        // 裁剪 max_tokens 到安全范围 [1, 65536]，兼容不同上游 API 的限制
+        if (proxyBody.max_tokens !== undefined) {
+          const mt = Number(proxyBody.max_tokens);
+          if (mt < 1) proxyBody.max_tokens = 1;
+          else if (mt > 65536) proxyBody.max_tokens = 65536;
+        }
 
         if (isStream) {
           this.rateLimiterService.recordRequest(token.id, estimatedTokens);

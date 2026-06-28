@@ -117,6 +117,7 @@ export class AbilitiesService {
     group: string,
     models: string[],
     context: RoutingContext,
+    excludeChannelIds?: Set<number>,
   ): Promise<{ channel: Channel | null; model: string } | null> {
     if (!models.length) return null;
 
@@ -158,6 +159,22 @@ export class AbilitiesService {
       }
       return true;
     });
+
+    // 排除已失败的渠道（重试时避免反复选同一个）
+    if (excludeChannelIds && excludeChannelIds.size > 0) {
+      const before = eligible.length;
+      const filtered = eligible.filter((r) => !excludeChannelIds.has(r.channelId));
+      this.logger.debug(
+        `Auto: excluded ${before - filtered.length} already-tried channels (${[...excludeChannelIds].join(',')}), ${filtered.length} remaining`,
+      );
+      if (!filtered.length) {
+        this.logger.warn(`Auto: all candidates excluded (tried: [${[...excludeChannelIds].join(',')}])`);
+        return null;
+      }
+      // 重新赋给 eligible
+      eligible.length = 0;
+      eligible.push(...filtered);
+    }
 
     if (!eligible.length) {
       this.logger.warn(`Auto: all channels RPM/TPM exceeded for models [${models.join(', ')}]`);
