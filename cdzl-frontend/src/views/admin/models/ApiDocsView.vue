@@ -359,7 +359,7 @@ const apiGroups = ref<ApiGroup[]>([
     apis: [
       {
         method: 'GET',
-        path: '/api/v1/models/models',
+        path: '/api/v1/models/models-legacy',
         summary: '[已废弃] 获取模型列表，请用 /api/v1/models/custom',
         deprecated: true,
         params: [
@@ -372,12 +372,12 @@ const apiGroups = ref<ApiGroup[]>([
       },
       {
         method: 'GET',
-        path: '/api/v1/models/models/providers',
+        path: '/api/v1/models/models-legacy/providers',
         summary: '[已废弃] 获取提供商列表，请用 /api/v1/models/custom/provider-stats'
       },
       {
         method: 'GET',
-        path: '/api/v1/models/models/provider-stats',
+        path: '/api/v1/models/models-legacy/provider-stats',
         summary: '[已废弃] 获取提供商统计，请用 /api/v1/models/custom/provider-stats'
       }
     ]

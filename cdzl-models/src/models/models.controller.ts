@@ -7,7 +7,7 @@ import { ModelsService } from './models.service';
  * 保留仅为向后兼容，新代码请使用 CustomModelController。
  */
 @ApiTags('模型管理 (已废弃)')
-@Controller('api/v1/models/models')
+@Controller('api/v1/models/models-legacy')
 @ApiBearerAuth()
 export class ModelsController {
   constructor(

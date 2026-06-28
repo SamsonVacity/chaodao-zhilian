@@ -76,7 +76,8 @@ export class TokenAuthMiddleware implements NestMiddleware {
     }
 
     // 过期时间检查
-    if (token.expiredTime !== -1 && token.expiredTime < Math.floor(Date.now() / 1000)) {
+    const expTime = Number(token.expiredTime);
+    if (expTime !== -1 && expTime < Math.floor(Date.now() / 1000)) {
       // 自动标记过期
       token.status = TokenStatus.EXPIRED;
       await this.tokenRepo.save(token);
@@ -84,7 +85,8 @@ export class TokenAuthMiddleware implements NestMiddleware {
     }
 
     // 额度检查
-    if (!token.unlimitedQuota && token.remainQuota <= 0) {
+    const remainQuota = Number(token.remainQuota);
+    if (!token.unlimitedQuota && remainQuota <= 0) {
       token.status = TokenStatus.EXHAUSTED;
       await this.tokenRepo.save(token);
       throw new UnauthorizedException('API 密钥配额已用尽，请充值或联系管理员');
