@@ -232,16 +232,16 @@
         <el-form-item label="可用模型">
           <div class="model-selector">
             <el-select
-              v-model="selectedChannelType"
+              v-model="selectedChannelName"
               clearable
-              placeholder="按提供商筛选"
+              placeholder="选择渠道"
               class="channel-type-select"
             >
               <el-option
-                v-for="type in channelTypes"
-                :key="type"
-                :label="channelTypeNames[type] || type"
-                :value="type"
+                v-for="name in channelNames"
+                :key="name"
+                :label="name"
+                :value="name"
               />
             </el-select>
             <el-select
@@ -267,7 +267,7 @@
               </el-option-group>
             </el-select>
           </div>
-          <div class="form-hint">可按提供商筛选，支持多选或手动输入模型名称</div>
+          <div class="form-hint">选择渠道后显示该渠道可用模型，支持多选或手动输入模型名称</div>
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
@@ -513,6 +513,20 @@
           </div>
         </div>
         
+        <div class="created-info-item">
+          <label>可用模型</label>
+          <div class="created-models-box">
+            <el-tag
+              v-for="model in createdTokenModels"
+              :key="model"
+              size="small"
+              type="info"
+              style="margin: 2px 4px;"
+            >{{ model }}</el-tag>
+            <span v-if="createdTokenModels.length === 0" class="text-muted">全部模型可用</span>
+          </div>
+        </div>
+        
         <el-alert
           title="使用说明"
           type="info"
@@ -524,6 +538,9 @@
             <div>在支持 OpenAI API 的客户端中，设置：</div>
             <div><strong>Base URL:</strong> {{ baseUrl }}</div>
             <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
+            <div v-if="createdTokenModels.length > 0">
+              <strong>可用模型:</strong> {{ createdTokenModels.join(', ') }}
+            </div>
           </template>
         </el-alert>
       </div>
@@ -719,17 +736,17 @@ const fetchAvailableModels = async () => {
   }
 }
 
-// 渠道类型筛选
-const selectedChannelType = ref('')
+// 渠道名称筛选
+const selectedChannelName = ref('')
 const filteredGroups = computed(() => {
-  if (!selectedChannelType.value) return channelGroups.value
-  return channelGroups.value.filter(g => g.channelType === selectedChannelType.value)
+  if (!selectedChannelName.value) return channelGroups.value
+  return channelGroups.value.filter(g => g.channelName === selectedChannelName.value)
 })
 
-// 所有可用的渠道类型
-const channelTypes = computed(() => {
-  const types = new Set(channelGroups.value.map(g => g.channelType))
-  return Array.from(types)
+// 所有已添加的渠道名称
+const channelNames = computed(() => {
+  const names = new Set(channelGroups.value.map(g => g.channelName))
+  return Array.from(names)
 })
 
 const getModelDisplay = (model: string) => model
@@ -791,6 +808,7 @@ const submitting = ref(false)
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
+const createdTokenModels = ref<string[]>([])
 
 // Base URL（根据当前环境自动判断）
 const baseUrl = computed(() => {
@@ -971,6 +989,7 @@ const handleSubmit = async () => {
         const newKey = (res as any)?.key
         if (newKey) {
           createdTokenKey.value = newKey
+          createdTokenModels.value = [...formData.models]
           createdDialogVisible.value = true
         }
         fetchTokens()
@@ -1093,6 +1112,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 </script>
 
 <style lang="scss" scoped>
+.text-muted {
+  color: #909399;
+  font-size: 13px;
+}
+
 .tokens-view {
   display: flex;
   flex-direction: column;
