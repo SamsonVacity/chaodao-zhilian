@@ -52,14 +52,6 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ProductDetailView.vue'),
   },
 
-  // 墨枢 PlotPilot
-  {
-    path: '/moshu',
-    name: 'Moshu',
-    component: () => import('@/views/MoshuView.vue'),
-    meta: { requiresAuth: true },
-  },
-
   // 星辰详情
   {
     path: '/star/:starId',
