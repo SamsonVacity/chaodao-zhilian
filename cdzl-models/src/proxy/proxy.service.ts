@@ -137,7 +137,7 @@ export class ProxyService {
     const triedChannels = new Set<number>();
     let lastError: Error | null = null;
 
-    // 多层重试：外层 attempt，内层遍历 searchModels
+    // 多层重试
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       const strategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
       const context: RoutingContext | undefined =
@@ -148,14 +148,25 @@ export class ProxyService {
       let channel: Channel | null = null;
       let selectedModel = '';
 
-      // 从所有 searchModels 中找可用渠道
-      for (const sm of searchModels) {
-        channel = await this.abilitiesService.getRandomSatisfiedChannel(
-          group, sm, strategy, attempt > 0, context,
+      // Auto 策略：跨模型收集所有候选渠道，合并池统一选择
+      if (strategy === RoutingStrategy.AUTO && searchModels.length > 1) {
+        const autoResult = await this.abilitiesService.pickAutoChannelAcrossModels(
+          group, searchModels, context!,
         );
-        if (channel) {
-          selectedModel = sm;
-          break;
+        if (autoResult && autoResult.channel) {
+          channel = autoResult.channel;
+          selectedModel = autoResult.model;
+        }
+      } else {
+        // 其他策略：逐模型遍历，找到第一个有渠道的
+        for (const sm of searchModels) {
+          channel = await this.abilitiesService.getRandomSatisfiedChannel(
+            group, sm, strategy, attempt > 0, context,
+          );
+          if (channel) {
+            selectedModel = sm;
+            break;
+          }
         }
       }
 

@@ -110,6 +110,88 @@ export class AbilitiesService {
   }
 
   /**
+   * Auto 策略专用：跨模型收集所有候选渠道，合并池后统一执行 Auto 选择
+   * 返回最终选中的渠道和对应的模型名
+   */
+  async pickAutoChannelAcrossModels(
+    group: string,
+    models: string[],
+    context: RoutingContext,
+  ): Promise<{ channel: Channel | null; model: string } | null> {
+    if (!models.length) return null;
+
+    // 一次查询所有模型的 abilities
+    const qb = this.abilityRepo
+      .createQueryBuilder('a')
+      .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
+      .addSelect('a.channelId', 'channelId')
+      .addSelect('a.model', 'model')
+      .addSelect('c.weight', 'channelWeight')
+      .addSelect('c.responseTime', 'responseTime')
+      .addSelect('c.balance', 'balance')
+      .addSelect('c.rpmLimit', 'rpmLimit')
+      .addSelect('c.tpmLimit', 'tpmLimit')
+      .where('a.group = :group', { group })
+      .andWhere('a.model IN (:...models)', { models })
+      .andWhere('a.enabled = true');
+
+    // 取每个模型的最高优先级（Auto 跨模型场景下，同模型内优先用高优渠道）
+    const maxPq = this.abilityRepo
+      .createQueryBuilder('a2')
+      .select('a2.model', 'pq_model')
+      .addSelect('MAX(a2.priority)', 'mp')
+      .where('a2.group = :group', { group })
+      .andWhere('a2.model IN (:...models)', { models })
+      .andWhere('a2.enabled = true')
+      .groupBy('a2.model');
+
+    const subQuery = `(SELECT a2.priority = mpq.mp FROM (${maxPq.getQuery()}) mpq WHERE mpq.pq_model = a.model)`;
+    qb.andWhere(subQuery)
+      .setParameters(maxPq.getParameters());
+
+    const rows: (CandidateRow & { model: string })[] = await qb.getRawMany();
+    if (!rows.length) {
+      this.logger.warn(`Auto: no candidates for models [${models.join(', ')}] in group ${group}`);
+      return null;
+    }
+
+    this.logger.debug(
+      `Auto: ${rows.length} candidates across ${models.length} models for group ${group}`,
+    );
+
+    // RPM/TPM 过滤
+    const eligible = rows.filter((r) => {
+      const id = r.channelId;
+      if (this.metricsService.isRpmExceeded(id, Number(r.rpmLimit) || 0)) {
+        this.logger.debug(`Auto: Channel #${id} (${r.model}) RPM exceeded, skipping`);
+        return false;
+      }
+      if (this.metricsService.isTpmExceeded(id, Number(r.tpmLimit) || 0)) {
+        this.logger.debug(`Auto: Channel #${id} (${r.model}) TPM exceeded, skipping`);
+        return false;
+      }
+      return true;
+    });
+
+    if (!eligible.length) {
+      this.logger.warn(`Auto: all channels RPM/TPM exceeded for models [${models.join(', ')}]`);
+      return null;
+    }
+
+    // 跨模型候选池统一执行 Auto 选择
+    const picked = this.pickAuto(eligible, context);
+    if (!picked) return null;
+
+    const channel = await this.channelRepo.findOne({ where: { id: picked.channelId } });
+    const model = eligible.find((r) => r.channelId === picked.channelId)?.model || '';
+
+    this.logger.log(
+      `Auto selected: model=${model} → channel #${picked.channelId} (score=${picked.score.toFixed(4)})`,
+    );
+    return { channel, model };
+  }
+
+  /**
    * 在一组候选渠道中，按指定策略选出一个
    * 返回 { channelId, score }，score 用于跨策略组的加权随机
    */
