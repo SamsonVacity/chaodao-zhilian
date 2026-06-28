@@ -1513,7 +1513,7 @@ const handleKeydown = (e: KeyboardEvent) => {
     .el-select-dropdown__item {
       color: rgba(255, 255, 255, 0.85);
       &:hover, &.is-hovering { background: rgba(99, 102, 241, 0.2); }
-      &.is-selected { color: #A5B4FC; font-weight: 500; }
+      &.is-selected { color: #A5B4FC; font-weight: 500; background: transparent; }
     }
 
     .el-select-dropdown__filter {

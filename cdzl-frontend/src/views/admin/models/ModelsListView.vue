@@ -1636,6 +1636,7 @@ const handleKeydown = (e: KeyboardEvent) => {
     &.is-selected {
       color: #A5B4FC;
       font-weight: 500;
+      background: transparent;
     }
   }
 }

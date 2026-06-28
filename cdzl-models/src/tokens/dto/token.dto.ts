@@ -51,6 +51,10 @@ export class CreateTokenDto {
   @IsIn(Object.values(RoutingStrategy)) @IsOptional()
   routingStrategy?: RoutingStrategy;
 
+  @ApiProperty({ description: '对外模型名称 (API 调用方使用的 model 参数)', required: false })
+  @IsString() @IsOptional()
+  modelName?: string;
+
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()
   linkedUserId?: string;
@@ -108,6 +112,10 @@ export class UpdateTokenDto {
   @ApiProperty({ description: '路由策略', enum: RoutingStrategy, required: false })
   @IsIn(Object.values(RoutingStrategy)) @IsOptional()
   routingStrategy?: RoutingStrategy;
+
+  @ApiProperty({ description: '对外模型名称', required: false })
+  @IsString() @IsOptional()
+  modelName?: string;
 
   @ApiProperty({ description: '关联用户 ID (UUID)', required: false })
   @IsString() @IsOptional()
