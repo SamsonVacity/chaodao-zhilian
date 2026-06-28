@@ -58,7 +58,7 @@ export class AbilitiesService {
     let qb = this.abilityRepo
       .createQueryBuilder('a')
       .innerJoin('channels', 'c', 'c.id = a.channelId AND c.status = 1')
-      .addSelect('a.channelId', 'a_channelId')
+      .addSelect('a.channelId', 'channelId')
       .addSelect('c.weight', 'channelWeight')
       .addSelect('c.responseTime', 'responseTime')
       .addSelect('c.balance', 'balance')
