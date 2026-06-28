@@ -710,8 +710,8 @@ const channelTypeNames: Record<string, string> = {
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
-    const data = res
-    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    // API 返回 { data: [...] }，经过 request.ts 拦截器 return response.data 后，res 就是 { data: [...] }
+    const list = res?.data || []
     const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
     
