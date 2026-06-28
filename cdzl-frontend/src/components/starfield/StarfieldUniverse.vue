@@ -136,6 +136,8 @@ function handleProductAction(product: Product) {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'drama-workshop') {
     window.open('https://cdzl.cloud/drama/', '_blank')
+  } else if (product.id === 'moshu') {
+    window.location.href = 'https://moshu.cdzl.cloud'
   } else {
     router.push(`/star/${product.id}`)
   }

@@ -9,6 +9,7 @@ export const defaultProducts: Product[] = [
   { id: 'flow-market', name: '流市场', subtitle: 'Flow Market Data Exchange', icon: '📊', color: '#F59E0B', color2: '#EF4444', size: 2.4, description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。', tags: ['数据交易', '隐私计算', '智能合约', '资产化'] },
   { id: 'webssh', name: '远程终端', subtitle: 'WebSSH Terminal', icon: '🖥️', color: '#7C3AED', color2: '#6366F1', size: 2.8, description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。', tags: ['SSH', '终端', '远程管理', '运维'] },
   { id: 'drama-workshop', name: '短剧工坊', subtitle: 'Drama Workshop', icon: '🎬', color: '#F59E0B', color2: '#DC2626', size: 2.9, description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。', tags: ['AI短剧', '分镜生成', '视频制作', '自动化'] },
+  { id: 'moshu', name: '墨枢', subtitle: 'PlotPilot Narrative Engine', icon: '✍️', color: '#10B981', color2: '#059669', size: 2.6, description: 'AI 小说创作引擎——世界观、人物、剧情、章节一站式生成。', tags: ['AI创作', '小说', '世界观', '叙事引擎'] },
 ]
 
 export async function loadStarfieldServices(): Promise<Product[]> {
