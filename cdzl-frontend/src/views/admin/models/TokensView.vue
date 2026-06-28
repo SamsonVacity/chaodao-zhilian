@@ -126,6 +126,16 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="Base URL" min-width="200">
+          <template #default>
+            <div class="key-cell">
+              <code class="base-url-text">{{ baseUrl }}</code>
+              <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="额度使用" width="180">
           <template #default="{ row }">
             <div v-if="row.unlimitedQuota" class="quota-unlimited">无限额度</div>
@@ -830,7 +840,7 @@ const baseUrl = computed(() => {
 const formData = reactive({
   id: null as number | null,
   name: '',
-  modelName: '',
+  modelName: 'cdzl-v1',
   userId: null as string | null,
   models: [] as string[],
   quota: -1,
@@ -913,7 +923,7 @@ const handleAdd = () => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = ''
-  formData.modelName = ''
+  formData.modelName = 'cdzl-v1'
   formData.userId = null
   formData.models = []
   formData.quota = -1
@@ -932,7 +942,7 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
-  formData.modelName = row.modelName || row.name || ''
+  formData.modelName = row.modelName || 'cdzl-v1'
   // 从 linkedUserId 恢复用户选择
   formData.userId = row.linkedUserId || row.userId || null
   // models 可能是逗号分隔字符串或数组
@@ -974,7 +984,7 @@ const handleSubmit = async () => {
         // 映射前端字段到 CreateTokenDto 格式
         const dto: any = {
           name: formData.name,
-          modelName: formData.modelName || formData.name,
+          modelName: formData.modelName,
           linkedUserId: selectedUser?.id || undefined,
           linkedUserRole: selectedUser?.role || undefined,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
@@ -1004,7 +1014,7 @@ const handleSubmit = async () => {
         if (newKey) {
           createdTokenKey.value = newKey
           createdTokenModels.value = [...formData.models]
-          createdTokenModelName.value = formData.modelName || formData.name
+          createdTokenModelName.value = formData.modelName
           createdDialogVisible.value = true
         }
         fetchTokens()
@@ -1269,6 +1279,13 @@ const handleKeydown = (e: KeyboardEvent) => {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.75);
     font-family: 'SF Mono', Monaco, monospace;
+  }
+
+  .base-url-text {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
