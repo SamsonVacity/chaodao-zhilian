@@ -72,6 +72,27 @@ export class ProxyService {
     });
   }
 
+  /**
+   * 解析模型列表：支持 JSON 数组 和 逗号分隔
+   */
+  private parseModelList(raw: string | null | undefined): string[] {
+    if (!raw) return [];
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed.map((m: any) => String(m).trim()).filter(Boolean);
+      } catch {
+        try {
+          const parsed = JSON.parse(trimmed.replace(/'/g, '"'));
+          if (Array.isArray(parsed)) return parsed.map((m: any) => String(m).trim()).filter(Boolean);
+        } catch { /* fallback */ }
+      }
+    }
+    return trimmed.split(',').map((m) => m.trim()).filter(Boolean);
+  }
+
   private async handleProxy(req: Request, res: Response, type: string) {
     const token = (req as any).token as Token;
     const body = req.body as ProxyRequest;
@@ -80,29 +101,22 @@ export class ProxyService {
       throw new BadRequestException('请指定模型名称');
     }
 
-    // 虚拟模型名映射：如果请求的 model 等于令牌的 modelName，替换为令牌第一个真实模型
-    if (token.modelName && body.model === token.modelName) {
-      const allowedModels = token.models
-        ? token.models.split(',').map(m => m.trim()).filter(Boolean)
-        : [];
-      if (allowedModels.length > 0) {
-        this.logger.log(`Virtual model: ${body.model} → ${allowedModels[0]}`);
-        body.model = allowedModels[0];
-      }
+    // 解析令牌允许的模型列表
+    const allowedModels = this.parseModelList(token.models);
+    const isVirtual = !!(token.modelName && body.model === token.modelName);
+
+    // 虚拟模型名：尝试所有允许的模型（支持 Auto 多模型路由）
+    // 否则：仅用请求中的模型名
+    const searchModels: string[] = (isVirtual && allowedModels.length > 0)
+      ? allowedModels
+      : [body.model];
+
+    // 模型权限检查
+    if (allowedModels.length > 0 && !isVirtual && !allowedModels.includes(body.model)) {
+      throw new ForbiddenException(`此令牌无权访问模型 ${body.model}，允许的模型: ${allowedModels.join(', ')}`);
     }
 
-    // 检查令牌模型限制
-    if (token.models) {
-      const allowedModels = token.models.split(',').map(m => m.trim()).filter(Boolean);
-      if (allowedModels.length > 0 && !allowedModels.includes(body.model)) {
-        throw new ForbiddenException(`此令牌无权访问模型 ${body.model}，允许的模型: ${allowedModels.join(', ')}`);
-      }
-    }
-
-    // 检查令牌速率限制 (RPM/TPM)
-    // TPM 预检估算（基于字符数）：英文 ~4 chars/token，中文 ~1.5-2 chars/token
-    // 混合内容加权平均 ≈ 3 chars/token，作为 TPM 限流的保守估计
-    // TODO: 如需精确 TPM 控制，可在完成后用 response usage 回填扣减
+    // 速率限制预检
     const estimatedTokens = Math.ceil((JSON.stringify(body.messages || []).length) / 3);
     const rateCheck = this.rateLimiterService.checkRateLimit(
       token.id,
@@ -116,12 +130,14 @@ export class ProxyService {
 
     const isStream = body.stream === true;
     const group = (req as any).group || 'default';
-    const originalModel = body.model;
+    // 用于日志的原始模型名（用户请求的 model）
+    const logModel = body.model;
 
     const startTime = Date.now();
     const triedChannels = new Set<number>();
     let lastError: Error | null = null;
 
+    // 多层重试：外层 attempt，内层遍历 searchModels
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       const strategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
       const context: RoutingContext | undefined =
@@ -129,26 +145,32 @@ export class ProxyService {
           ? { estimatedTokens, isStream }
           : undefined;
 
-      const channel = await this.abilitiesService.getRandomSatisfiedChannel(
-        group,
-        originalModel,
-        strategy,
-        attempt > 0,
-        context,
-      );
+      let channel: Channel | null = null;
+      let selectedModel = '';
+
+      // 从所有 searchModels 中找可用渠道
+      for (const sm of searchModels) {
+        channel = await this.abilitiesService.getRandomSatisfiedChannel(
+          group, sm, strategy, attempt > 0, context,
+        );
+        if (channel) {
+          selectedModel = sm;
+          break;
+        }
+      }
 
       if (!channel) break;
       if (triedChannels.has(channel.id)) continue;
       triedChannels.add(channel.id);
 
-      const resolvedModel = this.applyModelMapping(channel, originalModel);
+      const resolvedModel = this.applyModelMapping(channel, selectedModel);
 
       this.metricsService.incrementConcurrency(channel.id);
       this.metricsService.recordRequest(channel.id);
 
       try {
         this.logger.log(
-          `[${type}] ${originalModel} → channel #${channel.id} (${channel.name}) resolved: ${resolvedModel}`,
+          `[${type}] ${logModel} (→${selectedModel}) → channel #${channel.id} (${channel.name}) resolved: ${resolvedModel}`,
         );
 
         const url = this.buildProxyUrl(channel, type);
@@ -156,9 +178,8 @@ export class ProxyService {
         const proxyBody = { ...body, model: resolvedModel };
 
         if (isStream) {
-          // 记录速率限制（流式响应）
           this.rateLimiterService.recordRequest(token.id, estimatedTokens);
-          await this.streamProxy(channel, url, headers, proxyBody, res, token, originalModel);
+          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel);
         } else {
           const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
           const latency = Date.now() - startTime;
@@ -171,11 +192,10 @@ export class ProxyService {
           if (totalTokens > 0) {
             this.metricsService.recordTokens(channel.id, totalTokens);
           }
-          // 记录速率限制
           this.rateLimiterService.recordRequest(token.id, totalTokens || estimatedTokens);
-          await this.recordLog(token, originalModel, type, result, latency, true);
+          await this.recordLog(token, logModel, type, result, latency, true);
           this.webhooksService.trigger(WebhookEvent.REQUEST_SUCCESS, {
-            model: originalModel, channel: channel.name, latency, tokens: totalTokens,
+            model: logModel, channel: channel.name, latency, tokens: totalTokens,
           });
           res.json(result);
         }
@@ -199,11 +219,11 @@ export class ProxyService {
     }
 
     const latency = Date.now() - startTime;
-    await this.recordLog(token, originalModel, type, null, latency, false, lastError?.message);
+    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message);
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
-      model: originalModel, error: lastError?.message,
+      model: logModel, error: lastError?.message,
     });
-    throw new ServiceUnavailableException(`模型 ${originalModel} 服务暂时不可用，请稍后重试`);
+    throw new ServiceUnavailableException(`模型 ${logModel} 服务暂时不可用，请稍后重试`);
   }
 
   private async handleAudioProxy(

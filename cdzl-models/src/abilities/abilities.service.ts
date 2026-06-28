@@ -275,10 +275,8 @@ export class AbilitiesService {
     await this.abilityRepo.delete({ channelId: channel.id });
     if (channel.status !== 1) return;
 
-    const models = (channel.models || '')
-      .split(',')
-      .map((m) => m.trim())
-      .filter(Boolean);
+    // channel.models 可能为 JSON 数组 (["a","b"]) 或逗号分隔字符串 (a,b)
+    const models = this.parseModelList(channel.models || '');
     const groups = (channel.group || 'default')
       .split(',')
       .map((g) => g.trim())
@@ -312,5 +310,38 @@ export class AbilitiesService {
 
   async updateAbilityStatus(channelId: number, enabled: boolean): Promise<void> {
     await this.abilityRepo.update({ channelId }, { enabled });
+  }
+
+  /**
+   * 解析模型列表：支持 JSON 数组字符串 和 逗号分隔字符串
+   * 例如: '["a","b"]' → ["a","b"]  或  "a,b" → ["a","b"]
+   */
+  private parseModelList(raw: string): string[] {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+
+    // 尝试 JSON 解析（处理 JSON 数组、单引号数组等格式）
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((m: any) => String(m).trim()).filter(Boolean);
+        }
+      } catch {
+        // JSON 解析失败，尝试处理单引号变体 ['a','b']
+        try {
+          const fixed = trimmed.replace(/'/g, '"');
+          const parsed = JSON.parse(fixed);
+          if (Array.isArray(parsed)) {
+            return parsed.map((m: any) => String(m).trim()).filter(Boolean);
+          }
+        } catch {
+          // 两边都失败，fallback 到逗号分隔
+        }
+      }
+    }
+
+    // fallback: 逗号分隔
+    return trimmed.split(',').map((m) => m.trim()).filter(Boolean);
   }
 }
