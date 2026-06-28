@@ -513,6 +513,20 @@
           </div>
         </div>
         
+        <div class="created-info-item">
+          <label>可用模型</label>
+          <div class="created-models-box">
+            <el-tag
+              v-for="model in createdTokenModels"
+              :key="model"
+              size="small"
+              type="info"
+              style="margin: 2px 4px;"
+            >{{ model }}</el-tag>
+            <span v-if="createdTokenModels.length === 0" class="text-muted">全部模型可用</span>
+          </div>
+        </div>
+        
         <el-alert
           title="使用说明"
           type="info"
@@ -524,6 +538,9 @@
             <div>在支持 OpenAI API 的客户端中，设置：</div>
             <div><strong>Base URL:</strong> {{ baseUrl }}</div>
             <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
+            <div v-if="createdTokenModels.length > 0">
+              <strong>可用模型:</strong> {{ createdTokenModels.join(', ') }}
+            </div>
           </template>
         </el-alert>
       </div>
@@ -791,6 +808,7 @@ const submitting = ref(false)
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
+const createdTokenModels = ref<string[]>([])
 
 // Base URL（根据当前环境自动判断）
 const baseUrl = computed(() => {
@@ -971,6 +989,7 @@ const handleSubmit = async () => {
         const newKey = (res as any)?.key
         if (newKey) {
           createdTokenKey.value = newKey
+          createdTokenModels.value = [...formData.models]
           createdDialogVisible.value = true
         }
         fetchTokens()
@@ -1093,6 +1112,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 </script>
 
 <style lang="scss" scoped>
+.text-muted {
+  color: #909399;
+  font-size: 13px;
+}
+
 .tokens-view {
   display: flex;
   flex-direction: column;
