@@ -20,6 +20,7 @@ interface ProxyRequest {
   model: string;
   messages?: any[];
   stream?: boolean;
+  max_tokens?: number;
   [key: string]: any;
 }
 
