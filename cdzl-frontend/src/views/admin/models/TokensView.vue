@@ -232,16 +232,16 @@
         <el-form-item label="可用模型">
           <div class="model-selector">
             <el-select
-              v-model="selectedChannelType"
+              v-model="selectedChannelName"
               clearable
-              placeholder="按提供商筛选"
+              placeholder="选择渠道"
               class="channel-type-select"
             >
               <el-option
-                v-for="type in channelTypes"
-                :key="type"
-                :label="channelTypeNames[type] || type"
-                :value="type"
+                v-for="name in channelNames"
+                :key="name"
+                :label="name"
+                :value="name"
               />
             </el-select>
             <el-select
@@ -267,7 +267,7 @@
               </el-option-group>
             </el-select>
           </div>
-          <div class="form-hint">可按提供商筛选，支持多选或手动输入模型名称</div>
+          <div class="form-hint">选择渠道后显示该渠道可用模型，支持多选或手动输入模型名称</div>
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
@@ -719,17 +719,17 @@ const fetchAvailableModels = async () => {
   }
 }
 
-// 渠道类型筛选
-const selectedChannelType = ref('')
+// 渠道名称筛选
+const selectedChannelName = ref('')
 const filteredGroups = computed(() => {
-  if (!selectedChannelType.value) return channelGroups.value
-  return channelGroups.value.filter(g => g.channelType === selectedChannelType.value)
+  if (!selectedChannelName.value) return channelGroups.value
+  return channelGroups.value.filter(g => g.channelName === selectedChannelName.value)
 })
 
-// 所有可用的渠道类型
-const channelTypes = computed(() => {
-  const types = new Set(channelGroups.value.map(g => g.channelType))
-  return Array.from(types)
+// 所有已添加的渠道名称
+const channelNames = computed(() => {
+  const names = new Set(channelGroups.value.map(g => g.channelName))
+  return Array.from(names)
 })
 
 const getModelDisplay = (model: string) => model
