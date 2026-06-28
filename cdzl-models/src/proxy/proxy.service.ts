@@ -80,6 +80,17 @@ export class ProxyService {
       throw new BadRequestException('请指定模型名称');
     }
 
+    // 虚拟模型名映射：如果请求的 model 等于令牌的 modelName，替换为令牌第一个真实模型
+    if (token.modelName && body.model === token.modelName) {
+      const allowedModels = token.models
+        ? token.models.split(',').map(m => m.trim()).filter(Boolean)
+        : [];
+      if (allowedModels.length > 0) {
+        this.logger.log(`Virtual model: ${body.model} → ${allowedModels[0]}`);
+        body.model = allowedModels[0];
+      }
+    }
+
     // 检查令牌模型限制
     if (token.models) {
       const allowedModels = token.models.split(',').map(m => m.trim()).filter(Boolean);
