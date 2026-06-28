@@ -83,6 +83,10 @@ export class Token {
   @Column({ type: 'text', nullable: true })
   models: string;
 
+  @ApiProperty({ description: '对外暴露的模型名称 (API 调用方使用的 model 参数，如 cdzl-v1)', required: false })
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  modelName: string;
+
   @ApiProperty({ description: '关联用户 ID (UUID，来自 cdzl-backend)', required: false })
   @Column({ type: 'varchar', length: 64, nullable: true })
   linkedUserId: string;

@@ -113,24 +113,17 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="models" label="可用模型" min-width="180">
+        <el-table-column prop="models" label="模型名称" min-width="140">
           <template #default="{ row }">
-            <template v-if="getModelList(row).length === 0">
+            <!-- 优先显示 modelName，否则回退到首个模型名 -->
+            <el-tag v-if="row.modelName" size="small" type="primary" effect="dark">{{ row.modelName }}</el-tag>
+            <template v-else-if="getModelList(row).length === 0">
               <el-tag size="small" type="warning">全部模型</el-tag>
             </template>
-            <template v-else>
-              <el-tag
-                v-for="model in getModelList(row).slice(0, 2)"
-                :key="model"
-                size="small"
-                class="model-tag"
-              >
-                {{ getModelDisplay(model) }}
-              </el-tag>
-              <el-tag v-if="getModelList(row).length > 2" size="small" type="info">
-                +{{ getModelList(row).length - 2 }}
-              </el-tag>
-            </template>
+            <el-tag v-else size="small" type="primary" effect="dark">{{ getModelList(row)[0] }}</el-tag>
+            <el-tag v-if="getModelList(row).length > 1" size="small" type="info" style="margin-left:4px">
+              +{{ getModelList(row).length - 1 }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="额度使用" width="180">
@@ -211,6 +204,12 @@
       >
         <el-form-item label="令牌名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入令牌名称" />
+        </el-form-item>
+        <el-form-item label="模型名称" prop="modelName">
+          <el-input v-model="formData.modelName" placeholder="API 调用时使用的 model 参数，如 cdzl-v1">
+            <template #prepend>model=</template>
+          </el-input>
+          <div class="form-hint">外部调用时填入的 model 值，留空则自动使用令牌名称</div>
         </el-form-item>
         <el-form-item label="关联用户">
           <el-select
@@ -464,18 +463,25 @@
         <div class="detail-section">
           <h4>限制配置</h4>
           <el-descriptions :column="2" border>
-            <el-descriptions-item label="可用模型">
-              <div v-if="currentToken.models" class="model-tags">
-                <el-tag v-for="model in (Array.isArray(currentToken.models) ? currentToken.models : currentToken.models.split(','))" :key="model" size="small" class="model-tag">
-                  {{ model.trim() }}
-                </el-tag>
-              </div>
-              <span v-else>全部模型</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="IP 白名单">
-              {{ currentToken.subnet || '不限制' }}
-            </el-descriptions-item>
-          </el-descriptions>
+          <el-descriptions-item label="模型名称">
+            <el-tag v-if="currentToken.modelName" size="small" type="primary" effect="dark">{{ currentToken.modelName }}</el-tag>
+            <span v-else>未设置</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="内部模型">
+            <div v-if="currentToken.models" class="model-tags">
+              <el-tag v-for="model in (Array.isArray(currentToken.models) ? currentToken.models : currentToken.models.split(','))" :key="model" size="small" class="model-tag">
+                {{ model.trim() }}
+              </el-tag>
+            </div>
+            <span v-else>全部模型</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="IP 白名单">
+            {{ currentToken.subnet || '不限制' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="路由策略">
+            <el-tag size="small">{{ currentToken.routingStrategy || 'weighted-random' }}</el-tag>
+          </el-descriptions-item>
+        </el-descriptions>
         </div>
       </div>
     </el-dialog>
@@ -513,6 +519,19 @@
           </div>
         </div>
         
+        <div class="created-info-item">
+          <label>模型名称</label>
+          <div class="created-info-box">
+            <code>{{ createdTokenModelName || '(未设置)' }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(createdTokenModelName)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
+          <div v-if="createdTokenModels.length > 0" class="created-model-detail">
+            内部映射: {{ createdTokenModels.join(', ') }}
+          </div>
+        </div>
+        
         <el-alert
           title="使用说明"
           type="info"
@@ -524,6 +543,12 @@
             <div>在支持 OpenAI API 的客户端中，设置：</div>
             <div><strong>Base URL:</strong> {{ baseUrl }}</div>
             <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
+            <div v-if="createdTokenModelName">
+              <strong>模型名称:</strong> {{ createdTokenModelName }}
+            </div>
+            <div v-if="createdTokenModels.length > 0" style="font-size:12px;color:#9CA3AF;">
+              该模型由 {{ createdTokenModels.length }} 个真实模型组成，按策略自动路由
+            </div>
           </template>
         </el-alert>
       </div>
@@ -614,6 +639,7 @@ interface Token {
   expiredTime: number
   lastUsedAt?: string | Date
   models?: string | string[]
+  modelName?: string
   subnet?: string
   expiresAt?: string
   createdAt: string
@@ -693,8 +719,8 @@ const channelTypeNames: Record<string, string> = {
 const fetchAvailableModels = async () => {
   try {
     const res = await request.get('/models/channels', { params: { pageSize: 1000 } })
-    const data = res
-    const list = Array.isArray(data) ? data : (data?.list || data?.items || [])
+    // API 返回 { data: [...] }，经过 request.ts 拦截器 return response.data 后，res 就是 { data: [...] }
+    const list = res?.data || []
     const groups: ChannelGroup[] = []
     const modelSet = new Set<string>()
     
@@ -791,6 +817,8 @@ const submitting = ref(false)
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
+const createdTokenModels = ref<string[]>([])
+const createdTokenModelName = ref('')
 
 // Base URL（根据当前环境自动判断）
 const baseUrl = computed(() => {
@@ -802,6 +830,7 @@ const baseUrl = computed(() => {
 const formData = reactive({
   id: null as number | null,
   name: '',
+  modelName: '',
   userId: null as string | null,
   models: [] as string[],
   quota: -1,
@@ -884,6 +913,7 @@ const handleAdd = () => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = ''
+  formData.modelName = ''
   formData.userId = null
   formData.models = []
   formData.quota = -1
@@ -902,6 +932,7 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
+  formData.modelName = row.modelName || row.name || ''
   // 从 linkedUserId 恢复用户选择
   formData.userId = row.linkedUserId || row.userId || null
   // models 可能是逗号分隔字符串或数组
@@ -943,6 +974,7 @@ const handleSubmit = async () => {
         // 映射前端字段到 CreateTokenDto 格式
         const dto: any = {
           name: formData.name,
+          modelName: formData.modelName || formData.name,
           linkedUserId: selectedUser?.id || undefined,
           linkedUserRole: selectedUser?.role || undefined,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
@@ -971,6 +1003,8 @@ const handleSubmit = async () => {
         const newKey = (res as any)?.key
         if (newKey) {
           createdTokenKey.value = newKey
+          createdTokenModels.value = [...formData.models]
+          createdTokenModelName.value = formData.modelName || formData.name
           createdDialogVisible.value = true
         }
         fetchTokens()
@@ -979,6 +1013,7 @@ const handleSubmit = async () => {
         const selectedUser = formData.userId ? usersList.value.find((u: any) => u.id === formData.userId) : null
         const dto: any = {
           name: formData.name,
+          modelName: formData.modelName || undefined,
           linkedUserId: selectedUser?.id || null,
           linkedUserRole: selectedUser?.role || null,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
@@ -1093,6 +1128,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 </script>
 
 <style lang="scss" scoped>
+.text-muted {
+  color: #909399;
+  font-size: 13px;
+}
+
 .tokens-view {
   display: flex;
   flex-direction: column;
@@ -1389,6 +1429,12 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-family: 'SF Mono', Monaco, monospace;
   color: #A5B4FC;
   word-break: break-all;
+}
+
+.created-model-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6B7280;
 }
 
 .created-hint {

@@ -52,6 +52,7 @@ export class TokensService {
       remainQuota: dto.remainQuota ?? 0,
       expiredTime: dto.expiredTime ?? -1,
       models: dto.models || null,
+      modelName: dto.modelName || null,
       subnet: dto.subnet || null,
       rpmLimit: dto.rpmLimit ?? 0,
       tpmLimit: dto.tpmLimit ?? 0,
@@ -71,6 +72,7 @@ export class TokensService {
     if (dto.remainQuota !== undefined) token.remainQuota = dto.remainQuota;
     if (dto.expiredTime !== undefined) token.expiredTime = dto.expiredTime;
     if (dto.models !== undefined) token.models = dto.models;
+    if (dto.modelName !== undefined) token.modelName = dto.modelName;
     if (dto.subnet !== undefined) token.subnet = dto.subnet;
     if (dto.dailyQuota !== undefined) token.dailyQuota = dto.dailyQuota;
     if (dto.monthlyQuota !== undefined) token.monthlyQuota = dto.monthlyQuota;
