@@ -33,13 +33,13 @@ export class ProxyModule implements NestModule {
     consumer
       .apply(TokenAuthMiddleware)
       .forRoutes(
-        'chat/completions',
-        'models',
-        'embeddings',
-        'images/generations',
-        'audio/transcriptions',
-        'audio/translations',
-        'audio/speech',
+        'v1/chat/completions',
+        'v1/embeddings',
+        'v1/models',
+        'v1/images/generations',
+        'v1/audio/transcriptions',
+        'v1/audio/translations',
+        'v1/audio/speech',
       );
   }
 }
