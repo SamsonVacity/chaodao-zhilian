@@ -5,6 +5,7 @@ import { Token } from '../tokens/token.entity';
 import { Log } from '../logs/log.entity';
 import { Webhook } from '../webhooks/webhook.entity';
 import { ProxyController } from './proxy.controller';
+import { OpenAiCompatController } from './openai-compat.controller';
 import { ProxyService } from './proxy.service';
 import { ProxyGateway } from './proxy.gateway';
 import { TokenAuthMiddleware } from './proxy.middleware';
@@ -17,7 +18,7 @@ import { RateLimiterService } from '../tokens/rate-limiter.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Channel, Token, Log, Webhook]), TokensModule, RatesModule],
-  controllers: [ProxyController],
+  controllers: [ProxyController, OpenAiCompatController],
   providers: [
     ProxyService,
     ProxyGateway,
@@ -32,6 +33,6 @@ export class ProxyModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(TokenAuthMiddleware)
-      .forRoutes(ProxyController);
+      .forRoutes(ProxyController, OpenAiCompatController);
   }
 }
