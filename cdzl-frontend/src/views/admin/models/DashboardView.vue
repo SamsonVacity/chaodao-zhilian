@@ -118,6 +118,53 @@
       </el-card>
     </div>
 
+    <!-- 路由健康概览 -->
+    <el-card class="chart-card route-health-card" shadow="hover">
+      <template #header>
+        <div class="card-header">
+          <div class="card-header-left">
+            <el-icon :size="16" color="#6366F1"><Connection /></el-icon>
+            <span>路由健康概览</span>
+            <el-tag size="small" type="info" effect="plain">令牌路由就绪状态</el-tag>
+          </div>
+          <div class="header-actions">
+            <el-button size="small" @click="navigateTo('tokens')">查看令牌</el-button>
+          </div>
+        </div>
+      </template>
+      <div class="route-health-grid" v-loading="routeHealthLoading" element-loading-background="transparent">
+        <div class="route-health-item route-ready" @click="navigateTo('tokens', 'ready')">
+          <div class="route-health-count">{{ routeHealth.ready }}</div>
+          <div class="route-health-label">路由就绪</div>
+          <div class="route-health-desc">所有模型有活跃渠道</div>
+        </div>
+        <div class="route-health-item route-partial" @click="navigateTo('tokens', 'partial')">
+          <div class="route-health-count">{{ routeHealth.partial }}</div>
+          <div class="route-health-label">部分缺渠</div>
+          <div class="route-health-desc">部分模型缺少渠道</div>
+        </div>
+        <div class="route-health-item route-no-channel" @click="navigateTo('tokens', 'no-channel')">
+          <div class="route-health-count">{{ routeHealth.noChannel }}</div>
+          <div class="route-health-label">完全缺渠</div>
+          <div class="route-health-desc">所有模型无渠道</div>
+        </div>
+        <div class="route-health-item route-disabled" @click="navigateTo('tokens', 'disabled')">
+          <div class="route-health-count">{{ routeHealth.disabled }}</div>
+          <div class="route-health-label">已禁用</div>
+          <div class="route-health-desc">令牌状态为禁用</div>
+        </div>
+      </div>
+      <div v-if="routeHealth.noChannel > 0 || routeHealth.partial > 0" class="route-health-alert">
+        <el-alert
+          :title="`${routeHealth.noChannel + routeHealth.partial} 个令牌路由异常`"
+          :description="routeHealth.noChannel > 0 ? `其中 ${routeHealth.noChannel} 个令牌完全无法路由请求，需要添加对应渠道` : `${routeHealth.partial} 个令牌部分模型缺少渠道支持，可能影响服务稳定性`"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+      </div>
+    </el-card>
+
     <!-- 趋势图表 -->
     <el-card class="chart-card" shadow="hover">
       <template #header>
@@ -175,10 +222,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, watch, inject } from 'vue'
 import { DataLine, Coin, User, Connection, Refresh, Timer, Monitor } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+
+// 跨 Tab 导航
+const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
+const navigateTo = (tab: string, status?: string) => {
+  switchTab(tab)
+}
 
 // 统计数据
 const stats = ref({
@@ -241,6 +294,63 @@ const fetchAdminStats = async () => {
     // 静默处理
   } finally {
     adminStatsLoading.value = false
+  }
+}
+
+// 路由健康概览
+const routeHealth = reactive({
+  ready: 0,
+  partial: 0,
+  noChannel: 0,
+  disabled: 0,
+})
+const routeHealthLoading = ref(false)
+
+const fetchRouteHealth = async () => {
+  routeHealthLoading.value = true
+  try {
+    // 获取所有活跃渠道的模型集合
+    const channelRes = await request.get('/models/channels', { params: { pageSize: 1000 } })
+    const channelList = channelRes?.data || []
+    const activeChannelModels = new Set<string>()
+    for (const ch of channelList) {
+      if (ch.status !== 1) continue
+      const models = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
+      models.filter((m: string) => m).forEach((m: string) => activeChannelModels.add(m))
+    }
+
+    // 获取所有令牌并分类
+    const tokenRes = await request.get('/models/tokens', { params: { pageSize: 1000 } })
+    const tokenList = tokenRes?.data || tokenRes || []
+
+    routeHealth.ready = 0
+    routeHealth.partial = 0
+    routeHealth.noChannel = 0
+    routeHealth.disabled = 0
+
+    for (const token of tokenList) {
+      if (token.status !== 1) {
+        routeHealth.disabled++
+        continue
+      }
+      const tokenModels = token.models
+        ? (typeof token.models === 'string' ? token.models.split(',').map((m: string) => m.trim()).filter(Boolean) : token.models)
+        : []
+      // 令牌无模型限制 → 检查是否有任何活跃渠道
+      if (tokenModels.length === 0) {
+        routeHealth.ready += activeChannelModels.size > 0 ? 1 : 0
+        if (activeChannelModels.size === 0) routeHealth.noChannel++
+        continue
+      }
+      const covered = tokenModels.filter((m: string) => activeChannelModels.has(m))
+      if (covered.length === 0) routeHealth.noChannel++
+      else if (covered.length < tokenModels.length) routeHealth.partial++
+      else routeHealth.ready++
+    }
+  } catch {
+    // 静默处理
+  } finally {
+    routeHealthLoading.value = false
   }
 }
 
@@ -424,6 +534,7 @@ const refreshAll = () => {
   fetchRanking()
   fetchTrend()
   fetchAdminStats()
+  fetchRouteHealth()
 }
 
 let resizeHandler: (() => void) | null = null
@@ -433,6 +544,7 @@ onMounted(async () => {
   fetchStats()
   fetchRanking()
   fetchAdminStats()
+  fetchRouteHealth()
 
   // 初始化图表
   if (trendChartRef.value) {
@@ -526,6 +638,12 @@ onUnmounted(() => {
     align-items: center;
     justify-content: space-between;
 
+    .card-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .header-actions {
       display: flex;
       align-items: center;
@@ -537,6 +655,75 @@ onUnmounted(() => {
     height: 300px;
     width: 100%;
   }
+}
+
+// 路由健康概览
+.route-health-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.route-health-item {
+  text-align: center;
+  padding: 16px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    transform: translateY(-2px);
+  }
+
+  .route-health-count {
+    font-size: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .route-health-label {
+    font-size: 13px;
+    font-weight: 500;
+    margin-top: 4px;
+  }
+
+  .route-health-desc {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    margin-top: 2px;
+  }
+}
+
+.route-ready {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  .route-health-count { color: #10B981; }
+  .route-health-label { color: rgba(255, 255, 255, 0.75); }
+}
+
+.route-partial {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  .route-health-count { color: #F59E0B; }
+  .route-health-label { color: rgba(255, 255, 255, 0.75); }
+}
+
+.route-no-channel {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  .route-health-count { color: #EF4444; }
+  .route-health-label { color: rgba(255, 255, 255, 0.75); }
+}
+
+.route-disabled {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  .route-health-count { color: rgba(255, 255, 255, 0.5); }
+  .route-health-label { color: rgba(255, 255, 255, 0.5); }
+}
+
+.route-health-alert {
+  margin-top: 12px;
 }
 
 // 表格样式
@@ -558,6 +745,10 @@ onUnmounted(() => {
 // 移动端适配
 @media (max-width: 767px) {
   .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .route-health-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 

@@ -271,8 +271,9 @@
             <el-select
               v-model="selectedChannelName"
               clearable
-              placeholder="选择渠道"
+              placeholder="选择渠道（自动预选模型）"
               class="channel-type-select"
+              @change="handleChannelPreselect"
             >
               <el-option
                 v-for="name in channelNames"
@@ -304,7 +305,13 @@
               </el-option-group>
             </el-select>
           </div>
-          <div class="form-hint">选择渠道后显示该渠道可用模型，支持多选或手动输入模型名称</div>
+          <!-- 模型覆盖状态提示 -->
+          <div v-if="formData.models.length > 0" class="model-coverage-hint">
+            <span :class="uncoveredModels.length === 0 ? 'coverage-ok' : 'coverage-warn'">
+              {{ uncoveredModels.length === 0 ? `✓ 全部 ${formData.models.length} 个模型有活跃渠道` : `${uncoveredModels.length} 个模型缺少活跃渠道: ${uncoveredModels.join(', ')}` }}
+            </span>
+          </div>
+          <div class="form-hint">选择渠道后自动预选该渠道模型，支持多选或手动输入模型名称</div>
         </el-form-item>
         <el-form-item label="额度">
           <el-input-number
@@ -527,7 +534,7 @@
             {{ currentToken.subnet || '不限制' }}
           </el-descriptions-item>
           <el-descriptions-item label="路由策略">
-            <el-tag size="small">{{ currentToken.routingStrategy || 'weighted-random' }}</el-tag>
+            <el-tag size="small">{{ currentToken.routingStrategy || 'auto' }}</el-tag>
           </el-descriptions-item>
         </el-descriptions>
         </div>
@@ -614,6 +621,9 @@
         </el-alert>
       </div>
       <template #footer>
+        <el-button @click="handleCopyFullInfo" type="warning" plain>
+          <el-icon><CopyDocument /></el-icon> 一键复制完整信息
+        </el-button>
         <el-button @click="handleTestCreatedToken" :loading="testingCreated" type="success" plain>
           <el-icon><Connection /></el-icon> 测试连通性
         </el-button>
@@ -862,6 +872,25 @@ const channelNames = computed(() => {
   return Array.from(names)
 })
 
+// 选择渠道时自动预选该渠道的模型
+const handleChannelPreselect = (channelName: string) => {
+  if (!channelName) return // 清空时不自动填充
+  const group = channelGroups.value.find(g => g.channelName === channelName)
+  if (group && group.models.length > 0) {
+    // 合并已有模型 + 渠道模型（避免重复）
+    const existing = new Set(formData.models)
+    const newModels = group.models.filter(m => !existing.has(m))
+    formData.models = [...formData.models, ...newModels]
+  }
+}
+
+// 模型覆盖状态：哪些已选模型缺少活跃渠道
+const uncoveredModels = computed(() => {
+  if (formData.models.length === 0) return []
+  const allChannelModels = new Set(channelGroups.value.flatMap(g => g.models))
+  return formData.models.filter(m => !allChannelModels.has(m))
+})
+
 const getModelDisplay = (model: string) => model
 
 // 将 models (字符串或数组) 统一转为数组
@@ -917,6 +946,7 @@ const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const originalStatus = ref(1) // 编辑前原始状态，用于级联警告判断
 
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
@@ -949,6 +979,30 @@ const handleTestCreatedToken = async () => {
   } finally {
     testingCreated.value = false
   }
+}
+
+// 一键复制完整创建信息（格式化文本）
+const handleCopyFullInfo = () => {
+  const lines = [
+    '=== 超导智联令牌信息 ===',
+    `管理路径 Base URL: ${baseUrl.value}`,
+    `OpenAI 兼容 Base URL: ${openaiBaseUrl.value}`,
+    `API Key: ${createdTokenKey.value}`,
+    `模型名称: ${createdTokenModelName.value || '(未设置)'}`,
+  ]
+  if (createdTokenModels.value.length > 0) {
+    lines.push(`内部映射模型: ${createdTokenModels.value.join(', ')}`)
+    lines.push(`路由策略: ${formData.routingStrategy || 'auto'}`)
+  }
+  lines.push('=== 使用说明 ===')
+  lines.push('在 OpenAI 兼容客户端中设置:')
+  lines.push(`Base URL: ${openaiBaseUrl.value}`)
+  lines.push(`API Key: ${createdTokenKey.value}`)
+  if (createdTokenModelName.value) {
+    lines.push(`Model: ${createdTokenModelName.value}`)
+  }
+  handleCopy(lines.join('\n'))
+  ElMessage.success('完整信息已复制到剪贴板，可直接粘贴分享')
 }
 
 // Base URL（根据当前环境自动判断）
@@ -1070,7 +1124,7 @@ const handleAdd = () => {
   formData.quota = -1
   formData.rpmLimit = 0
   formData.tpmLimit = 0
-  formData.routingStrategy = 'weighted-random'
+  formData.routingStrategy = 'auto'
   formData.expiresAt = ''
   formData.subnet = ''
   formData.status = 1
@@ -1099,7 +1153,7 @@ const handleEdit = (row: any) => {
   formData.quota = row.unlimitedQuota ? -1 : (row.remainQuota || 0)
   formData.rpmLimit = row.rpmLimit || 0
   formData.tpmLimit = row.tpmLimit || 0
-  formData.routingStrategy = row.routingStrategy || 'weighted-random'
+  formData.routingStrategy = row.routingStrategy || 'auto'
   // 过期时间反映射：时间戳 → 字符串
   if (row.expiredTime && row.expiredTime > 0) {
     formData.expiresAt = new Date(row.expiredTime * 1000).toISOString().replace('T', ' ').substring(0, 19)
@@ -1108,6 +1162,7 @@ const handleEdit = (row: any) => {
   }
   formData.subnet = row.subnet || ''
   formData.status = row.status
+  originalStatus.value = row.status
   dialogVisible.value = true
 }
 
@@ -1132,7 +1187,7 @@ const handleSubmit = async () => {
           subnet: formData.subnet || undefined,
           rpmLimit: formData.rpmLimit || 0,
           tpmLimit: formData.tpmLimit || 0,
-          routingStrategy: formData.routingStrategy || 'weighted-random',
+          routingStrategy: formData.routingStrategy || 'auto',
         }
         // 额度映射：quota 为 -1 表示无限
         if (formData.quota === -1) {
@@ -1160,6 +1215,37 @@ const handleSubmit = async () => {
         }
         fetchTokens()
       } else {
+        // 禁用令牌时级联警告
+        if (originalStatus.value === 1 && formData.status === 0) {
+          try {
+            // 查找关联的用户和路由信息
+            let warning = ''
+            const tokenModels = formData.models.length > 0 ? formData.models : []
+            if (formData.modelName) {
+              warning += `\n\n⚠️ 禁用令牌 "${formData.name}" 后：\n• 模型名称 "${formData.modelName}" 的所有请求将无法路由`
+            }
+            if (tokenModels.length > 0) {
+              const allChannelModels = new Set(channelGroups.value.flatMap(g => g.models))
+              const coveredModels = tokenModels.filter(m => allChannelModels.has(m))
+              if (coveredModels.length > 0) {
+                warning += `\n• 涵盖 ${coveredModels.length} 个活跃模型的路由将中断`
+              }
+            }
+            if (formData.userId) {
+              warning += `\n• 关联用户 ID ${formData.userId} 将无法使用此令牌调用 API`
+            }
+            if (warning) {
+              await ElMessageBox.confirm(`确定要禁用令牌 "${formData.name}" 吗？${warning}`, '禁用确认', {
+                confirmButtonText: '确定禁用',
+                cancelButtonText: '取消',
+                type: 'warning',
+              })
+            }
+          } catch (e: any) {
+            if (e === 'cancel') { submitting.value = false; return }
+          }
+        }
+
         // 编辑也做同样映射
         const selectedUser = formData.userId ? usersList.value.find((u: any) => u.id === formData.userId) : null
         const dto: any = {
@@ -1171,7 +1257,7 @@ const handleSubmit = async () => {
           subnet: formData.subnet || undefined,
           rpmLimit: formData.rpmLimit || 0,
           tpmLimit: formData.tpmLimit || 0,
-          routingStrategy: formData.routingStrategy || 'weighted-random',
+          routingStrategy: formData.routingStrategy || 'auto',
         }
         if (formData.quota === -1) {
           dto.unlimitedQuota = true
@@ -1733,6 +1819,19 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.4);
   margin-top: 4px;
+}
+
+.model-coverage-hint {
+  font-size: 12px;
+  margin-top: 4px;
+
+  .coverage-ok {
+    color: #10B981;
+  }
+
+  .coverage-warn {
+    color: #F59E0B;
+  }
 }
 
 // ===== 响应式适配 =====

@@ -1074,8 +1074,54 @@ const handleDeleteModel = async (row: any) => {
   }
 }
 
-// 状态切换
+// 状态切换 — 禁用时级联警告渠道/令牌引用
 const handleToggleStatus = async (row: any) => {
+  // 禁用操作需级联警告
+  if (row.status === 1) {
+    try {
+      // 检查渠道引用
+      let channelWarning = ''
+      try {
+        const chRes = await request.get('/models/channels', { params: { pageSize: 500 } })
+        const chList = Array.isArray(chRes) ? chRes : (chRes?.data || [])
+        const activeAffectedChannels = chList.filter((ch: any) => {
+          if (ch.status !== 1) return false
+          const chModels = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
+          return chModels.includes(row.name) || (row.supportedModels || []).some(m => chModels.includes(m))
+        })
+        if (activeAffectedChannels.length > 0) {
+          channelWarning = `\n\n⚠️ 有 ${activeAffectedChannels.length} 个活跃渠道使用此模型：${activeAffectedChannels.slice(0, 3).map((c: any) => c.name).join(', ')}\n禁用后这些渠道可能无法正常路由请求`
+        }
+      } catch { /* 静默 */ }
+
+      // 检查令牌引用
+      let tokenWarning = ''
+      try {
+        const tokenRes = await request.get('/models/tokens', { params: { pageSize: 500 } })
+        const tokenList = Array.isArray(tokenRes) ? tokenRes : (tokenRes?.data || [])
+        const activeAffectedTokens = tokenList.filter((t: any) => {
+          if (t.status !== 1) return false
+          const tModels = typeof t.models === 'string' ? t.models.split(',').map((m: string) => m.trim()).filter(Boolean) : (Array.isArray(t.models) ? t.models : [])
+          return tModels.includes(row.name) || t.modelName === row.name
+        })
+        if (activeAffectedTokens.length > 0) {
+          tokenWarning = `\n⚠️ 有 ${activeAffectedTokens.length} 个活跃令牌引用此模型：${activeAffectedTokens.slice(0, 3).map((t: any) => t.name).join(', ')}\n禁用后这些令牌的路由将变为不可用状态`
+        }
+      } catch { /* 静默 */ }
+
+      const warning = channelWarning + tokenWarning
+      if (warning) {
+        await ElMessageBox.confirm(`确定要禁用模型 "${row.name}" 吗？${warning}`, '禁用确认', {
+          confirmButtonText: '确定禁用',
+          cancelButtonText: '取消',
+          type: 'warning',
+        })
+      }
+    } catch (e: any) {
+      if (e === 'cancel') return
+    }
+  }
+
   try {
     await request.put(`/models/custom/${row.id}/toggle`)
     ElMessage.success(`模型已${row.status === 1 ? '禁用' : '启用'}`)
