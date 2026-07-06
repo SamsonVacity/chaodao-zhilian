@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, defineAsyncComponent } from 'vue'
+import { ref, defineAsyncComponent, provide } from 'vue'
 import { Monitor } from '@element-plus/icons-vue'
 
 // 懒加载子页面组件（按需加载，减少首屏体积）
@@ -105,6 +105,12 @@ const RatesView = defineAsyncComponent(() => import('./models/RatesView.vue'))
 const WebhooksView = defineAsyncComponent(() => import('./models/WebhooksView.vue'))
 
 const activeTab = ref('dashboard')
+
+// 跨 Tab 跳转函数 — 子组件 inject 后可直接切换 Tab
+const switchTab = (tabName: string) => {
+  activeTab.value = tabName
+}
+provide('modelsSwitchTab', switchTab)
 </script>
 
 <style lang="scss" scoped>

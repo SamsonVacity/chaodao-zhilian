@@ -115,24 +115,51 @@
         </el-table-column>
         <el-table-column prop="models" label="模型名称" min-width="140">
           <template #default="{ row }">
-            <!-- 优先显示 modelName，否则回退到首个模型名 -->
-            <el-tag v-if="row.modelName" size="small" type="primary" effect="dark">{{ row.modelName }}</el-tag>
-            <template v-else-if="getModelList(row).length === 0">
-              <el-tag size="small" type="warning">全部模型</el-tag>
-            </template>
-            <el-tag v-else size="small" type="primary" effect="dark">{{ getModelList(row)[0] }}</el-tag>
-            <el-tag v-if="getModelList(row).length > 1" size="small" type="info" style="margin-left:4px">
-              +{{ getModelList(row).length - 1 }}
-            </el-tag>
+            <div class="model-cell clickable" @click.stop="switchTab('models')">
+              <!-- 优先显示 modelName，否则回退到首个模型名 -->
+              <el-tag v-if="row.modelName" size="small" type="primary" effect="dark">{{ row.modelName }}</el-tag>
+              <template v-else-if="getModelList(row).length === 0">
+                <el-tag size="small" type="warning">全部模型</el-tag>
+              </template>
+              <el-tag v-else size="small" type="primary" effect="dark">{{ getModelList(row)[0] }}</el-tag>
+              <el-tag v-if="getModelList(row).length > 1" size="small" type="info" style="margin-left:4px">
+                +{{ getModelList(row).length - 1 }}
+              </el-tag>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="Base URL" min-width="200">
+        <el-table-column label="路由状态" width="100">
+          <template #default="{ row }">
+            <el-tooltip :content="getRouteStatusText(getTokenRouteStatus(row)) + ' — 点击跳转到渠道管理'" placement="top">
+              <el-tag
+                :type="getRouteStatusTag(getTokenRouteStatus(row))"
+                size="small"
+                effect="dark"
+                class="route-status-tag"
+                @click.stop="switchTab('channels')"
+              >
+                {{ getRouteStatusText(getTokenRouteStatus(row)) }}
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="Base URL" min-width="220">
           <template #default>
-            <div class="key-cell">
-              <code class="base-url-text">{{ baseUrl }}</code>
-              <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
-                <el-icon><CopyDocument /></el-icon>
-              </el-button>
+            <div class="base-url-cell">
+              <div class="url-item">
+                <span class="url-label">管理</span>
+                <code class="base-url-text">{{ baseUrl }}</code>
+                <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
+                  <el-icon><CopyDocument /></el-icon>
+                </el-button>
+              </div>
+              <div class="url-item">
+                <span class="url-label">OpenAI</span>
+                <code class="base-url-text openai-url">{{ openaiBaseUrl }}</code>
+                <el-button type="primary" link size="small" @click="handleCopy(openaiBaseUrl)">
+                  <el-icon><CopyDocument /></el-icon>
+                </el-button>
+              </div>
             </div>
           </template>
         </el-table-column>
@@ -220,6 +247,7 @@
             <template #prepend>model=</template>
           </el-input>
           <div class="form-hint">外部调用时填入的 model 值，留空则自动使用令牌名称</div>
+          <el-alert v-if="modelNameWarning" :title="modelNameWarning" type="warning" :closable="false" show-icon style="margin-top:8px;" />
         </el-form-item>
         <el-form-item label="关联用户">
           <el-select
@@ -316,13 +344,23 @@
         </el-form-item>
         <el-form-item label="路由策略">
           <el-select v-model="formData.routingStrategy" style="width: 220px;">
-            <el-option label="智能 Auto（推荐）" value="auto" />
-            <el-option label="加权随机（默认）" value="weighted-random" />
+            <el-option label="智能 Auto（推荐）" value="auto">
+              <span style="display:flex;align-items:center;gap:6px;">
+                <span style="font-weight:500;color:#10B981;">智能 Auto</span>
+                <el-tag size="small" type="success" effect="plain" style="font-size:10px;">推荐</el-tag>
+              </span>
+            </el-option>
+            <el-option label="加权随机" value="weighted-random">
+              <span style="display:flex;align-items:center;gap:6px;">
+                <span style="color:rgba(255,255,255,0.6);">加权随机</span>
+                <el-tag size="small" type="info" effect="plain" style="font-size:10px;">旧版</el-tag>
+              </span>
+            </el-option>
             <el-option label="最低延迟" value="latency-based" />
             <el-option label="最少并发" value="least-busy" />
             <el-option label="最低成本" value="cost-based" />
           </el-select>
-          <div class="form-hint">决定该令牌请求时如何从候选渠道中选择</div>
+          <div class="form-hint">决定该令牌请求时如何从候选渠道中选择。Auto = 综合延迟、成本、并发智能选择</div>
         </el-form-item>
         <el-form-item label="过期时间">
           <el-date-picker
@@ -510,13 +548,25 @@
         <p class="created-tip">请妥善保管以下信息，关闭后将无法再次查看完整 Key</p>
         
         <div class="created-info-item">
-          <label>Base URL</label>
+          <label>管理路径 Base URL</label>
           <div class="created-info-box">
             <code>{{ baseUrl }}</code>
             <el-button type="primary" link size="small" @click="handleCopy(baseUrl)">
               <el-icon><CopyDocument /></el-icon>
             </el-button>
           </div>
+          <div class="created-url-hint">用于超导智联内部管理 API</div>
+        </div>
+
+        <div class="created-info-item">
+          <label>OpenAI 兼容 Base URL</label>
+          <div class="created-info-box">
+            <code>{{ openaiBaseUrl }}</code>
+            <el-button type="primary" link size="small" @click="handleCopy(openaiBaseUrl)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </div>
+          <div class="created-url-hint">用于 OpenClaw 等兼容客户端的 API 调用</div>
         </div>
         
         <div class="created-info-item">
@@ -551,7 +601,8 @@
         >
           <template #default>
             <div>在支持 OpenAI API 的客户端中，设置：</div>
-            <div><strong>Base URL:</strong> {{ baseUrl }}</div>
+            <div><strong>Base URL:</strong> {{ openaiBaseUrl }} (OpenAI兼容路径)</div>
+            <div><strong>管理路径:</strong> {{ baseUrl }} (超导智联内部)</div>
             <div><strong>API Key:</strong> {{ createdTokenKey }}</div>
             <div v-if="createdTokenModelName">
               <strong>模型名称:</strong> {{ createdTokenModelName }}
@@ -563,6 +614,9 @@
         </el-alert>
       </div>
       <template #footer>
+        <el-button @click="handleTestCreatedToken" :loading="testingCreated" type="success" plain>
+          <el-icon><Connection /></el-icon> 测试连通性
+        </el-button>
         <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
       </template>
     </el-dialog>
@@ -616,9 +670,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View, Key, CircleCheckFilled, Timer, Coin } from '@element-plus/icons-vue'
+import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View, Key, CircleCheckFilled, Timer, Coin, Connection, Check, CloseBold } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import request from '@/api/request'
@@ -627,6 +681,7 @@ import { logAudit } from '@/utils/audit-log'
 import { formatQuota, formatTime } from '@/utils/format'
 
 const router = useRouter()
+const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
 
 /** 令牌数据类型 */
 interface Token {
@@ -724,6 +779,45 @@ const channelTypeNames: Record<string, string> = {
   closeai: 'CloseAI',
   newapi: 'NewAPI',
   other: '其他',
+}
+
+// 路由就绪状态判断：令牌能否真正代理请求
+const getTokenRouteStatus = (row: Token): 'ready' | 'no-channel' | 'no-model' | 'disabled' => {
+  if (row.status !== 1) return 'disabled'
+  const tokenModels = getModelList(row)
+  // 如果令牌没有限制模型（全部模型），检查是否有任何活跃渠道
+  if (tokenModels.length === 0) {
+    const hasActive = channelGroups.value.some(g => g.models.length > 0)
+    return hasActive ? 'ready' : 'no-channel'
+  }
+  // 检查令牌的每个模型是否在某个活跃渠道中存在
+  const allChannelModels = new Set(channelGroups.value.flatMap(g => g.models))
+  const coveredModels = tokenModels.filter(m => allChannelModels.has(m))
+  if (coveredModels.length === 0) return 'no-channel'
+  if (coveredModels.length < tokenModels.length) return 'no-model'
+  return 'ready'
+}
+
+// 路由就绪状态文案
+const getRouteStatusText = (status: string) => {
+  const map: Record<string, string> = {
+    ready: '路由就绪',
+    'no-channel': '缺渠道',
+    'no-model': '部分缺渠道',
+    disabled: '已禁用',
+  }
+  return map[status] || status
+}
+
+// 路由就绪状态标签类型
+const getRouteStatusTag = (status: string) => {
+  const map: Record<string, string> = {
+    ready: 'success',
+    'no-channel': 'danger',
+    'no-model': 'warning',
+    disabled: 'info',
+  }
+  return map[status] || 'info'
 }
 
 const fetchAvailableModels = async () => {
@@ -829,11 +923,44 @@ const createdDialogVisible = ref(false)
 const createdTokenKey = ref('')
 const createdTokenModels = ref<string[]>([])
 const createdTokenModelName = ref('')
+const testingCreated = ref(false)
+
+// 测试刚创建的令牌连通性
+const handleTestCreatedToken = async () => {
+  if (!createdTokenKey.value) return
+  testingCreated.value = true
+  try {
+    const res = await request.post('/v1/chat/completions', {
+      model: createdTokenModelName.value || 'cdzl-v1',
+      messages: [{ role: 'user', content: 'Hello, test connectivity' }],
+      max_tokens: 10,
+    }, {
+      headers: { Authorization: `Bearer ${createdTokenKey.value}` },
+      timeout: 15000,
+    })
+    if (res?.choices || res?.id) {
+      ElMessage.success('连通性测试成功！令牌可以正常代理请求')
+    } else {
+      ElMessage.warning('收到响应，但格式非标准，请检查渠道配置')
+    }
+  } catch (error: any) {
+    const msg = error?.response?.data?.error?.message || error?.response?.data?.message || '连通性测试失败'
+    ElMessage.error(`测试失败：${msg}。请检查渠道是否正常配置`)
+  } finally {
+    testingCreated.value = false
+  }
+}
 
 // Base URL（根据当前环境自动判断）
 const baseUrl = computed(() => {
   const host = window.location.origin
   return `${host}/api/v1/models`
+})
+
+// OpenAI 兼容路径
+const openaiBaseUrl = computed(() => {
+  const host = window.location.origin
+  return `${host}/v1`
 })
 
 // 表单数据
@@ -846,7 +973,7 @@ const formData = reactive({
   quota: -1,
   rpmLimit: 0,
   tpmLimit: 0,
-  routingStrategy: 'weighted-random',
+  routingStrategy: 'auto',
   expiresAt: '',
   subnet: '',
   status: 1,
@@ -856,9 +983,23 @@ const formData = reactive({
 // 表单验证规则
 const formRules: FormRules = {
   name: [
-    { required: true, message: '请输入令牌名称', trigger: 'blur' }
+    { required: true, message: '请输入令牌名称', trigger: 'blur' },
+    { min: 2, max: 50, message: '名称长度 2-50 字符', trigger: 'blur' }
+  ],
+  modelName: [
+    { required: true, message: '请输入模型名称（API 调用时使用的 model 值）', trigger: 'blur' }
   ]
 }
+
+// modelName 重复检测
+const modelNameWarning = computed(() => {
+  if (!formData.modelName || dialogType.value !== 'add') return ''
+  const duplicates = tokens.value.filter(t => t.modelName === formData.modelName && t.id !== formData.id)
+  if (duplicates.length > 0) {
+    return `已有 ${duplicates.length} 个令牌使用 modelName "${formData.modelName}"：${duplicates.map(d => d.name).join(', ')}。Auto 路由时可能产生混淆。`
+  }
+  return ''
+})
 
 // 详情对话框
 const detailVisible = ref(false)
@@ -1062,9 +1203,16 @@ const handleSubmit = async () => {
 
 // 删除
 const handleDelete = async (row: any) => {
+  // 检查路由状态提示
+  const routeStatus = getTokenRouteStatus(row)
+  const routeHint = routeStatus !== 'disabled' && routeStatus !== 'ready'
+    ? `\n\n注意：此令牌当前路由状态为「${getRouteStatusText(routeStatus)}」`
+    : ''
   try {
-    await ElMessageBox.confirm('确定要删除该令牌吗？', '提示', {
-      type: 'warning'
+    await ElMessageBox.confirm(`确定要删除令牌 "${row.name}" 吗？${routeHint}`, '删除确认', {
+      confirmButtonText: '确定删除',
+      cancelButtonText: '取消',
+      type: 'warning',
     })
     await request.delete(`/models/tokens/${row.id}`)
     ElMessage.success('删除成功')
@@ -1289,6 +1437,65 @@ const handleKeydown = (e: KeyboardEvent) => {
   }
 }
 
+// 模型单元格（可点击跳转）
+.model-cell.clickable {
+  cursor: pointer;
+  transition: all 0.15s;
+
+  &:hover {
+    .el-tag {
+      transform: scale(1.05);
+    }
+  }
+}
+
+// 路由状态徽标（可点击跳转到渠道Tab）
+.route-status-tag {
+  cursor: pointer;
+  transition: all 0.15s;
+
+  &:hover {
+    transform: scale(1.1);
+  }
+}
+
+// Base URL 双路径单元格
+.base-url-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .url-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .url-label {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.4);
+      min-width: 42px;
+    }
+
+    code {
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.65);
+      font-family: 'SF Mono', Monaco, monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 200px;
+    }
+
+    .openai-url {
+      color: #A5B4FC;
+      border: 1px solid rgba(99, 102, 241, 0.2);
+    }
+  }
+}
+
 // 额度进度条
 .quota-unlimited {
   font-size: 12px;
@@ -1452,6 +1659,12 @@ const handleKeydown = (e: KeyboardEvent) => {
   margin-top: 4px;
   font-size: 12px;
   color: #6B7280;
+}
+
+.created-url-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
 }
 
 .created-hint {

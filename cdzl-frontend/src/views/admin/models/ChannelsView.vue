@@ -170,6 +170,14 @@
             {{ getShortUrl(ch.baseUrl) }}
           </div>
 
+          <!-- 关联令牌数 -->
+          <div class="channel-token-count">
+            <el-tag size="small" effect="plain" class="token-count-chip" @click.stop="switchTab('tokens')">
+              <el-icon style="margin-right:2px;"><Connection /></el-icon>
+              {{ getLinkedTokenCount(ch) }} 个令牌引用
+            </el-tag>
+          </div>
+
           <!-- 操作按钮 -->
           <div class="channel-actions">
             <el-tooltip content="编辑渠道配置" placement="top">
@@ -478,13 +486,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, inject } from 'vue'
 import { Plus, Connection, Search, Edit, Delete, Operation, CircleCheckFilled, WarningFilled, CircleCloseFilled, Link, Refresh, TrendCharts, DocumentCopy, InfoFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import request from '@/api/request'
 import { translateBackendMessage, handleApiError } from '@/utils/api-error'
 import { logAudit } from '@/utils/audit-log'
+
+const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
 
 // 渠道类型 → 默认 Base URL 映射（不再自动填充，保留作参考）
 const providerBaseUrlMap: Record<string, string> = {
@@ -626,6 +636,21 @@ const getHealthStatus = (row: any): 'good' | 'warning' | 'bad' => {
     return 'bad'
   }
   return 'good'
+}
+
+// 令牌引用缓存
+const tokenListCache = ref<any[]>([])
+
+// 获取关联令牌数
+const getLinkedTokenCount = (channel: any) => {
+  const channelModels = typeof channel.models === 'string' ? JSON.parse(channel.models || '[]') : (channel.models || [])
+  return tokenListCache.value.filter(t => {
+    if (t.status !== 1) return false
+    const tokenModels = typeof t.models === 'string'
+      ? t.models.split(',').map((m: string) => m.trim()).filter(Boolean)
+      : (Array.isArray(t.models) ? t.models : [])
+    return channelModels.some((m: string) => tokenModels.includes(m))
+  }).length
 }
 
 // 统计
@@ -846,7 +871,7 @@ const handleEdit = async (row: any) => {
   dialogVisible.value = true
 }
 
-// 提交表单
+// 提交表单 — 增强验证
 const handleSubmit = async () => {
   // 前端校验必填项
   if (!formData.name.trim()) {
@@ -855,6 +880,25 @@ const handleSubmit = async () => {
   }
   if (!formData.type) {
     ElMessage.warning('请选择渠道类型')
+    return
+  }
+  if (!formData.baseUrl.trim()) {
+    ElMessage.warning('请填写 API 地址')
+    return
+  }
+  // URL 格式校验
+  try {
+    new URL(formData.baseUrl)
+  } catch {
+    ElMessage.warning('API 地址格式不正确，需以 http:// 或 https:// 开头')
+    return
+  }
+  if (dialogType.value === 'add' && !formData.apiKey.trim()) {
+    ElMessage.warning('请填写 API Key')
+    return
+  }
+  if (!formData.models || formData.models.length === 0) {
+    ElMessage.warning('请至少配置一个支持的模型')
     return
   }
   submitting.value = true
@@ -887,6 +931,25 @@ const handleSubmit = async () => {
     }
     dialogVisible.value = false
     fetchChannels()
+    // 新建渠道后自动触发连通性测试
+    if (dialogType.value === 'add') {
+      try {
+        const chRes = await request.get('/models/channels', { params: { pageSize: 1, query: formData.name } })
+        const newChannel = (Array.isArray(chRes) ? chRes : (chRes?.data || chRes?.list || []))[0]
+        if (newChannel?.id) {
+          const testRes = await request.post(`/models/channels/${newChannel.id}/test`)
+          if (testRes?.success) {
+            ElMessage.success('渠道添加成功且连通性测试通过')
+          } else {
+            ElMessage.warning(`渠道已添加，但连通性测试未通过：${translateBackendMessage(testRes?.message) || '请手动测试'}`)
+          }
+          fetchChannels() // 刷新健康状态
+        }
+      } catch {
+        // 自动测试失败不影响添加流程
+        ElMessage.info('渠道已添加，请手动测试连通性')
+      }
+    }
   } catch (error) {
     ElMessage.error('提交失败，请重试')
   } finally {
@@ -894,10 +957,31 @@ const handleSubmit = async () => {
   }
 }
 
-// 删除
+// 删除 — 增加级联令牌引用检查
 const handleDelete = async (row: any) => {
   try {
-    await ElMessageBox.confirm('确定要删除该渠道吗？', '提示', { type: 'warning' })
+    // 检查是否有令牌引用此渠道的模型
+    let tokenWarning = ''
+    try {
+      const tokenRes = await request.get('/models/tokens', { params: { pageSize: 500 } })
+      const tokenList = Array.isArray(tokenRes) ? tokenRes : (tokenRes?.data || [])
+      const affectedTokens = tokenList.filter((t: any) => {
+        if (t.status !== 1) return false
+        const tokenModels = typeof t.models === 'string'
+          ? t.models.split(',').map((m: string) => m.trim()).filter(Boolean)
+          : (Array.isArray(t.models) ? t.models : [])
+        return (row.models || []).some((m: string) => tokenModels.includes(m))
+      })
+      if (affectedTokens.length > 0) {
+        tokenWarning = `\n\n⚠️ 有 ${affectedTokens.length} 个活跃令牌引用此渠道的模型：${affectedTokens.slice(0, 5).map((t: any) => t.name).join(', ')}${affectedTokens.length > 5 ? '...' : ''}\n删除渠道后这些令牌的路由将失效！`
+      }
+    } catch { /* 无法获取令牌列表时静默跳过 */ }
+
+    await ElMessageBox.confirm(`确定要删除渠道 "${row.name}" 吗？${tokenWarning}`, '删除确认', {
+      confirmButtonText: '确定删除',
+      cancelButtonText: '取消',
+      type: tokenWarning ? 'error' : 'warning',
+    })
     await request.delete(`/models/channels/${row.id}`)
     ElMessage.success('删除成功')
     logAudit({ module: 'channels', action: 'delete', targetName: row.name, targetId: row.id })
@@ -934,8 +1018,25 @@ const handleCopyChannel = async (row: any) => {
   dialogVisible.value = true
 }
 
-// 状态变更
+// 状态变更 — 禁用时提示影响
 const handleStatusChange = async (row: any) => {
+  // 禁用渠道时提示关联令牌
+  if (row.status === 0) {
+    const linkedCount = getLinkedTokenCount(row)
+    if (linkedCount > 0) {
+      try {
+        await ElMessageBox.confirm(
+          `禁用渠道 "${row.name}" 将影响 ${linkedCount} 个活跃令牌的路由，确定要禁用吗？`,
+          '禁用确认',
+          { type: 'warning', confirmButtonText: '确定禁用', cancelButtonText: '取消' }
+        )
+      } catch {
+        // 用户取消，恢复状态
+        row.status = 1
+        return
+      }
+    }
+  }
   try {
     await request.put(`/models/channels/${row.id}`, { status: row.status })
     ElMessage.success('状态更新成功')
@@ -1072,6 +1173,11 @@ const fetchHealthStats = async () => {
 // 初始化
 onMounted(async () => {
   fetchChannels()
+  // 同步获取令牌列表用于关联计数
+  try {
+    const tokenRes = await request.get('/models/tokens', { params: { pageSize: 500 } })
+    tokenListCache.value = Array.isArray(tokenRes) ? tokenRes : (tokenRes?.data || [])
+  } catch { /* 静默 */ }
   document.addEventListener('keydown', handleKeydown)
 })
 
@@ -1440,6 +1546,23 @@ const handleKeydown = (e: KeyboardEvent) => {
   gap: 4px;
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+// 关联令牌数
+.channel-token-count {
+  .token-count-chip {
+    background: rgba(99, 102, 241, 0.06);
+    border-color: rgba(99, 102, 241, 0.2);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.15s;
+
+    &:hover {
+      background: rgba(99, 102, 241, 0.15);
+      color: #A5B4FC;
+    }
+  }
 }
 
 // ===== 分页 =====

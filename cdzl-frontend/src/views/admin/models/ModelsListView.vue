@@ -545,12 +545,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
 import { logAudit } from '@/utils/audit-log'
+
+const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
 
 // 列表数据
 const models = ref<any[]>([])
@@ -961,11 +963,34 @@ const handleSupportedModelsChange = () => {
   buildModelConfigs()
 }
 
-// 保存模型
+// 保存模型 — 增强验证
 const handleSaveModel = async () => {
-  if (!editForm.name || !editForm.baseUrl) {
-    ElMessage.warning('请填写模型名称和提供商')
+  if (!editForm.name) {
+    ElMessage.warning('请填写模型名称')
     return
+  }
+  if (!editForm.baseUrl) {
+    ElMessage.warning('请填写 Base URL')
+    return
+  }
+  // URL 格式校验
+  try {
+    new URL(editForm.baseUrl)
+  } catch {
+    ElMessage.warning('Base URL 格式不正确，需以 http:// 或 https:// 开头')
+    return
+  }
+  if (!editForm.supportedModels || editForm.supportedModels.length === 0) {
+    ElMessage.warning('请至少添加一个支持的模型名称')
+    return
+  }
+  // 模型名重复检测
+  if (!editForm.id) {
+    const duplicate = models.value.find((m: any) => m.name === editForm.name)
+    if (duplicate) {
+      ElMessage.warning(`模型名称 "${editForm.name}" 已存在，请使用不同名称`)
+      return
+    }
   }
 
   saving.value = true
@@ -1001,13 +1026,42 @@ const handleSaveModel = async () => {
   }
 }
 
-// 删除模型
+// 删除模型 — 增加级联渠道/令牌引用检查
 const handleDeleteModel = async (row: any) => {
   try {
-    await ElMessageBox.confirm(`确定要删除模型 "${row.name}" 吗？`, '删除确认', {
+    // 检查渠道引用
+    let channelWarning = ''
+    try {
+      const chRes = await request.get('/models/channels', { params: { pageSize: 500 } })
+      const chList = Array.isArray(chRes) ? chRes : (chRes?.data || [])
+      const affectedChannels = chList.filter((ch: any) => {
+        const chModels = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
+        return chModels.includes(row.name) || (row.supportedModels || []).some(m => chModels.includes(m))
+      })
+      if (affectedChannels.length > 0) {
+        channelWarning = `\n\n⚠️ 有 ${affectedChannels.length} 个渠道引用此模型：${affectedChannels.slice(0, 5).map((c: any) => c.name).join(', ')}${affectedChannels.length > 5 ? '...' : ''}`
+      }
+    } catch { /* 静默 */ }
+
+    // 检查令牌引用
+    let tokenWarning = ''
+    try {
+      const tokenRes = await request.get('/models/tokens', { params: { pageSize: 500 } })
+      const tokenList = Array.isArray(tokenRes) ? tokenRes : (tokenRes?.data || [])
+      const affectedTokens = tokenList.filter((t: any) => {
+        const tModels = typeof t.models === 'string' ? t.models.split(',').map((m: string) => m.trim()).filter(Boolean) : (Array.isArray(t.models) ? t.models : [])
+        return tModels.includes(row.name) || t.modelName === row.name
+      })
+      if (affectedTokens.length > 0) {
+        tokenWarning = `\n⚠️ 有 ${affectedTokens.length} 个令牌引用此模型：${affectedTokens.slice(0, 5).map((t: any) => t.name).join(', ')}${affectedTokens.length > 5 ? '...' : ''}\n删除模型后这些令牌将无法路由！`
+      }
+    } catch { /* 静默 */ }
+
+    const warning = channelWarning + tokenWarning
+    await ElMessageBox.confirm(`确定要删除模型 "${row.name}" 吗？${warning}`, '删除确认', {
       confirmButtonText: '确定删除',
       cancelButtonText: '取消',
-      type: 'warning',
+      type: warning ? 'error' : 'warning',
     })
     await request.delete(`/models/custom/${row.id}`)
     ElMessage.success('模型已删除')
