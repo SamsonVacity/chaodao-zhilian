@@ -120,11 +120,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/admin/terminal/TerminalView.vue'),
       },
       {
-        path: 'invites',
-        name: 'AdminInvites',
-        component: () => import('@/views/admin/InvitesView.vue'),
-      },
-      {
         path: 'audit',
         name: 'AdminAudit',
         component: () => import('@/views/admin/AuditLog.vue'),

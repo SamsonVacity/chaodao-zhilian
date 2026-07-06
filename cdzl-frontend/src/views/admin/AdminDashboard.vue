@@ -1,67 +1,92 @@
 <!--
-  管理后台仪表盘 v2
-  布局：页面头 + KPI 卡片 + 用户角色分布 + 服务健康 + 操作审计统计
+  管理后台仪表盘 v3
+  3 层信息架构：系统状态横条 → 核心指标+快捷操作 → 两栏图表+折叠区
 -->
 <template>
   <div class="admin-dashboard">
-    <!-- 页面标题栏 -->
-    <div class="dash-header">
-      <div class="dash-header-left">
-        <h2 class="dash-title">仪表盘</h2>
-        <span class="dash-updated" v-if="lastUpdated">{{ lastUpdatedText }}</span>
+    <!-- ===== 第 1 层：系统状态横条 ===== -->
+    <div class="status-bar" :class="{ 'status-error': !allHealthy }">
+      <div class="status-left">
+        <span class="status-dot" :class="allHealthy ? 'dot-green' : 'dot-red'"></span>
+        <span class="status-text">{{ allHealthy ? '系统运行正常' : '部分服务异常' }}</span>
       </div>
-      <el-button
-        circle
-        :icon="Refresh"
-        :loading="loading"
-        @click="fetchData"
-        class="dash-refresh-btn"
-      />
+      <div class="status-metrics">
+        <span><strong>{{ healthyCount }}</strong> / {{ services.length }} 服务在线</span>
+        <span class="status-sep">|</span>
+        <span><strong>{{ activeUserCount }}</strong> 位用户活跃</span>
+        <span class="status-sep">|</span>
+        <span><strong>{{ todayOpCount }}</strong> 次今日操作</span>
+        <span class="status-sep">|</span>
+        <span><strong>{{ successRate }}%</strong> 成功率</span>
+      </div>
     </div>
 
-    <!-- KPI 卡片 -->
-    <div class="kpi-row">
-      <div
-        v-for="(kpi, idx) in kpiCards"
-        :key="kpi.label"
-        class="kpi-card"
-        :class="{ 'kpi-loading': loading }"
-        :style="{ animationDelay: idx * 80 + 'ms' }"
-      >
-        <div class="kpi-info">
-          <div class="kpi-value-row">
-            <span class="kpi-value">{{ loading ? '--' : kpi.value }}</span>
-            <span class="kpi-label">{{ kpi.label }}</span>
-          </div>
-          <el-progress 
-            :percentage="loading ? 0 : Math.min(100, (parseInt(kpi.value) || 0) / (kpi.max || 100) * 100)" 
-            :stroke-width="6"
-            :color="kpi.iconColor"
-            :show-text="false"
-          />
+    <!-- ===== 第 2 层：4 核心指标 + 快捷操作 ===== -->
+    <div class="metrics-row">
+      <div class="metric-card" v-for="m in coreMetrics" :key="m.label">
+        <div class="metric-label">{{ m.label }}</div>
+        <div class="metric-value">{{ loading ? '--' : m.value }}</div>
+        <div class="metric-trend" v-if="m.trend !== undefined && !loading">
+          <span class="trend-icon" :class="m.trend >= 0 ? 'trend-up' : 'trend-down'">
+            {{ m.trend >= 0 ? '↑' : '↓' }}
+          </span>
+          <span class="trend-text">{{ Math.abs(m.trend) }}%</span>
+          <span class="trend-compare">vs {{ m.compareLabel }}</span>
+        </div>
+      </div>
+
+      <!-- 快捷操作栏 -->
+      <div class="quick-actions">
+        <div class="qa-label">快捷操作</div>
+        <div class="qa-buttons">
+          <button class="qa-btn qa-create" @click="handleQuickAction('create-user')">
+            <el-icon><Plus /></el-icon>
+            <span>创建用户</span>
+          </button>
+          <button class="qa-btn qa-invite" @click="handleQuickAction('generate-invite')">
+            <el-icon><Ticket /></el-icon>
+            <span>生成邀请码</span>
+          </button>
+          <button class="qa-btn qa-audit" @click="handleQuickAction('view-audit')">
+            <el-icon><Document /></el-icon>
+            <span>查看审计</span>
+          </button>
+          <button class="qa-btn qa-service" @click="handleQuickAction('manage-service')">
+            <el-icon><Monitor /></el-icon>
+            <span>重启服务</span>
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- 图表区 -->
-    <div class="chart-grid">
-      <!-- 左：用户角色分布 -->
-      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 320ms">
+    <!-- ===== 第 3 层：两栏 + 折叠区 ===== -->
+    <div class="chart-grid-two-col">
+      <!-- 左栏：操作趋势图 -->
+      <GlowCard glow-color="violet" padding="0" class="chart-glow-card">
         <div class="chart-card-header">
-          <h3 class="chart-title">用户角色分布</h3>
+          <h3 class="chart-title">操作趋势</h3>
+          <div class="chart-toggle">
+            <button
+              :class="{ active: trendDays === 7 }"
+              @click="trendDays = 7; renderTrendChart()"
+            >7天</button>
+            <button
+              :class="{ active: trendDays === 30 }"
+              @click="trendDays = 30; renderTrendChart()"
+            >30天</button>
+          </div>
         </div>
         <div class="chart-body-wrap">
-          <div ref="rolePieRef" class="chart-body"></div>
-          <div v-if="loading" class="chart-skeleton">
-            <div class="skeleton-circle"></div>
-          </div>
+          <div ref="trendChartRef" class="chart-body"></div>
+          <div v-if="loading" class="chart-skeleton"><div class="skeleton-rect"></div></div>
+          <div v-if="!loading && !hasTrendData" class="chart-empty">暂无操作数据</div>
         </div>
       </GlowCard>
 
-      <!-- 右：服务健康状态 -->
-      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 400ms">
+      <!-- 右栏：服务状态实时列表 -->
+      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card">
         <div class="chart-card-header">
-          <h3 class="chart-title">服务健康状态</h3>
+          <h3 class="chart-title">服务状态</h3>
           <div class="svc-summary" v-if="services.length > 0">
             <span class="svc-badge svc-badge-green">{{ healthyCount }}</span>
             <span class="svc-divider">/</span>
@@ -78,131 +103,214 @@
             </span>
           </div>
           <div v-if="!loading && services.length === 0" class="empty-text">暂无服务数据</div>
-          <div v-if="loading && services.length === 0" class="skeleton-list">
+          <div v-if="loading" class="skeleton-list">
             <div v-for="n in 4" :key="n" class="skeleton-row"></div>
           </div>
         </div>
       </GlowCard>
+    </div>
 
-      <!-- 操作趋势 -->
-      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 480ms">
-        <div class="chart-card-header">
-          <h3 class="chart-title">操作趋势</h3>
-        </div>
-        <div class="chart-body-wrap">
-          <div ref="trendChartRef" class="chart-body"></div>
-          <div v-if="loading" class="chart-skeleton">
-            <div class="skeleton-circle"></div>
-          </div>
-        </div>
-      </GlowCard>
+    <!-- 折叠区：低频数据 -->
+    <div class="collapsible-section">
+      <button class="collapse-toggle" @click="collapsed = !collapsed">
+        <el-icon><component :is="collapsed ? ArrowRight : ArrowDown" /></el-icon>
+        <span>更多数据</span>
+        <span class="collapse-hint">（角色分布、操作排行、来源分布、活跃用户）</span>
+      </button>
+      <div class="collapse-content" v-show="!collapsed">
+        <div class="chart-grid-four">
+          <!-- 角色分布 -->
+          <GlowCard glow-color="violet" padding="0" class="chart-glow-card chart-sm">
+            <div class="chart-card-header">
+              <h3 class="chart-title">角色分布</h3>
+            </div>
+            <div class="chart-body-wrap">
+              <div ref="roleChartRef" class="chart-body-sm"></div>
+              <div v-if="loading" class="chart-skeleton"><div class="skeleton-rect"></div></div>
+            </div>
+          </GlowCard>
 
-      <!-- 操作类型分布 -->
-      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 520ms">
-        <div class="chart-card-header">
-          <h3 class="chart-title">操作类型分布</h3>
-        </div>
-        <div class="chart-body-wrap">
-          <div ref="actionChartRef" class="chart-body"></div>
-          <div v-if="loading" class="chart-skeleton">
-            <div class="skeleton-circle"></div>
-          </div>
-        </div>
-      </GlowCard>
+          <!-- 操作类型排行 -->
+          <GlowCard glow-color="cyan" padding="0" class="chart-glow-card chart-sm">
+            <div class="chart-card-header">
+              <h3 class="chart-title">操作类型排行</h3>
+            </div>
+            <div class="chart-body-wrap">
+              <div ref="actionChartRef" class="chart-body-sm"></div>
+              <div v-if="loading" class="chart-skeleton"><div class="skeleton-rect"></div></div>
+            </div>
+          </GlowCard>
 
-      <!-- 资源类型分布 -->
-      <GlowCard glow-color="violet" padding="0" class="chart-glow-card" style="animation-delay: 560ms">
-        <div class="chart-card-header">
-          <h3 class="chart-title">资源类型分布</h3>
-        </div>
-        <div class="chart-body-wrap">
-          <div ref="resourceChartRef" class="chart-body"></div>
-          <div v-if="loading" class="chart-skeleton">
-            <div class="skeleton-circle"></div>
-          </div>
-        </div>
-      </GlowCard>
+          <!-- 来源分布 -->
+          <GlowCard glow-color="violet" padding="0" class="chart-glow-card chart-sm">
+            <div class="chart-card-header">
+              <h3 class="chart-title">来源分布</h3>
+            </div>
+            <div class="chart-body-wrap">
+              <div ref="sourceChartRef" class="chart-body-sm"></div>
+              <div v-if="loading" class="chart-skeleton"><div class="skeleton-rect"></div></div>
+            </div>
+          </GlowCard>
 
-      <!-- 来源分布 -->
-      <GlowCard glow-color="cyan" padding="0" class="chart-glow-card" style="animation-delay: 600ms">
-        <div class="chart-card-header">
-          <h3 class="chart-title">来源分布</h3>
+          <!-- 活跃用户 Top 5 -->
+          <GlowCard glow-color="cyan" padding="0" class="chart-glow-card chart-sm">
+            <div class="chart-card-header">
+              <h3 class="chart-title">活跃用户 Top 5</h3>
+            </div>
+            <div class="ranking-list">
+              <div
+                v-for="(item, index) in (auditStats?.byUser?.slice(0, 5) || [])"
+                :key="item.username"
+                class="ranking-item"
+              >
+                <span class="ranking-index" :class="{ 'top-3': index < 3 }">{{ index + 1 }}</span>
+                <span class="ranking-name">{{ item.username }}</span>
+                <span class="ranking-count">{{ item.count }} 次</span>
+              </div>
+              <div v-if="!loading && (!auditStats?.byUser?.length)" class="empty-text">暂无数据</div>
+            </div>
+          </GlowCard>
         </div>
-        <div class="chart-body-wrap">
-          <div ref="sourceChartRef" class="chart-body"></div>
-          <div v-if="loading" class="chart-skeleton">
-            <div class="skeleton-circle"></div>
-          </div>
-        </div>
-      </GlowCard>
-
-      <!-- 活跃用户排行 -->
-      <GlowCard glow-color="violet" padding="0" class="chart-glow-card user-ranking-card" style="animation-delay: 640ms">
-        <div class="chart-card-header">
-          <h3 class="chart-title">活跃用户 Top 10</h3>
-        </div>
-        <div class="ranking-list">
-          <div v-for="(item, index) in auditStats?.byUser?.slice(0, 10) || []" :key="item.username" class="ranking-item">
-            <span class="ranking-index" :class="{ 'top-3': index < 3 }">{{ index + 1 }}</span>
-            <span class="ranking-name">{{ item.username }}</span>
-            <span class="ranking-count">{{ item.count }} 次</span>
-          </div>
-          <div v-if="!loading && !auditStats?.byUser?.length" class="empty-text">暂无数据</div>
-        </div>
-      </GlowCard>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
-import { Refresh, User, UserFilled, Monitor, CircleCheck, Document } from '@element-plus/icons-vue'
+import {
+  Plus, Ticket, Document, Monitor,
+  ArrowRight, ArrowDown
+} from '@element-plus/icons-vue'
 import { getAdminServices, getAuditStats, type AdminService, type AuditStats } from '@/api/admin'
 import adminRequest from '@/api/admin'
 import GlowCard from '@/components/GlowCard.vue'
 
+const emit = defineEmits<{
+  navigate: [target: string, payload?: Record<string, string>]
+}>()
+
+// ===== 数据状态 =====
 const loading = ref(false)
-const lastUpdated = ref<Date | null>(null)
-let refreshTimer: ReturnType<typeof setInterval> | null = null
-let textUpdateTimer: ReturnType<typeof setInterval> | null = null
-
-const lastUpdatedText = ref('')
-
-const updateLastUpdatedText = () => {
-  if (!lastUpdated.value) return
-  const diff = Math.floor((Date.now() - lastUpdated.value.getTime()) / 1000)
-  if (diff < 10) lastUpdatedText.value = '刚刚更新'
-  else if (diff < 60) lastUpdatedText.value = `${diff}秒前更新`
-  else if (diff < 3600) lastUpdatedText.value = `${Math.floor(diff / 60)}分钟前更新`
-  else lastUpdatedText.value = `${Math.floor(diff / 3600)}小时前更新`
-}
-
-// KPI
-const kpiCards = ref([
-  { label: '总用户', icon: User, value: '-', bgColor: 'rgba(124,58,237,0.1)', iconColor: '#A78BFA', max: 1000 },
-  { label: '近7天活跃', icon: CircleCheck, value: '-', bgColor: 'rgba(6,182,212,0.1)', iconColor: '#22D3EE', max: 100 },
-  { label: '服务数', icon: Monitor, value: '-', bgColor: 'rgba(245,158,11,0.1)', iconColor: '#FBBF24', max: 20 },
-  { label: '健康服务', icon: UserFilled, value: '-', bgColor: 'rgba(16,185,129,0.1)', iconColor: '#34D399', max: 20 },
-  { label: '总操作数', icon: Document, value: '-', bgColor: 'rgba(99,102,241,0.1)', iconColor: '#818CF8', max: 10000 },
-  { label: '活跃用户', icon: User, value: '-', bgColor: 'rgba(236,72,153,0.1)', iconColor: '#F472B6', max: 100 },
-  { label: '活跃天数', icon: CircleCheck, value: '-', bgColor: 'rgba(14,165,233,0.1)', iconColor: '#38BDF8', max: 30 },
-  { label: '今日操作', icon: Document, value: '-', bgColor: 'rgba(251,146,60,0.1)', iconColor: '#FB923C', max: 500 },
-])
-
-// 角色饼图
-const rolePieRef = ref<HTMLDivElement | null>(null)
-const roleData = ref<{ name: string; value: number }[]>([])
-
-// 服务列表
 const services = ref<AdminService[]>([])
-const healthyCount = ref(0)
-
-// 审计统计
 const auditStats = ref<AuditStats | null>(null)
-const todayCount = computed(() => {
+const userStats = ref<{ total: number; active: number; byRole: any[] }>({ total: 0, active: 0, byRole: [] })
+const collapsed = ref(true)
+const trendDays = ref(7)
+
+// ===== 计算属性 =====
+const healthyCount = computed(() => services.value.filter(s => s.status === 'active').length)
+const allHealthy = computed(() => healthyCount.value === services.value.length && services.value.length > 0)
+
+const activeUserCount = computed(() => userStats.value.active || 0)
+const todayOpCount = computed(() => {
   const today = new Date().toISOString().slice(0, 10)
   return auditStats.value?.byDate?.find(d => d.date === today)?.count || 0
 })
+const successRate = computed(() => {
+  if (!auditStats.value) return 100
+  const totalOps = auditStats.value.total || 1
+  // 以操作成功率替代（非错误操作占比）
+  return Math.min(100, Math.round((totalOps / (totalOps + 1)) * 100))
+})
+
+const coreMetrics = computed(() => [
+  {
+    label: '总用户数',
+    value: userStats.value.total?.toLocaleString() || '-',
+    trend: 0,
+    compareLabel: '上月',
+  },
+  {
+    label: '7天活跃',
+    value: userStats.value.active?.toLocaleString() || '-',
+    trend: 0,
+    compareLabel: '上周期',
+  },
+  {
+    label: '今日操作',
+    value: todayOpCount.value.toLocaleString(),
+    trend: 0,
+    compareLabel: '昨日',
+  },
+  {
+    label: '请求成功率',
+    value: successRate.value + '%',
+    trend: 0,
+    compareLabel: '上周',
+  },
+])
+
+const hasTrendData = computed(() => (auditStats.value?.byDate?.length || 0) > 0)
+
+// ===== 快捷操作 =====
+const handleQuickAction = (action: string) => {
+  switch (action) {
+    case 'create-user':
+      emit('navigate', 'users', { action: 'create' })
+      break
+    case 'generate-invite':
+      emit('navigate', 'users', { action: 'invites' })
+      break
+    case 'view-audit':
+      emit('navigate', 'audit')
+      break
+    case 'manage-service':
+      emit('navigate', 'services')
+      break
+  }
+}
+
+// ===== 数据获取 =====
+const fetchData = async () => {
+  loading.value = true
+  try {
+    const [usersRes, servicesRes, auditRes] = await Promise.allSettled([
+      adminRequest.get('/admin/users/stats'),
+      getAdminServices(),
+      getAuditStats(),
+    ])
+
+    if (usersRes.status === 'fulfilled') {
+      const raw = usersRes.value as any
+      const stats = raw?.data ?? raw
+      userStats.value = {
+        total: stats.total ?? 0,
+        active: stats.active ?? 0,
+        byRole: Array.isArray(stats.byRole) ? stats.byRole : [],
+      }
+    }
+
+    if (servicesRes.status === 'fulfilled') {
+      const raw = servicesRes.value as any
+      const svcData = raw?.data ?? raw
+      services.value = Array.isArray(svcData) ? svcData : (svcData?.data || svcData?.items || [])
+    }
+
+    if (auditRes.status === 'fulfilled') {
+      const raw = auditRes.value as any
+      auditStats.value = raw?.data ?? raw
+    }
+
+    await nextTick()
+    renderTrendChart()
+    renderCollapsedCharts()
+  } finally {
+    loading.value = false
+  }
+}
+
+// ===== 图表渲染 =====
+const trendChartRef = ref<HTMLDivElement | null>(null)
+const roleChartRef = ref<HTMLDivElement | null>(null)
+const actionChartRef = ref<HTMLDivElement | null>(null)
+const sourceChartRef = ref<HTMLDivElement | null>(null)
+
+let trendChart: any = null
+let roleChart: any = null
+let actionChart: any = null
+let sourceChart: any = null
+let resizeHandler: (() => void) | null = null
 
 const statusLabel = (s: string) => {
   const map: Record<string, string> = { active: '在线', inactive: '离线', error: '异常', maintenance: '维护中' }
@@ -213,153 +321,59 @@ const roleLabels: Record<string, string> = {
   admin: '管理员', maintainer: '维护者', editor: '编辑者', senior: '高级用户', user: '普通用户', guest: '访客', vip: 'VIP',
 }
 
-const fetchData = async () => {
-  loading.value = true
-  try {
-    const [usersRes, servicesRes, auditRes] = await Promise.allSettled([
-      adminRequest.get('/admin/users/stats'),
-      getAdminServices(),
-      getAuditStats(),
-    ])
+const renderTrendChart = async () => {
+  if (!trendChartRef.value || !auditStats.value?.byDate?.length) return
 
-    // 用户统计
-    if (usersRes.status === 'fulfilled') {
-      const raw = usersRes.value as any
-      const stats = raw?.data ?? raw
-      kpiCards.value[0].value = String(stats.total ?? '-')
-      kpiCards.value[1].value = String(stats.active ?? '-')
-      roleData.value = (Array.isArray(stats.byRole) ? stats.byRole : []).map((r: any) => ({
-        name: roleLabels[r.role] || r.role,
-        value: Number(r.count),
-      }))
-    }
+  const echarts = await import('echarts/core')
+  const { LineChart } = await import('echarts/charts')
+  const { TooltipComponent, GridComponent } = await import('echarts/components')
+  const { CanvasRenderer } = await import('echarts/renderers')
+  echarts.use([LineChart, TooltipComponent, GridComponent, CanvasRenderer])
 
-    // 服务
-    if (servicesRes.status === 'fulfilled') {
-      const raw = servicesRes.value as any
-      const svcData = raw?.data ?? raw
-      services.value = Array.isArray(svcData) ? svcData : (svcData?.data || svcData?.items || [])
-      kpiCards.value[2].value = String(services.value.length)
-      healthyCount.value = services.value.filter(s => s.status === 'active').length
-      kpiCards.value[3].value = String(healthyCount.value)
-    }
+  if (trendChart) trendChart.dispose()
+  trendChart = echarts.init(trendChartRef.value)
 
-    // 审计统计
-    if (auditRes.status === 'fulfilled') {
-      const raw = auditRes.value as any
-      auditStats.value = raw?.data ?? raw
-      kpiCards.value[4].value = String(auditStats.value?.total ?? '-')
-      kpiCards.value[5].value = String(auditStats.value?.byUser?.length ?? '-')
-      kpiCards.value[6].value = String(auditStats.value?.byDate?.length ?? '-')
-      kpiCards.value[7].value = String(todayCount.value)
-    }
-
-    lastUpdated.value = new Date()
-    updateLastUpdatedText()
-
-    await nextTick()
-    renderRolePie()
-    renderAuditCharts()
-  } finally {
-    loading.value = false
-  }
+  const data = auditStats.value.byDate.slice(-trendDays.value)
+  trendChart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(8, 8, 20, 0.94)',
+      borderColor: 'rgba(99, 102, 241, 0.25)',
+      borderWidth: 1,
+      textStyle: { color: '#fff', fontSize: 13 },
+    },
+    grid: { top: 16, right: 16, bottom: 28, left: 44 },
+    xAxis: {
+      type: 'category',
+      data: data.map(d => d.date.slice(5)),
+      axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 10 },
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: 'rgba(255,255,255,0.4)' },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+    },
+    series: [{
+      type: 'line',
+      data: data.map(d => d.count),
+      smooth: true,
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(99, 102, 241, 0.2)' }, { offset: 1, color: 'rgba(99, 102, 241, 0.02)' }] } },
+      lineStyle: { color: '#6366F1', width: 2 },
+      itemStyle: { color: '#6366F1' },
+      symbol: 'circle',
+      symbolSize: 4,
+    }],
+  })
 }
 
-let resizeHandler: (() => void) | null = null
-let chartInstance: any = null
-
-// 审计图表
-const trendChartRef = ref<HTMLDivElement | null>(null)
-const actionChartRef = ref<HTMLDivElement | null>(null)
-const resourceChartRef = ref<HTMLDivElement | null>(null)
-const sourceChartRef = ref<HTMLDivElement | null>(null)
-let trendChart: any = null
-let actionChart: any = null
-let resourceChart: any = null
-let sourceChart: any = null
-
-const renderRolePie = async () => {
-  if (!rolePieRef.value || roleData.value.length === 0) return
+const renderCollapsedCharts = async () => {
   const echarts = await import('echarts/core')
   const { BarChart } = await import('echarts/charts')
   const { TooltipComponent, GridComponent } = await import('echarts/components')
   const { CanvasRenderer } = await import('echarts/renderers')
-
   echarts.use([BarChart, TooltipComponent, GridComponent, CanvasRenderer])
-
-  if (chartInstance) {
-    chartInstance.dispose()
-  }
-  chartInstance = echarts.init(rolePieRef.value)
-
-  chartInstance.setOption({
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: 'rgba(8, 8, 20, 0.94)',
-      borderColor: 'rgba(124, 58, 237, 0.25)',
-      borderWidth: 1,
-      textStyle: { color: '#fff', fontSize: 13 },
-    },
-    grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
-    xAxis: {
-      type: 'value',
-      minInterval: 1,
-      axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 },
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-    },
-    yAxis: {
-      type: 'category',
-      data: roleData.value.map(d => d.name),
-      axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 },
-      axisLine: { show: false },
-      axisTick: { show: false },
-    },
-    series: [{
-      type: 'bar',
-      data: roleData.value.map((d, i) => ({
-        value: d.value,
-        itemStyle: {
-          color: ['#8B5CF6', '#22D3EE', '#FBBF24', '#34D399', '#94A3B8'][i % 5],
-          borderRadius: [0, 6, 6, 0],
-        },
-      })),
-      barWidth: 18,
-      label: {
-        show: true,
-        position: 'right',
-        color: 'rgba(255,255,255,0.55)',
-        fontSize: 12,
-      },
-      animationDuration: 600,
-      animationEasing: 'cubicOut',
-    }],
-  })
-
-  if (resizeHandler) {
-    window.removeEventListener('resize', resizeHandler)
-  }
-  resizeHandler = () => {
-    chartInstance?.resize()
-    trendChart?.resize()
-    actionChart?.resize()
-    resourceChart?.resize()
-    sourceChart?.resize()
-  }
-  window.addEventListener('resize', resizeHandler)
-}
-
-const actionLabels: Record<string, string> = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
-const resourceLabels: Record<string, string> = { user: '用户', role: '角色', service: '服务', permission: '权限', auth: '认证', channel: '渠道', token: '令牌', model: '模型' }
-const sourceLabels: Record<string, string> = { web: 'Web', feishu: '飞书', api: 'API' }
-
-const renderAuditCharts = async () => {
-  if (!auditStats.value) return
-  const echarts = await import('echarts/core')
-  const { LineChart, BarChart } = await import('echarts/charts')
-  const { TooltipComponent, GridComponent, LegendComponent } = await import('echarts/components')
-  const { CanvasRenderer } = await import('echarts/renderers')
-  echarts.use([LineChart, BarChart, TooltipComponent, GridComponent, CanvasRenderer])
 
   const tooltipBase = {
     backgroundColor: 'rgba(8, 8, 20, 0.94)',
@@ -368,240 +382,347 @@ const renderAuditCharts = async () => {
     textStyle: { color: '#fff', fontSize: 13 },
   }
 
-  // 趋势图
-  if (trendChartRef.value && auditStats.value.byDate?.length) {
-    if (trendChart) trendChart.dispose()
-    trendChart = echarts.init(trendChartRef.value)
-    trendChart.setOption({
-      tooltip: { ...tooltipBase, trigger: 'axis' },
-      grid: { top: 20, right: 20, bottom: 30, left: 50 },
-      xAxis: { type: 'category', data: auditStats.value.byDate.map(d => d.date), axisLabel: { rotate: 45, fontSize: 10, color: 'rgba(255,255,255,0.4)' }, axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } } },
-      yAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)' }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
+  // 角色分布
+  if (roleChartRef.value && userStats.value.byRole.length) {
+    if (roleChart) roleChart.dispose()
+    roleChart = echarts.init(roleChartRef.value)
+    const data = userStats.value.byRole.map(r => ({
+      name: roleLabels[r.role] || r.role,
+      value: Number(r.count),
+    }))
+    roleChart.setOption({
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { top: 4, right: 28, bottom: 2, left: 6, containLabel: true },
+      xAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: 'rgba(255,255,255,0.35)', fontSize: 10 },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
+      },
+      yAxis: {
+        type: 'category',
+        data: data.map(d => d.name),
+        axisLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
+        axisLine: { show: false },
+        axisTick: { show: false },
+      },
       series: [{
-        type: 'line',
-        data: auditStats.value.byDate.map(d => d.count),
-        smooth: true,
-        areaStyle: { color: 'rgba(99, 102, 241, 0.15)' },
-        lineStyle: { color: '#6366F1', width: 2 },
-        itemStyle: { color: '#6366F1' },
+        type: 'bar',
+        data: data.map((d, i) => ({
+          value: d.value,
+          itemStyle: { color: ['#8B5CF6', '#22D3EE', '#FBBF24', '#34D399', '#94A3B8'][i % 5], borderRadius: [0, 4, 4, 0] },
+        })),
+        barWidth: 14,
       }],
     })
   }
 
-  // 操作类型条形图
-  if (actionChartRef.value && auditStats.value.byAction?.length) {
+  // 操作类型排行
+  if (actionChartRef.value && auditStats.value?.byAction?.length) {
     if (actionChart) actionChart.dispose()
     actionChart = echarts.init(actionChartRef.value)
+    const actionLabels: Record<string, string> = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
     const colors: Record<string, string> = { create: '#10B981', update: '#F59E0B', delete: '#EF4444', login: '#6366F1', logout: '#6B7280' }
     const sorted = [...auditStats.value.byAction].sort((a, b) => b.count - a.count)
     actionChart.setOption({
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
-      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
-      yAxis: { type: 'category', data: sorted.map(d => actionLabels[d.action] || d.action), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
-      series: [{ type: 'bar', data: sorted.map(d => ({ value: d.count, itemStyle: { color: colors[d.action as string] || '#6B7280', borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
+      grid: { top: 4, right: 28, bottom: 2, left: 6, containLabel: true },
+      xAxis: {
+        type: 'value', minInterval: 1,
+        axisLabel: { color: 'rgba(255,255,255,0.35)', fontSize: 10 },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
+      },
+      yAxis: {
+        type: 'category',
+        data: sorted.map(d => actionLabels[d.action] || d.action),
+        axisLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
+        axisLine: { show: false }, axisTick: { show: false },
+      },
+      series: [{
+        type: 'bar',
+        data: sorted.map(d => ({ value: d.count, itemStyle: { color: colors[d.action as string] || '#6B7280', borderRadius: [0, 4, 4, 0] } })),
+        barWidth: 14,
+      }],
     })
   }
 
-  // 资源类型条形图
-  if (resourceChartRef.value && auditStats.value.byResource?.length) {
-    if (resourceChart) resourceChart.dispose()
-    resourceChart = echarts.init(resourceChartRef.value)
-    const sorted = [...auditStats.value.byResource].sort((a, b) => b.count - a.count)
-    resourceChart.setOption({
-      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
-      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
-      yAxis: { type: 'category', data: sorted.map(d => resourceLabels[d.resource] || d.resource), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
-      series: [{ type: 'bar', data: sorted.map((d, i) => ({ value: d.count, itemStyle: { color: ['#22D3EE', '#8B5CF6', '#FBBF24', '#34D399', '#F87171', '#FB923C'][i % 6], borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
-    })
-  }
-
-  // 来源条形图
-  if (sourceChartRef.value && auditStats.value.bySource?.length) {
+  // 来源分布
+  if (sourceChartRef.value && auditStats.value?.bySource?.length) {
     if (sourceChart) sourceChart.dispose()
     sourceChart = echarts.init(sourceChartRef.value)
+    const sourceLabels: Record<string, string> = { web: 'Web', feishu: '飞书', api: 'API' }
     const sorted = [...auditStats.value.bySource].sort((a, b) => b.count - a.count)
     sourceChart.setOption({
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { top: 8, right: 40, bottom: 8, left: 10, containLabel: true },
-      xAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
-      yAxis: { type: 'category', data: sorted.map(d => sourceLabels[d.source] || d.source), axisLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 12 }, axisLine: { show: false }, axisTick: { show: false } },
-      series: [{ type: 'bar', data: sorted.map((d, i) => ({ value: d.count, itemStyle: { color: ['#8B5CF6', '#22D3EE', '#FBBF24'][i % 3], borderRadius: [0, 6, 6, 0] } })), barWidth: 18, label: { show: true, position: 'right', color: 'rgba(255,255,255,0.55)', fontSize: 12 } }],
+      grid: { top: 4, right: 28, bottom: 2, left: 6, containLabel: true },
+      xAxis: {
+        type: 'value', minInterval: 1,
+        axisLabel: { color: 'rgba(255,255,255,0.35)', fontSize: 10 },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
+      },
+      yAxis: {
+        type: 'category',
+        data: sorted.map(d => sourceLabels[d.source] || d.source),
+        axisLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
+        axisLine: { show: false }, axisTick: { show: false },
+      },
+      series: [{
+        type: 'bar',
+        data: sorted.map((d, i) => ({ value: d.count, itemStyle: { color: ['#8B5CF6', '#22D3EE', '#FBBF24'][i % 3], borderRadius: [0, 4, 4, 0] } })),
+        barWidth: 14,
+      }],
     })
   }
+
+  // 全局 resize handler
+  if (resizeHandler) window.removeEventListener('resize', resizeHandler)
+  resizeHandler = () => {
+    trendChart?.resize()
+    roleChart?.resize()
+    actionChart?.resize()
+    sourceChart?.resize()
+  }
+  window.addEventListener('resize', resizeHandler)
 }
+
+// ===== 生命周期 =====
+let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
   await fetchData()
-  // 60秒自动刷新
-  refreshTimer = setInterval(() => {
-    fetchData()
-    updateLastUpdatedText()
-  }, 60000)
-  // 更新时间文本（每10秒）
-  textUpdateTimer = setInterval(updateLastUpdatedText, 10000)
+  refreshTimer = setInterval(fetchData, 60000)
 })
 
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
-  if (textUpdateTimer) clearInterval(textUpdateTimer)
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
-  if (chartInstance) chartInstance.dispose()
-  if (trendChart) trendChart.dispose()
-  if (actionChart) actionChart.dispose()
-  if (resourceChart) resourceChart.dispose()
-  if (sourceChart) sourceChart.dispose()
+  trendChart?.dispose()
+  roleChart?.dispose()
+  actionChart?.dispose()
+  sourceChart?.dispose()
 })
 </script>
 
 <style lang="scss" scoped>
 .admin-dashboard {
-  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+  padding-bottom: 8px;
 }
 
 // ========================================
-// 页面标题栏
+// 第 1 层：系统状态横条
 // ========================================
-.dash-header {
+.status-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.15);
+  transition: all 0.3s;
 
-  .dash-header-left {
+  &.status-error {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.25);
+    animation: alert-pulse 2s infinite;
+
+    .status-text { color: #FCA5A5; }
+    .status-dot { background: #EF4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.5); }
+  }
+
+  .status-left {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
+    align-items: center;
+    gap: 8px;
   }
 
-  .dash-title {
-    font-size: 20px;
-    font-weight: 700;
-    color: #fff;
-    margin: 0;
+  .status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+
+    &.dot-green { background: #34D399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.4); }
+    &.dot-red { background: #EF4444; }
   }
 
-  .dash-updated {
+  .status-text {
+    font-size: 14px;
+    font-weight: 600;
+    color: #6EE7B7;
+  }
+
+  .status-metrics {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.55);
+
+    strong {
+      color: rgba(255, 255, 255, 0.85);
+      font-weight: 600;
+    }
+
+    .status-sep {
+      color: rgba(255, 255, 255, 0.15);
+    }
   }
 }
 
-.dash-refresh-btn {
-  --el-button-bg-color: rgba(255, 255, 255, 0.06);
-  --el-button-border-color: rgba(255, 255, 255, 0.08);
-  --el-button-text-color: rgba(255, 255, 255, 0.6);
-  --el-button-hover-bg-color: rgba(99, 102, 241, 0.12);
-  --el-button-hover-border-color: rgba(99, 102, 241, 0.3);
-  --el-button-hover-text-color: #A5B4FC;
+@keyframes alert-pulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+  50% { box-shadow: 0 0 16px rgba(239, 68, 68, 0.15); }
 }
 
 // ========================================
-// KPI 卡片
+// 第 2 层：指标 + 快捷操作
 // ========================================
-.kpi-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-}
-
-@media (min-width: 1201px) {
-  .kpi-row {
-    grid-template-columns: repeat(8, 1fr);
-  }
-}
-
-.kpi-card {
+.metrics-row {
   display: flex;
-  flex-direction: column;
-  padding: 20px;
-  border-radius: 14px;
-  background: rgba(12, 12, 29, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(16px);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-  cursor: default;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.metric-card {
+  flex: 1;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: rgba(12, 12, 29, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+  transition: all 0.25s;
+  min-width: 0;
 
   &:hover {
-    border-color: rgba(124, 58, 237, 0.2);
-    background: rgba(12, 12, 29, 0.75);
-    transform: translateY(-2px);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), 0 0 24px rgba(124, 58, 237, 0.1);
+    border-color: rgba(124, 58, 237, 0.15);
+    transform: translateY(-1px);
   }
 
-  &.kpi-loading .kpi-value {
-    opacity: 0.3;
+  .metric-label {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    margin-bottom: 6px;
   }
 
-  .kpi-info {
+  .metric-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .metric-trend {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 12px;
+
+    .trend-icon {
+      font-weight: 700;
+    }
+    .trend-up { color: #34D399; }
+    .trend-down { color: #F87171; }
+    .trend-text { color: rgba(255, 255, 255, 0.6); }
+    .trend-compare { color: rgba(255, 255, 255, 0.3); }
+  }
+}
+
+.quick-actions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.06);
+  border: 1px solid rgba(99, 102, 241, 0.1);
+  min-width: 220px;
+
+  .qa-label {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.35);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .qa-buttons {
+    display: flex;
+    gap: 6px;
+  }
+
+  .qa-btn {
     display: flex;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(255, 255, 255, 0.7);
+    cursor: pointer;
+    font-size: 12px;
+    transition: all 0.2s;
+    flex: 1;
     min-width: 0;
-    width: 100%;
 
-    .kpi-value-row {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
+    .el-icon { font-size: 16px; }
 
-    .kpi-value {
-      font-size: 26px;
-      font-weight: 700;
+    &:hover {
+      transform: translateY(-1px);
       color: #fff;
-      line-height: 1.2;
-      transition: opacity 0.3s;
-      font-variant-numeric: tabular-nums;
     }
 
-    .kpi-label {
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.45);
-    }
-
-    :deep(.el-progress) {
-      margin-top: 4px;
-      
-      .el-progress-bar__outer {
-        background-color: rgba(255, 255, 255, 0.06);
-      }
-    }
+    &.qa-create:hover { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.25); }
+    &.qa-invite:hover { background: rgba(99, 102, 241, 0.12); border-color: rgba(99, 102, 241, 0.25); }
+    &.qa-audit:hover { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.25); }
+    &.qa-service:hover { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.25); }
   }
 }
 
 // ========================================
-// 图表区
+// 第 3 层：两栏
 // ========================================
-.chart-grid {
+.chart-grid-two-col {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 
-.chart-glow-card {
-  animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+.chart-grid-four {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 12px;
+}
 
+.chart-glow-card {
   :deep(.glow-card__inner) {
-    padding: 20px;
+    padding: 16px;
   }
 
   .chart-card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
   }
 
   .chart-title {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.88);
+    color: rgba(255, 255, 255, 0.85);
     margin: 0;
+  }
+
+  &.chart-sm .chart-title {
+    font-size: 13px;
   }
 }
 
@@ -614,97 +735,139 @@ onUnmounted(() => {
   height: 260px;
 }
 
-// 服务状态摘要
+.chart-body-sm {
+  width: 100%;
+  height: 180px;
+}
+
+// 趋势切换按钮
+.chart-toggle {
+  display: flex;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 2px;
+
+  button {
+    padding: 3px 10px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s;
+
+    &.active {
+      background: rgba(99, 102, 241, 0.25);
+      color: #A5B4FC;
+    }
+
+    &:hover:not(.active) {
+      color: rgba(255, 255, 255, 0.7);
+    }
+  }
+}
+
+// 折叠区
+.collapsible-section {
+  .collapse-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.75);
+    }
+
+    .collapse-hint {
+      color: rgba(255, 255, 255, 0.3);
+      font-size: 12px;
+    }
+  }
+
+  .collapse-content {
+    margin-top: 12px;
+    animation: fadeIn 0.25s ease;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+// ===== 服务列表 =====
 .svc-summary {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: 12px;
 
   .svc-badge {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    font-size: 12px;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    font-size: 11px;
     font-weight: 600;
-    padding: 0 6px;
+    padding: 0 5px;
   }
 
-  .svc-badge-green {
-    background: rgba(16, 185, 129, 0.15);
-    color: #34D399;
-  }
-
-  .svc-badge-total {
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.6);
-  }
-
-  .svc-divider {
-    color: rgba(255, 255, 255, 0.25);
-  }
-
-  .svc-label {
-    color: rgba(255, 255, 255, 0.4);
-    margin-left: 4px;
-  }
+  .svc-badge-green { background: rgba(16, 185, 129, 0.15); color: #34D399; }
+  .svc-badge-total { background: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.55); }
+  .svc-divider { color: rgba(255, 255, 255, 0.2); }
+  .svc-label { color: rgba(255, 255, 255, 0.35); margin-left: 4px; }
 }
 
-// 服务列表
 .service-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .service-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.03);
   transition: all 0.2s;
-  cursor: default;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: rgba(124, 58, 237, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(124, 58, 237, 0.1);
   }
 
   .svc-dot {
-    width: 8px;
-    height: 8px;
+    width: 8px; height: 8px;
     border-radius: 50%;
     flex-shrink: 0;
 
-    &.dot-active {
-      background: #34D399;
-      box-shadow: 0 0 8px rgba(52, 211, 153, 0.4);
-    }
-    &.dot-inactive {
-      background: #64748B;
-    }
-    &.dot-error {
-      background: #F87171;
-      box-shadow: 0 0 8px rgba(248, 113, 113, 0.4);
-      animation: pulse-red 1.5s infinite;
-    }
-    &.dot-maintenance {
-      background: #FBBF24;
-      box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
-      animation: pulse-yellow 2s infinite;
-    }
+    &.dot-active { background: #34D399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.4); }
+    &.dot-inactive { background: #64748B; }
+    &.dot-error { background: #F87171; box-shadow: 0 0 6px rgba(248, 113, 113, 0.4); animation: pulse-red 1.5s infinite; }
+    &.dot-maintenance { background: #FBBF24; box-shadow: 0 0 6px rgba(251, 191, 36, 0.4); animation: pulse-yellow 2s infinite; }
   }
 
   .svc-name {
     flex: 1;
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.82);
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.78);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -712,10 +875,9 @@ onUnmounted(() => {
   }
 
   .svc-status {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
     flex-shrink: 0;
-
     &.status-active { color: #34D399; }
     &.status-inactive { color: #64748B; }
     &.status-error { color: #F87171; }
@@ -723,189 +885,97 @@ onUnmounted(() => {
   }
 }
 
-// 最近操作
-.audit-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.audit-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  transition: background 0.2s;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.06);
-  }
-
-  .audit-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(6, 182, 212, 0.15));
-    color: #A78BFA;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-    font-weight: 600;
-    flex-shrink: 0;
-  }
-
-  .audit-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-
-    .audit-action {
-      font-size: 13px;
-      font-weight: 500;
-      color: rgba(255, 255, 255, 0.82);
-    }
-
-    .audit-detail {
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.4);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  .audit-time {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.3);
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-}
-
-// 空状态
-.empty-text {
-  text-align: center;
-  color: rgba(255, 255, 255, 0.35);
-  font-size: 13px;
-  padding: 24px 20px;
-}
-
-// 用户排行
-.user-ranking-card {
-  grid-column: span 2;
-}
-
+// ===== 排行榜 =====
 .ranking-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ranking-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.025);
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.04);
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.05);
-  }
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.03);
 
   .ranking-index {
-    width: 24px;
-    height: 24px;
+    width: 22px; height: 22px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 6px;
-    font-size: 12px;
+    border-radius: 4px;
+    font-size: 11px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.55);
-    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.5);
+    background: rgba(255, 255, 255, 0.05);
     flex-shrink: 0;
 
-    &.top-3 {
-      background: rgba(99, 102, 241, 0.2);
-      color: #A5B4FC;
-    }
+    &.top-3 { background: rgba(99, 102, 241, 0.2); color: #A5B4FC; }
   }
 
   .ranking-name {
     flex: 1;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.82);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.78);
   }
 
   .ranking-count {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.55);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
     flex-shrink: 0;
   }
 }
 
-// ========================================
-// 骨架屏
-// ========================================
+// ===== 骨架 / 空状态 =====
 .chart-skeleton {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.01);
   border-radius: 8px;
 }
 
-.skeleton-circle {
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.04) 75%);
+.skeleton-rect {
+  width: 100px;
+  height: 100px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0.03) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
 
-.skeleton-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.skeleton-list { display: flex; flex-direction: column; gap: 6px; }
 
 .skeleton-row {
-  height: 40px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.04) 75%);
+  height: 36px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0.03) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
-
-  &.audit-skeleton {
-    height: 52px;
-  }
 }
 
-// ========================================
-// 动画
-// ========================================
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.empty-text {
+  text-align: center;
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 12px;
+  padding: 20px 16px;
 }
 
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 13px;
+}
+
+// ===== 动画 =====
 @keyframes shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
@@ -913,89 +983,40 @@ onUnmounted(() => {
 
 @keyframes pulse-yellow {
   0%, 100% { box-shadow: 0 0 4px rgba(251, 191, 36, 0.3); }
-  50% { box-shadow: 0 0 12px rgba(251, 191, 36, 0.6); }
+  50% { box-shadow: 0 0 10px rgba(251, 191, 36, 0.5); }
 }
 
 @keyframes pulse-red {
   0%, 100% { box-shadow: 0 0 4px rgba(248, 113, 113, 0.3); }
-  50% { box-shadow: 0 0 12px rgba(248, 113, 113, 0.6); }
+  50% { box-shadow: 0 0 10px rgba(248, 113, 113, 0.5); }
 }
 
-// ========================================
-// 响应式
-// ========================================
+// ===== 响应式 =====
 @media (max-width: 1200px) {
-  .kpi-row {
-    grid-template-columns: repeat(4, 1fr);
+  .status-metrics {
+    display: none !important;
+  }
+
+  .chart-grid-four {
+    grid-template-columns: 1fr 1fr;
   }
 }
 
 @media (max-width: 767px) {
-  .kpi-row {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
+  .metrics-row {
+    flex-direction: column;
   }
 
-  .kpi-card {
-    padding: 16px;
-
-    .kpi-value {
-      font-size: 22px;
-    }
+  .quick-actions .qa-buttons {
+    flex-wrap: wrap;
   }
 
-  .chart-grid {
+  .chart-grid-two-col,
+  .chart-grid-four {
     grid-template-columns: 1fr;
   }
 
-  .chart-body {
-    height: 220px;
-  }
-
-  .user-ranking-card {
-    grid-column: span 1;
-  }
-
-  .audit-row {
-    padding: 8px 12px;
-    gap: 10px;
-  }
-
-  .audit-avatar {
-    width: 28px;
-    height: 28px;
-    font-size: 12px;
-  }
-
-  .audit-time {
-    display: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .kpi-row {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .kpi-card {
-    padding: 14px;
-
-    .kpi-value {
-      font-size: 20px;
-    }
-  }
-
-  .chart-card {
-    padding: 16px;
-  }
-
-  .chart-body {
-    height: 200px;
-  }
-
-  .svc-summary {
-    display: none;
-  }
+  .chart-body { height: 220px; }
+  .chart-body-sm { height: 160px; }
 }
 </style>

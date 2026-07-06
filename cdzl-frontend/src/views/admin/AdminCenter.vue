@@ -1,6 +1,7 @@
 <!--
   管理中心 — 整合仪表盘/用户/角色/服务/审计
-  顶部标签切换，避免页面跳转
+  顶部标签切换，用户Tab内含邀请码子视图
+  接收仪表盘导航事件
 -->
 <template>
   <div class="admin-center">
@@ -18,8 +19,15 @@
     </div>
 
     <div class="ac-content">
-      <AdminDashboard v-if="activeView === 'dashboard'" />
-      <AdminUserList v-if="activeView === 'users'" />
+      <AdminDashboard
+        v-if="activeView === 'dashboard'"
+        @navigate="handleDashboardNavigate"
+      />
+      <AdminUserList
+        v-if="activeView === 'users'"
+        ref="userListRef"
+        :initial-action="userAction"
+      />
       <RoleManagement v-if="activeView === 'roles'" />
       <ServiceManagement v-if="activeView === 'services'" />
       <AuditLog v-if="activeView === 'audit'" />
@@ -49,16 +57,33 @@ const viewTabs = [
 ]
 
 const activeView = ref('dashboard')
+const userAction = ref<string | null>(null)
+const userListRef = ref<InstanceType<typeof AdminUserList> | null>(null)
 
 const switchView = (key: string) => {
   activeView.value = key
+  userAction.value = null
   router.replace({ query: { tab: key } })
+}
+
+// 处理仪表盘导航事件
+const handleDashboardNavigate = (target: string, payload?: Record<string, string>) => {
+  if (target === 'users') {
+    activeView.value = 'users'
+    userAction.value = payload?.action || null
+    router.replace({ query: { tab: 'users' } })
+  } else if (target === 'audit' || target === 'services') {
+    activeView.value = target
+    router.replace({ query: { tab: target } })
+  }
 }
 
 onMounted(() => {
   const tab = route.query.tab as string
   if (tab && viewTabs.some(t => t.key === tab)) {
     activeView.value = tab
+    const action = route.query.action as string
+    if (action) userAction.value = action
   }
 })
 </script>
