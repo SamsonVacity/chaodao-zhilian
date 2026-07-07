@@ -47,6 +47,25 @@ sync_cloud_nginx() {
     " 2>/dev/null && log "云服务器 nginx 已同步" || warn "云服务器同步失败，请手动检查"
 }
 
+sync_frontend_cloud() {
+    log "同步前端静态文件到云服务器..."
+    local TMPDIR=$(mktemp -d)
+    echo "$SUDO_PASSWORD" | sudo -S docker cp cdzl-frontend:/usr/share/nginx/html/ "$TMPDIR/frontend-dist" 2>/dev/null
+    if [ ! -d "$TMPDIR/frontend-dist" ]; then
+        warn "Docker 容器不存在，跳过前端文件同步"
+        rm -rf "$TMPDIR"
+        return
+    fi
+    rsync -avz --no-perms --no-owner --no-group "$TMPDIR/frontend-dist/" ubuntu@YOUR_DEPLOY_HOST:/tmp/frontend-dist-new/ 2>/dev/null
+    ssh ubuntu@YOUR_DEPLOY_HOST "echo '$SUDO_PASSWORD' | sudo -S bash -c '
+        rm -rf /home/ubuntu/superlink/frontend/dist/*
+        cp -r /tmp/frontend-dist-new/* /home/ubuntu/superlink/frontend/dist/
+        chown -R www-data:www-data /home/ubuntu/superlink/frontend/dist/
+        rm -rf /tmp/frontend-dist-new
+    '" 2>/dev/null && log "前端静态文件已同步到云服务器" || warn "前端文件同步失败，请手动检查"
+    rm -rf "$TMPDIR"
+}
+
 # ===== Docker Compose 部署 =====
 deploy_backend() {
     log "构建并重启 backend..."
@@ -60,6 +79,7 @@ deploy_frontend() {
     cd "$PROJECT_DIR"
     echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose --project-name cdzl build frontend && docker compose --project-name cdzl up -d frontend'
     log "frontend 已重启"
+    sync_frontend_cloud
 }
 
 deploy_models() {
