@@ -4,9 +4,10 @@ import { CustomModel } from './custom-model.entity';
 import { CustomModelService } from './custom-model.service';
 import { CustomModelController } from './custom-model.controller';
 import { Channel } from '../channels/channel.entity';
+import { Token } from '../tokens/token.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CustomModel, Channel])],
+  imports: [TypeOrmModule.forFeature([CustomModel, Channel, Token])],
   controllers: [CustomModelController],
   providers: [CustomModelService],
   exports: [CustomModelService],

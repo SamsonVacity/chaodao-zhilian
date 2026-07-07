@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomModel, CustomModelStatus } from './custom-model.entity';
 import { Channel } from '../channels/channel.entity';
+import { Token } from '../tokens/token.entity';
 
 @Injectable()
 export class CustomModelService {
@@ -13,6 +14,8 @@ export class CustomModelService {
     private readonly modelRepo: Repository<CustomModel>,
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(Token)
+    private readonly tokenRepo: Repository<Token>,
   ) {}
 
   async findAll(params?: {
@@ -93,6 +96,7 @@ export class CustomModelService {
     // ??????,????????????
     if (data.name && data.name !== oldName) {
       await this.syncChannelsAfterRename(oldName, data.name);
+      await this.syncTokensAfterRename(oldName, data.name);
     }
 
     return saved;
@@ -106,6 +110,7 @@ export class CustomModelService {
 
     // ????????????
     await this.syncChannelsAfterDelete(modelName);
+    await this.syncTokensAfterDelete(modelName);
   }
 
   async toggleStatus(id: number): Promise<CustomModel> {
@@ -182,5 +187,59 @@ export class CustomModelService {
     }
 
     this.logger.warn(`?? ${channels.length} ????????????? "${modelName}" ???`);
+  }
+
+  /**
+   * 模型重命名时，同步更新所有引用了旧模型名的 Token.models 字段
+   */
+  private async syncTokensAfterRename(oldName: string, newName: string): Promise<void> {
+    const tokens = await this.tokenRepo
+      .createQueryBuilder('tk')
+      .where('tk.models LIKE :oldName', { oldName: `%${oldName}%` })
+      .getMany();
+
+    if (tokens.length === 0) {
+      this.logger.log(`No tokens reference "${oldName}", skip token sync`);
+      return;
+    }
+
+    for (const tk of tokens) {
+      if (!tk.models) continue;
+      const modelList = tk.models.split(',').map(m => m.trim());
+      const updated = modelList.map(m => (m === oldName ? newName : m));
+      tk.models = updated.join(',');
+      await this.tokenRepo.save(tk);
+      this.logger.log(`Token "${tk.name}" (#${tk.id}) models updated: ${oldName} -> ${newName}`);
+    }
+
+    this.logger.log(`Synced ${tokens.length} tokens after model rename: ${oldName} -> ${newName}`);
+  }
+
+  /**
+   * 模型删除时，从所有引用了该模型名的 Token.models 中移除
+   */
+  private async syncTokensAfterDelete(modelName: string): Promise<void> {
+    const tokens = await this.tokenRepo
+      .createQueryBuilder('tk')
+      .where('tk.models LIKE :modelName', { modelName: `%${modelName}%` })
+      .getMany();
+
+    if (tokens.length === 0) {
+      this.logger.log(`No tokens reference "${modelName}", skip token sync`);
+      return;
+    }
+
+    for (const tk of tokens) {
+      if (!tk.models) continue;
+      const modelList = tk.models.split(',').map(m => m.trim());
+      const updated = modelList.filter(m => m !== modelName);
+      if (updated.length !== modelList.length) {
+        tk.models = updated.join(',');
+        await this.tokenRepo.save(tk);
+        this.logger.warn(`Token "${tk.name}" (#${tk.id}) removed deleted model: ${modelName}`);
+      }
+    }
+
+    this.logger.warn(`Synced ${tokens.length} tokens after model delete: "${modelName}" removed`);
   }
 }

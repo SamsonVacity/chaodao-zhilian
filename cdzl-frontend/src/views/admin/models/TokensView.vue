@@ -1118,7 +1118,7 @@ const handleAdd = () => {
   dialogType.value = 'add'
   formData.id = null
   formData.name = ''
-  formData.modelName = 'cdzl-v1'
+  formData.modelName = ''
   formData.userId = null
   formData.models = []
   formData.quota = -1
@@ -1137,7 +1137,7 @@ const handleEdit = (row: any) => {
   dialogType.value = 'edit'
   formData.id = row.id
   formData.name = row.name
-  formData.modelName = row.modelName || 'cdzl-v1'
+  formData.modelName = row.modelName || ''
   // 从 linkedUserId 恢复用户选择
   formData.userId = row.linkedUserId || row.userId || null
   // models 可能是逗号分隔字符串或数组
