@@ -540,8 +540,7 @@ const fetchModelsByType = async (type: string) => {
   try {
     // ModelsController 已废弃，统一走 /models/custom
     const customRes = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const customData = customRes
-    const customList = Array.isArray(customData) ? customData : []
+    const customList = Array.isArray(customRes) ? customRes : (customRes?.data || [])
     allModelsCache.value = customList.filter((m: any) => m.name)
     // 按渠道类型过滤：匹配模型的 channelType 或 provider
     if (type) {
