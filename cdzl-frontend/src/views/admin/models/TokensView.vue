@@ -1129,6 +1129,7 @@ const handleAdd = () => {
   formData.subnet = ''
   formData.status = 1
   formData.remark = ''
+  selectedChannelName.value = ''
   dialogVisible.value = true
 }
 
@@ -1138,8 +1139,8 @@ const handleEdit = (row: any) => {
   formData.id = row.id
   formData.name = row.name
   formData.modelName = row.modelName || ''
-  // 从 linkedUserId 恢复用户选择
   formData.userId = row.linkedUserId || row.userId || null
+  selectedChannelName.value = ''
   // models 可能是逗号分隔字符串或数组
   const modelsVal = row.models
   if (typeof modelsVal === 'string') {
