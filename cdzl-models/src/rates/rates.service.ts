@@ -180,4 +180,27 @@ export class RatesService implements OnModuleInit {
     const rate = await this.findOne(id);
     await this.rateRepo.remove(rate);
   }
+
+  /**
+   * 预估单次请求成本（供 pickCostBased 调用）
+   *
+   * 假设 outputTokens ≈ estimatedTokens × 0.5（典型对话输出约输入的一半）
+   * 成本 = (estimatedTokens × inputRate + outputTokens × outputRate) / 1,000,000
+   *
+   * @returns 预估成本（USD），无 rates 数据时返回 null
+   */
+  async estimateRequestCost(
+    model: string,
+    channelId?: number,
+    group?: string,
+    estimatedTokens?: number,
+  ): Promise<number | null> {
+    const rate = await this.findRate(model, channelId, group);
+    if (!rate) return null;
+
+    const inputTokens = estimatedTokens || 1000;
+    const outputTokens = Math.ceil(inputTokens * 0.5); // 假设输出为输入的一半
+
+    return this.calculateCost(model, inputTokens, outputTokens, rate);
+  }
 }

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
@@ -6,6 +6,8 @@ import { Channel } from '../channels/channel.entity';
 import { RoutingStrategy } from '../tokens/token.entity';
 import { CacheService } from '../cache/cache.service';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
+import { MonitorService } from '../monitor/monitor.service';
+import { RatesService } from '../rates/rates.service';
 
 interface CandidateRow {
   channelId: number;
@@ -14,12 +16,19 @@ interface CandidateRow {
   balance: number;
   rpmLimit: number;
   tpmLimit: number;
+  // 滑动窗口注入字段（从 ChannelMetricsService 查询后填入）
+  successRate?: number;
+  avgLatency?: number;
+  // 定价注入字段（从 RatesService 查询后填入）
+  estimatedCostPerRequest?: number;
 }
 
 /** Auto 策略所需的请求上下文 */
 export interface RoutingContext {
   estimatedTokens: number;
   isStream: boolean;
+  largeRequestTokenThreshold?: number;  // 大请求阈值，默认 2000
+  loadThreshold?: number;               // 负载阈值，默认 0.5
 }
 
 @Injectable()
@@ -33,6 +42,9 @@ export class AbilitiesService {
     private readonly channelRepo: Repository<Channel>,
     private readonly cacheService: CacheService,
     private readonly metricsService: ChannelMetricsService,
+    @Inject(forwardRef(() => MonitorService))
+    private readonly monitorService: MonitorService,
+    private readonly ratesService: RatesService,
   ) {}
 
   /**
@@ -43,7 +55,7 @@ export class AbilitiesService {
    * - least-busy：选当前并发请求最少的
    * - latency-based：选延迟最低的
    * - cost-based：选余额最高的（余额越高越便宜）
-   * - auto：动态场景判断 → 大请求走成本、流式走延迟、高峰期走最少并发、常规走加权随机
+   * - auto：多维加权评分（并发+延迟+成功率+成本+权重，场景动态倍率）
    *
    * 所有策略都会先过滤掉 RPM/TPM 超限的渠道。
    */
@@ -83,9 +95,13 @@ export class AbilitiesService {
     const rows: CandidateRow[] = await qb.getRawMany();
     if (!rows.length) return null;
 
-    // 过滤 RPM/TPM 超限的渠道
+    // 过滤 RPM/TPM 超限和熔断中的渠道
     const eligible = rows.filter((r) => {
       const id = r.channelId;
+      if (this.monitorService.isCircuitOpen(id)) {
+        this.logger.debug(`Channel #${id} circuit breaker OPEN, skipping`);
+        return false;
+      }
       if (this.metricsService.isRpmExceeded(id, Number(r.rpmLimit) || 0)) {
         this.logger.debug(`Channel #${id} RPM exceeded, skipping`);
         return false;
@@ -101,6 +117,9 @@ export class AbilitiesService {
       this.logger.warn(`All channels RPM/TPM exceeded for ${group}/${model}`);
       return null;
     }
+
+    // 注入滑动窗口指标 + 定价到候选行
+    await this.enrichCandidateRows(eligible, model, group);
 
     // 统一按传入的 routingStrategy 在所有候选中选择
     const picked = this.pickByStrategy(routingStrategy, eligible, context);
@@ -146,9 +165,13 @@ export class AbilitiesService {
       `Auto: ${rows.length} candidates across ${models.length} models for group ${group}`,
     );
 
-    // RPM/TPM 过滤
+    // RPM/TPM/熔断 过滤
     const eligible = rows.filter((r) => {
       const id = r.channelId;
+      if (this.monitorService.isCircuitOpen(id)) {
+        this.logger.debug(`Auto: Channel #${id} (${r.model}) circuit breaker OPEN, skipping`);
+        return false;
+      }
       if (this.metricsService.isRpmExceeded(id, Number(r.rpmLimit) || 0)) {
         this.logger.debug(`Auto: Channel #${id} (${r.model}) RPM exceeded, skipping`);
         return false;
@@ -180,6 +203,10 @@ export class AbilitiesService {
       this.logger.warn(`Auto: all channels RPM/TPM exceeded for models [${models.join(', ')}]`);
       return null;
     }
+
+    // 注入滑动窗口指标 + 定价到候选行
+    // 注意：跨模型候选池的定价使用第一个模型（近似估计）
+    await this.enrichCandidateRows(eligible, eligible[0]?.model || '', group);
 
     // 跨模型候选池统一执行 Auto 选择
     const picked = this.pickAuto(eligible, context);
@@ -258,16 +285,17 @@ export class AbilitiesService {
     return { channelId: best.channelId, score: 1 / (bestConcurrency + 1) };
   }
 
-  /** 最低延迟 */
+  /** 最低延迟（使用滑动窗口均值替代 channel.responseTime 单值） */
   private pickLatencyBased(
     candidates: CandidateRow[],
   ): { channelId: number; score: number } {
     let best = candidates[0];
-    let bestLatency = Number(best.responseTime) || 999999;
+    // 优先使用滑动窗口均值，fallback 到 responseTime 单值（冷启动）
+    let bestLatency = best.avgLatency || Number(best.responseTime) || 999999;
 
     for (let i = 1; i < candidates.length; i++) {
       const c = candidates[i];
-      const latency = Number(c.responseTime) || 999999;
+      const latency = c.avgLatency || Number(c.responseTime) || 999999;
       if (latency < bestLatency) {
         best = c;
         bestLatency = latency;
@@ -278,64 +306,176 @@ export class AbilitiesService {
     return { channelId: best.channelId, score: 1 / (bestLatency + 1) };
   }
 
-  /** 最低成本（余额越高 = 越便宜） */
+  /**
+   * 最低成本（基于 rates 定价 + 余额计算"可服务次数"）
+   *
+   * 有定价数据时：可服务次数 = balance / 预估单次成本
+   * 无定价数据时：fallback 到余额模式（余额越高 = 越便宜）
+   */
   private pickCostBased(
     candidates: CandidateRow[],
   ): { channelId: number; score: number } {
     let best = candidates[0];
-    let bestBalance = Number(best.balance) || 0;
+    let bestScore = this.computeCostScore(best);
 
     for (let i = 1; i < candidates.length; i++) {
       const c = candidates[i];
-      const balance = Number(c.balance) || 0;
-      if (balance > bestBalance) {
+      const score = this.computeCostScore(c);
+      if (score > bestScore) {
         best = c;
-        bestBalance = balance;
+        bestScore = score;
       }
     }
 
-    return { channelId: best.channelId, score: bestBalance + 1 };
+    return { channelId: best.channelId, score: bestScore };
   }
 
-  /** 智能自动：分析请求特征 → 动态选择最合适的策略 */
+  /**
+   * 计算候选渠道的成本评分
+   * - 有 estimatedCostPerRequest: 可服务次数 = balance / cost
+   * - 无 estimatedCostPerRequest: 余额越大评分越高（fallback）
+   */
+  private computeCostScore(c: CandidateRow): number {
+    const balance = Number(c.balance) || 0;
+    const cost = c.estimatedCostPerRequest;
+
+    if (cost && cost > 0) {
+      // 可服务次数 = 余额 / 预估单次成本（越多越好）
+      return balance / cost;
+    }
+
+    // fallback: 余额越大评分越高
+    return balance + 1;
+  }
+
+  /**
+   * 智能自动：多维加权评分（替代原有的互斥场景委托）
+   *
+   * 为每个候选渠道计算综合评分，不再单一委托给某个策略。
+   * 评分维度：并发负载 / 延迟 / 成功率 / 成本 / 权重
+   * 场景权重根据请求特征动态调整：
+   *   - 大请求 → 成本维度 ×2
+   *   - 流式请求 → 延迟维度 ×2
+   *   - 高负载 → 并发维度 ×2
+   *   - 默认 → 各维度均衡
+   */
   private pickAuto(
     candidates: CandidateRow[],
     ctx: RoutingContext,
   ): { channelId: number; score: number } | null {
-    const { estimatedTokens, isStream } = ctx;
+    if (!candidates.length) return null;
+    if (candidates.length === 1) return { channelId: candidates[0].channelId, score: 1 };
 
-    // 获取当前候选渠道的并发情况
-    const concurrencies = candidates.map((c) =>
-      this.metricsService.getConcurrency(c.channelId),
-    );
-    const maxConcurrency = Math.max(...concurrencies, 1);
-    const sumConcurrency = concurrencies.reduce((a, b) => a + b, 0);
-    const loadRatio = sumConcurrency / (candidates.length * maxConcurrency + 1);
+    const threshold = ctx.largeRequestTokenThreshold ?? 2000;
+    const loadThreshold = ctx.loadThreshold ?? 0.5;
 
-    // 场景判断 → 动态委托给对应策略
-    if (estimatedTokens > 2000) {
-      this.logger.debug(
-        `Auto: 大请求 (${estimatedTokens} tokens) → cost-based`,
-      );
-      return this.pickCostBased(candidates);
+    // 1. 收集每个候选的实时指标
+    const scored = candidates.map((c) => ({
+      channelId: c.channelId,
+      concurrency: this.metricsService.getConcurrency(c.channelId),
+      avgLatency: c.avgLatency || Number(c.responseTime) || 0,
+      successRate: c.successRate ?? 1,  // 冷启动默认 100%
+      balance: Number(c.balance) || 0,
+      weight: Number(c.channelWeight) || 0,
+    }));
+
+    // 2. 跨候选池归一化（min-max → 0-1，越高越好）
+    const maxConcurrency = Math.max(...scored.map((s) => s.concurrency), 1);
+    const maxLatency = Math.max(...scored.map((s) => s.avgLatency), 1);
+    const maxBalance = Math.max(...scored.map((s) => s.balance), 0) + 1;
+    const maxWeight = Math.max(...scored.map((s) => s.weight), 1);
+
+    const normalized = scored.map((s) => ({
+      channelId: s.channelId,
+      leastBusyScore: 1 - s.concurrency / (maxConcurrency + 1),  // 并发越低分越高
+      latencyScore: 1 - s.avgLatency / (maxLatency + 1),          // 延迟越低分越高
+      successScore: s.successRate,                                 // 成功率越高分越高
+      costScore: s.balance / maxBalance,                           // 余额越高分越高
+      weightScore: s.weight / (maxWeight + 1),                     // 权重越高分越高
+    }));
+
+    // 3. 判断场景特征
+    const isLargeRequest = ctx.estimatedTokens > threshold;
+    const isStream = ctx.isStream;
+    const totalConcurrency = scored.reduce((a, s) => a + s.concurrency, 0);
+    const avgConcurrency = totalConcurrency / scored.length;
+    const loadRatio = avgConcurrency / (maxConcurrency + 1);
+    const isHighLoad = loadRatio > loadThreshold;
+
+    // 4. 基础权重 + 场景倍率
+    // 基础: leastBusy=0.25, latency=0.25, success=0.25, cost=0.10, weight=0.15
+    let wLeastBusy = 0.25;
+    let wLatency = 0.25;
+    let wSuccess = 0.25;
+    let wCost = 0.10;
+    let wWeight = 0.15;
+
+    if (isLargeRequest) {
+      wCost *= 2;
+      wWeight *= 0.5; // 大请求时权重维度降低
     }
-
     if (isStream) {
-      this.logger.debug('Auto: 流式请求 → latency-based');
-      return this.pickLatencyBased(candidates);
+      wLatency *= 2;
+      wSuccess *= 0.5; // 流式请求成功率维度降低（流式更容易部分失败）
+    }
+    if (isHighLoad) {
+      wLeastBusy *= 2;
+      wLatency *= 0.5; // 高负载时优先分散压力
     }
 
-    if (loadRatio > 0.6) {
-      this.logger.debug(
-        `Auto: 高峰期 (负载 ${(loadRatio * 100).toFixed(0)}%) → least-busy`,
-      );
-      return this.pickLeastBusy(candidates);
-    }
+    // 5. 计算综合评分
+    const results = normalized.map((n) => ({
+      channelId: n.channelId,
+      composite:
+        n.leastBusyScore * wLeastBusy +
+        n.latencyScore * wLatency +
+        n.successScore * wSuccess +
+        n.costScore * wCost +
+        n.weightScore * wWeight,
+    }));
+
+    // 6. 选最高评分
+    results.sort((a, b) => b.composite - a.composite);
+    const best = results[0];
 
     this.logger.debug(
-      `Auto: 常规请求 (负载 ${(loadRatio * 100).toFixed(0)}%) → weighted-random`,
+      `Auto: picked #${best.channelId} (score=${best.composite.toFixed(4)}) ` +
+        `ctx: large=${isLargeRequest} stream=${isStream} load=${(loadRatio * 100).toFixed(0)}%`,
     );
-    return this.pickWeightedRandom(candidates);
+
+    return { channelId: best.channelId, score: best.composite };
+  }
+
+  /**
+   * 注入滑动窗口指标 + 定价数据到候选行
+   * - successRate / avgLatency: 从 ChannelMetricsService 查询
+   * - estimatedCostPerRequest: 从 RatesService 查询
+   */
+  private async enrichCandidateRows(
+    candidates: CandidateRow[],
+    model: string,
+    group: string,
+  ): Promise<void> {
+    // 批量注入滑动窗口指标
+    for (const c of candidates) {
+      const avgLatency = this.metricsService.getAvgLatency(c.channelId);
+      const successRate = this.metricsService.getSuccessRate(c.channelId);
+      if (avgLatency > 0) c.avgLatency = avgLatency;
+      if (successRate < 1) c.successRate = successRate;
+    }
+
+    // 批量注入定价数据（并发查询避免阻塞）
+    const costPromises = candidates.map((c) =>
+      this.ratesService.estimateRequestCost(model, c.channelId, group, undefined),
+    );
+    const costs = await Promise.all(costPromises);
+
+    for (let i = 0; i < candidates.length; i++) {
+      const costVal = costs[i];
+      if (costVal !== null && costVal > 0) {
+        candidates[i].estimatedCostPerRequest = costVal;
+      }
+    }
   }
 
   async getGroupModels(group: string): Promise<string[]> {

@@ -17,7 +17,7 @@ export enum RoutingStrategy {
   LATENCY_BASED = 'latency-based',
   /** 最低成本（走余额最高的渠道） */
   COST_BASED = 'cost-based',
-  /** 智能自动（多维综合评分：延迟+成本+并发+权重） */
+  /** 智能自动（多维加权评分：并发+延迟+成功率+成本+权重，场景动态倍率） */
   AUTO = 'auto',
 }
 
@@ -118,6 +118,14 @@ export class Token {
   @ApiProperty({ description: '路由策略', enum: RoutingStrategy })
   @Column({ type: 'varchar', length: 32, default: RoutingStrategy.WEIGHTED_RANDOM })
   routingStrategy: RoutingStrategy;
+
+  @ApiProperty({ description: '大请求 Token 阈值 (超过此值触发 cost-based 偏重，默认 2000)', required: false })
+  @Column({ type: 'int', default: 2000 })
+  largeRequestTokenThreshold: number;
+
+  @ApiProperty({ description: '负载阈值 (超过此值触发 least-busy 偏重，默认 0.5)', required: false })
+  @Column({ type: 'real', default: 0.5 })
+  loadThreshold: number;
 
   @ApiProperty({ description: '最后使用时间', required: false })
   @Column({ nullable: true })

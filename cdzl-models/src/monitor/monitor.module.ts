@@ -9,6 +9,6 @@ import { WebhooksService } from '../webhooks/webhooks.service';
 @Module({
   imports: [TypeOrmModule.forFeature([Channel, Webhook])],
   providers: [MonitorService, WebhooksService],
-  exports: [MonitorService],
+  exports: [MonitorService, WebhooksService],
 })
 export class MonitorModule {}

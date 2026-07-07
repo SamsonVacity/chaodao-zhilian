@@ -138,19 +138,33 @@ export class ProxyService {
     const triedChannels = new Set<number>();
     let lastError: Error | null = null;
 
-    // 多层重试
+    // 多层重试（含策略降级）
+    // 降级链：auto → least-busy → weighted-random
+    let strategyOverride: RoutingStrategy | null = null;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      const strategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
+      // 策略降级：首次用原策略，第1次失败降级到 least-busy，第2次失败降级到 weighted-random
+      let effectiveStrategy: RoutingStrategy;
+      if (strategyOverride) {
+        effectiveStrategy = strategyOverride;
+      } else {
+        effectiveStrategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
+      }
+
       const context: RoutingContext | undefined =
-        strategy === RoutingStrategy.AUTO
-          ? { estimatedTokens, isStream }
+        effectiveStrategy === RoutingStrategy.AUTO
+          ? {
+              estimatedTokens,
+              isStream,
+              largeRequestTokenThreshold: token.largeRequestTokenThreshold || undefined,
+              loadThreshold: token.loadThreshold || undefined,
+            }
           : undefined;
 
       let channel: Channel | null = null;
       let selectedModel = '';
 
       // Auto 策略：跨模型收集所有候选渠道，合并池统一选择
-      if (strategy === RoutingStrategy.AUTO && searchModels.length > 1) {
+      if (effectiveStrategy === RoutingStrategy.AUTO && searchModels.length > 1) {
         const autoResult = await this.abilitiesService.pickAutoChannelAcrossModels(
           group, searchModels, context!, triedChannels,
         );
@@ -162,7 +176,7 @@ export class ProxyService {
         // 其他策略：逐模型遍历，找到第一个有渠道的
         for (const sm of searchModels) {
           channel = await this.abilitiesService.getRandomSatisfiedChannel(
-            group, sm, strategy, attempt > 0, context,
+            group, sm, effectiveStrategy, attempt > 0, context,
           );
           if (channel) {
             selectedModel = sm;
@@ -207,6 +221,8 @@ export class ProxyService {
             testTime: Math.floor(Date.now() / 1000),
           });
           this.monitorService.recordSuccess(channel.id);
+          // 记录滑动窗口指标（非流式）
+          this.metricsService.recordOutcome(channel.id, true, latency);
           const totalTokens = result?.usage?.total_tokens || 0;
           if (totalTokens > 0) {
             this.metricsService.recordTokens(channel.id, totalTokens);
@@ -228,11 +244,23 @@ export class ProxyService {
         );
 
         const statusCode = error.statusCode || 500;
+        // 记录滑动窗口指标（失败）
+        this.metricsService.recordOutcome(channel.id, false);
         if (this.monitorService.shouldDisableChannel(statusCode, error.message)) {
           await this.monitorService.recordFailure(channel.id);
           this.webhooksService.trigger(WebhookEvent.CHANNEL_DISABLED, {
             channelId: channel.id, channelName: channel.name, statusCode, error: error.message,
           });
+        }
+
+        // 策略降级：auto → least-busy → weighted-random
+        const originalStrategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
+        if (originalStrategy === RoutingStrategy.AUTO && !strategyOverride) {
+          strategyOverride = RoutingStrategy.LEAST_BUSY;
+          this.logger.log(`策略降级: auto → least-busy (attempt ${attempt + 1})`);
+        } else if (strategyOverride === RoutingStrategy.LEAST_BUSY) {
+          strategyOverride = RoutingStrategy.WEIGHTED_RANDOM;
+          this.logger.log(`策略降级: least-busy → weighted-random (attempt ${attempt + 1})`);
         }
       }
     }
@@ -364,6 +392,10 @@ export class ProxyService {
     token: Token,
     model: string,
   ): Promise<void> {
+    const streamStartTime = Date.now();
+    let firstTokenLatency = 0;
+    let gotFirstChunk = false;
+
     const resp = await fetch(url, {
       method: 'POST',
       headers,
@@ -398,6 +430,12 @@ export class ProxyService {
         const { done, value } = await reader.read();
         if (done) break;
 
+        // 记录首 token 延迟（替代硬编码 responseTime=0）
+        if (!gotFirstChunk) {
+          firstTokenLatency = Date.now() - streamStartTime;
+          gotFirstChunk = true;
+        }
+
         const chunk = decoder.decode(value, { stream: true });
         res.write(chunk);
 
@@ -417,15 +455,22 @@ export class ProxyService {
       res.end();
     }
 
+    // [BUG FIX] 流式请求：使用首 token 延迟替代硬编码 0
     await this.channelRepo.update(channel.id, {
-      responseTime: 0,
+      responseTime: firstTokenLatency || 0,
       testTime: Math.floor(Date.now() / 1000),
     });
     this.monitorService.recordSuccess(channel.id);
+    // 记录滑动窗口指标
+    this.metricsService.recordOutcome(
+      channel.id,
+      true,
+      firstTokenLatency || undefined,
+    );
     if (totalTokens > 0) {
       this.metricsService.recordTokens(channel.id, totalTokens);
     }
-    await this.recordLog(token, model, 'chat', { usage: { total_tokens: totalTokens } }, 0, true);
+    await this.recordLog(token, model, 'chat', { usage: { total_tokens: totalTokens } }, firstTokenLatency, true);
   }
 
   private buildProxyUrl(channel: Channel, type: string): string {
