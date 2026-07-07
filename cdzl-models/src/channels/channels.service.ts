@@ -40,7 +40,7 @@ export class ChannelsService {
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
     const page = params?.page || 1;
-    const pageSize = Math.min(params?.pageSize || 20, 100);
+    const pageSize = params?.pageSize || 20;
     const qb = this.channelRepo.createQueryBuilder('ch');
     if (params?.query) {
       qb.andWhere('ch.name LIKE :q', { q: `%${params.query}%` });

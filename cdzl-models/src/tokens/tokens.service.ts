@@ -17,7 +17,7 @@ export class TokensService {
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string; linkedUserId?: string }) {
     const page = params?.page || 1;
-    const pageSize = Math.min(params?.pageSize || 20, 100);
+    const pageSize = params?.pageSize || 20;
     const qb = this.tokenRepo.createQueryBuilder('token');
     if (params?.query) {
       qb.andWhere('token.name LIKE :q OR token.key LIKE :q', { q: `%${params.query}%` });
