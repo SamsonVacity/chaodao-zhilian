@@ -88,8 +88,12 @@ request.interceptors.response.use(
         if (!storedRefreshToken) throw new Error('no refresh token')
 
         // 用原始 axios（不走拦截器）调 refresh 接口，避免死循环
+        // 【2026-11-29 修复】后端返回 { code, message, data:{ accessToken, refreshToken } }，
+        // 原代码直接从 res.data 解构，拿到的 accessToken 是 undefined，续期一直静默失败。
         const res = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken: storedRefreshToken })
-        const { accessToken, refreshToken: newRefreshToken } = res.data
+        const payload = res.data?.data ?? res.data
+        const { accessToken, refreshToken: newRefreshToken } = payload || {}
+        if (!accessToken) throw new Error('refresh failed')
 
         // 更新 store 和 localStorage
         authStore.token = accessToken

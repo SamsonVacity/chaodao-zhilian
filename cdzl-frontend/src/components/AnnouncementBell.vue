@@ -202,7 +202,15 @@ async function fetchUnreadCount() {
     const res = await fetch('/api/v1/announcements/unread-count', { headers })
     if (!res.ok) return
     const data = await res.json()
-    unreadCount.value = data?.count ?? data?.data ?? 0
+    // 【2026-11-29】接口返回 { code, message, data: { count } }，
+    // 旧代码取 data?.data 直接拿到对象，角标就渲染成 [object Object]，这里统一取数字。
+    const raw =
+      data?.count ??
+      data?.total ??
+      data?.data?.count ??
+      data?.data?.total ??
+      (typeof data?.data === 'number' ? data.data : 0)
+    unreadCount.value = Number(raw) || 0
   } catch {
     unreadCount.value = 0
   }

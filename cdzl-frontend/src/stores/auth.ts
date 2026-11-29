@@ -5,8 +5,16 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import axios from 'axios'
 import { register as apiRegister, type RegisterParams, type UserProfile } from '@/api/auth'
 import adminRequest from '@/api/admin'
+
+/** 登录第一步的结果：要么成功，要么要求继续两步验证 */
+export interface LoginOutcome {
+  ok: boolean
+  mfaRequired?: boolean
+  mfaToken?: string
+}
 
 export const useAuthStore = defineStore('auth', () => {
   // 初始化时从 localStorage 恢复用户信息
@@ -26,31 +34,56 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => !!token.value && !!user.value)
 
-  const login = async (username: string, password: string): Promise<boolean> => {
+  /** 把后端返回的会话写进 store 与 localStorage */
+  const applySession = (inner: any): boolean => {
+    const accessToken = inner?.accessToken
+    const userData = inner?.user
+    if (!accessToken || !userData) return false
+
+    token.value = accessToken
+    refreshToken.value = inner.refreshToken || null
+    user.value = userData
+
+    localStorage.setItem('token', accessToken)
+    if (inner.refreshToken) localStorage.setItem('refreshToken', inner.refreshToken)
+    localStorage.setItem('user', JSON.stringify(userData))
+    return true
+  }
+
+  /**
+   * 登录第一步。
+   * 【两步验证 2026-11-29】开了 MFA 的账号，这一步只拿到 5 分钟临时票据，
+   * 必须再调 verifyMfa 才算真正登录完成。
+   */
+  const login = async (username: string, password: string): Promise<LoginOutcome> => {
     try {
       const res: any = await adminRequest.post('/auth/login', { username, password })
       // adminRequest 响应拦截器解包了一层 response.data
       // 后端返回格式: { code, message, data: { accessToken, user, refreshToken }, timestamp }
       const inner = res?.data || res
-      const accessToken = inner?.accessToken
-      const userData = inner?.user
-      
-      if (!accessToken || !userData) {
-        console.error('[AuthStore] 登录响应格式异常:', res)
-        return false
+      if (inner?.mfaRequired) {
+        return { ok: false, mfaRequired: true, mfaToken: inner.mfaToken }
       }
-      
-      token.value = accessToken
-      refreshToken.value = inner.refreshToken || null
-      user.value = userData
-      
-      localStorage.setItem('token', accessToken)
-      if (inner.refreshToken) localStorage.setItem('refreshToken', inner.refreshToken)
-      localStorage.setItem('user', JSON.stringify(userData))
-      
-      return true
+      const ok = applySession(inner)
+      if (!ok) console.error('[AuthStore] 登录响应格式异常:', res)
+      return { ok }
     } catch (error) {
       console.error('[AuthStore] 登录失败:', error)
+      return { ok: false }
+    }
+  }
+
+  /**
+   * 登录第二步：临时票据 + 动态码/备用码 → 正式会话。
+   * 这里刻意用裸 axios：项目里的拦截器遇到 401 会清登录态并跳转，
+   * 但「动态码输错」只是普通失败，不能把用户踢回登录页。
+   */
+  const verifyMfa = async (mfaToken: string, code: string): Promise<boolean> => {
+    try {
+      const res = await axios.post('/api/v1/auth/mfa/verify', { mfaToken, code })
+      return applySession((res?.data as any)?.data)
+    } catch (error) {
+      console.error('[AuthStore] 两步验证失败:', error)
       return false
     }
   }
@@ -119,6 +152,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoggedIn,
     isAuthenticated: isLoggedIn,  // 别名，兼容旧用法
     login,
+    verifyMfa,
     register,
     fetchProfile,
     logout,

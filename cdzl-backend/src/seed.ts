@@ -46,7 +46,7 @@ async function seed() {
   const adminRole = await ds.query(`SELECT id FROM roles WHERE name = 'admin'`);
   const adminRoleId = adminRole[0]?.id;
 
-  let admin = await usersService.findByUsername('admin');
+  let admin = await usersService.findByUsername('admin').catch(() => null);
   if (!admin) {
     const hashedPassword = hashPassword(process.env.SEED_ADMIN_PASSWORD || 'admin123');
     admin = await usersService.create({
@@ -69,7 +69,7 @@ async function seed() {
   const userRole = await ds.query(`SELECT id FROM roles WHERE name = 'user'`);
   const userRoleId = userRole[0]?.id;
 
-  let testUser = await usersService.findByUsername('test');
+  let testUser = await usersService.findByUsername('test').catch(() => null);
   if (!testUser) {
     const hashedPassword = hashPassword(process.env.SEED_TEST_PASSWORD || 'test123');
     testUser = await usersService.create({

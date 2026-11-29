@@ -1,4 +1,4 @@
-﻿﻿<!--
+﻿<!--
   星辰宇宙主组件
 
   视觉层次（从底到顶）：
@@ -135,9 +135,11 @@ function handleProductAction(product: Product) {
   } else if (product.id === 'webssh') {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'drama-workshop') {
-    window.open('https://cdzl.cloud/drama/', '_blank')
+    // 【2026-11-29】/drama/ 之前是死链（SPA 兜底回首页）；现指向并入主站的真进度看板
+    window.open('/drama/progress', '_blank')
   } else if (product.id === 'moshu' || product.id === 'plotpilot') {
-    window.location.href = 'https://moshu.cdzl.cloud'
+    // 【2026-11-29】moshu.cdzl.cloud 已无解析（实测连不上），墨枢实际入口是 plotpilot 子域
+    window.location.href = 'https://plotpilot.cdzl.cloud/'
   } else {
     router.push(`/star/${product.id}`)
   }

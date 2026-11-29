@@ -14,6 +14,7 @@ import { verifyPassword, hashPassword, isBcryptHash } from './password-utils';
 import { LoginRateLimiter } from './rate-limiter';
 import { validatePassword } from './password-validator';
 import { TokenBlacklist } from './token-blacklist';
+import { MfaService } from './mfa.service';
 
 @Injectable()
 export class AuthService {
@@ -26,6 +27,7 @@ export class AuthService {
     private rateLimiter: LoginRateLimiter,
     private blacklist: TokenBlacklist,
     private inviteCodeService: InviteCodeService,
+    private mfaService: MfaService,
   ) {}
 
   async validateUser(username: string, password: string): Promise<any> {
@@ -78,50 +80,144 @@ export class AuthService {
     // IP 限流检查（ip 已由 getClientIp 预处理，去除 ::ffff: 前缀）
     const clientIp = ip || 'unknown';
     
-    if (await this.rateLimiter.isLocked(clientIp)) {
-      const remaining = await this.rateLimiter.getLockRemaining(clientIp);
+    if (await this.rateLimiter.isLocked(clientIp, dto.username)) {
+      const remaining = await this.rateLimiter.getLockRemaining(clientIp, dto.username);
       throw new UnauthorizedException(`登录失败次数过多，请 ${Math.ceil(remaining / 60)} 分钟后再试`);
     }
 
     const user = await this.usersService.findByUsernameWithPassword(dto.username);
     if (!user) {
-      await this.rateLimiter.recordFailure(clientIp);
+      await this.rateLimiter.recordFailure(clientIp, dto.username);
       throw new UnauthorizedException('用户名或密码错误');
     }
 
     const ok = verifyPassword(dto.password, user.password);
     if (!ok) {
-      await this.rateLimiter.recordFailure(clientIp);
+      await this.rateLimiter.recordFailure(clientIp, dto.username);
       throw new UnauthorizedException('用户名或密码错误');
     }
 
     if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
 
     // 登录成功，重置限流
-    await this.rateLimiter.recordSuccess(clientIp);
+    await this.rateLimiter.recordSuccess(clientIp, dto.username);
 
-    // bcrypt → pbkdf2 自动迁移
-    if (isBcryptHash(user.password)) {
-      const newHash = hashPassword(dto.password);
+    /**
+     * 【两步验证 2026-11-29】
+     * 密码正确但账号开了 MFA：这一步不发正式 token，也不写 cookie，
+     * 只给一张 5 分钟有效的临时票据。否则未完成二次验证的会话
+     * 已经能满足 Nginx auth_request，MFA 等于没开。
+     * MFA_ENFORCE=false 为应急开关（登录流程出问题时临时跳过校验）。
+     */
+    if (user.mfaEnabled && process.env.MFA_ENFORCE !== 'false') {
+      const mfaToken = this.jwtService.sign(
+        { sub: user.id, username: user.username, purpose: 'mfa' },
+        { expiresIn: '5m' },
+      );
+      await this.audit.log({
+        userId: user.id,
+        action: 'login_mfa_challenge',
+        resource: 'auth',
+        resourceId: user.id,
+        details: { username: user.username },
+        ip,
+        userAgent,
+        source: 'web',
+      }).catch(() => {});
+      return { mfaRequired: true as const, mfaToken, username: user.username };
+    }
+
+    return this.finishLogin(user, dto.password, ip, userAgent);
+  }
+
+  /**
+   * 【两步验证】登录第二步：临时票据 + 动态码/备用码 → 正式 token。
+   * 限流键在账号维度上单独加 #mfa，避免和密码阶段的计数互相干扰；
+   * 失败同样计入「5 次锁 15 分钟」，防止脚本穷举 6 位码。
+   */
+  async completeMfaLogin(mfaToken: string, code: string, ip?: string, userAgent?: string) {
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(mfaToken, {
+        secret: process.env.JWT_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('验证已超时，请重新登录');
+    }
+    if (!payload?.sub || payload.purpose !== 'mfa') {
+      throw new UnauthorizedException('无效的验证请求');
+    }
+
+    const user = await this.usersService.findByUsernameWithPassword(payload.username);
+    if (!user || user.id !== payload.sub) throw new UnauthorizedException('用户不存在');
+    if (!user.isActive) throw new UnauthorizedException('账号已被禁用');
+
+    const clientIp = ip || 'unknown';
+    const mfaKey = `${user.username}#mfa`;
+
+    if (await this.rateLimiter.isLocked(clientIp, mfaKey)) {
+      const remaining = await this.rateLimiter.getLockRemaining(clientIp, mfaKey);
+      throw new UnauthorizedException(`验证失败次数过多，请 ${Math.ceil(remaining / 60)} 分钟后再试`);
+    }
+
+    try {
+      await this.mfaService.consume(user.id, code);
+    } catch (e) {
+      await this.rateLimiter.recordFailure(clientIp, mfaKey);
+      throw e;
+    }
+    await this.rateLimiter.recordSuccess(clientIp, mfaKey);
+
+    return this.finishLogin(user, undefined, ip, userAgent, true);
+  }
+
+  /** 【两步验证】关闭：必须同时校验密码与当前动态码/备用码 */
+  async disableMfa(userId: string, password: string, code: string) {
+    const user = await this.usersService.findByIdWithPassword(userId);
+    if (!user) throw new UnauthorizedException('用户不存在');
+    if (!verifyPassword(password, user.password)) {
+      throw new UnauthorizedException('密码不正确');
+    }
+
+    const result = await this.mfaService.disable(userId, code);
+    await this.audit.log({
+      userId,
+      action: 'mfa_disable',
+      resource: 'auth',
+      resourceId: userId,
+      source: 'web',
+    }).catch(() => {});
+    return result;
+  }
+
+  /** 登录收尾：bcrypt 迁移、更新登录时间、写审计、签发 token */
+  private async finishLogin(
+    user: any,
+    plainPassword?: string,
+    ip?: string,
+    userAgent?: string,
+    viaMfa = false,
+  ) {
+    if (plainPassword && isBcryptHash(user.password)) {
+      const newHash = hashPassword(plainPassword);
       await this.usersService.update(user.id, { password: newHash } as any);
       this.logger.log(`用户 ${user.username} 密码已从 bcrypt 迁移为 pbkdf2`);
     }
 
     await this.usersService.updateLastLogin(user.id);
 
-    // 记录审计日志
     await this.audit.log({
       userId: user.id,
       action: 'login',
       resource: 'auth',
       resourceId: user.id,
-      details: { username: user.username, role: user.role },
+      details: { username: user.username, role: user.role, mfa: viaMfa },
       ip,
       userAgent,
       source: 'web',
     }).catch(() => {});
 
-    const { password: _, ...safeUser } = user;
+    const { password: _, mfaSecret: __, mfaRecoveryCodes: ___, ...safeUser } = user;
     return this.generateTokens(safeUser);
   }
 
@@ -202,7 +298,8 @@ export class AuthService {
     }
 
     const hashedPassword = hashPassword(newPassword);
-    await this.usersService.update(userId, { password: hashedPassword } as any);
+    await this.usersService.update(userId, { password: hashedPassword, refreshToken: null } as any);
+    // 【安全加固】改密即吊销 refreshToken，旧设备无法再续期
     return { message: '密码已修改' };
   }
 

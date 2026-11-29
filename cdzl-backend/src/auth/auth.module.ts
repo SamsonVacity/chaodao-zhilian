@@ -4,6 +4,7 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { MfaService } from './mfa.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
 import { LoginRateLimiter } from './rate-limiter';
@@ -30,7 +31,7 @@ import { InviteCodeModule } from '../invites/invite-code.module';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist],
+  providers: [AuthService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist],
   exports: [AuthService, JwtModule, TokenBlacklist],
 })
 export class AuthModule {}

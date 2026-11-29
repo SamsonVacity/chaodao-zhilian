@@ -25,6 +25,7 @@
       </div>
 
       <el-form
+        v-if="step === 'password'"
         ref="formRef"
         :model="form"
         :rules="rules"
@@ -72,6 +73,38 @@
         </el-form-item>
       </el-form>
 
+      <!-- 两步验证第二屏 -->
+      <div v-if="step === 'mfa'" class="mfa-panel">
+        <div class="mfa-title">两步验证</div>
+        <p class="mfa-tip">
+          {{ useRecovery ? '请输入一个备用码（格式 XXXX-XXXX）' : '请输入验证器 App 中显示的 6 位动态码' }}
+        </p>
+        <el-input
+          v-model="mfaCode"
+          :maxlength="useRecovery ? 9 : 6"
+          :placeholder="useRecovery ? 'XXXX-XXXX' : '6 位动态码'"
+          size="large"
+          class="custom-input mfa-input"
+          :prefix-icon="useRecovery ? Key : Cellphone"
+          @keyup.enter="handleMfaSubmit"
+        />
+        <el-button
+          type="primary"
+          size="large"
+          class="submit-btn"
+          :loading="mfaLoading"
+          @click="handleMfaSubmit"
+        >
+          验证并登录
+        </el-button>
+        <div class="mfa-links">
+          <el-link type="primary" @click="toggleRecovery">
+            {{ useRecovery ? '用动态码验证' : '手机丢了？用备用码' }}
+          </el-link>
+          <el-link @click="backToPassword">返回上一步</el-link>
+        </div>
+      </div>
+
     </div>
 
     <!-- 过渡效果层 -->
@@ -90,7 +123,7 @@ import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { User, Lock } from '@element-plus/icons-vue'
+import { User, Lock, Key, Cellphone } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -100,6 +133,12 @@ const authStore = useAuthStore()
 const formRef = ref<FormInstance>()
 const loading = ref(false)
 const isLoggingIn = ref(false)
+// 两步验证
+const step = ref<'password' | 'mfa'>('password')
+const mfaToken = ref('')
+const mfaCode = ref('')
+const mfaLoading = ref(false)
+const useRecovery = ref(false)
 const effectsCanvasRef = ref<HTMLCanvasElement | null>(null)
 const starsCanvasRef = ref<HTMLCanvasElement | null>(null)
 
@@ -307,35 +346,91 @@ const handleClose = () => {
   }
 }
 
+/** 登录成功后的跳转：优先回跳 query.redirect，其次 localStorage，最后首页 */
+const afterLogin = async () => {
+  isLoggingIn.value = true
+  await new Promise(resolve => setTimeout(resolve, 600))
+  const redirect = (router.currentRoute.value.query.redirect as string)
+    || localStorage.getItem('loginRedirect')
+    || '/'
+  localStorage.removeItem('loginRedirect')
+  if (redirect === '/cloudweave') {
+    window.location.href = '/cloudweave/'
+  } else if (/^https?:\/\//i.test(redirect)) {
+    // 子域回跳（如 plotpilot.cdzl.cloud 的 401 会带上完整地址）
+    // 只放行 *.cdzl.cloud，避免变成开放重定向
+    try {
+      const target = new URL(redirect)
+      if (/(^|\.)cdzl\.cloud$/i.test(target.hostname)) {
+        window.location.href = target.toString()
+      } else {
+        router.push('/')
+      }
+    } catch {
+      router.push('/')
+    }
+  } else {
+    router.push(redirect)
+  }
+}
+
 const handleLogin = async () => {
   if (!formRef.value) return
 
   await formRef.value.validate(async (valid) => {
-    if (valid) {
-      loading.value = true
-      try {
-        const success = await authStore.login(form.username, form.password)
-        if (success) {
-          isLoggingIn.value = true
-          await new Promise(resolve => setTimeout(resolve, 600))
-          // 跳转到之前的目标页面(双重读取:query param 优先,localStorage 兜底)
-          const redirect = (router.currentRoute.value.query.redirect as string)
-            || localStorage.getItem('loginRedirect')
-            || '/'
-          localStorage.removeItem('loginRedirect')
-          if (redirect === '/cloudweave') {
-            window.location.href = '/cloudweave/'
-          } else {
-            router.push(redirect)
-          }
-        } else {
-          ElMessage.error('用户名或密码错误')
-        }
-      } finally {
-        loading.value = false
+    if (!valid) return
+    loading.value = true
+    try {
+      const outcome = await authStore.login(form.username, form.password)
+      if (outcome.mfaRequired && outcome.mfaToken) {
+        mfaToken.value = outcome.mfaToken
+        mfaCode.value = ''
+        useRecovery.value = false
+        step.value = 'mfa'
+        ElMessage.info('该账号已开启两步验证，请输入动态码')
+        return
       }
+      if (outcome.ok) {
+        await afterLogin()
+      } else {
+        ElMessage.error('用户名或密码错误')
+      }
+    } finally {
+      loading.value = false
     }
   })
+}
+
+const handleMfaSubmit = async () => {
+  const code = mfaCode.value.trim()
+  if (!code) {
+    ElMessage.warning(useRecovery.value ? '请输入备用码' : '请输入 6 位动态码')
+    return
+  }
+  mfaLoading.value = true
+  try {
+    const ok = await authStore.verifyMfa(mfaToken.value, code)
+    if (ok) {
+      await afterLogin()
+      return
+    }
+    ElMessage.error('动态码或备用码不正确（动态码 30 秒刷新一次，过期的码无效）')
+    mfaCode.value = ''
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+const toggleRecovery = () => {
+  useRecovery.value = !useRecovery.value
+  mfaCode.value = ''
+}
+
+const backToPassword = () => {
+  step.value = 'password'
+  mfaToken.value = ''
+  mfaCode.value = ''
+  useRecovery.value = false
 }
 
 const handleResize = useDebounceFn(() => {
@@ -622,4 +717,41 @@ onUnmounted(() => {
     font-size: 15px;
   }
 }
+
+/* ── 两步验证第二屏 ── */
+.mfa-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 2px;
+}
+
+.mfa-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  text-align: center;
+}
+
+.mfa-tip {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}
+
+.mfa-input :deep(.el-input__inner) {
+  text-align: center;
+  letter-spacing: 6px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mfa-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
 </style>

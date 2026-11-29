@@ -59,7 +59,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import {
   ArrowLeft, Setting, Monitor,
@@ -72,29 +71,9 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const activeMenu = computed(() => route.path)
 
-const handleCommand = async (command: string) => {
-  if (command === 'ai') {
-    try {
-      const authStore2 = useAuthStore()
-      const resp = await fetch('/admin-api/api/v1/admin/openclaw/token', {
-        headers: { Authorization: `Bearer ${authStore2.token}` }
-      })
-      const res: any = await resp.json()
-      const token = res?.token
-      if (token) {
-        window.open(`/admin/ai?token=${encodeURIComponent(token)}`, '_blank')
-      } else {
-        ElMessage.error('获取 AI 助手授权失败')
-      }
-    } catch (err: any) {
-      if (err?.response?.status === 403) {
-        ElMessage.error('需要管理员权限')
-      } else {
-        ElMessage.error('获取 AI 助手授权失败，请稍后重试')
-      }
-    }
-  }
-}
+// 【2026-11-29】原 handleCommand('ai') 已移除：它去调 /admin/openclaw/token（已无返回）
+// 再打开 /admin/ai（路由不存在）→ 必挂。AI 助手现已换成 Hermes，
+// 从首页右上角菜单直接打开（见 HomeView.vue 的 AI_ASSISTANT_URL）。
 </script>
 
 <style lang="scss" scoped>

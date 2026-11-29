@@ -68,6 +68,42 @@
           </el-form>
         </el-card>
       </el-tab-pane>
+      <!-- 两步验证 -->
+      <el-tab-pane label="两步验证" name="mfa">
+        <el-card>
+          <template #header>
+            <div class="card-header">
+              <span>两步验证（动态口令）</span>
+              <el-tag v-if="mfaStatus.enabled" type="success" size="small">已开启</el-tag>
+              <el-tag v-else type="info" size="small">未开启</el-tag>
+            </div>
+          </template>
+
+          <p class="mfa-desc">
+            开启后，登录时除了密码，还需要输入手机验证器 App 上显示的 6 位动态码。
+            即使密码泄露，没有你的手机也登录不进来。推荐 Google Authenticator、
+            Microsoft Authenticator 或 1Password 等任意支持 TOTP 的 App。
+          </p>
+
+          <div v-if="mfaStatus.enabled" class="mfa-block">
+            <el-alert
+              type="success"
+              :closable="false"
+              show-icon
+              :title="`已开启，剩余 ${mfaStatus.recoveryCodesLeft} 个备用码`"
+            />
+            <div class="mfa-actions">
+              <el-button @click="disableDialogVisible = true">关闭两步验证</el-button>
+            </div>
+          </div>
+
+          <div v-else class="mfa-block">
+            <el-button type="primary" :loading="mfaLoading" @click="startMfaSetup">
+              开启两步验证
+            </el-button>
+          </div>
+        </el-card>
+      </el-tab-pane>
     </el-tabs>
 
     <!-- 编辑信息对话框 -->
@@ -108,6 +144,60 @@
         <el-button type="primary" @click="handleSaveProfile" :loading="editLoading">
           保存
         </el-button>
+      </template>
+    </el-dialog>
+    <!-- 两步验证：绑定 -->
+    <el-dialog v-model="mfaSetupVisible" title="绑定身份验证器" width="520px" :close-on-click-modal="false">
+      <div v-if="mfaSetup" class="mfa-setup">
+        <p class="mfa-step">1. 用手机验证器 App 扫描下面的二维码</p>
+        <img v-if="mfaSetup.qrDataUrl" :src="mfaSetup.qrDataUrl" alt="两步验证二维码" class="mfa-qr" />
+        <p class="mfa-step">扫不了？手动添加这个密钥：</p>
+        <div class="mfa-secret">
+          <code>{{ mfaSetup.secret }}</code>
+          <el-button link type="primary" @click="copyText(mfaSetup.secret)">复制</el-button>
+        </div>
+        <p class="mfa-step">2. 输入 App 上显示的 6 位动态码确认</p>
+        <el-input
+          v-model="mfaCodeInput"
+          maxlength="6"
+          placeholder="6 位动态码"
+          class="mfa-code-input"
+          @keyup.enter="confirmMfaEnable"
+        />
+      </div>
+      <div v-else class="mfa-recovery">
+        <el-alert type="warning" :closable="false" show-icon title="备用码只显示这一次，请立刻保存" />
+        <p class="mfa-step">手机丢失或换机时，每个备用码可以登录一次：</p>
+        <div class="recovery-grid">
+          <code v-for="c in mfaRecoveryCodes" :key="c">{{ c }}</code>
+        </div>
+        <div class="mfa-actions">
+          <el-button link type="primary" @click="copyText(mfaRecoveryCodes.join('\n'))">复制全部</el-button>
+          <el-button link type="primary" @click="downloadRecoveryCodes">下载 TXT</el-button>
+        </div>
+      </div>
+      <template #footer>
+        <template v-if="mfaSetup">
+          <el-button @click="mfaSetupVisible = false">取消</el-button>
+          <el-button type="primary" :loading="mfaLoading" @click="confirmMfaEnable">确认开启</el-button>
+        </template>
+        <el-button v-else type="primary" @click="mfaSetupVisible = false">我已保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 两步验证：关闭 -->
+    <el-dialog v-model="disableDialogVisible" title="关闭两步验证" width="440px">
+      <el-form label-width="80px">
+        <el-form-item label="密码">
+          <el-input v-model="disableForm.password" type="password" show-password placeholder="当前登录密码" />
+        </el-form-item>
+        <el-form-item label="动态码">
+          <el-input v-model="disableForm.code" placeholder="6 位动态码或备用码" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="disableDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="mfaLoading" @click="confirmMfaDisable">确认关闭</el-button>
       </template>
     </el-dialog>
   </div>
@@ -246,6 +336,114 @@ const handleChangePassword = async () => {
   })
 }
 
+// ========== 两步验证 ==========
+const mfaStatus = reactive({ enabled: false, recoveryCodesLeft: 0 })
+const mfaLoading = ref(false)
+const mfaSetupVisible = ref(false)
+const mfaSetup = ref<{ secret: string; otpauthUri: string; qrDataUrl: string } | null>(null)
+const mfaCodeInput = ref('')
+const mfaRecoveryCodes = ref<string[]>([])
+const disableDialogVisible = ref(false)
+const disableForm = reactive({ password: '', code: '' })
+
+const loadMfaStatus = async () => {
+  try {
+    const res: any = await request.get('/auth/mfa/status')
+    const d = res?.data || res
+    mfaStatus.enabled = !!d?.enabled
+    mfaStatus.recoveryCodesLeft = d?.recoveryCodesLeft || 0
+  } catch {
+    // 静默：不影响个人中心其它功能
+  }
+}
+
+const startMfaSetup = async () => {
+  mfaLoading.value = true
+  try {
+    const res: any = await request.post('/auth/mfa/setup')
+    const d = res?.data || res
+    mfaSetup.value = { secret: d.secret, otpauthUri: d.otpauthUri, qrDataUrl: d.qrDataUrl }
+    mfaCodeInput.value = ''
+    mfaRecoveryCodes.value = []
+    mfaSetupVisible.value = true
+  } catch {
+    // 错误提示已由请求拦截器统一弹出
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+const confirmMfaEnable = async () => {
+  if (!/^\d{6}$/.test(mfaCodeInput.value.trim())) {
+    ElMessage.warning('请输入 6 位数字动态码')
+    return
+  }
+  mfaLoading.value = true
+  try {
+    const res: any = await request.post('/auth/mfa/enable', { code: mfaCodeInput.value.trim() })
+    const d = res?.data || res
+    mfaRecoveryCodes.value = d?.recoveryCodes || []
+    mfaSetup.value = null // 切到「展示备用码」视图
+    await loadMfaStatus()
+    ElMessage.success('两步验证已开启')
+  } catch {
+    // 拦截器已提示（动态码错误 / 过期）
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+const confirmMfaDisable = async () => {
+  if (!disableForm.password || !disableForm.code) {
+    ElMessage.warning('请填写密码与动态码')
+    return
+  }
+  mfaLoading.value = true
+  try {
+    await request.post('/auth/mfa/disable', {
+      password: disableForm.password,
+      code: disableForm.code.trim(),
+    })
+    disableDialogVisible.value = false
+    disableForm.password = ''
+    disableForm.code = ''
+    await loadMfaStatus()
+    ElMessage.success('两步验证已关闭')
+  } catch {
+    // 拦截器已提示（密码不正确 / 动态码错误）
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.warning('浏览器拒绝写入剪贴板，请手动选择复制')
+  }
+}
+
+const downloadRecoveryCodes = () => {
+  const content = [
+    'CDZL 超导智联 · 两步验证备用码',
+    `账号：${user.value?.username || ''}`,
+    `生成时间：${new Date().toLocaleString('zh-CN')}`,
+    '每个备用码只能使用一次，请离线保存，不要放在网盘里。',
+    '',
+    mfaRecoveryCodes.value.join('\n'),
+    '',
+  ].join('\n')
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'cdzl-recovery-codes.txt'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 // ========== 工具函数 ==========
 const formatTime = (dateStr?: string | null) => {
   if (!dateStr) return ''
@@ -257,6 +455,7 @@ const formatTime = (dateStr?: string | null) => {
 
 onMounted(async () => {
   await authStore.fetchProfile()
+  await loadMfaStatus()
 })
 </script>
 
@@ -360,6 +559,82 @@ onMounted(async () => {
     box-shadow: none;
     color: rgba(255, 255, 255, 0.85);
     &:hover, &:focus { border-color: rgba(99, 102, 241, 0.4); }
+  }
+}
+
+.mfa-desc {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.mfa-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mfa-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.mfa-setup,
+.mfa-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mfa-step {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.mfa-qr {
+  width: 200px;
+  height: 200px;
+  align-self: center;
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.mfa-secret {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  code {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.85);
+    letter-spacing: 1px;
+    word-break: break-all;
+  }
+}
+
+.mfa-code-input :deep(.el-input__inner) {
+  text-align: center;
+  letter-spacing: 6px;
+  font-size: 18px;
+}
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  code {
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.85);
+    text-align: center;
+    letter-spacing: 1px;
   }
 }
 

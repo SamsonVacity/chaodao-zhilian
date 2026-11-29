@@ -44,3 +44,10 @@ __pycache__/
 .codebuddy/
 
 sync-nginx.sh
+
+# 服务器本地文件（含真实 IP／凭据／回滚备份，不入库）
+DEPLOY-NOTES.md
+.env
+.env.*
+!.env.example
+*.bak-*

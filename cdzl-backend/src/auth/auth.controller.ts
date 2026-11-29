@@ -12,6 +12,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Response } from 'express';
 import { AuthService } from './auth.service';
+import { MfaService } from './mfa.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -20,10 +21,39 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { getClientIp } from '../common/utils/ip.util';
 
+/**
+ * 会话 cookie 的作用域必须是 .cdzl.cloud。
+ * 不写 Domain 时浏览器按 host-only 处理，cdzl.cloud 登录后
+ * plotpilot.cdzl.cloud 带不上这个 cookie，Nginx auth_request 就会一直 401。
+ */
+const COOKIE_NAME = 'auth_token';
+const COOKIE_DOMAIN = '.cdzl.cloud';
+
+/** 极简 Cookie 解析：避免为一行逻辑引入 cookie-parser 依赖 */
+function readCookie(req: any, name: string): string | undefined {
+  const raw: string | undefined = req?.headers?.cookie;
+  if (!raw) return undefined;
+  for (const part of raw.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 @ApiTags('认证')
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private mfaService: MfaService,
+  ) {}
 
   @Post('register')
   @Public()
@@ -37,16 +67,85 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '用户登录' })
   async login(@Body() dto: LoginDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const result = await this.authService.login(dto, getClientIp(req), req.headers?.['user-agent']);
-    // 设置 HttpOnly cookie，供 Nginx auth_request 使用
-    res.cookie('auth_token', result.accessToken, {
+    const result: any = await this.authService.login(dto, getClientIp(req), req.headers?.['user-agent']);
+    // 【两步验证】开了 MFA 的账号这一步只拿到 5 分钟临时票据，绝不能落 cookie，
+    // 否则未完成二次验证的会话已经能满足 Nginx auth_request，MFA 等于没开。
+    if ((result as any).mfaRequired) {
+      return result;
+    }
+    // 设置 HttpOnly cookie，供 Nginx auth_request 使用（跨子域，故带 Domain）
+    res.cookie(COOKIE_NAME, result.accessToken, {
       httpOnly: true,
-      secure: false,          // 内网 HTTP，生产 Nginx 会处理 HTTPS
+      secure: process.env.COOKIE_SECURE !== 'false', // 生产强制 Secure，本地 http 调试可设 COOKIE_SECURE=false
       sameSite: 'lax',
       path: '/',
+      domain: COOKIE_DOMAIN,
       maxAge: 24 * 60 * 60 * 1000, // 24h
     });
     return result;
+  }
+
+  @Post('mfa/verify')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '两步验证：临时票据 + 动态码 → 正式登录' })
+  async verifyMfa(
+    @Body() body: { mfaToken: string; code: string },
+    @Req() req: any,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.completeMfaLogin(
+      body?.mfaToken,
+      body?.code,
+      getClientIp(req),
+      req.headers?.['user-agent'],
+    );
+    res.cookie(COOKIE_NAME, result.accessToken, {
+      httpOnly: true,
+      secure: process.env.COOKIE_SECURE !== 'false',
+      sameSite: 'lax',
+      path: '/',
+      domain: COOKIE_DOMAIN,
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+    return result;
+  }
+
+  @Get('mfa/status')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '查询当前账号的两步验证状态' })
+  async mfaStatus(@CurrentUser('id') userId: string) {
+    return this.mfaService.getStatus(userId);
+  }
+
+  @Post('mfa/setup')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '生成两步验证密钥与二维码（尚未开启）' })
+  async mfaSetup(@CurrentUser() user: any) {
+    return this.mfaService.setup(user.id, user.username);
+  }
+
+  @Post('mfa/enable')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '确认动态码后正式开启两步验证，返回备用码' })
+  async mfaEnable(
+    @CurrentUser('id') userId: string,
+    @Body() body: { code: string },
+  ) {
+    return this.mfaService.enable(userId, body?.code);
+  }
+
+  @Post('mfa/disable')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '关闭两步验证（需密码 + 动态码/备用码）' })
+  async mfaDisable(
+    @CurrentUser('id') userId: string,
+    @Body() body: { password: string; code: string },
+  ) {
+    return this.authService.disableMfa(userId, body?.password, body?.code);
   }
 
   @Post('logout')
@@ -54,9 +153,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '用户登出' })
   async logout(@CurrentUser('id') userId: string, @Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const token = req.headers?.authorization?.replace('Bearer ', '') || req.cookies?.auth_token;
+    const token = req.headers?.authorization?.replace('Bearer ', '') || readCookie(req, COOKIE_NAME);
     await this.authService.logout(userId, getClientIp(req), req.headers?.['user-agent'], token);
-    res.clearCookie('auth_token', { path: '/' });
+    res.clearCookie(COOKIE_NAME, { path: '/', domain: COOKIE_DOMAIN });
     return { message: '已登出' };
   }
 
@@ -101,8 +200,8 @@ export class AuthController {
   @Public()
   @ApiOperation({ summary: '验证 Token + 自动续期（供 Nginx auth_request 及前端轮询使用）' })
   async verify(@Req() req: any, @Res() res: Response) {
-    // 先从 cookie 取，再从 Authorization header 取
-    let token: string | undefined = req.cookies?.auth_token;
+    // 先从 cookie 取（Nginx auth_request 子请求），再从 Authorization header 取（浏览器轮询）
+    let token: string | undefined = readCookie(req, COOKIE_NAME);
     if (!token) {
       const authHeader = req.headers?.authorization;
       if (authHeader?.startsWith('Bearer ')) {
@@ -116,20 +215,25 @@ export class AuthController {
       const { user, newToken } = await this.authService.verifyWithRefresh(token);
       // 用新 token（如果有换发）或原 token 续期 cookie
       const cookieToken = newToken || token;
-      res.cookie('auth_token', cookieToken, {
+      res.cookie(COOKIE_NAME, cookieToken, {
         httpOnly: true,
-        secure: false,
+        secure: process.env.COOKIE_SECURE !== 'false', // 生产强制 Secure，本地 http 调试可设 COOKIE_SECURE=false
         sameSite: 'lax',
         path: '/',
+        domain: COOKIE_DOMAIN,
         maxAge: 24 * 60 * 60 * 1000,
       });
+      // 透出身份给 Nginx auth_request_set（下游子服务靠这几个头识别用户）
+      res.setHeader('X-Auth-User', String(user?.username || ''));
+      res.setHeader('X-Auth-Role', String(user?.role || ''));
+      res.setHeader('X-Auth-Sub', String(user?.sub || ''));
       return res.status(200).json({
         valid: true,
         user,
         ...(newToken ? { newToken } : {}),
       });
     } catch {
-      res.clearCookie('auth_token', { path: '/' });
+      res.clearCookie(COOKIE_NAME, { path: '/', domain: COOKIE_DOMAIN });
       return res.status(401).json({ error: 'Token 无效或已过期' });
     }
   }

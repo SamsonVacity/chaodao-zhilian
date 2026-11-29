@@ -1,4 +1,4 @@
-﻿﻿/**
+﻿/**
  * 路由配置 — 超导智联主站
  *
  * /                    — 首页（星辰宇宙）
@@ -57,6 +57,18 @@ const routes: RouteRecordRaw[] = [
     path: '/star/:starId',
     name: 'StarDetail',
     component: () => import('@/views/StarDetailView.vue'),
+  },
+
+  // 短剧进度看板（只读；数据来自 cdzl-drama sidecar）
+  {
+    path: '/drama/progress',
+    name: 'DramaProgress',
+    component: () => import('@/views/DramaProgressView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/drama',
+    redirect: '/drama/progress',
   },
 
   // 设置
@@ -125,11 +137,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/admin/AuditLog.vue'),
       },
       {
-        path: 'ai-assistant',
-        name: 'AdminAiAssistant',
-        component: () => import('@/views/admin/AiAssistant.vue'),
-      },
-      {
         path: 'services',
         name: 'AdminServices',
         component: () => import('@/views/admin/ServiceManagement.vue'),
@@ -138,7 +145,19 @@ const routes: RouteRecordRaw[] = [
     ],
   },
 
-
+  // 【2026-11-29】兜底路由：未匹配的路径不再渲染成「只有星空背景的白页」。
+  // 旧的 /cloud-forge、/webssh 这类地址（历史书签、后台 services.url 的旧值）
+  // 会转到对应的星辰详情页；其余无法识别的路径回首页。
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    redirect: (to) => {
+      const slug = to.path.replace(/^\/+|\/+$/g, '')
+      const legacy = ['cloud-forge', 'mirror-world', 'voice-soul', 'code-genie', 'flow-market', 'webssh', 'drama-workshop', 'moshu']
+      if (legacy.includes(slug)) return { path: `/star/${slug}` }
+      return { path: '/' }
+    },
+  },
 ]
 
 const router = createRouter({
@@ -169,6 +188,40 @@ router.beforeEach((to, _from, next) => {
     }
   }
   next()
+})
+
+/**
+ * 版本更新自愈
+ * 【2026-11-29】每次重新构建，JS 文件名（hash）都会变。若用户标签页里还开着旧版页面，
+ * 点「个人中心 / 管理后台」这类懒加载页面时，浏览器会去要已经不存在的旧文件 → 404，
+ * 表现就是「点了没任何反应」。这里检测到就直接整页刷新一次，拿到新版本。
+ * 10 秒内只自动刷一次，避免死循环；仍失败则提示用户手动强刷。
+ */
+const CHUNK_RELOAD_KEY = 'cdzl_chunk_reload_at'
+
+function isChunkLoadError(error: any): boolean {
+  const msg = String(error?.message || error || '')
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk [\w-]+ failed|Unable to preload CSS/i.test(msg)
+}
+
+function recoverFromChunkError(): void {
+  const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+  if (Date.now() - last < 10_000) {
+    ElMessage.error('页面版本已更新，请按 Ctrl+Shift+R（Mac: Cmd+Shift+R）强制刷新')
+    return
+  }
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  location.reload()
+}
+
+// Vite 在预加载 chunk 失败时会派发该事件
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  recoverFromChunkError()
+})
+
+router.onError((error) => {
+  if (isChunkLoadError(error)) recoverFromChunkError()
 })
 
 export default router

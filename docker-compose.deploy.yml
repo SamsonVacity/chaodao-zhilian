@@ -1,0 +1,113 @@
+version: '3.8'
+
+services:
+  frontend:
+    build:
+      context: ./cdzl-frontend
+      dockerfile: Dockerfile
+    image: cdzl-frontend:latest
+    container_name: cdzl-frontend
+    restart: always
+    network_mode: host
+  backend:
+    build:
+      context: ./cdzl-backend
+      dockerfile: Dockerfile
+    image: cdzl-backend:latest
+    container_name: cdzl-backend
+    restart: always
+    network_mode: host
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:18002/api/v1/docs || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    environment:
+    - APP_PORT=18002
+    - APP_PREFIX=/api/v1
+    - DB_TYPE=postgres
+    - DB_HOST=${DB_HOST:-192.168.31.168}
+    - DB_PORT=${DB_PORT:-5433}
+    - DB_USERNAME=${DB_USERNAME:-superlink}
+    - DB_PASSWORD=${DB_PASSWORD}
+    - DB_DATABASE=${DB_DATABASE:-superlink}
+    - JWT_SECRET=${JWT_SECRET}
+    - JWT_EXPIRES_IN=24h
+    - JWT_REFRESH_EXPIRES_IN=30d
+    - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY}
+    - MFA_ENFORCE=${MFA_ENFORCE:-true}
+    - COOKIE_SECURE=${COOKIE_SECURE:-true}
+    - LOG_LEVEL=info
+    - CORS_ORIGINS=${CORS_ORIGINS:-https://cdzl.cloud,http://YOUR_HOST_IP:18000,http://localhost:18000}
+    - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
+    volumes:
+    - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
+  models:
+    build:
+      context: ./cdzl-models
+      dockerfile: Dockerfile
+    image: cdzl-models:latest
+    container_name: cdzl-models
+    restart: always
+    network_mode: host
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:18003/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    environment:
+      - PORT=18003
+      - DB_TYPE=postgres
+      - DB_HOST=${DB_HOST:-192.168.31.168}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
+      - LOG_LEVEL=info
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      - ENCRYPTION_SALT=${ENCRYPTION_SALT:-}
+      - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      - /home/samson/cdzl-models-data:/data
+  metrics:
+    build:
+      context: ./cdzl-metrics
+      dockerfile: Dockerfile
+    image: cdzl-metrics:latest
+    container_name: cdzl-metrics
+    restart: always
+    network_mode: host
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:18004/docs')\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    environment:
+      - METRICS_PORT=18004
+      - NAS_PG_HOST=${NAS_PG_HOST:-192.168.31.168}
+      - NAS_PG_PORT=${NAS_PG_PORT:-5433}
+      - NAS_PG_USER=${NAS_PG_USER:-superlink}
+      - NAS_PG_PASSWORD=${NAS_PG_PASSWORD}
+      - NAS_MYSQL_HOST=${NAS_MYSQL_HOST:-}
+      - NAS_MYSQL_PORT=${NAS_MYSQL_PORT:-3306}
+      - NAS_MYSQL_USER=${NAS_MYSQL_USER:-monitor}
+      - NAS_MYSQL_PASSWORD=${NAS_MYSQL_PASSWORD:-}
+      - NAS_REDIS_HOST=${NAS_REDIS_HOST:-}
+      - NAS_REDIS_PORT=${NAS_REDIS_PORT:-6379}
+      - NAS_REDIS_PASSWORD=${NAS_REDIS_PASSWORD:-}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - DB_TYPE=postgres
+      - DB_HOST=${DB_HOST:-192.168.31.168}
+      - DB_PORT=${DB_PORT:-5433}
+      - DB_USERNAME=${DB_USERNAME:-superlink}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_DATABASE=${DB_DATABASE:-superlink}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+

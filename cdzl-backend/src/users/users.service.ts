@@ -7,8 +7,22 @@ import { Injectable, NotFoundException, ConflictException, Logger } from '@nestj
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { User, UserRole } from './entities/user.entity';
+
 import { hashPassword } from '../auth/password-utils';
 import { AuditService } from '../audit/audit.service';
+
+/**
+ * 【双哈希修复 2026-11-29】
+ * 本项目 hashPassword 产出 "salt:hash"（pbkdf2），bcrypt 产出 "$2a/$2b/$2y"。
+ * 调用方（register / resetPassword / seed）常常已经哈希过一次再传进来，
+ * 旧实现会在这里再哈希一次，导致库里存的是 hash(hash(pw))，
+ * 用户永远登录不上 —— test 死号和本次改密后登录失败都是这个原因。
+ * 已经是哈希格式的直接落库，只有明文才哈希。
+ */
+function looksHashed(v: string): boolean {
+  return /^\$2[aby]\$/.test(v) || /^[0-9a-f]{32}:[0-9a-f]{128}$/.test(v);
+}
+
 
 @Injectable()
 export class UsersService {
@@ -76,7 +90,7 @@ export class UsersService {
   async findByIdWithPassword(id: string): Promise<User | null> {
     return this.repo.findOne({
       where: { id },
-      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'roleId', 'isActive', 'mfaEnabled', 'lastLoginAt', 'createdAt', 'updatedAt'],
     });
   }
 
@@ -84,7 +98,7 @@ export class UsersService {
   async findByUsername(username: string) {
     const user = await this.repo.findOne({
       where: { username },
-      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'roleId', 'isActive', 'mfaEnabled', 'lastLoginAt', 'createdAt', 'updatedAt'],
     });
     if (!user) throw new NotFoundException('用户不存在');
     return user;
@@ -94,8 +108,25 @@ export class UsersService {
   async findByUsernameWithPassword(username: string): Promise<User | null> {
     return this.repo.findOne({
       where: { username },
-      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'],
+      select: ['id', 'username', 'email', 'password', 'nickname', 'avatar', 'role', 'roleId', 'isActive', 'mfaEnabled', 'lastLoginAt', 'createdAt', 'updatedAt'],
     });
+  }
+
+  /**
+   * 【两步验证 2026-11-29】按 ID 查询并带出 select:false 的 MFA 字段。
+   * 只给认证流程内部用，不要在任何 HTTP 响应里直接返回。
+   */
+  async findByIdWithMfa(id: string): Promise<User | null> {
+    return this.repo
+      .createQueryBuilder('user')
+      .addSelect(['user.mfaSecret', 'user.mfaRecoveryCodes', 'user.mfaLastStep'])
+      .where('user.id = :id', { id })
+      .getOne();
+  }
+
+  /** 更新 MFA 相关字段（mfaSecret / mfaEnabled / mfaRecoveryCodes / mfaLastStep） */
+  async updateMfa(id: string, data: Partial<User>): Promise<void> {
+    await this.repo.update(id, data as any);
   }
 
   /** 根据邮箱查询 */
@@ -108,7 +139,7 @@ export class UsersService {
     const exists = await this.repo.findOne({ where: [{ username: data.username }, { email: data.email }] });
     if (exists) throw new ConflictException('用户名或邮箱已存在');
     const user = this.repo.create(data);
-    if (data.password) user.password = hashPassword(data.password);
+    if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return this.repo.save(user);
   }
 
@@ -116,7 +147,7 @@ export class UsersService {
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
     Object.assign(user, data);
-    if (data.password) user.password = hashPassword(data.password);
+    if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return this.repo.save(user);
   }
 
@@ -138,6 +169,8 @@ export class UsersService {
   async updateStatus(id: string, isActive: boolean) {
     const user = await this.findOne(id);
     user.isActive = isActive;
+    // 【安全加固】禁用即吊销 refreshToken，避免旧设备继续续期
+    if (!isActive) (user as any).refreshToken = null;
     return this.repo.save(user);
   }
 

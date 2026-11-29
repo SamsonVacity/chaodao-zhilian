@@ -23,6 +23,7 @@ import { OpenclawModule } from './openclaw/openclaw.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { InviteCodeModule } from './invites/invite-code.module';
 import { AnnouncementModule } from './announcements/announcement.module';
+import { DramaModule } from './drama/drama.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -46,9 +47,9 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
             type: 'better-sqlite3',
             database: config.get<string>('DB_PATH', './data/superlink.db'),
             autoLoadEntities: true,
-            synchronize: false,
+            synchronize: true,
             migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
-            migrationsRun: true,
+            migrationsRun: false,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           } as TypeOrmModuleOptions;
         }
@@ -63,9 +64,9 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
             autoLoadEntities: true,
-            synchronize: false,
+            synchronize: true,
             migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
-            migrationsRun: true,
+            migrationsRun: false,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           } as TypeOrmModuleOptions;
         }
@@ -79,9 +80,9 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
           password: config.get<string>('DB_PASSWORD', ''),
           database: config.get<string>('DB_DATABASE', 'superlink'),
           autoLoadEntities: true,
-          synchronize: false,
+          synchronize: true,
           migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
-          migrationsRun: true,
+          migrationsRun: false,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           charset: 'utf8mb4',
           timezone: '+00:00',
@@ -103,6 +104,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     TerminalModule,     // 终端管理模块
     InviteCodeModule,   // 邀请码模块
     AnnouncementModule, // 公告模块
+    DramaModule,        // 短剧进度看板（只读透传 sidecar）
   ],
   providers: [
     {

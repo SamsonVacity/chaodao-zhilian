@@ -89,6 +89,24 @@ export class User {
   @Column({ type: 'varchar', length: 500, nullable: true, select: false })
   refreshToken: string;
 
+  /**
+   * 【两步验证 2026-11-29】
+   * mfaSecret 存的是 AES-256-GCM 加密后的 Base32 密钥，
+   * 与备用码、上次验证时间步一律 select:false，避免被普通查询带出去。
+   */
+  @Column({ type: 'varchar', length: 500, nullable: true, select: false })
+  mfaSecret: string;
+
+  @ApiProperty({ description: '是否开启两步验证' })
+  @Column({ type: 'boolean', default: false })
+  mfaEnabled: boolean;
+
+  @Column({ type: 'text', nullable: true, select: false })
+  mfaRecoveryCodes: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true, select: false })
+  mfaLastStep: string;
+
   @ApiProperty({ description: '最后登录时间' })
   @Column({ type: 'timestamp', nullable: true })
   lastLoginAt: Date;

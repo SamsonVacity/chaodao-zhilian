@@ -72,3 +72,20 @@ export const getProfile = () => {
   return get<UserProfile>('/auth/profile')
 }
 
+// === 两步验证（MFA / TOTP）===
+
+export interface MfaSetupResponse {
+  secret: string
+  otpauthUri: string
+  qrDataUrl: string
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean
+  recoveryCodesLeft: number
+}
+
+export interface MfaEnableResponse {
+  enabled: boolean
+  recoveryCodes: string[]
+}

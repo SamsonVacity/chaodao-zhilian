@@ -129,6 +129,14 @@ const roleAvatarMap: Record<string, string> = {
 }
 const roleAvatar = computed(() => roleAvatarMap[user.value?.role || 'user'] || '/avatars/avatar-user.svg')
 
+/**
+ * Hermes 面板地址（2026-11-29 OpenClaw → Hermes 迁移）
+ * 【2026-11-29 更正】之前以为只能走 Tailscale 内网 IP，其实 47 网关早就配好了
+ * agent.cdzl.cloud（SNI → 8448 → YOUR_HOST_IP:9119，独立证书，带 Hermes 自己的登录页）。
+ * 公网 https 直达，不需要 Tailscale。旧地址 YOUR_HOST_IP:9119 仍可用作兜底。
+ */
+const AI_ASSISTANT_URL = 'https://agent.cdzl.cloud/'
+
 const handleUserCommand = async (command: string) => {
   switch (command) {
     case 'logout':
@@ -159,20 +167,11 @@ const handleUserCommand = async (command: string) => {
         ElMessage.error('仅管理员可访问 AI 助手')
         return
       }
-      const authStore2 = useAuthStore()
-      try {
-        const resp = await fetch('/admin-api/api/v1/admin/openclaw/token', {
-          headers: { Authorization: `Bearer ${authStore2.token}` }
-        })
-        const data = await resp.json()
-        if (data.token) {
-          window.open(`/admin/ai-assistant/?token=${encodeURIComponent(data.token)}`, '_blank')
-        } else {
-          ElMessage.error('获取授权失败')
-        }
-      } catch {
-        ElMessage.error('获取授权失败')
-      }
+      // 【2026-11-29】AI 助手已由 OpenClaw 换成 Hermes。
+      // 旧实现走 /admin-api/api/v1/admin/openclaw/token 取令牌再打开 /admin/ai-assistant/，
+      // 现在 openclaw 容器已停、令牌恒为空、18789 端口无监听 → 必然 502。
+      // Hermes 面板跑在 .88 的 9119（自带 basic auth），先直连 Tailscale 地址。
+      window.open(AI_ASSISTANT_URL, '_blank', 'noopener')
       break
     }
   }

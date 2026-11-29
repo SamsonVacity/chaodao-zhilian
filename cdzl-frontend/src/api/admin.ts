@@ -77,8 +77,12 @@ adminRequest.interceptors.response.use(
         const refreshToken = localStorage.getItem('refreshToken')
         if (!refreshToken) throw new Error('no refresh token')
 
-        const res = await axios.post('/admin-api/admin/auth/refresh', { refreshToken })
-        const { accessToken, refreshToken: newRefreshToken } = res.data
+        // 【2026-11-29 修复】原路径写成 /admin-api/admin/auth/refresh（少了 api/v1），实测 404；
+        // 且后端返回 { code, message, data:{ accessToken, refreshToken } }，原代码直接从 res.data 取值拿不到。
+        const res = await axios.post('/admin-api/api/v1/auth/refresh', { refreshToken })
+        const payload = res.data?.data ?? res.data
+        const { accessToken, refreshToken: newRefreshToken } = payload || {}
+        if (!accessToken) throw new Error('refresh failed')
 
         localStorage.setItem('token', accessToken)
         if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken)
