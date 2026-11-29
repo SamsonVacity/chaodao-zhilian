@@ -13,4 +13,4 @@ COPY . .
 
 EXPOSE 18004
 
-CMD python -m uvicorn app.main:app --host 0.0.0.0 --port ${METRICS_PORT:-18004}
+CMD python -m uvicorn app.main:app --host 127.0.0.1 --port ${METRICS_PORT:-18004}

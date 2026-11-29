@@ -18,11 +18,13 @@ services:
     restart: always
     network_mode: host
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:18002/api/v1/docs || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:18002/api/v1/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
     environment:
+    # 生产标识：main.ts 据此关闭 Swagger 文档（/api/v1/docs 不再对外开放）
+    - NODE_ENV=production
     - APP_PORT=18002
     - APP_PREFIX=/api/v1
     - DB_TYPE=postgres
@@ -82,7 +84,7 @@ services:
     restart: always
     network_mode: host
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:18004/docs')\" || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:18004/health')\" || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

@@ -10,7 +10,6 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { MetricsService } from './metrics.service';
 import { RecordMetricDto } from './dto/record-metric.dto';
 import { QueryMetricDto } from './dto/query-metric.dto';
-import { Public } from '../common/decorators/public.decorator';
 
 @ApiTags('服务器监控')
 @Controller('metrics')
@@ -18,8 +17,8 @@ export class MetricsController {
   constructor(private metricsService: MetricsService) {}
 
   @Post('record')
-  @Public()
-  @ApiOperation({ summary: '上报服务器指标数据（由 agent 调用）' })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '上报服务器指标数据（需登录令牌，禁止匿名写入）' })
   async record(@Body() data: RecordMetricDto) {
     return this.metricsService.record(data);
   }

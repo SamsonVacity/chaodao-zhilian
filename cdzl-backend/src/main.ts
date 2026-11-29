@@ -63,15 +63,22 @@ async function bootstrap() {
   // WebSocket 适配器（审计日志实时推送）
   app.useWebSocketAdapter(new IoAdapter(app));
 
-  // Swagger API 文档
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('超导智联 API')
-    .setDescription('超导智联平台后端接口文档')
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup(`${prefix}/docs`, app, document);
+  // Swagger API 文档：仅非生产环境暴露。
+  // 生产环境开放 /docs 与 /docs-json 等于把全部接口路径、参数与 DTO 结构交给外网，
+  // 攻击者无需猜路径即可枚举攻击面。生产默认关闭；需要临时查阅时把 NODE_ENV 改回非 production 再重启。
+  const isProduction = configService.get<string>('NODE_ENV', 'development') === 'production';
+  if (isProduction) {
+    logger.log('Swagger docs disabled (NODE_ENV=production)');
+  } else {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('超导智联 API')
+      .setDescription('超导智联平台后端接口文档')
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup(`${prefix}/docs`, app, document);
+  }
 
   // 启动服务
   const port = configService.get<number>('APP_PORT', 18002);
@@ -88,6 +95,8 @@ async function bootstrap() {
   });
 
   logger.log(`Application running on http://localhost:${port}${prefix}`);
-  logger.log(`Swagger docs at http://localhost:${port}${prefix}/docs`);
+  if (!isProduction) {
+    logger.log(`Swagger docs at http://localhost:${port}${prefix}/docs`);
+  }
 }
 bootstrap();

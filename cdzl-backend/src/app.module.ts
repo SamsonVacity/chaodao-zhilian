@@ -25,6 +25,7 @@ import { InviteCodeModule } from './invites/invite-code.module';
 import { AnnouncementModule } from './announcements/announcement.module';
 import { DramaModule } from './drama/drama.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { HealthController } from './health.controller';
 
 @Module({
   imports: [
@@ -106,6 +107,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     AnnouncementModule, // 公告模块
     DramaModule,        // 短剧进度看板（只读透传 sidecar）
   ],
+  controllers: [HealthController],
   providers: [
     {
       provide: APP_GUARD,
