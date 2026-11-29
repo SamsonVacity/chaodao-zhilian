@@ -192,10 +192,14 @@ router.beforeEach((to, _from, next) => {
 
 /**
  * 版本更新自愈
- * 【2026-11-29】每次重新构建，JS 文件名（hash）都会变。若用户标签页里还开着旧版页面，
+ * 【2026-11-29 修订】每次重新构建，JS 文件名（hash）都会变。若用户标签页里还开着旧版页面，
  * 点「个人中心 / 管理后台」这类懒加载页面时，浏览器会去要已经不存在的旧文件 → 404，
- * 表现就是「点了没任何反应」。这里检测到就直接整页刷新一次，拿到新版本。
- * 10 秒内只自动刷一次，避免死循环；仍失败则提示用户手动强刷。
+ * 表现就是「点了没任何反应」。这里在真正发生懒加载 chunk 失败时整页刷新一次，拿到新版本。
+ *
+ * 【重要】不要再监听 vite:preloadError 去 reload！该事件是 Vite 的 modulepreload polyfill
+ * 在预加载请求被取消/中断时派发的，属于高频误报（实测每次首屏加载都会触发一次，即使所有
+ * chunk 都是 200）。据此 reload 会制造「reload → 中断预加载 → 再 reload」死循环，
+ * 表现就是每次访问都弹「请强制刷新」。这里只做 preventDefault 阻止 Vite 默认行为。
  */
 const CHUNK_RELOAD_KEY = 'cdzl_chunk_reload_at'
 
@@ -205,21 +209,19 @@ function isChunkLoadError(error: any): boolean {
 }
 
 function recoverFromChunkError(): void {
-  const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
-  if (Date.now() - last < 10_000) {
-    ElMessage.error('页面版本已更新，请按 Ctrl+Shift+R（Mac: Cmd+Shift+R）强制刷新')
-    return
-  }
+  // 同一标签页会话内只自动重载一次：reload 后标记仍在 sessionStorage，
+  // 若重载后依然失败则静默放弃，不再反复弹提示骚扰用户。
+  if (sessionStorage.getItem(CHUNK_RELOAD_KEY)) return
   sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
   location.reload()
 }
 
-// Vite 在预加载 chunk 失败时会派发该事件
+// Vite 预加载失败事件多为 prefetch 被取消的误报，只阻止默认行为，不 reload
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
-  recoverFromChunkError()
 })
 
+// 真正的懒加载路由 chunk 失败（用户点击导航时触发），才做自愈重载
 router.onError((error) => {
   if (isChunkLoadError(error)) recoverFromChunkError()
 })
