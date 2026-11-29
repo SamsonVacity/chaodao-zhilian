@@ -14,6 +14,8 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
+import { AuditInterceptor } from './audit/audit.interceptor';
+import { AuditService } from './audit/audit.service';
 import { TerminalGateway } from './terminal/terminal.gateway';
 
 async function bootstrap() {
@@ -40,8 +42,12 @@ async function bootstrap() {
   // 全局异常过滤器：统一错误响应格式
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  // 全局拦截器：日志记录 + 响应格式转换
-  app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor());
+  // 全局拦截器：审计（最外层，才能捕获到异常） + 访问日志 + 响应格式转换
+  app.useGlobalInterceptors(
+    new AuditInterceptor(app.get(AuditService)),
+    new LoggingInterceptor(),
+    new TransformInterceptor(),
+  );
 
   // CORS 跨域配置
   const corsOrigins = (configService.get<string>('CORS_ORIGINS', '') || '')

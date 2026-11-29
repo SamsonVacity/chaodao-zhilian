@@ -245,14 +245,40 @@ export interface AuditLog {
     nickname?: string
     avatar?: string
   }
+  /** 操作人名称快照（用户被删后仍可追溯） */
+  operatorName?: string
+  operatorRole?: string
   action: string
+  /** 后端补的中文动作名 */
+  actionLabel?: string
   resource: string
+  resourceLabel?: string
   resourceId?: string
+  /** 操作对象可读名称 */
+  targetName?: string
   details?: any
+  /** 变更前快照 */
+  before?: any
+  /** 变更后快照 */
+  after?: any
+  /** success / failure */
+  status?: string
+  /** low / medium / high / critical */
+  severity?: string
+  method?: string
+  path?: string
+  statusCode?: number
+  durationMs?: number
+  errorMessage?: string
+  requestId?: string
   ip?: string
   userAgent?: string
   source?: string
+  seq?: string
+  integrityHash?: string
   createdAt: string
+  /** 详情接口返回：同一次请求的其他记录 */
+  related?: AuditLog[]
 }
 
 export interface QueryAuditParams {
@@ -261,9 +287,18 @@ export interface QueryAuditParams {
   userId?: string
   action?: string
   resource?: string
+  resourceId?: string
   startDate?: string
   endDate?: string
   source?: string
+  status?: string
+  severity?: string
+  method?: string
+  ip?: string
+  requestId?: string
+  keyword?: string
+  sortBy?: string
+  sortOrder?: string
 }
 
 export interface PaginatedAuditResponse {
@@ -273,17 +308,63 @@ export interface PaginatedAuditResponse {
   limit: number
 }
 
+export interface AuditFilterOption {
+  value: string
+  label: string
+  count?: number
+}
+
+export interface AuditFilters {
+  actions: AuditFilterOption[]
+  resources: AuditFilterOption[]
+  statuses: AuditFilterOption[]
+  severities: AuditFilterOption[]
+}
+
 export interface AuditStats {
   total: number
-  byAction: { action: string; count: number }[]
-  byResource: { resource: string; count: number }[]
+  failureTotal: number
+  highRiskTotal: number
+  successRate: number
+  today: { total: number; failure: number; operators: number }
+  byAction: { action: string; label?: string; count: number }[]
+  byResource: { resource: string; label?: string; count: number }[]
   bySource: { source: string; count: number }[]
+  byStatus: { status: string; count: number }[]
+  bySeverity: { severity: string; count: number }[]
   byUser: { username: string; count: number }[]
-  byDate: { date: string; count: number }[]
+  byIp: { ip: string; count: number }[]
+  byDate: { date: string; count: number; failCount?: number }[]
+  byHour: { hour: number; count: number }[]
 }
 
 export const getAuditLogs = (params?: QueryAuditParams) => get<PaginatedAuditResponse>('/admin/audit', params)
 export const getAuditStats = (params?: { startDate?: string; endDate?: string }) => get<AuditStats>('/admin/audit/stats', params)
+export const getAuditFilters = (params?: { startDate?: string; endDate?: string }) => get<AuditFilters>('/admin/audit/filters', params)
+export const getAuditDetail = (id: string) => get<AuditLog>(`/admin/audit/${id}`)
+
+/** 下载审计日志 CSV（走 blob，避免拦截器解包破坏文件流） */
+export const exportAuditLogs = async (params?: QueryAuditParams) => {
+  const res: any = await adminRequest.get('/admin/audit/export', {
+    params,
+    responseType: 'blob',
+    timeout: 60000,
+  })
+  const blob = res instanceof Blob ? res : new Blob([res])
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  a.download = `audit-log-${stamp}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+/** 校验审计日志链完整性 */
+export const verifyAuditIntegrity = () =>
+  get<{ supported: boolean; checked: number; valid: boolean; broken: any[] }>('/admin/audit/integrity')
 
 // === 用户管理 (Admin) ===
 

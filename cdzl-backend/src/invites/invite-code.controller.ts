@@ -1,13 +1,19 @@
+/**
+ * 邀请码管理控制器
+ *
+ * 邀请码决定「谁能注册进来」，创建与作废都属于敏感操作，全部留痕。
+ */
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { InviteCodeService } from './invite-code.service';
 import { CreateInviteCodeDto, UpdateInviteCodeDto, ValidateInviteCodeDto } from './dto/invite-code.dto';
+import { AuditService } from '../audit/audit.service';
 
 @ApiTags('邀请码')
 @ApiBearerAuth()
 @Controller('admin/invites')
 export class InviteCodeController {
-  constructor(private svc: InviteCodeService) {}
+  constructor(private svc: InviteCodeService, private audit: AuditService) {}
 
   @Get()
   @ApiOperation({ summary: '邀请码列表' })
@@ -18,19 +24,47 @@ export class InviteCodeController {
   @Post()
   @ApiOperation({ summary: '创建邀请码' })
   async create(@Body() dto: CreateInviteCodeDto, @Req() req: any) {
-    return this.svc.create(dto, req.user?.id);
+    const result = await this.svc.create(dto, req.user?.id);
+    await this.audit.log({
+      action: 'create',
+      resource: 'invite',
+      resourceId: String((result as any)?.id ?? ''),
+      targetName: (result as any)?.code,
+      severity: 'high',
+      after: {
+        code: (result as any)?.code,
+        maxUses: (result as any)?.maxUses,
+        expiresAt: (result as any)?.expiresAt,
+      },
+    }).catch(() => {});
+    return result;
   }
 
   @Put(':id')
   @ApiOperation({ summary: '更新邀请码' })
-  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInviteCodeDto) {
-    return this.svc.update(id, dto);
+  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInviteCodeDto, @Req() req: any) {
+    const result = await this.svc.update(id, dto);
+    await this.audit.log({
+      action: 'update',
+      resource: 'invite',
+      resourceId: String(id),
+      targetName: (result as any)?.code,
+      after: dto,
+      details: { submitted: Object.keys(dto || {}) },
+    }).catch(() => {});
+    return result;
   }
 
   @Delete(':id')
   @ApiOperation({ summary: '删除邀请码' })
-  async remove(@Param('id', ParseIntPipe) id: number) {
+  async remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     await this.svc.remove(id);
+    await this.audit.log({
+      action: 'delete',
+      resource: 'invite',
+      resourceId: String(id),
+      severity: 'high',
+    }).catch(() => {});
     return { message: '删除成功' };
   }
 

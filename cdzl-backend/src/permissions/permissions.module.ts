@@ -4,9 +4,10 @@ import { PermissionsController } from './permissions.controller';
 import { AdminPermissionsController } from './admin-permissions.controller';
 import { PermissionsService } from './permissions.service';
 import { ServicePermission } from './entities/service-permission.entity';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ServicePermission])],
+  imports: [TypeOrmModule.forFeature([ServicePermission]), AuditModule],
   controllers: [PermissionsController, AdminPermissionsController],
   providers: [PermissionsService],
   exports: [PermissionsService],

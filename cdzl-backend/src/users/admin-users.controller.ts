@@ -20,7 +20,10 @@ import { UsersService } from './users.service';
 import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
-import { getClientIp } from '../common/utils/ip.util';
+import { pick, diffObject } from '../audit/audit-rules';
+
+/** 用户审计快照字段：只留决定权限与身份的字段，password 等敏感列不落日志 */
+const USER_SNAPSHOT_FIELDS = ['username', 'nickname', 'email', 'role', 'roleId', 'isActive', 'mfaEnabled'];
 
 @ApiTags('管理后台 - 用户管理')
 @ApiBearerAuth()
@@ -62,7 +65,14 @@ export class AdminUsersController {
   @ApiResponse({ status: 409, description: '用户名或邮箱已存在' })
   async create(@Body() body: CreateUserDto, @Req() req: any) {
     const result = await this.svc.create(body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'create', resource: 'user', resourceId: result.id, details: { username: result.username, role: result.role }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({
+      action: 'create',
+      resource: 'user',
+      resourceId: result.id,
+      targetName: result.username,
+      after: pick(result, USER_SNAPSHOT_FIELDS),
+      details: { createdBy: req.user?.username },
+    }).catch(() => {});
     return result;
   }
 
@@ -72,8 +82,20 @@ export class AdminUsersController {
   @ApiResponse({ status: 200, description: '更新成功' })
   @ApiResponse({ status: 404, description: '用户不存在' })
   async update(@Param('id') id: string, @Body() body: UpdateUserDto, @Req() req: any) {
+    // 先取旧值，才能算出「改了什么」，否则审计只能看到提交上来的字段
+    const before = await this.svc.findOne(id).catch(() => null);
     const result = await this.svc.update(id, body as any);
-    await this.audit.log({ userId: req.user?.id, action: 'update', resource: 'user', resourceId: id, details: body, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    const beforeSnap = pick(before, USER_SNAPSHOT_FIELDS);
+    const afterSnap = pick(result, USER_SNAPSHOT_FIELDS);
+    await this.audit.log({
+      action: 'update',
+      resource: 'user',
+      resourceId: id,
+      targetName: before?.username || before?.nickname || id,
+      before: beforeSnap,
+      after: afterSnap,
+      details: { changed: diffObject(beforeSnap, afterSnap), submitted: Object.keys(body || {}) },
+    }).catch(() => {});
     return result;
   }
 
@@ -87,13 +109,24 @@ export class AdminUsersController {
     @Body('roleId') roleId: string,
     @Req() req: any,
   ) {
+    const before = await this.svc.findOne(id).catch(() => null);
     let result;
     if (roleId) {
       result = await this.svc.updateRoleByRoleId(id, roleId);
     } else {
       result = await this.svc.updateRole(id, role);
     }
-    await this.audit.log({ userId: req.user?.id, action: 'updateRole', resource: 'user', resourceId: id, details: { role, roleId }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    // 改角色等于改权限边界，单独记一条高危日志
+    await this.audit.log({
+      action: 'updateRole',
+      resource: 'user',
+      resourceId: id,
+      targetName: before?.username || before?.nickname || id,
+      severity: 'high',
+      before: { role: before?.role, roleId: before?.roleId },
+      after: { role: result?.role ?? role, roleId: result?.roleId ?? roleId },
+      details: { targetUser: before?.username },
+    }).catch(() => {});
     return result;
   }
 
@@ -102,8 +135,17 @@ export class AdminUsersController {
   @ApiParam({ name: 'id', description: '用户 UUID' })
   @ApiResponse({ status: 200, description: '状态修改成功' })
   async updateStatus(@Param('id') id: string, @Body('isActive') isActive: boolean, @Req() req: any) {
+    const before = await this.svc.findOne(id).catch(() => null);
     const result = await this.svc.updateStatus(id, isActive);
-    await this.audit.log({ userId: req.user?.id, action: 'updateStatus', resource: 'user', resourceId: id, details: { isActive }, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({
+      action: 'updateStatus',
+      resource: 'user',
+      resourceId: id,
+      targetName: before?.username || before?.nickname || id,
+      before: { isActive: before?.isActive },
+      after: { isActive },
+      details: { effect: isActive ? '已启用账号' : '已禁用账号' },
+    }).catch(() => {});
     return result;
   }
 
@@ -113,8 +155,18 @@ export class AdminUsersController {
   @ApiResponse({ status: 200, description: '删除成功' })
   @ApiResponse({ status: 404, description: '用户不存在' })
   async remove(@Param('id') id: string, @Req() req: any) {
+    // 删除后无法回查，必须在删之前留下完整快照
+    const before = await this.svc.findOne(id).catch(() => null);
     const result = await this.svc.remove(id);
-    await this.audit.log({ userId: req.user?.id, action: 'delete', resource: 'user', resourceId: id, ip: getClientIp(req), userAgent: req.headers?.['user-agent'] }).catch(() => {});
+    await this.audit.log({
+      action: 'delete',
+      resource: 'user',
+      resourceId: id,
+      targetName: before?.username || before?.nickname || id,
+      severity: 'critical',
+      before: pick(before, USER_SNAPSHOT_FIELDS),
+      details: { deletedUser: before?.username, deletedEmail: before?.email },
+    }).catch(() => {});
     return result;
   }
 
@@ -186,12 +238,17 @@ export class AdminUsersController {
   async batchAction(@Body() body: { ids: string[]; action: string; value?: string }, @Req() req: any) {
     const result = await this.svc.batchAction(body.ids, body.action, body.value);
     await this.audit.log({
-      userId: req.user?.id,
       action: 'batch',
       resource: 'user',
-      details: { batchAction: body.action, ids: body.ids, value: body.value, result },
-      ip: getClientIp(req),
-      userAgent: req.headers?.['user-agent'],
+      severity: 'critical',
+      targetName: `${body.ids.length} 个用户`,
+      details: {
+        batchAction: body.action,
+        value: body.value,
+        affected: body.ids.length,
+        ids: body.ids,
+        result,
+      },
     }).catch(() => {});
     return result;
   }

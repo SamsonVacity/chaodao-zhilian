@@ -20,6 +20,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { getClientIp } from '../common/utils/ip.util';
+import { AuditService } from '../audit/audit.service';
 
 /**
  * 会话 cookie 的作用域必须是 .cdzl.cloud。
@@ -53,6 +54,7 @@ export class AuthController {
   constructor(
     private authService: AuthService,
     private mfaService: MfaService,
+    private audit: AuditService,
   ) {}
 
   @Post('register')
@@ -67,7 +69,26 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '用户登录' })
   async login(@Body() dto: LoginDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const result: any = await this.authService.login(dto, getClientIp(req), req.headers?.['user-agent']);
+    let result: any;
+    try {
+      result = await this.authService.login(dto, getClientIp(req), req.headers?.['user-agent']);
+    } catch (e: any) {
+      // 登录失败必须落下「试的是哪个账号、从哪来、为什么失败」，
+      // 否则事后只能看到一条 401，无法判断是撞库还是用户打错密码。
+      await this.audit.log({
+        action: 'login',
+        resource: 'auth',
+        // 失败时不知道对方是谁，但「被尝试登录的账号名」必须记下来，这是追查撞库的唯一线索
+        operatorName: dto?.username,
+        targetName: dto?.username,
+        severity: 'high',
+        details: {
+          username: dto?.username,
+          reason: Array.isArray(e?.response?.message) ? e.response.message.join('; ') : e?.message,
+        },
+      }).catch(() => {});
+      throw e;
+    }
     // 【两步验证】开了 MFA 的账号这一步只拿到 5 分钟临时票据，绝不能落 cookie，
     // 否则未完成二次验证的会话已经能满足 Nginx auth_request，MFA 等于没开。
     if ((result as any).mfaRequired) {
@@ -94,12 +115,27 @@ export class AuthController {
     @Req() req: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.completeMfaLogin(
-      body?.mfaToken,
-      body?.code,
-      getClientIp(req),
-      req.headers?.['user-agent'],
-    );
+    let result: any;
+    try {
+      result = await this.authService.completeMfaLogin(
+        body?.mfaToken,
+        body?.code,
+        getClientIp(req),
+        req.headers?.['user-agent'],
+      );
+    } catch (e: any) {
+      // 动态码被穷举是典型的攻击特征，失败必须留痕
+      await this.audit.log({
+        action: 'login_mfa_challenge',
+        resource: 'auth',
+        targetName: '两步验证失败',
+        severity: 'high',
+        details: {
+          reason: Array.isArray(e?.response?.message) ? e.response.message.join('; ') : e?.message,
+        },
+      }).catch(() => {});
+      throw e;
+    }
     res.cookie(COOKIE_NAME, result.accessToken, {
       httpOnly: true,
       secure: process.env.COOKIE_SECURE !== 'false',
