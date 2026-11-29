@@ -36,7 +36,7 @@ JWT_ALGORITHM = "HS256"
 
 # PostgreSQL 数据库配置（与 cdzl-backend 共享同一个 superlink 数据库）
 DB_CONFIG = {
-    "host": os.getenv("DB_HOST", "192.168.31.168"),
+    "host": os.getenv("DB_HOST", "127.0.0.1"),
     "port": int(os.getenv("DB_PORT", "5433")),
     "user": os.getenv("DB_USERNAME", "superlink"),
     "password": os.getenv("DB_PASSWORD", ""),

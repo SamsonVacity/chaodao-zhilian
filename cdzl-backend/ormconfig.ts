@@ -4,7 +4,7 @@ require('dotenv').config({ path: '.env' });
 
 module.exports = new DataSource({
   type: 'postgres',
-  host: process.env.DB_HOST || '192.168.31.168',
+  host: process.env.DB_HOST || '127.0.0.1',
   port: parseInt(process.env.DB_PORT || '5433'),
   username: process.env.DB_USERNAME || 'superlink',
   password: process.env.DB_PASSWORD || '',

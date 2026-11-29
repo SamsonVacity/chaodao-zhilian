@@ -22,7 +22,7 @@ GitHub: https://github.com/SamsonVacity/chaodao-zhilian.git
 | **AI 网关** | cdzl-models（OpenAI 兼容代理层） |
 | **监控** | cdzl-metrics（FastAPI + SSH/SFTP） |
 | **部署** | Docker Compose + Nginx |
-| **数据库** | PostgreSQL (192.168.31.168:5433) |
+| **数据库** | PostgreSQL (127.0.0.1:5433) |
 
 ## 目录结构
 
@@ -81,7 +81,7 @@ bash deploy.sh backend    # 只部署后端
 | 主后端 | 18002 |
 | AI 网关 | 18003 |
 | 监控服务 | 18004 |
-| PostgreSQL | 192.168.31.168:5433 |
+| PostgreSQL | 127.0.0.1:5433 |
 
 ## 注意事项
 

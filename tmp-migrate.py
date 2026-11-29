@@ -4,7 +4,7 @@ from alembic.config import Config
 from alembic import command
 
 pwd = quote_plus('Superlink@2026!')
-url = f'postgresql://superlink:{pwd}@192.168.31.168:5433/superlink'
+url = f'postgresql://superlink:{pwd}@127.0.0.1:5433/superlink'
 # URL-encode in ConfigParser-compatible format (%% for literal %)
 configparser_safe_url = url.replace('%', '%%')
 

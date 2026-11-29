@@ -1,6 +1,6 @@
 const { Client } = require('pg');
 const client = new Client({
-  host: '192.168.31.168',
+  host: '127.0.0.1',
   port: 5433,
   user: 'superlink',
   password: 'Superlink@2026!',

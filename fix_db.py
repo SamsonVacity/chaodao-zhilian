@@ -2,7 +2,7 @@
 import psycopg2
 
 conn = psycopg2.connect(
-    host='192.168.31.168',
+    host='127.0.0.1',
     port=5433,
     dbname='superlink',
     user='superlink',

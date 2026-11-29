@@ -4,7 +4,7 @@ const pg = require(path.join(process.cwd(), 'node_modules', 'pg'));
 const { Client } = pg;
 
 const client = new Client({
-  host: '192.168.31.168',
+  host: '127.0.0.1',
   port: 5433,
   database: 'superlink',
   user: 'superlink',
