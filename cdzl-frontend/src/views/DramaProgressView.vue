@@ -15,6 +15,7 @@
  *   3. 页面切到后台就停轮询，回来立刻补一次。
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NInput, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
@@ -42,6 +43,7 @@ import {
  */
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
+const router = useRouter()
 
 /** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
 const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
@@ -401,6 +403,24 @@ function canPreview(f: ScanFile) {
                   </svg>
                   返回门户
                 </a>
+                <!--
+                  返回短剧工坊（/drama 创作列表）。
+                  看板是只读的观察页，动手的地方在工坊；从工坊进来看板的人
+                  看完得能原路回去，不然只能靠浏览器后退。
+                  用 router.push 而不是 <a href>：站内路由跳转不重载页面，
+                  不用重新握手、重新拉全量数据。
+                -->
+                <button
+                  class="dp-back"
+                  title="返回短剧工坊（项目列表）"
+                  @click="router.push('/drama')"
+                >
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5" />
+                    <path d="M12 19l-7-7 7-7" />
+                  </svg>
+                  返回工坊
+                </button>
               </div>
             </header>
 
@@ -665,6 +685,19 @@ function canPreview(f: ScanFile) {
           <div v-else class="dp-empty big">
             产出根 <code>{{ all?.root || '未知' }}</code> 下没有项目。
             <br />先到「短剧创作」建一个项目，或在 sidecar 侧用 drama-skills 产出文档。
+            <!--
+              空态时顶栏整个不渲染（顶栏在 v-if="project" 里），
+              这里必须自己再给一个出口，否则没项目的用户在这页彻底走不出去。
+            -->
+            <div class="dp-empty-act">
+              <button class="dp-back" @click="router.push('/drama')">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 12H5" />
+                  <path d="M12 19l-7-7 7-7" />
+                </svg>
+                返回工坊
+              </button>
+            </div>
           </div>
         </div>
   
@@ -846,6 +879,30 @@ function canPreview(f: ScanFile) {
   background: var(--dr-surface);
   border-color: var(--dp-line);
 }
+
+/* 返回工坊：比「返回门户」更常用（看板 → 工坊是站内主流程），稍微显眼一点 */
+.dp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--dp-t2);
+  background: none;
+  text-decoration: none;
+  padding: 3px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.dp-back:hover {
+  color: var(--dp-accent);
+  background: var(--dr-hover);
+  border-color: var(--dp-accent);
+}
+.dp-empty-act { margin-top: 14px; display: flex; justify-content: center; }
 
 /* ---------- 指标条 ---------- */
 .dp-stats {
