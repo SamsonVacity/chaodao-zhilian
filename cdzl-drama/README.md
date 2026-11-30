@@ -58,6 +58,8 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | GET | `/api/projects/{id}/pack` | 打包交付物 |
 | POST | `/api/projects/{id}/export` | 导出 |
 | GET | `/api/scan` | 全量扫描（看板用） |
+| GET | `/api/scan/{id}/source` | 原著章节目录（逐章清单；`/api/scan` 里只带汇总数字） |
+| GET | `/api/scan/{id}/chapter/{seq}` | 原著某一章的提取正文（`seq` = `_index.json` 的 `sequence`） |
 | GET | `/api/llm/config` | 回显当前模型接入配置（**不含密钥明文**） |
 | GET | `/api/llm/probe` | 对当前配置的连通性探活 |
 | PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |

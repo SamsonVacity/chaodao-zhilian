@@ -326,6 +326,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(scan.scan_project(proj_dir))
                 if seg[3] == "files" and len(seg) == 4:
                     return self._json({"id": pid, "files": scan.file_tree(proj_dir)})
+                # 原著章节目录（逐章清单）。全量扫描里只带汇总数字，这里给完整列表
+                if seg[3] == "source" and len(seg) == 4:
+                    src = scan.scan_project(proj_dir).get("source")
+                    return self._json({"id": pid, **(src or {"state": "none"})})
+                # 某一章的提取正文。章号只收数字，路径由它拼出来，不接受外部传路径
+                if seg[3] == "chapter" and len(seg) == 5:
+                    if not re.fullmatch(r"[0-9]{1,7}", seg[4]):
+                        return self._err(400, "章号必须是数字")
+                    return self._json(scan.read_source_chapter(proj_dir, int(seg[4])))
                 if seg[3] == "file" and len(seg) == 4:
                     rel = (q.get("rel") or [""])[0]
                     return self._serve_media(proj_dir / scan.safe_rel(rel))

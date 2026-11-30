@@ -22,6 +22,7 @@ import {
   Query,
   Req,
   Res,
+  BadRequestException,
   Logger,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -142,6 +143,24 @@ export class DramaController {
   @ApiOperation({ summary: '项目文件清单' })
   files(@Param('id') id: string): Promise<any> {
     return this.json(`/api/scan/${encodeURIComponent(id)}/files`, { timeoutMs: 30000 });
+  }
+
+  @Get('scan/:id/source')
+  @SkipThrottle()
+  @ApiOperation({ summary: '原著章节目录（逐章清单，全量扫描里只带汇总数字）' })
+  source(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/scan/${encodeURIComponent(id)}/source`, { timeoutMs: 30000 });
+  }
+
+  @Get('scan/:id/chapter/:seq')
+  @SkipThrottle()
+  @ApiOperation({ summary: '原著某一章的提取正文' })
+  chapter(@Param('id') id: string, @Param('seq') seq: string): Promise<any> {
+    const n = String(seq || '');
+    if (!/^[0-9]{1,7}$/.test(n)) {
+      throw new BadRequestException('章号必须是数字');
+    }
+    return this.json(`/api/scan/${encodeURIComponent(id)}/chapter/${n}`, { timeoutMs: 30000 });
   }
 
   @Get('scan/:id/file')

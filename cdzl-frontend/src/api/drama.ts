@@ -129,6 +129,67 @@ export interface ScanRow {
   shots: ScanShot[]
 }
 
+/**
+ * 原著拆解：章节目录。
+ *
+ * 章数、标题、每章字数来自 short-drama-novel-analyze 建的 `_index.json`；
+ * 一章拆没拆 = `chapters/ch-N-extract.md` 在不在。全部由 sidecar 判定，这里只展示。
+ */
+export type SourceState = 'none' | 'unindexed' | 'broken' | 'ready'
+
+export interface SourceChapter {
+  /** 章序号（索引里的 sequence，唯一且连续） */
+  seq: number
+  /** 原著自己的章号；无序号的书为 null，界面退回显示 seq */
+  number: number | null
+  title: string
+  /** 原著这一章的字数 */
+  chars: number
+  done: boolean
+  size: number
+  mtime: number | null
+  mtime_text: string | null
+}
+
+export interface SourceScan {
+  state: SourceState
+  source_name: string | null
+  source_chars: number
+  source_bytes: number
+  index_mtime_text: string | null
+  chapter_unit: string | null
+  chapter_count: number
+  done: number
+  remaining: number
+  /** 推进沿之后的第一个未拆章；全部拆完为 null */
+  current: number | null
+  total_chars: number
+  done_chars: number
+  remaining_chars: number
+  progress: number
+  progress_chars: number
+  latest: { seq: number; title: string; mtime_text: string | null } | null
+  problems: string[]
+  /** 有提取文件但索引里没这一章的个数 */
+  orphans: number
+  /** 汇总指纹：变了才需要重拉逐章清单 */
+  signature: string
+  /** 全量扫描（/drama/scan）里恒为空数组，逐章清单从 /drama/scan/:id/source 取 */
+  chapters: SourceChapter[]
+}
+
+export interface SourceChapterDoc {
+  seq: number
+  number: number | null
+  title: string
+  source_chars: number
+  path: string
+  exists: boolean
+  size: number
+  mtime_text: string | null
+  text: string
+}
+
 export interface ScanProject {
   id: string
   title: string
@@ -141,6 +202,8 @@ export interface ScanProject {
   episodes: string[]
   rows: ScanRow[]
   videos: ScanVideo[]
+  /** 没导入原著的项目为 null */
+  source?: SourceScan | null
   summary: ScanSummary
   error?: string
 }
@@ -229,6 +292,20 @@ export const getDramaDoc = (id: string, stage: string, ep?: string) =>
       timeout: 30000,
     })
     .then((r) => unwrap<DramaDoc>(r.data))
+
+/** 原著章节目录（逐章清单）。全量扫描只带汇总数字，清单按需取。 */
+export const scanDramaSource = (id: string) =>
+  http
+    .get<SourceScan>(`/drama/scan/${encodeURIComponent(id)}/source`, { timeout: 30000 })
+    .then((r) => unwrap<SourceScan>(r.data))
+
+/** 原著某一章的提取正文（没拆过时 exists=false、text 为空） */
+export const getDramaChapter = (id: string, seq: number) =>
+  http
+    .get<SourceChapterDoc>(`/drama/scan/${encodeURIComponent(id)}/chapter/${seq}`, {
+      timeout: 30000,
+    })
+    .then((r) => unwrap<SourceChapterDoc>(r.data))
 
 /** 项目内文件的直链（图片/缩略图/文本）。走 <img> 的 src，不经过 axios。 */
 export const dramaFileUrl = (id: string, rel: string) =>

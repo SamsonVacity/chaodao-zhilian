@@ -14,7 +14,7 @@
  *   2. 展开中的文档重新拉正文（能看着内容长出来），但折叠状态保留；
  *   3. 页面切到后台就停轮询，回来立刻补一次。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NInput, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
@@ -23,17 +23,21 @@ import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
   dramaFileUrl,
   dramaVideoUrl,
+  getDramaChapter,
   getDramaDoc,
   scanDramaAll,
   scanDramaFiles,
   scanDramaRecheck,
+  scanDramaSource,
   type ScanAll,
   type ScanCell,
   type ScanCellState,
   type ScanFile,
   type ScanProject,
   type ScanRecheck,
-  type ScanRow
+  type ScanRow,
+  type SourceChapter,
+  type SourceScan
 } from '@/api/drama'
 
 /**
@@ -55,7 +59,7 @@ const err = ref('')
 const all = ref<ScanAll | null>(null)
 const pid = ref('')
 const ep = ref('')
-const view = ref<'ep' | 'matrix' | 'files'>('ep')
+const view = ref<'ep' | 'matrix' | 'files' | 'chapter'>('ep')
 const lastSync = ref('')
 const live = ref(false)
 const playing = ref(false)
@@ -161,6 +165,8 @@ async function refresh(force = false) {
       const c = r?.cells.find((x) => x.stage === stage)
       if (c && docState[k] && docState[k].mtime !== c.mtime) void loadDoc(e, stage, c.mtime)
     }
+    // 原著逐章清单：汇总指纹没变就不重拉（轮询只带汇总数字）
+    void loadSource()
   } catch (e: any) {
     live.value = false
     err.value =
@@ -205,6 +211,9 @@ function pick(id: string) {
   files.value = []
   filesFor.value = ''
   if (view.value === 'files') void loadFiles()
+  resetSource()
+  if (view.value === 'chapter') view.value = 'ep'
+  void loadSource()
 }
 
 async function loadFiles() {
@@ -315,30 +324,352 @@ function fileStage(f: ScanFile) {
 function canPreview(f: ScanFile) {
   return f.ext === 'md' || ['mp4', 'mov', 'webm', 'png', 'jpg', 'jpeg'].includes(f.ext)
 }
+
+// ---------- 原著拆解：章节目录 ----------
+//
+// 回答「拆到第几章了、还剩多少」。四条规则：
+//   1. 章数/标题/字数以 _index.json 为准，拆没拆以 ch-N-extract.md 在不在为准，
+//      都由 sidecar 判定（source / srcList），这里不算第二套状态。
+//   2. 逐章清单不随 3 秒轮询走：轮询只带汇总数字，汇总指纹（signature）变了才重拉清单。
+//   3. 默认只显示当前章附近（±NEAR 章），前后各留一行「还有 N 章」按需展开；
+//      搜索 / 只看未拆解时显示全部匹配项。
+//   4. 正在看的那一章，文件变了（比如 AI 刚拆完）就自动重读，不用手动刷新。
+
+const NEAR = 20
+
+const srcOpen = ref(false)
+const srcList = ref<SourceScan | null>(null)
+const srcLoading = ref(false)
+const srcQuery = ref('')
+const srcTodoOnly = ref(false)
+/** 默认窗口两侧额外展开的章数（只增不减，换项目归零） */
+const srcPadLo = ref(0)
+const srcPadHi = ref(0)
+const srcAll = ref(false)
+/** 正在看的章（seq） */
+const chSeq = ref<number | null>(null)
+const chDoc = reactive({ key: '', text: '', loading: false, error: '' })
+
+const source = computed(() => project.value?.source || null)
+const chapters = computed<SourceChapter[]>(() => srcList.value?.chapters || [])
+
+const chLabel = (c?: { seq: number; number: number | null }) =>
+  `第${c?.number ?? c?.seq ?? ''}${source.value?.chapter_unit || '章'}`
+const chKey = (c: SourceChapter) => `${c.seq}|${c.done ? 1 : 0}|${c.mtime_text || ''}`
+
+/** 万字：长篇按「字」报数字太长（380356），按万字看更直观 */
+function fmtCharsCn(n?: number | null) {
+  if (!n) return '—'
+  return n >= 10000 ? `${(n / 10000).toFixed(1)} 万字` : `${n} 字`
+}
+
+function resetSource() {
+  srcQuery.value = ''
+  srcTodoOnly.value = false
+  srcPadLo.value = 0
+  srcPadHi.value = 0
+  srcAll.value = false
+  chSeq.value = null
+  chDoc.key = ''
+  chDoc.text = ''
+  chDoc.error = ''
+  chDoc.loading = false
+}
+
+async function loadSource() {
+  const s = source.value
+  const id = pid.value
+  if (!id || !s || s.state !== 'ready') {
+    srcList.value = null
+    return
+  }
+  if (srcList.value && srcList.value.signature === s.signature) return
+  srcLoading.value = true
+  try {
+    const d = await scanDramaSource(id)
+    if (id !== pid.value) return
+    srcList.value = d
+    // 清单换了：正在看的章可能刚被拆完/重拆过，对一下再决定要不要重读
+    syncChapterDoc()
+  } catch (e: any) {
+    msg.error(e?.response?.data?.error || e?.response?.data?.message || '章节目录加载失败')
+  } finally {
+    if (id === pid.value) srcLoading.value = false
+  }
+}
+
+/** 只在「这一章的文件状态变了」时重读正文；轮询每 3 秒来一次，不能每次都重读 */
+function syncChapterDoc() {
+  const seq = chSeq.value
+  if (seq === null) return
+  const meta = chapters.value.find((c) => c.seq === seq)
+  const key = meta ? chKey(meta) : `?${seq}`
+  if (key === chDoc.key) return
+  void loadChapterDoc()
+}
+
+async function loadChapterDoc() {
+  const seq = chSeq.value
+  const id = pid.value
+  if (seq === null) return
+  const meta = chapters.value.find((c) => c.seq === seq)
+  chDoc.key = meta ? chKey(meta) : `?${seq}`
+  chDoc.loading = true
+  chDoc.error = ''
+  chDoc.text = ''
+  try {
+    const d = await getDramaChapter(id, seq)
+    if (id !== pid.value || seq !== chSeq.value) return
+    chDoc.text = d.text || ''
+  } catch (e: any) {
+    if (id !== pid.value || seq !== chSeq.value) return
+    chDoc.error = e?.response?.data?.error || e?.response?.data?.message || e?.message || '读取失败'
+  } finally {
+    if (id === pid.value && seq === chSeq.value) chDoc.loading = false
+  }
+}
+
+function openChapter(seq: number) {
+  srcOpen.value = true
+  chSeq.value = seq
+  view.value = 'chapter'
+  ensureVisible(seq)
+}
+
+/** 窗口中心：当前章（全部拆完则停在最后一章）。选中章不在窗口内时靠 pad 补，不挪窗口 */
+function srcCenterIndex(): number {
+  const chs = chapters.value
+  if (!chs.length) return 0
+  const cur = source.value?.current ?? chs[chs.length - 1].seq
+  const i = chs.findIndex((c) => c.seq === cur)
+  return i < 0 ? 0 : i
+}
+
+/** 正在看的章跑出默认窗口（连续往后翻）时，把窗口补到能看见它 */
+function ensureVisible(seq: number | null) {
+  if (seq === null || srcAll.value) return
+  const idx = chapters.value.findIndex((c) => c.seq === seq)
+  if (idx < 0) return
+  const c = srcCenterIndex()
+  if (idx < c - NEAR - srcPadLo.value) srcPadLo.value = c - NEAR - idx + 5
+  if (idx > c + NEAR + srcPadHi.value) srcPadHi.value = idx - (c + NEAR) + 5
+}
+
+function srcStep(delta: number) {
+  const chs = chapters.value
+  const i = chs.findIndex((c) => c.seq === chSeq.value)
+  const to = chs[i + delta]
+  if (!to) {
+    msg.info(delta < 0 ? '已经是第一章' : '已经是最后一章')
+    return
+  }
+  openChapter(to.seq)
+}
+
+/** 下一个未拆解的章：往后找，找不到再从头找，让「未拆的章」始终一键可达 */
+function srcNextTodo() {
+  const chs = chapters.value
+  const cur = chSeq.value ?? -1
+  const after = chs.find((c) => !c.done && c.seq > cur)
+  const to = after || chs.find((c) => !c.done)
+  if (!to) {
+    msg.success('全书都已拆解')
+    return
+  }
+  openChapter(to.seq)
+}
+
+function srcJumpCurrent() {
+  const cur = source.value?.current
+  if (cur === null || cur === undefined) {
+    msg.success('全书都已拆解')
+    return
+  }
+  srcPadLo.value = 0
+  srcPadHi.value = 0
+  srcAll.value = false
+  srcQuery.value = ''
+  srcTodoOnly.value = false
+  openChapter(cur)
+}
+
+function toggleSrc(p: ScanProject) {
+  if (p.id !== pid.value) pick(p.id)
+  srcOpen.value = !srcOpen.value
+}
+
+const srcFiltered = computed(() => {
+  const q = srcQuery.value.trim().toLowerCase()
+  const todo = srcTodoOnly.value
+  if (!q && !todo) return chapters.value
+  const num = /^\d+$/.test(q)
+  const loose = chapters.value.filter((c) => {
+    if (todo && c.done) return false
+    if (!q) return true
+    const label = String(c.number ?? c.seq)
+    return (
+      (num && label.includes(q)) ||
+      c.title.toLowerCase().includes(q) ||
+      String(c.seq) === q
+    )
+  })
+  // 输入的是章号：精确命中就只留它（搜 58 不该被 158、258 淹没）
+  if (num) {
+    const exact = loose.filter((c) => String(c.number ?? c.seq) === q)
+    if (exact.length) return exact
+  }
+  return loose
+})
+
+/** 搜索 / 只看未拆解 / 手点「显示全部」时不开窗口；否则只显示当前章附近 */
+const srcWindowed = computed(
+  () => !srcAll.value && !srcQuery.value.trim() && !srcTodoOnly.value
+)
+const srcFrom = computed(() => Math.max(0, srcCenterIndex() - NEAR - srcPadLo.value))
+const srcTo = computed(() =>
+  Math.min(chapters.value.length - 1, srcCenterIndex() + NEAR + srcPadHi.value)
+)
+const srcVisible = computed(() => {
+  if (!srcWindowed.value) return srcFiltered.value
+  return srcFiltered.value.slice(srcFrom.value, srcTo.value + 1)
+})
+const srcHiddenLo = computed(() => (srcWindowed.value ? srcFrom.value : 0))
+const srcHiddenHi = computed(() =>
+  srcWindowed.value ? chapters.value.length - 1 - srcTo.value : 0
+)
+
+const chMeta = computed(() => chapters.value.find((c) => c.seq === chSeq.value) || null)
+const chIndex = computed(() => chapters.value.findIndex((c) => c.seq === chSeq.value))
+/** 章标题：清单还没到时先用序号顶着，别让标题区空着 */
+const chTitle = computed(() =>
+  chLabel(chMeta.value || (chSeq.value !== null ? { seq: chSeq.value, number: null } : undefined))
+)
+
+// 看的章变了：重读正文，并把左栏目录滚到它那一行
+watch(chSeq, async (seq) => {
+  ensureVisible(seq)
+  await nextTick()
+  // 不用模板 ref：目录行在 v-for 里，ref 会被收成数组；全页只有一处 .dp-src-scroll，按类名找最稳
+  document
+    .querySelector(`.dp-src-scroll [data-seq="${seq}"]`)
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  void loadChapterDoc()
+})
 </script>
 
 <template>
   <n-config-provider :theme="naiveTheme">
   <div class="dp drama-root" :data-drama-theme="theme">
 
-      <!-- ---------- 左：项目条 ---------- -->
+      <!-- ---------- 左：项目条 + 原著章节目录 ---------- -->
         <aside class="dp-rail">
           <div class="dp-rail-hd">项目 <span>{{ projects.length }}</span></div>
-          <button
-            v-for="p in projects"
-            :key="p.id"
-            class="dp-pcard"
-            :class="{ on: p.id === pid }"
-            @click="pick(p.id)"
-          >
-            <div class="dp-pc-t">{{ p.title }}</div>
-            <div class="dp-pc-m">
-              {{ p.summary.episode_count }} 集 · {{ p.summary.passed }}/{{ p.summary.cells }} 阶段
-            </div>
-            <div class="dp-pc-bar"><i :style="{ width: (p.summary.progress * 100).toFixed(1) + '%' }" /></div>
-            <div class="dp-pc-next" :class="{ warn: !!p.summary.stale }">{{ stuckOf(p) }}</div>
-          </button>
-          <div v-if="!projects.length && !loading" class="dp-rail-empty">还没有项目</div>
+          <div class="dp-rail-cards">
+            <template v-for="p in projects" :key="p.id">
+              <button
+                class="dp-pcard"
+                :class="{ on: p.id === pid }"
+                @click="pick(p.id)"
+              >
+                <div class="dp-pc-t">{{ p.title }}</div>
+                <div class="dp-pc-m">
+                  {{ p.summary.episode_count }} 集 · {{ p.summary.passed }}/{{ p.summary.cells }} 阶段
+                  <template v-if="p.source?.state === 'ready'">
+                    · 原著 {{ p.source.done }}/{{ p.source.chapter_count }} 章
+                  </template>
+                </div>
+                <div class="dp-pc-bar"><i :style="{ width: (p.summary.progress * 100).toFixed(1) + '%' }" /></div>
+                <div class="dp-pc-next" :class="{ warn: !!p.summary.stale }">{{ stuckOf(p) }}</div>
+              </button>
+
+              <!--
+                二级菜单：原著拆解。项目 → 原著拆解 → 章节，三级树。
+                只在导入过原著的项目下出现；章节清单只跟随当前项目展开。
+              -->
+              <div v-if="p.source" class="dp-src" :class="{ on: p.id === pid, open: p.id === pid && srcOpen }">
+                <button class="dp-src-hd" @click="toggleSrc(p)">
+                  <span class="dp-caret">›</span>
+                  <span class="dp-src-name">原著拆解</span>
+                  <template v-if="p.source.state === 'ready'">
+                    <span class="dp-src-n">{{ p.source.done }}<em>/{{ p.source.chapter_count }}</em></span>
+                    <span class="dp-src-pct">{{ (p.source.progress * 100).toFixed(0) }}%</span>
+                  </template>
+                  <span v-else class="dp-src-state">{{ p.source.state === 'unindexed' ? '未建索引' : '索引异常' }}</span>
+                </button>
+                <div v-if="p.source.state === 'ready'" class="dp-src-bar">
+                  <i :style="{ width: (p.source.progress * 100).toFixed(1) + '%' }" />
+                </div>
+
+                <template v-if="p.id === pid && srcOpen">
+                  <div v-if="p.source.state === 'unindexed'" class="dp-src-hint">
+                    原著已放进项目，但还没建章节索引。先跑 <code>novel_index.py index</code>。
+                    <template v-if="p.source.orphans"><br />已有 {{ p.source.orphans }} 个提取文件对不上章节。</template>
+                  </div>
+                  <div v-else-if="p.source.state === 'broken'" class="dp-src-hint bad">
+                    <div v-for="(t, i) in p.source.problems.slice(0, 3)" :key="i">{{ t }}</div>
+                    <div>索引读不出，无法列章节。重建 <code>_index.json</code> 后会自动恢复。</div>
+                  </div>
+                  <template v-else>
+                    <div class="dp-src-sum">
+                      <span>已拆 <b>{{ p.source.done }}</b> 章 · 剩 <b>{{ p.source.remaining }}</b> 章</span>
+                      <span>约 {{ fmtCharsCn(p.source.remaining_chars) }} 未拆</span>
+                    </div>
+                    <div class="dp-src-tools">
+                      <n-input
+                        v-model:value="srcQuery"
+                        size="tiny"
+                        placeholder="章号 / 标题"
+                        clearable
+                      />
+                      <button
+                        class="dp-src-fl"
+                        :class="{ on: srcTodoOnly }"
+                        title="只看还没拆解的章"
+                        @click="srcTodoOnly = !srcTodoOnly"
+                      >
+                        只看未拆
+                      </button>
+                    </div>
+                    <div class="dp-src-scroll">
+                      <button v-if="srcHiddenLo" class="dp-src-more" @click="srcPadLo += 40">
+                        ▲ 前面还有 {{ srcHiddenLo }} 章
+                      </button>
+                      <button
+                        v-for="c in srcVisible"
+                        :key="c.seq"
+                        :data-seq="c.seq"
+                        class="dp-ch"
+                        :class="{ done: c.done, cur: c.seq === p.source.current, sel: c.seq === chSeq }"
+                        :title="`${chLabel(c)} ${c.title} · ${c.done ? '已拆解 ' + (c.mtime_text || '') : '未拆解'} · 原文 ${fmtCharsCn(c.chars)}`"
+                        @click="openChapter(c.seq)"
+                      >
+                        <span class="dp-ch-n">{{ c.number ?? c.seq }}</span>
+                        <span class="dp-ch-t">{{ c.title || '（无标题）' }}</span>
+                        <span v-if="c.seq === p.source.current" class="dp-ch-cur" title="当前进度：下一章拆这里">当前</span>
+                      </button>
+                      <button v-if="srcHiddenHi" class="dp-src-more" @click="srcPadHi += 40">
+                        ▼ 后面还有 {{ srcHiddenHi }} 章
+                      </button>
+                      <button
+                        v-if="srcWindowed && (srcHiddenLo || srcHiddenHi)"
+                        class="dp-src-more all"
+                        @click="srcAll = true"
+                      >
+                        显示全部 {{ p.source.chapter_count }} 章
+                      </button>
+                      <div v-if="!srcVisible.length" class="dp-src-hint">
+                        {{ srcTodoOnly && !srcQuery.trim() ? '没有未拆解的章了。' : '没有匹配的章节。' }}
+                      </div>
+                      <div v-if="p.source.orphans" class="dp-src-hint">
+                        另有 {{ p.source.orphans }} 个提取文件在索引里找不到对应章节。
+                      </div>
+                    </div>
+                  </template>
+                </template>
+              </div>
+            </template>
+            <div v-if="!projects.length && !loading" class="dp-rail-empty">还没有项目</div>
+          </div>
         </aside>
 
         <!-- ---------- 右：主区 ---------- -->
@@ -425,7 +756,7 @@ function canPreview(f: ScanFile) {
             </header>
 
             <!-- 指标条 -->
-            <div class="dp-stats">
+            <div class="dp-stats" :class="{ six: source?.state === 'ready' }">
               <div class="dp-stat">
                 <b>{{ (project.summary.progress * 100).toFixed(0) }}%</b>
                 <span>总进度</span>
@@ -445,6 +776,14 @@ function canPreview(f: ScanFile) {
               <div class="dp-stat">
                 <b>{{ project.summary.video_count }}</b>
                 <span>成片 · {{ fmtBytes(project.summary.video_bytes) }}</span>
+              </div>
+              <!-- 原著拆解：拆到第几章、还剩多少字。没导入原著的项目不占格子 -->
+              <div v-if="source?.state === 'ready'" class="dp-stat src">
+                <b>{{ source.done }}<em>/{{ source.chapter_count }}</em></b>
+                <span>
+                  原著拆解 · 剩 {{ fmtCharsCn(source.remaining_chars) }}
+                  <template v-if="source.current">· 当前第 {{ source.current }} 章</template>
+                </span>
               </div>
             </div>
 
@@ -650,8 +989,64 @@ function canPreview(f: ScanFile) {
               </div>
             </div>
 
+            <!-- ---------- 原著某一章 ---------- -->
+            <div v-else-if="view === 'chapter' && chSeq !== null" class="dp-chapter">
+              <div class="dp-chv-hd">
+                <div class="dp-chv-l">
+                  <div class="dp-chv-kicker">
+                    原著拆解
+                    <span>{{ chIndex + 1 }} / {{ chapters.length }}</span>
+                    <span :class="['dp-chv-state', chMeta?.done ? 'ok' : 'todo']">
+                      {{ chMeta?.done ? '已拆解' : '未拆解' }}
+                    </span>
+                  </div>
+                  <h2>
+                    {{ chTitle }}
+                    <small v-if="chMeta?.title">{{ chMeta.title }}</small>
+                  </h2>
+                  <div class="dp-chv-meta">
+                    <span>原文 {{ fmtCharsCn(chMeta?.chars) }}</span>
+                    <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
+                    <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
+                  </div>
+                </div>
+                <div class="dp-chv-nav">
+                  <button class="dp-back" :disabled="chIndex <= 0" @click="srcStep(-1)">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M15 18l-6-6 6-6" />
+                    </svg>
+                    上一章
+                  </button>
+                  <button class="dp-back" title="跳到推进沿之后的第一个未拆章" @click="srcJumpCurrent">定位当前进度</button>
+                  <button class="dp-back" title="往后找下一章还没拆的" @click="srcNextTodo">下一个未拆</button>
+                  <button class="dp-back" :disabled="chIndex < 0 || chIndex >= chapters.length - 1" @click="srcStep(1)">
+                    下一章
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9 18l6-6-6-6" />
+                    </svg>
+                  </button>
+                  <button class="dp-back x" title="回到单集视图" @click="view = 'ep'">返回</button>
+                </div>
+              </div>
+              <div class="dp-chv-body">
+                <div v-if="chDoc.loading" class="dp-doc-loading">读取中…</div>
+                <div v-else-if="chDoc.error" class="dp-err">{{ chDoc.error }}</div>
+                <div v-else-if="!chMeta?.done" class="dp-empty big">
+                  <b>{{ chTitle }}还没有拆解。</b>
+                  <br />原文约 {{ fmtCharsCn(chMeta?.chars) }}。
+                  <template v-if="chMeta?.seq === source?.current">
+                    这就是当前进度所在的一章——AI 正在拆这里，拆完后这个页面会自动更新。
+                  </template>
+                  <template v-else>
+                    提取文件：<code>{{ source && chMeta ? `项目开发/source-analysis/chapters/ch-${chMeta.seq}-extract.md` : '' }}</code>
+                  </template>
+                </div>
+                <div v-else class="dp-md chapter" v-html="renderMarkdown(chDoc.text)" />
+              </div>
+            </div>
+
             <!-- ---------- 文件 ---------- -->
-            <div v-else class="dp-files">
+            <div v-else-if="view === 'files'" class="dp-files">
               <div class="dp-fl-tools">
                 <n-input v-model:value="fileQuery" size="small" placeholder="按路径搜索" clearable style="max-width: 280px" />
                 <select v-model="fileKind" class="dp-select">
@@ -722,7 +1117,14 @@ function canPreview(f: ScanFile) {
   /* 等宽字体栈：--cdzl-font-mono 同样不存在，用系统等宽栈兜住 */
   --dp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
+  /* 左栏 244 → 296：装下「章号 + 标题」两列的章节目录（原著拆解二级菜单） */
+  grid-template-columns: 296px minmax(0, 1fr);
+  /*
+    行高必须显式钉成 minmax(0, 1fr)。默认隐式行是 auto，会被行内内容撑开：
+    左栏的章节目录一长（几千章的书），整行就被顶到比视口还高，
+    目录底部被 .dp 的 overflow:hidden 裁掉，且因为没触发滚动，根本滚不到。
+  */
+  grid-template-rows: minmax(0, 1fr);
   /* 本页是独立页：console 的外壳（侧栏+顶栏）不渲染，只剩 content 的 12px 内边距，
      所以高度是 100vh - 24px。改外层 padding 时这里要同步。 */
   height: calc(100vh - 24px);
@@ -738,11 +1140,28 @@ function canPreview(f: ScanFile) {
 .dp-loading { padding: 40px; text-align: center; font-size: 13px; color: var(--dp-t3); }
 
 /* ---------- 项目条 ---------- */
+/* 纵向弹性：上半是项目卡（多了自己滚），下半是展开的章节目录（占满剩余高度，内部滚动） */
 .dp-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   border-right: 1px solid var(--dp-line);
   background: var(--dr-surface-2);
   padding: 12px 10px;
+  overflow: hidden;
+}
+/*
+  纵向弹性容器：里面是「项目卡 + 它名下的原著拆解块」交替的树。
+  grow 让它占满左栏剩余高度（否则只有内容那么高，下面的章节块分不到空间）；
+  项目卡多到超出时靠 shrink 收回来、自己出滚动条兜底。
+*/
+.dp-rail-cards {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 .dp-rail-hd {
   font-size: 11.5px;
@@ -790,6 +1209,139 @@ function canPreview(f: ScanFile) {
 }
 .dp-pc-next.warn { color: var(--dp-warn); }
 .dp-rail-empty { font-size: 12px; color: var(--dp-t3); padding: 10px 6px; }
+
+/* ---------- 原著拆解（项目下的二级菜单） ---------- */
+.dp-src { flex: none; margin: -4px 0 8px; }
+/* 展开时占满项目卡以下的全部剩余高度；basis 取 0，项目卡先拿走它需要的高度 */
+.dp-src.open { display: flex; flex-direction: column; flex: 1 1 0; min-height: 132px; }
+/* 项目卡本身不参与伸缩：高度永远是它自己的内容高度 */
+.dp-pcard { flex: none; }
+.dp-src-hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dp-t2);
+  text-align: left;
+  padding: 5px 8px 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-src-hd:hover { background: var(--dr-hover); color: var(--dp-t1); }
+.dp-src.on .dp-src-hd { color: var(--dp-t1); }
+.dp-caret { color: var(--dr-text-4); font-size: 14px; line-height: 1; transition: transform 0.15s; }
+.dp-src.open .dp-caret { transform: rotate(90deg); }
+.dp-src-name { font-weight: 600; }
+.dp-src-n { margin-left: auto; color: var(--dp-t1); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dp-src-n em { font-style: normal; font-weight: 500; color: var(--dp-t3); }
+.dp-src-pct { width: 32px; text-align: right; font-size: 11px; color: var(--dp-t3); font-variant-numeric: tabular-nums; }
+.dp-src-state { margin-left: auto; font-size: 10.5px; color: var(--dp-t3); }
+.dp-src-bar { height: 3px; margin: 0 12px 2px 22px; border-radius: 2px; background: var(--dr-track); overflow: hidden; }
+.dp-src-bar i { display: block; height: 100%; background: var(--dr-ok); border-radius: 2px; transition: width 0.3s; }
+.dp-src-sum {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px 2px 22px;
+  font-size: 11px;
+  color: var(--dp-t3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dp-src-sum b { color: var(--dp-t1); font-weight: 600; }
+.dp-src-tools { display: flex; align-items: center; gap: 6px; padding: 4px 6px 6px 18px; flex: none; }
+.dp-src-fl {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--dp-t2);
+  border: 1px solid var(--dp-line);
+  background: var(--dr-surface);
+  border-radius: 5px;
+  padding: 2px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-src-fl.on { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dr-accent-soft); }
+.dp-src-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 2px 6px 0; scrollbar-width: thin; }
+.dp-src-hint { font-size: 11px; line-height: 1.6; color: var(--dp-t3); padding: 6px 10px 6px 22px; word-break: break-word; }
+.dp-src-hint.bad { color: var(--dr-warn-text); }
+.dp-src-hint code { background: var(--dr-track); padding: 1px 4px; border-radius: 3px; font-size: 10.5px; }
+
+/* 章节行：圆点 = 拆没拆（实心已拆 / 空心未拆），高亮 = 当前推进沿，描边 = 正在看 */
+.dp-ch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dp-t3);
+  text-align: left;
+  padding: 3px 6px 3px 24px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.dp-ch::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: -14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dr-text-4);
+}
+.dp-ch:hover { background: var(--dr-hover); color: var(--dp-t1); }
+.dp-ch.done { color: var(--dp-t2); }
+.dp-ch.done::before { border-color: var(--dr-ok); background: var(--dr-ok); }
+.dp-ch.cur { color: var(--dp-t1); font-weight: 600; }
+.dp-ch.cur::before { border-color: var(--dp-accent); background: var(--dp-accent); box-shadow: 0 0 0 3px var(--dr-sel-ring); }
+.dp-ch.sel { background: var(--dr-sel-ring); color: var(--dp-t1); box-shadow: inset 0 0 0 1px var(--dr-sel-bd); }
+.dp-ch-n {
+  flex: none;
+  width: 34px;
+  text-align: right;
+  font-family: var(--dp-mono);
+  font-size: 10.5px;
+  color: var(--dp-t3);
+  font-variant-numeric: tabular-nums;
+}
+.dp-ch-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-ch-cur {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--dp-accent);
+  border: 1px solid var(--dr-sel-bd);
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+.dp-src-more {
+  display: block;
+  width: calc(100% - 26px);
+  margin: 3px 6px 3px 20px;
+  border: 1px dashed var(--dp-line);
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--dp-t3);
+  padding: 3px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dp-src-more:hover { color: var(--dp-t1); border-color: var(--dp-t2); }
+.dp-src-more.all { border-style: solid; color: var(--dp-t2); }
 
 /* ---------- 主区 ---------- */
 .dp-main { min-width: 0; padding: 14px 16px 24px; overflow-y: auto; }
@@ -902,6 +1454,9 @@ function canPreview(f: ScanFile) {
   background: var(--dr-hover);
   border-color: var(--dp-accent);
 }
+.dp-back:disabled { opacity: 0.45; cursor: default; }
+.dp-back:disabled:hover { color: var(--dp-t2); background: none; border-color: var(--dp-line); }
+.dp-back.x { color: var(--dp-t3); }
 .dp-empty-act { margin-top: 14px; display: flex; justify-content: center; }
 
 /* ---------- 指标条 ---------- */
@@ -929,6 +1484,9 @@ function canPreview(f: ScanFile) {
 .dp-stat b em { font-style: normal; font-size: 11.5px; color: var(--dp-t3); font-weight: 500; }
 .dp-stat span { font-size: 11px; color: var(--dp-t3); }
 .dp-stat.bad b { color: var(--dp-warn); }
+/* 导入过原著的项目多一格「原著拆解」 */
+.dp-stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.dp-stat.src span { line-height: 1.45; }
 
 /* ---------- 主面板 ---------- */
 .dp-board {
@@ -1080,6 +1638,47 @@ function canPreview(f: ScanFile) {
 .dp-md :deep(p) { margin: 0 0 7px; }
 .dp-md :deep(code) { background: var(--dr-track); padding: 1px 4px; border-radius: 3px; font-size: 11.5px; }
 .dp-md :deep(ul), .dp-md :deep(ol) { padding-left: 18px; margin: 0 0 7px; }
+.dp-md :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--dp-line);
+  border-radius: 0 6px 6px 0;
+  background: var(--dr-surface-2);
+  color: var(--dp-t2);
+  font-size: 12px;
+}
+.dp-md :deep(pre) { background: var(--dr-track); padding: 8px 10px; border-radius: 6px; overflow: auto; font-size: 11.5px; }
+.dp-md :deep(strong) { color: var(--dp-t1); }
+
+/* ---------- 原著某一章（章节目录点进来的阅读视图） ---------- */
+.dp-chapter { background: var(--dr-surface); border: 1px solid var(--dp-line); border-radius: 11px; overflow: hidden; }
+.dp-chv-hd {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--dp-line-2);
+  background: var(--dr-surface-2);
+}
+.dp-chv-l { flex: 1 1 260px; min-width: 0; }
+.dp-chv-kicker { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--dp-t3); letter-spacing: 0.04em; }
+.dp-chv-state { padding: 0 6px; border-radius: 4px; font-size: 10.5px; letter-spacing: 0; }
+.dp-chv-state.ok { background: var(--dr-ok-bg); color: var(--dr-ok-text); }
+.dp-chv-state.todo { background: var(--dr-surface-3); color: var(--dp-t2); }
+.dp-chv-l h2 { margin: 5px 0 0; font-size: 16px; font-weight: 650; color: var(--dp-t1); }
+.dp-chv-l h2 small { margin-left: 8px; font-size: 13.5px; font-weight: 500; color: var(--dp-t2); }
+.dp-chv-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--dp-t3); }
+.dp-chv-book { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-chv-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.dp-chv-body { padding: 16px 22px 28px; max-height: calc(100vh - 300px); min-height: 200px; overflow: auto; }
+/* 章节正文是拿来读的（一屏几千字），比折叠面板里的文档预览放大一档 */
+.dp-md.chapter { max-width: 880px; font-size: 13.5px; line-height: 1.85; }
+.dp-md.chapter :deep(h1) { padding-bottom: 6px; border-bottom: 1px solid var(--dp-line-2); font-size: 17px; }
+.dp-md.chapter :deep(h2) { font-size: 15px; margin: 16px 0 6px; }
+.dp-md.chapter :deep(h3), .dp-md.chapter :deep(h4) { font-size: 13.5px; margin: 12px 0 5px; }
+.dp-md.chapter :deep(p) { margin: 0 0 9px; }
+.dp-md.chapter :deep(li) { margin-bottom: 3px; }
 
 /* 复核结果 */
 .dp-recheck { border-top: 1px solid var(--dp-line-2); background: var(--dr-warn-bg-soft); padding: 10px 14px 14px; }
@@ -1245,7 +1844,7 @@ function canPreview(f: ScanFile) {
 @media (max-width: 1180px) {
   .dp-board { grid-template-columns: minmax(0, 1fr); }
   .dp-pipe-col { border-right: 0; border-bottom: 1px solid var(--dp-line-2); }
-  .dp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dp-stats, .dp-stats.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .dp {
@@ -1256,23 +1855,26 @@ function canPreview(f: ScanFile) {
   }
   .dp-main { overflow: visible; }
   .dp-rail {
-    display: flex;
-    gap: 9px;
-    overflow-x: auto;
+    display: block;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--dp-line);
     padding: 10px;
-    scrollbar-width: none;
   }
-  .dp-rail::-webkit-scrollbar { display: none; }
-  .dp-rail-hd { display: none; }
-  .dp-pcard { min-width: 176px; margin-bottom: 0; flex: none; }
+  /* 窄屏：项目卡换行平铺，章节目录落到卡片下方（不再占满剩余高度，随页面滚） */
+  .dp-rail-cards { flex-direction: row; flex-wrap: wrap; gap: 9px; overflow: visible; align-items: flex-start; }
+  .dp-pcard { min-width: 176px; margin-bottom: 0; flex: 1 0 176px; }
+  .dp-src { flex: 1 1 176px; min-width: 176px; margin: 0; }
+  .dp-src.open { display: flex; flex: 1 0 100%; min-height: 0; }
+  .dp-src-hd { flex: none; }
+  .dp-src-scroll { flex: none; max-height: 320px; }
+  .dp-err { margin-top: 10px; }
   .dp-top-r { margin-left: 0; width: 100%; }
   .dp-eps { overflow-x: auto; }
 }
 @media (max-width: 620px) {
   .dp-main { padding: 10px 10px 24px; }
-  .dp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dp-stats, .dp-stats.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dp-pr-name { max-width: 44vw; }
   .dp-pr-time { display: none; }
   .dp-st-side { display: none; }

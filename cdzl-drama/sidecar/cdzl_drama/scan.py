@@ -379,6 +379,15 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
         ev = [v for v in videos if v["episode"] == r["episode"]]
         r["shots"] = list_shots(proj_dir / EPISODE_DIR / r["episode"], ev)
 
+    # 整个项目只扫一遍（带逐章条目，供 /api/scan/{id}/source 用缓存直接返回）。
+    # 章节目录只是看板的附加信息，索引再离谱也不能把整个项目的扫描拖挂。
+    try:
+        src_full = scan_source(proj_dir, with_chapters=True)
+    except Exception as e:  # noqa: BLE001
+        src_full = _empty_source("broken")
+        src_full["problems"] = [f"章节目录扫描失败：{type(e).__name__}: {e}"]
+    source = None if src_full["state"] == "none" else src_full
+
     total_cells = len(rows) * len(STAGES)
     passed_cells = tally.get("passed", 0)
     return {
@@ -394,6 +403,8 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
         "episodes": eps,
         "rows": rows,
         "videos": videos,
+        # 原著拆解进度（没导入原著的项目为 None，前端据此不显示章节目录）
+        "source": source,
         "summary": {
             "episode_count": len(rows),
             "stage_count": len(STAGES),
@@ -429,7 +440,237 @@ def stage_defs() -> List[dict]:
     ]
 
 
+# ---------- 原著拆解：章节目录 ----------
+#
+# 回答一个问题：「这本小说拆到第几章了，后面还剩多少」。
+#
+# 章节边界的唯一事实来源是 short-drama-novel-analyze 的 novel_index.py 产出的
+# _index.json（章数、标题、每章字数都记好了）。这里**不自己认章节标题**：
+# 官方脚本认不出的书，这里再写一套正则只会多一套互相打架的边界。
+# 没有索引就老实显示「未建索引」。
+#
+# 一章算不算拆完，口径与官方 coverage() 完全一致：
+#   项目开发/source-analysis/chapters/ch-N-extract.md 存在即算（N = chapters[].sequence）。
+# 不读内容判质量——提取文件写得对不对，是 skill 自己的门禁的事。
+
+SOURCE_DIR = "项目开发/source-analysis"
+SOURCE_INDEX = "_index.json"
+SOURCE_CHAPTERS_DIR = "chapters"
+SOURCE_INPUT_DIR = "输入"
+CH_EXTRACT_RE = re.compile(r"^ch-(\d+)-extract\.md$")
+
+
+def _empty_source(state: str) -> dict:
+    """四种状态：none（没导入原著）/ unindexed（有目录没索引）/ broken（索引读不出）/ ready。"""
+    return {
+        "state": state,
+        "source_name": None,
+        "source_chars": 0,
+        "source_bytes": 0,
+        "index_mtime_text": None,
+        "chapter_unit": None,
+        "chapter_count": 0,
+        "done": 0,
+        "remaining": 0,
+        "current": None,
+        "total_chars": 0,
+        "done_chars": 0,
+        "remaining_chars": 0,
+        "progress": 0.0,
+        "progress_chars": 0.0,
+        "latest": None,
+        "problems": [],
+        "orphans": 0,
+        "signature": state,
+        "chapters": [],
+    }
+
+
+def _extracts(ch_dir: pathlib.Path) -> Dict[int, tuple]:
+    """{章序号: (字节数, mtime)}。只认 ch-N-extract.md 一种命名。"""
+    out: Dict[int, tuple] = {}
+    if not ch_dir.is_dir():
+        return out
+    try:
+        names = list(ch_dir.iterdir())
+    except OSError:
+        return out
+    for p in names:
+        m = CH_EXTRACT_RE.match(p.name)
+        if not m:
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        out[int(m.group(1))] = (st.st_size, st.st_mtime)
+    return out
+
+
+def scan_source(proj_dir: pathlib.Path, with_chapters: bool = True) -> dict:
+    """一个项目的原著拆解进度。
+
+    with_chapters=False 时 chapters 留空（只剩汇总数字）：看板每 3 秒轮询一次全量扫描，
+    三千章的书逐章条目没必要跟着每次轮询走；章节清单按需从 /api/scan/{id}/source 取。
+    """
+    sa = proj_dir / SOURCE_DIR
+    if not sa.is_dir():
+        return _empty_source("none")
+
+    out = _empty_source("unindexed")
+    extracts = _extracts(sa / SOURCE_CHAPTERS_DIR)
+    idx_path = sa / SOURCE_INDEX
+    index: Optional[dict] = None
+    if idx_path.is_file():
+        try:
+            index = json.loads(_read_text(idx_path, 20_000_000))
+            if not isinstance(index, dict):
+                raise ValueError("索引不是 JSON 对象")
+            out["index_mtime_text"] = _fmt_ts(idx_path.stat().st_mtime)
+        except (json.JSONDecodeError, ValueError, OSError) as e:
+            out["state"] = "broken"
+            out["problems"] = [f"_index.json 读不出来：{e}"]
+    if out["state"] == "broken":
+        out["orphans"] = len(extracts)
+        return out
+    if index is None:
+        # 还没跑 novel_index.py。已有的提取文件（没有索引就对不上章号）只报个数
+        out["orphans"] = len(extracts)
+        return out
+
+    rows = index.get("chapters")
+    if not isinstance(rows, list) or not rows:
+        out["state"] = "broken"
+        out["problems"] = list(index.get("problems") or ["索引里没有任何章节"])
+        out["orphans"] = len(extracts)
+        return out
+
+    out["state"] = "ready"
+    src = index.get("source") or {}
+    out["source_name"] = src.get("artifact")
+    out["source_chars"] = int(src.get("char_count") or 0)
+    out["chapter_unit"] = index.get("chapter_unit")
+    out["problems"] = [str(p) for p in (index.get("problems") or [])][:20]
+
+    # 原著文件大小：只做展示（索引里记的是字符数，这里是磁盘字节）
+    name = str(out["source_name"] or "")
+    pure = pathlib.PurePosixPath(name.replace("\\", "/"))
+    if name and not pure.is_absolute() and ".." not in pure.parts:
+        for cand in (proj_dir / SOURCE_INPUT_DIR / name, sa / name):
+            try:
+                if cand.is_file():
+                    out["source_bytes"] = cand.stat().st_size
+                    break
+            except OSError:
+                continue
+
+    chapters = []
+    seen = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        try:
+            seq = int(r.get("sequence"))
+        except (TypeError, ValueError):
+            continue
+        if seq in seen:
+            continue
+        seen.add(seq)
+        raw_chars = r.get("char_count")
+        chars = raw_chars if isinstance(raw_chars, int) and not isinstance(raw_chars, bool) else 0
+        ex = extracts.get(seq)
+        done = bool(ex and ex[0] > 0)
+        chapters.append({
+            "seq": seq,
+            "number": r.get("source_number"),
+            "title": str(r.get("title") or ""),
+            "chars": chars,
+            "done": done,
+            "size": ex[0] if ex else 0,
+            "mtime": ex[1] if done else None,
+            "mtime_text": _fmt_ts(ex[1]) if done else None,
+        })
+    chapters.sort(key=lambda c: c["seq"])
+
+    done_list = [c for c in chapters if c["done"]]
+    undone = [c for c in chapters if not c["done"]]
+    total_chars = sum(c["chars"] for c in chapters)
+    done_chars = sum(c["chars"] for c in done_list)
+    out["chapter_count"] = len(chapters)
+    out["done"] = len(done_list)
+    out["remaining"] = len(undone)
+    out["total_chars"] = total_chars
+    out["done_chars"] = done_chars
+    out["remaining_chars"] = max(0, total_chars - done_chars)
+    out["progress"] = round(len(done_list) / len(chapters), 4)
+    out["progress_chars"] = round(done_chars / total_chars, 4) if total_chars else out["progress"]
+
+    # 「当前章」= 已拆部分之后的第一本没拆的。并行拆的时候中间可能留空洞，
+    # 空洞单独算（前端用 done 标记能看见），当前位置仍以推进沿为准。
+    if undone:
+        frontier = max((c["seq"] for c in done_list), default=None)
+        ahead = [c["seq"] for c in undone if frontier is None or c["seq"] > frontier]
+        out["current"] = min(ahead) if ahead else min(c["seq"] for c in undone)
+    if done_list:
+        last = max(done_list, key=lambda c: c["mtime"] or 0)
+        out["latest"] = {
+            "seq": last["seq"], "title": last["title"],
+            "mtime": last["mtime"], "mtime_text": last["mtime_text"],
+        }
+
+    out["orphans"] = len(set(extracts) - seen)
+    # 前端靠它判断章节清单要不要重拉（轮询只带汇总，不带逐章条目）。
+    # 用精确到秒的 mtime 而不是展示用的「分:时」文本：同一分钟内重拆同一章
+    # （已拆数不变）也得能被发现。
+    out["signature"] = "{}/{}@{}".format(
+        out["done"], out["chapter_count"], (out["latest"] or {}).get("mtime")
+    )
+    out["chapters"] = chapters if with_chapters else []
+    return out
+
+
+def read_source_chapter(proj_dir: pathlib.Path, seq: int) -> dict:
+    """读一章的提取正文。路径由章号拼出来，不接受用户传路径。"""
+    src = scan_source(proj_dir, with_chapters=True)
+    ch = next((c for c in src["chapters"] if c["seq"] == seq), None)
+    if src["state"] == "none":
+        raise FileNotFoundError("这个项目没有导入原著")
+    if ch is None:
+        raise FileNotFoundError(f"索引里没有第 {seq} 章")
+    p = proj_dir / SOURCE_DIR / SOURCE_CHAPTERS_DIR / f"ch-{seq}-extract.md"
+    exists = p.is_file() and p.stat().st_size > 0
+    return {
+        "seq": seq,
+        "number": ch["number"],
+        "title": ch["title"],
+        "source_chars": ch["chars"],
+        "path": f"{SOURCE_DIR}/{SOURCE_CHAPTERS_DIR}/ch-{seq}-extract.md",
+        "exists": exists,
+        "size": ch["size"],
+        "mtime_text": ch["mtime_text"],
+        "text": _read_text(p, 2_000_000) if exists else "",
+    }
+
+
+def _without_chapters(project: dict) -> dict:
+    """全量轮询用的副本：原著汇总数字保留，逐章条目去掉。
+
+    缓存里存的是带逐章条目的完整结果；看板每 3 秒拉一次全量，
+    长篇几千章的清单没必要跟着每次轮询走，等用户展开时再单独取。
+    浅拷贝即可，rows / videos 等引用原样共享，缓存对象本身不动。
+    """
+    src = project.get("source")
+    if not src:
+        return project
+    return {**project, "source": {**src, "chapters": []}}
+
+
 def scan_all(root: Optional[pathlib.Path] = None) -> List[dict]:
+    """扫描全部项目。
+
+    **返回的对象调用方不要改**：多数是缓存里的同一个引用；带原著目录的项目
+    是去掉逐章条目的浅拷贝（rows / videos 仍与缓存共享）。
+    """
     root = root or config.data_root
     if not root.is_dir():
         return []
@@ -442,7 +683,7 @@ def scan_all(root: Optional[pathlib.Path] = None) -> List[dict]:
                 and not (d / "short-drama.json").is_file():
             continue
         try:
-            out.append(scan_project(d))
+            out.append(_without_chapters(scan_project(d)))
         except Exception as e:  # noqa: BLE001
             # 单个项目扫挂了不能拖垮整个看板，把原因挂到该项目上让用户看见
             out.append({
@@ -453,6 +694,7 @@ def scan_all(root: Optional[pathlib.Path] = None) -> List[dict]:
                 "rows": [],
                 "episodes": [],
                 "videos": [],
+                "source": None,
                 "summary": {"episode_count": 0, "stage_count": len(STAGES), "cells": 0,
                             "passed": 0, "progress": 0.0, "complete_episodes": 0,
                             "stale": 0, "draft": 0, "empty": 0, "locked": 0,
