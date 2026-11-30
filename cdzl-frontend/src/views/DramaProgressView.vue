@@ -669,10 +669,14 @@ function canPreview(f: ScanFile) {
   --dp-t1: #1f2937;
   --dp-t2: #5b6472;
   --dp-t3: #97a0ad;
-  --dp-accent: var(--cdzl-color-accent);
+  /* ★ 同上：--cdzl-color-* 是全局不存在的幽灵变量，color 失效后继承主站白色，
+     白底白字＝看不见。 */
+  --dp-accent: #6D28D9;
   --dp-ok: #16a34a;
   --dp-warn: #d97706;
-  --dp-bad: var(--cdzl-color-danger);
+  --dp-bad: #DC2626;
+  /* 等宽字体栈：--cdzl-font-mono 同样不存在，用系统等宽栈兜住 */
+  --dp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr);
   /* 本页是独立页：console 的外壳（侧栏+顶栏）不渲染，只剩 content 的 12px 内边距，
@@ -680,8 +684,10 @@ function canPreview(f: ScanFile) {
   height: calc(100vh - 24px);
   min-height: 520px;
   background: #fff;
+  /* 钉住本区域的文字色，防止继承主站暗色主题的白色 */
+  color: var(--dp-t1);
   border: 1px solid var(--dp-line);
-  border-radius: var(--cdzl-radius-md);
+  border-radius: 10px;
   overflow: hidden;
   align-items: stretch;
 }
@@ -1063,7 +1069,7 @@ function canPreview(f: ScanFile) {
   min-width: 0;
 }
 .dp-shot.done { border-color: #bbf7d0; background: #f6fef9; }
-.dp-shot-id { font-family: var(--cdzl-font-mono); font-size: 10.5px; color: var(--dp-t3); flex: none; }
+.dp-shot-id { font-family: var(--dp-mono); font-size: 10.5px; color: var(--dp-t3); flex: none; }
 .dp-shot-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dp-t1); }
 .dp-shot-v { font-size: 10.5px; color: var(--dp-t3); flex: none; }
 .dp-shot.done .dp-shot-v { color: var(--dp-ok); }
@@ -1104,7 +1110,7 @@ function canPreview(f: ScanFile) {
   border-radius: 6px;
 }
 .dp-mx-row:hover { background: #fafbfc; }
-.dp-mx-ep { font-size: 11.5px; font-family: var(--cdzl-font-mono); color: var(--dp-t2); }
+.dp-mx-ep { font-size: 11.5px; font-family: var(--dp-mono); color: var(--dp-t2); }
 .dp-mx-cell { height: 22px; border-radius: 5px; border: 1px solid #eaeef3; background: #f7f8fa; }
 .dp-mx-cell.passed { background: #dcfce7; border-color: #86efac; }
 .dp-mx-cell.stale { background: #fef3c7; border-color: #fcd34d; }

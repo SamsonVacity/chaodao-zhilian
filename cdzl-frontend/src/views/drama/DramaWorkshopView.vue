@@ -386,16 +386,20 @@ const pct = (p?: DramaProjectSummary) => {
   --dw-t1: #1f2937;
   --dw-t2: #5b6472;
   --dw-t3: #97a0ad;
-  --dw-accent: var(--cdzl-color-accent);
+  /* ★ 同上：不能引用全局不存在的 --cdzl-color-*，否则 color 失效后继承主站白色，
+     白底白字＝看不见。给死值，颜色与主站紫一致。 */
+  --dw-accent: #6D28D9;
   --dw-ok: #16a34a;
-  --dw-bad: var(--cdzl-color-danger);
+  --dw-bad: #DC2626;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: calc(100vh - 24px);
   min-height: 520px;
   background: #fff;
+  /* 钉住本区域的文字色，防止继承主站暗色主题的白色 */
+  color: var(--dw-t1);
   border: 1px solid var(--dw-line);
-  border-radius: var(--cdzl-radius-md);
+  border-radius: 10px;
   overflow: hidden;
 }
 

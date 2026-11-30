@@ -476,17 +476,23 @@ const doDelete = async () => {
   --wb-t1: #1f2937;
   --wb-t2: #5b6472;
   --wb-t3: #97a0ad;
-  --wb-accent: var(--cdzl-color-accent);
+  /* ★ 这三个页面是固定浅底设计，而主站默认是暗色主题（--text-primary 是纯白）。
+     之前 accent/danger/radius 引用的是全局不存在的 --cdzl-color-* 幽灵变量，
+     var() 链一断，color 就退回「继承」→ 继承到主站的白色 → 白底白字，
+     选中的分集看起来就"消失"了。这里给死值，颜色与主站紫保持一致。 */
+  --wb-accent: #6D28D9;
   --wb-ok: #16a34a;
   --wb-warn: #d97706;
-  --wb-bad: var(--cdzl-color-danger);
+  --wb-bad: #DC2626;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   height: calc(100vh - 24px);
   min-height: 520px;
   background: #fff;
+  /* 钉住本区域的文字色：浅底上任何未显式设色的元素都不会继承到主站的白色 */
+  color: var(--wb-t1);
   border: 1px solid var(--wb-line);
-  border-radius: var(--cdzl-radius-md);
+  border-radius: 10px;
   overflow: hidden;
 }
 
