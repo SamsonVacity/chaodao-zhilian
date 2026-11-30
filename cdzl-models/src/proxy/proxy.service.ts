@@ -400,7 +400,32 @@ export class ProxyService {
       throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
     }
 
-    return resp.json();
+    const parsed = await resp.json();
+    return this.applyThinkingFallback(parsed);
+  }
+
+  /**
+   * 【思考型模型兜底】qwen3 等模型默认开思考模式：正文放在
+   * reasoning / reasoning_content，content 返回空字符串。
+   * 上游直接透传的话，调用方拿到的就是一片空白（"接口通了但没输出"）。
+   * 这里在 content 为空、reasoning 有内容时，用 reasoning 补上正文。
+   */
+  private applyThinkingFallback(result: any): any {
+    if (!result || !Array.isArray(result.choices)) return result;
+    for (const choice of result.choices) {
+      const msg = choice?.message;
+      if (!msg) continue;
+      const content = typeof msg.content === 'string' ? msg.content : '';
+      if (content.trim()) continue;
+      const reasoning = msg.reasoning_content ?? msg.reasoning;
+      if (typeof reasoning === 'string' && reasoning.trim()) {
+        msg.content = reasoning;
+        this.logger.warn(
+          `思考型模型正文为空，已用 reasoning 兜底（model=${msg.model || 'unknown'}）`,
+        );
+      }
+    }
+    return result;
   }
 
   private async streamProxy(
@@ -451,6 +476,12 @@ export class ProxyService {
     let promptTokens = 0;
     let completionTokens = 0;
     let outputChars = 0;
+    // 【思考型模型兜底】流式里 delta.content 可能全程为空，正文在
+    // delta.reasoning_content / delta.reasoning。先收集，
+    // 到了 [DONE] 时若确认全程没产出过正文，再补发一条 content 事件。
+    let pendingReasoning = '';
+    let emittedContent = false;
+    let lineBuffer = '';
 
     const keepaliveInterval = setInterval(() => {
       if (!res.destroyed) {
@@ -470,10 +501,42 @@ export class ProxyService {
         }
 
         const chunk = decoder.decode(value, { stream: true });
-        res.write(chunk);
 
-        for (const line of chunk.split('\n')) {
-          if (line.startsWith('data: ') && line !== 'data: [DONE]') {
+        // 逐行转发（保留原始格式），这样才能在 [DONE] 之前插入补发事件。
+        // lineBuffer 跨 chunk 累积，避免一个 SSE 事件被 TCP 分包切断时解析失败。
+        lineBuffer += chunk;
+        const lines = lineBuffer.split('\n');
+        lineBuffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          if (line.startsWith('data: ') && line.trim() === 'data: [DONE]') {
+            // 到这里上游流结束了 —— 若全程没有正文，把思考内容作为正文补发一次
+            if (!emittedContent && pendingReasoning.trim()) {
+              const patch = {
+                id: `chatcmpl-thinking-${Date.now()}`,
+                object: 'chat.completion.chunk',
+                created: Math.floor(Date.now() / 1000),
+                model,
+                choices: [{
+                  index: 0,
+                  delta: { content: pendingReasoning },
+                  finish_reason: null,
+                }],
+              };
+              res.write(`data: ${JSON.stringify(patch)}\n\n`);
+              this.logger.warn(
+                `思考型模型流式正文为空，已用 reasoning 兜底（model=${model}）`,
+              );
+              emittedContent = true;
+              outputChars += pendingReasoning.length;
+            }
+            res.write(`${line}\n`);
+            continue;
+          }
+
+          res.write(`${line}\n`);
+
+          if (line.startsWith('data: ') && line.trim() !== 'data: [DONE]') {
             try {
               const json = JSON.parse(line.slice(6));
               if (json.usage) {
@@ -485,7 +548,14 @@ export class ProxyService {
               const choices = json.choices || [];
               for (const c of choices) {
                 const content = c?.delta?.content;
-                if (typeof content === 'string') outputChars += content.length;
+                if (typeof content === 'string' && content.length > 0) {
+                  outputChars += content.length;
+                  emittedContent = true;
+                }
+                const reasoning = c?.delta?.reasoning_content ?? c?.delta?.reasoning;
+                if (typeof reasoning === 'string' && reasoning.length > 0) {
+                  pendingReasoning += reasoning;
+                }
               }
             } catch { /* ignore */ }
           }
