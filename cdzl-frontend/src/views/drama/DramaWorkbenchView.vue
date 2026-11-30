@@ -486,6 +486,12 @@ const doDelete = async () => {
   --wb-bad: #DC2626;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
+  /* ★ 必须显式给行高。缺了这一行，隐式行是 auto —— 会被 .wb-main 的内容
+     撑到 1000+ px，超出 .wb 的固定高度后被 overflow:hidden 裁掉。
+     那样 .wb-doc 虽然写着 overflow-y:auto，但它自身已被撑成内容高度，
+     永远不产生滚动条，于是「下面的内容看不全」，点编辑反而能看全
+     （textarea 有 flex:1 自己内部滚）。这里锁死成 1fr，行高才等于容器高。 */
+  grid-template-rows: minmax(0, 1fr);
   height: calc(100vh - 24px);
   min-height: 520px;
   background: #fff;
@@ -570,7 +576,13 @@ const doDelete = async () => {
 .wb-link:hover { background: var(--wb-line-2); color: var(--wb-accent); }
 
 /* ---------- 主区 ---------- */
-.wb-main { min-width: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+/* min-height:0 —— 让 .wb-main 允许被压缩到 1fr 行高以内，否则内容又会顶开 */
+.wb-main {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
 .wb-err {
   border: 1px solid #fecaca;
   background: #fef2f2;
@@ -646,6 +658,9 @@ const doDelete = async () => {
 .wb-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
+  /* 同理：这一行也得锁死，否则文档区会被内容撑高，
+     .wb-doc 的 overflow-y:auto 形同虚设 */
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   padding: 0 16px 16px;
   overflow: hidden;

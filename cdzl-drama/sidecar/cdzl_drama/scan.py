@@ -213,6 +213,31 @@ def list_shots(ep_dir: pathlib.Path, videos: List[dict]) -> List[dict]:
     return out
 
 
+def _shot_of(filename_stem: str) -> Optional[str]:
+    """从成片文件名反推镜头号：MOTION-EP001-001_00001_ → SHOT-EP001-001。
+
+    成片文件名是 ComfyUI 那边生成的，格式不完全统一（末尾可能带帧号或后缀），
+    所以用宽松匹配：取出形如 EPxxx-nnn 的那段，前面加 SHOT-。
+    认不出来就返回 None（这一条不参与「已出片」计数）。
+    """
+    m = re.search(r"(EP[0-9A-Za-z]+[-_][0-9]+)", filename_stem)
+    return f"SHOT-{m.group(1).replace('_', '-')}" if m else None
+
+
+def _thumb_of(filename: str, vdir: pathlib.Path) -> Optional[str]:
+    """本地成片的封面：制作成果/thumb/<同名>.jpg。
+
+    同步回来的成片通常也带着同名缩略图。有了它，播放器才有封面，
+    否则即使视频能播，第一帧之前是一片黑。
+    """
+    stem = pathlib.Path(filename).stem
+    for cand in (vdir / "thumb" / (stem + ".jpg"), vdir / "thumb" / filename):
+        if cand.is_file():
+            rel = cand.relative_to(vdir.parent.parent.parent)  # 去掉项目根
+            return str(rel).replace("\\", "/")
+    return None
+
+
 def scan_project(proj_dir: pathlib.Path) -> dict:
     """扫描一个项目。带指纹缓存。
 
@@ -297,22 +322,37 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
         for c in row["cells"]:
             tally[c["state"]] = tally.get(c["state"], 0) + 1
 
-    # 视频产物：正文在 .188 上（ComfyUI 在那边），.88 只留清单
+    # 视频产物：正文可能在 .188 上（ComfyUI 在那边），.88 只留清单；
+    # 但成片也可能已经同步回本地（制作成果/ 目录里有实体文件）。
     videos = []
     for row in rows:
         vdir = proj_dir / EPISODE_DIR / row["episode"] / VIDEO_DIR_NAME
         if not vdir.is_dir():
             continue
         manifest = vdir / "manifest.json"
+        # 同名文件只出现一次：本地有实体文件就以本地为准（能直接放，
+        # 不依赖 .188 在线），清单里的缩略图等附加信息照旧继承。
+        local_names = set()
+        local_items = []
+        for f in sorted(vdir.iterdir()):
+            if f.is_file() and f.suffix.lower() in MEDIA_SUFFIX:
+                local_names.add(f.name)
+                local_items.append(f)
         if manifest.is_file():
             try:
                 mf = json.loads(_read_text(manifest))
             except json.JSONDecodeError:
                 mf = {}
             for it in (mf.get("items") or []):
+                name = it.get("file") or it.get("name") or ""
+                if not name:
+                    continue
+                if name in local_names:
+                    # 本地已有这份成片，下面单独登记为 local，这里跳过避免重复
+                    continue
                 videos.append({
                     "episode": row["episode"],
-                    "name": it.get("file") or it.get("name") or "",
+                    "name": name,
                     "file": it.get("file") or "",
                     "shot": it.get("shot"),
                     "kind": it.get("type") or "video",
@@ -323,16 +363,17 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
                     "thumb": it.get("thumb"),
                 })
         # 本地若也有一份（例如同步回来），照样列出来
-        for f in sorted(vdir.iterdir()):
-            if f.is_file() and f.suffix.lower() in MEDIA_SUFFIX:
-                videos.append({
-                    "episode": row["episode"],
-                    "name": f.name,
-                    "file": f"{EPISODE_DIR}/{row['episode']}/{VIDEO_DIR_NAME}/{f.name}",
-                    "kind": f.suffix.lower().lstrip("."),
-                    "location": "local",
-                    "size": f.stat().st_size,
-                })
+        for f in local_items:
+            videos.append({
+                "episode": row["episode"],
+                "name": f.name,
+                "file": f"{EPISODE_DIR}/{row['episode']}/{VIDEO_DIR_NAME}/{f.name}",
+                "shot": _shot_of(f.stem),
+                "kind": f.suffix.lower().lstrip("."),
+                "location": "local",
+                "size": f.stat().st_size,
+                "thumb": _thumb_of(f.name, vdir),
+            })
 
     for r in rows:
         ev = [v for v in videos if v["episode"] == r["episode"]]
