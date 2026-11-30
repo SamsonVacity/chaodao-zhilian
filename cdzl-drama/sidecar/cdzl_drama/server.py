@@ -298,6 +298,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(skills.available())
             if path == "/api/trash":
                 return self._json({"trash": _trash_list()})
+            if path == "/api/llm/config":
+                # LLM 运行时配置（供超导智联授权下发查询用），不回显密钥明文
+                return self._json(config.describe())
+            if path == "/api/llm/probe":
+                # 连通性探活：能通就说明地址与密钥对得上
+                return self._json(llm.probe())
 
             # ---------- 进度看板（只读） ----------
             if seg[:2] == ["api", "scan"]:
@@ -419,6 +425,10 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(parsed.query)
         seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
         try:
+            # 写入 LLM 运行时配置（授权下发用）。落盘 + 内存立即生效，无需重启。
+            if seg == ["api", "llm", "config"]:
+                return self._json({"ok": True, "config": config.apply_runtime(self._body())})
+
             # 改项目元信息（剧名 / 简报）
             if seg[:2] == ["api", "projects"] and len(seg) == 3:
                 proj = Project.load(seg[2])
@@ -453,6 +463,10 @@ class Handler(BaseHTTPRequestHandler):
                 proj = Project.load(seg[2])
                 out = proj.archive()
                 return self._json({"ok": True, **out})
+
+            # 撤销授权：清除 LLM 运行时覆盖，回到环境变量基线
+            if seg == ["api", "llm", "config"]:
+                return self._json({"ok": True, "config": config.reset_runtime()})
 
             # 删整集
             if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "episodes":

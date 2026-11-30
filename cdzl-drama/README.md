@@ -58,6 +58,10 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | GET | `/api/projects/{id}/pack` | 打包交付物 |
 | POST | `/api/projects/{id}/export` | 导出 |
 | GET | `/api/scan` | 全量扫描（看板用） |
+| GET | `/api/llm/config` | 回显当前模型接入配置（**不含密钥明文**） |
+| GET | `/api/llm/probe` | 对当前配置的连通性探活 |
+| PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |
+| DELETE | `/api/llm/config` | 复位到 env 基线（撤销授权走这条） |
 
 ## 部署
 
@@ -79,20 +83,69 @@ curl -s http://127.0.0.1:8790/api/health
 
 ## 模型接入
 
-`llm.py` 走 OpenAI 兼容的 `/chat/completions`，所以**任何** OpenAI 兼容端点都能用。
+`llm.py` 走 OpenAI 兼容的 `/chat/completions`，所以**任何** OpenAI 兼容端点都能用；
+Anthropic 的 Messages API 也直接支持（`DRAMA_LLM_PROVIDER=anthropic`）。
 
 | 方式 | 配法 | 说明 |
 |---|---|---|
 | 本地 ollama | `DRAMA_LLM_BASE_URL=http://127.0.0.1:11434/v1` | 默认。`.88` 纯 CPU，14B 约 59 tok/s、8B 约 99 tok/s |
 | 云端 API | 改 `DRAMA_LLM_BASE_URL` / `DRAMA_LLM_API_KEY` / `DRAMA_LLM_MODEL` | 更快，但要花钱且内容出本机 |
+| 超导智联网关 | `DRAMA_LLM_BASE_URL=http://127.0.0.1:18003/api/v1/models` + 网关令牌 | 统一在超导智联里管渠道与令牌（**推荐**） |
+| Anthropic | `DRAMA_LLM_PROVIDER=anthropic` + `DRAMA_LLM_BASE_URL=https://api.anthropic.com` | Messages API，`x-api-key` 头 |
 | GPU 机器 | 同上，指向 GPU 主机 | `.188`（RTX 3080 20G）上跑 ollama 最快，但该机常年离线 |
+
+`DRAMA_LLM_PROVIDER` 取值：`local`（默认）/ `openai` / `anthropic` / `gateway`。
+`gateway` 与 `openai` 协议一致，区别只在于语义（走自家模型网关）。
+
+### ★ 思考型模型会把正文放在 reasoning 字段
+
+qwen3 等模型默认开"思考模式"：`content` 返回**空字符串**，正文全在
+`reasoning` / `reasoning_content` 里。客户端只读 `delta.content` 就会拿到一片空白。
+
+`llm.py` 的做法是：流式过程中收集 reasoning 字段；如果整个流结束都没产出过
+任何 `content`，就把收集到的 reasoning 作为最终产出（`DRAMA_LLM_FALLBACK_REASONING`
+默认开）。混合格式（content 与 reasoning 都有）时只取 content。
+
+另外 ollama 的 `/v1` 端点**不认** `chat_template_kwargs.enable_thinking=false`，
+想关思考模式只能换模型或走原生 `/api/chat`。
+
+### ★ 必须设 max_tokens
+
+不设上限时 ollama 会无限生成，纯 CPU 上单次生成实测跑到 **297 秒**。
+`DRAMA_LLM_MAX_TOKENS` 默认 2048。
 
 模型实测（16 核 CPU，预热后）：
 - `qwen3:14b` — 3215 prompt + 200 completion = 57.6s
 - `qwen3:8b` — 3215 prompt + 200 completion = 34.4s
 
-qwen3 默认开"思考模式"，思考 token 不出现在 `/v1` 响应里但照样占时间和配额，
-所以看起来像"生成很慢"。换模型时留意这点。
+### ★ 运行时覆盖（授权下发的落点）
+
+`DRAMA_LLM_RUNTIME_FILE` 指向一个 JSON 文件，内容形如：
+
+```json
+{
+  "llm_base_url": "http://127.0.0.1:18003/api/v1/models",
+  "llm_api_key": "sk-xxxx",
+  "llm_model": "cdzl-local",
+  "llm_provider": "gateway",
+  "llm_max_tokens": 2048,
+  "updated_at": "2026-11-30T12:00:00+08:00"
+}
+```
+
+sidecar 启动时读它覆盖 env 基线（`GET /api/llm/config` 返回的 `llm_source`
+会变成 `runtime`）。超导智联的一键授权就是通过 `PUT /api/llm/config` 写这个文件，
+写完**立刻生效，不用重启服务**。
+
+文件权限 0600；`DELETE /api/llm/config` 会删除该文件并复位到 env 基线。
+
+## 授权下发（cdzl-grant）
+
+短剧工坊是**授权下发代理**的一个目标（`drama-workshop`，api 模式）。
+用户在超导智联里创建令牌后，选「授权应用 → 短剧工坊」，
+代理会调本 sidecar 的 `PUT /api/llm/config` 热更新，无需手动改任何配置文件。
+
+详见 `cdzl-grant/README.md`。
 
 ## ★ SSE 心跳必须短于链路上最短的 proxy_read_timeout
 

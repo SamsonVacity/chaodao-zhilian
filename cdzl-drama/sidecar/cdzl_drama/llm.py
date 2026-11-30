@@ -1,4 +1,4 @@
-"""LLM 驱动：OpenAI 兼容 /chat/completions，流式。零依赖（urllib）。"""
+"""LLM 驱动：OpenAI 兼容 /chat/completions + Anthropic Messages API，流式。零依赖（urllib）。"""
 
 import json
 import urllib.error
@@ -12,20 +12,55 @@ class LLMError(RuntimeError):
     pass
 
 
+def _is_anthropic() -> bool:
+    return (config.llm_provider or "").lower() == "anthropic"
+
+
+def _anthropic_messages(messages: List[dict]) -> List[dict]:
+    """Anthropic 要求 system 单独放在顶层，不能混在 messages 里。"""
+    system_parts = [m.get("content", "") for m in messages if m.get("role") == "system"]
+    convo = [m for m in messages if m.get("role") != "system"]
+    out = [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in convo]
+    if system_parts:
+        out.insert(0, {"role": "system", "content": "\n\n".join(system_parts)})
+    return out
+
+
 def _post(messages: List[dict], stream: bool):
-    payload = {
-        "model": config.llm_model,
-        "messages": messages,
-        "stream": stream,
-        "temperature": config.llm_temperature,
-    }
-    req = urllib.request.Request(
-        config.llm_base_url.rstrip("/") + "/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
+    if _is_anthropic():
+        payload = {
+            "model": config.llm_model,
+            "messages": _anthropic_messages(messages),
+            "stream": stream,
+            "max_tokens": config.llm_max_tokens,
+            "temperature": config.llm_temperature,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": config.llm_api_key or "",
+            "anthropic-version": "2023-06-01",
+        }
+        url = config.llm_base_url.rstrip("/") + "/messages"
+    else:
+        payload = {
+            "model": config.llm_model,
+            "messages": messages,
+            "stream": stream,
+            "temperature": config.llm_temperature,
+            # 外部 API 不设上限会一直生成到自然结束，纯 CPU 上能跑 5 分钟以上，
+            # 费用也不可控，所以显式给上限。
+            "max_tokens": config.llm_max_tokens,
+        }
+        headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {config.llm_api_key or 'none'}",
-        },
+        }
+        url = config.llm_base_url.rstrip("/") + "/chat/completions"
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
         method="POST",
     )
     try:
@@ -36,33 +71,77 @@ def _post(messages: List[dict], stream: bool):
     except urllib.error.URLError as e:
         raise LLMError(
             f"连不上模型接口 {config.llm_base_url}（{e.reason}）。"
-            f"检查 DRAMA_LLM_BASE_URL 与本地模型服务是否启动。"
+            f"检查 DRAMA_LLM_BASE_URL 与模型服务是否启动。"
         ) from e
+
+
+def _iter_sse(resp) -> Iterator[str]:
+    """从 SSE 字节流里逐块产出增量文本（兼容 OpenAI / Anthropic 两种事件格式）。"""
+    buf = b""
+    pending_reasoning: List[str] = []
+    emitted_any = False
+
+    with resp:
+        while True:
+            raw = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
+            if not raw:
+                break
+            buf += raw
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                line = line.strip()
+                if not line or line.startswith(b":"):
+                    continue
+                if not line.startswith(b"data:"):
+                    # Anthropic 用 event: 行标识事件类型，data 行内容已足够
+                    continue
+
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    obj = json.loads(data.decode("utf-8", "replace"))
+                except json.JSONDecodeError:
+                    continue
+
+                # ---------- OpenAI 格式 ----------
+                choices = obj.get("choices")
+                if choices:
+                    delta = choices[0].get("delta") or {}
+                    content = delta.get("content")
+                    reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                    if content:
+                        emitted_any = True
+                        yield content
+                    elif reasoning:
+                        # 思考型模型（qwen3 等）把内容放 reasoning，content 是空字符串
+                        pending_reasoning.append(reasoning)
+                    continue
+
+                # ---------- Anthropic 格式 ----------
+                etype = obj.get("type")
+                if etype == "content_block_delta":
+                    delta = obj.get("delta") or {}
+                    text = delta.get("text")
+                    thinking = delta.get("thinking")
+                    if text:
+                        emitted_any = True
+                        yield text
+                    elif thinking:
+                        pending_reasoning.append(thinking)
+                elif etype == "message_stop":
+                    break
+
+    # 整个流里 content 始终为空但有思考内容 —— 说明模型把预算全花在思考上。
+    # 这时把思考内容作为产出，否则前端会收到空正文（qwen3 + max_tokens 偏小必现）。
+    if not emitted_any and pending_reasoning and config.llm_fallback_reasoning:
+        yield "".join(pending_reasoning)
 
 
 def stream(messages: List[dict]) -> Iterator[str]:
     """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
     resp = _post(messages, stream=True)
-    buf = b""
-    with resp:
-        for raw in resp:
-            buf += raw
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                line = line.strip()
-                if not line or not line.startswith(b"data:"):
-                    continue
-                data = line[5:].strip()
-                if data == b"[DONE]":
-                    return
-                try:
-                    obj = json.loads(data.decode("utf-8", "replace"))
-                except json.JSONDecodeError:
-                    continue
-                choices = obj.get("choices") or [{}]
-                delta = (choices[0].get("delta") or {}).get("content")
-                if delta:
-                    yield delta
+    yield from _iter_sse(resp)
 
 
 def complete(messages: List[dict]) -> str:
@@ -71,6 +150,29 @@ def complete(messages: List[dict]) -> str:
 
 def probe() -> dict:
     """探活：/models 能通就说明地址和密钥对得上。"""
+    if _is_anthropic():
+        # Anthropic 没有模型列表接口，用一次最小请求代替（代价 1 token）
+        url = config.llm_base_url.rstrip("/") + "/messages"
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": config.llm_api_key or "",
+            "anthropic-version": "2023-06-01",
+        }
+        payload = {
+            "model": config.llm_model,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 1,
+        }
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                resp.read(256)
+            return {"ok": True, "models": [config.llm_model]}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
     req = urllib.request.Request(
         config.llm_base_url.rstrip("/") + "/models",
         headers={"Authorization": f"Bearer {config.llm_api_key or 'none'}"},
