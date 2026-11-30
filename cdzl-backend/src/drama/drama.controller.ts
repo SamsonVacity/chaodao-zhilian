@@ -1,68 +1,58 @@
 /**
- * 短剧进度看板透传（只读）
+ * 短剧工坊
  *
- * 数据来自 .88 上的 cdzl-drama sidecar（Python 标准库，127.0.0.1:8790），
- * 这里只做两件事：鉴权（全站 JWT 守卫已覆盖）与字节搬运。
- * **不缓存、不加工、不算状态** —— 状态判定全部在 sidecar 的 scan.py 里，
+ * 两条腿：
+ *  1. 进度看板（原有问题）：扫描结果透传，跨项目 × 集 × 阶段的状态矩阵
+ *  2. 创作工坊（本次新增）：项目的增删改查 + AI 生产
+ *
+ * 数据全部落在 .88 上的 cdzl-drama sidecar（127.0.0.1:8790），
+ * 这里只做鉴权（全局 JWT 守卫已覆盖）、字节搬运与审计标注。
+ * **不缓存、不加工、不算状态** —— 状态判定全部在 sidecar 里，
  * 一旦后端也参与判定，「看板说的」和「门禁认的」就会慢慢分叉。
  */
 import {
   Controller,
   Get,
   Post,
+  Put,
+  Patch,
+  Delete,
   Param,
+  Body,
   Query,
   Req,
   Res,
-  HttpException,
-  ServiceUnavailableException,
+  Logger,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import * as http from 'http';
+import { AuditService } from '../audit/audit.service';
+import { DramaService } from './drama.service';
+import {
+  CreateDramaProjectDto,
+  CreateEpisodeDto,
+  DeleteDramaProjectDto,
+  RunStageDto,
+  UpdateDramaProjectDto,
+  WriteDocDto,
+} from './dto/drama.dto';
 
-/** sidecar 地址：默认本机 8790，可用 DRAMA_BASE_URL 覆盖 */
-const DRAMA_BASE = process.env.DRAMA_BASE_URL || 'http://127.0.0.1:8790';
-
-@ApiTags('短剧进度看板')
+@ApiTags('短剧工坊')
 @ApiBearerAuth()
-// 看板每 3 秒轮询一次 scan，走全局限流（100/分钟）会和别的请求抢配额
-@SkipThrottle()
 @Controller('drama')
 export class DramaController {
-  /** 取 JSON：上游非 2xx 时把 sidecar 的 error 文案原样抛出去，便于前端提示 */
-  private async json(
-    pathAndQuery: string,
-    timeoutMs = 30000,
-    method: 'GET' | 'POST' = 'GET',
-  ): Promise<any> {
-    const url = new URL(pathAndQuery, DRAMA_BASE);
-    let up: globalThis.Response;
-    try {
-      up = await fetch(url, { method, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e: any) {
-      throw new ServiceUnavailableException(
-        `短剧服务不可达（cdzl-drama.service 是否在运行？）：${e?.message || e}`,
-      );
-    }
-    const text = await up.text();
-    if (!up.ok) {
-      let msg = text;
-      try {
-        msg = JSON.parse(text)?.error || text;
-      } catch {
-        /* 上游返回的不是 JSON，直接用原文 */
-      }
-      throw new HttpException(msg || `短剧服务返回 ${up.status}`, up.status);
-    }
-    const ctype = up.headers.get('content-type') || '';
-    if (!ctype.includes('application/json')) return text;
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
+  private readonly logger = new Logger('Drama');
+
+  constructor(
+    private readonly svc: DramaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** 调 sidecar 的 JSON 接口 */
+  private json(path: string, opts?: any): Promise<any> {
+    return this.svc.json(path, opts);
   }
 
   /**
@@ -76,7 +66,7 @@ export class DramaController {
     pathAndQuery: string,
     timeoutMs = 120000,
   ): void {
-    const url = new URL(pathAndQuery, DRAMA_BASE);
+    const url = new URL(pathAndQuery, this.svc.base);
     const headers: Record<string, string> = {};
     // Range 必须透传，否则 <video> 只能从头播、不能拖
     if (typeof req.headers.range === 'string') headers.range = req.headers.range;
@@ -112,10 +102,11 @@ export class DramaController {
     upstream.end();
   }
 
-  // ---------- 进度看板 ----------
+  // ================= 进度看板（只读） =================
   // 注意顺序：`scan/video` 必须排在 `scan/:id` 之前，否则 "video" 会被当成项目 id
 
   @Get('scan/video')
+  @SkipThrottle()
   @ApiOperation({ summary: '成片视频（代理 .188 ComfyUI 产物，支持 Range）' })
   video(
     @Req() req: Request,
@@ -132,25 +123,29 @@ export class DramaController {
   }
 
   @Get('scan')
+  @SkipThrottle()
   @ApiOperation({ summary: '全量扫描：项目 × 集 × 阶段五态矩阵' })
   scan(): Promise<any> {
     // 大项目要读全部文档，给足 30 秒
-    return this.json('/api/scan', 30000);
+    return this.json('/api/scan', { timeoutMs: 30000 });
   }
 
   @Get('scan/:id')
+  @SkipThrottle()
   @ApiOperation({ summary: '单个项目的扫描结果' })
   project(@Param('id') id: string): Promise<any> {
-    return this.json(`/api/scan/${encodeURIComponent(id)}`, 30000);
+    return this.json(`/api/scan/${encodeURIComponent(id)}`, { timeoutMs: 30000 });
   }
 
   @Get('scan/:id/files')
+  @SkipThrottle()
   @ApiOperation({ summary: '项目文件清单' })
   files(@Param('id') id: string): Promise<any> {
-    return this.json(`/api/scan/${encodeURIComponent(id)}/files`, 30000);
+    return this.json(`/api/scan/${encodeURIComponent(id)}/files`, { timeoutMs: 30000 });
   }
 
   @Get('scan/:id/file')
+  @SkipThrottle()
   @ApiOperation({ summary: '项目内文件直链（图片 / 缩略图 / 文本）' })
   file(
     @Req() req: Request,
@@ -166,16 +161,184 @@ export class DramaController {
   }
 
   @Post('scan/:id/recheck')
+  @SkipThrottle()
   @ApiOperation({ summary: '跑一次官方门禁复核（只回结果，不落盘）' })
   recheck(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
     return this.json(
       `/api/scan/${encodeURIComponent(id)}/recheck?ep=${encodeURIComponent(ep || '')}`,
-      120000,
-      'POST',
+      { method: 'POST', body: {}, timeoutMs: 120000 },
     );
   }
 
-  // ---------- 文档正文（看板展开单元格时拉取） ----------
+  // ================= 工坊元信息 =================
+
+  @Get('health')
+  @ApiOperation({ summary: '短剧服务健康状态（含模型接入情况）' })
+  health(): Promise<any> {
+    return this.json('/api/health', { timeoutMs: 10000 });
+  }
+
+  @Get('stages')
+  @ApiOperation({ summary: '创作阶段定义（8 个阶段与依赖关系）' })
+  async stages(): Promise<any> {
+    const r: any = await this.json('/api/scan', { timeoutMs: 30000 });
+    return { stages: r?.stages || [], root: r?.root };
+  }
+
+  @Get('skills')
+  @ApiOperation({ summary: '可用技能清单（AI 生产能力的来源）' })
+  skills(): Promise<any> {
+    return this.json('/api/skills', { timeoutMs: 10000 });
+  }
+
+  @Get('trash')
+  @ApiOperation({ summary: '回收站：删掉的项目 / 分集 / 文档都在这，可人工恢复' })
+  trash(): Promise<any> {
+    return this.json('/api/trash', { timeoutMs: 10000 });
+  }
+
+  // ================= 项目增删改查 =================
+
+  @Get('projects')
+  @ApiOperation({ summary: '项目列表' })
+  list(): Promise<any> {
+    return this.json('/api/projects', { timeoutMs: 15000 });
+  }
+
+  @Post('projects')
+  @ApiOperation({ summary: '新建项目（自动建 EP001）' })
+  async create(@Body() dto: CreateDramaProjectDto): Promise<any> {
+    const result = await this.json('/api/projects', {
+      method: 'POST',
+      body: { title: dto.title, brief: dto.brief || {} },
+      timeoutMs: 60000,
+    });
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_project',
+        resourceId: result?.id,
+        targetName: dto.title,
+        details: { title: dto.title, brief: dto.brief || {} },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Get('projects/:id')
+  @ApiOperation({ summary: '项目详情（含分集与各阶段状态）' })
+  detail(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}`, {
+      query: { ep },
+      timeoutMs: 30000,
+    });
+  }
+
+  @Patch('projects/:id')
+  @ApiOperation({ summary: '改项目元信息（剧名 / 简报）' })
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDramaProjectDto,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const before: any = await this.json(`/api/projects/${encodeURIComponent(id)}`, {
+      query: { ep },
+      timeoutMs: 30000,
+    }).catch(() => null);
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { title: dto.title, brief: dto.brief },
+      timeoutMs: 30000,
+    });
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_project',
+        resourceId: id,
+        targetName: dto.title || before?.title,
+        before: before ? { title: before.title, brief: before.brief } : null,
+        after: { title: dto.title, brief: dto.brief },
+        details: { title: dto.title, brief: dto.brief },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Delete('projects/:id')
+  @ApiOperation({ summary: '删除项目（软删除，进回收站可恢复）' })
+  async remove(@Param('id') id: string, @Body() dto: DeleteDramaProjectDto): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body: { confirm: dto?.confirm === true },
+      timeoutMs: 60000,
+    });
+    await this.audit
+      .log({
+        action: 'delete',
+        resource: 'drama_project',
+        resourceId: id,
+        details: { trash: result?.trash },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  // ================= 分集增删 =================
+
+  @Get('projects/:id/episodes')
+  @ApiOperation({ summary: '分集列表' })
+  async episodes(@Param('id') id: string): Promise<any> {
+    const r: any = await this.json(`/api/projects/${encodeURIComponent(id)}`, {
+      timeoutMs: 30000,
+    });
+    return {
+      id,
+      episodes: r?.episodes || [],
+      current: r?.episode,
+      states: r?.states || {},
+    };
+  }
+
+  @Post('projects/:id/episodes')
+  @ApiOperation({ summary: '新建分集（自动铺好阶段骨架）' })
+  async addEpisode(@Param('id') id: string, @Body() dto: CreateEpisodeDto): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}/episodes`, {
+      method: 'POST',
+      body: { episode: dto.episode, title: dto.title },
+      timeoutMs: 60000,
+    });
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_episode',
+        resourceId: `${id}/${dto.episode}`,
+        targetName: dto.episode,
+        details: { episode: dto.episode, title: dto.title },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Delete('projects/:id/episodes/:ep')
+  @ApiOperation({ summary: '删除分集（软删除，进回收站可恢复）' })
+  async removeEpisode(@Param('id') id: string, @Param('ep') ep: string): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/episodes/${encodeURIComponent(ep)}`,
+      { method: 'DELETE', timeoutMs: 60000 },
+    );
+    await this.audit
+      .log({
+        action: 'delete',
+        resource: 'drama_episode',
+        resourceId: `${id}/${ep}`,
+        targetName: ep,
+        details: { trash: result?.trash, files: result?.files, bytes: result?.bytes },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  // ================= 文档增删改查 =================
 
   @Get('projects/:id/doc/:stage')
   @ApiOperation({ summary: '读取某集某阶段的文档正文' })
@@ -186,7 +349,119 @@ export class DramaController {
   ): Promise<any> {
     return this.json(
       `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
-      30000,
+      { timeoutMs: 30000 },
     );
+  }
+
+  @Put('projects/:id/doc/:stage')
+  @ApiOperation({ summary: '保存某集某阶段的文档正文（人工编辑）' })
+  async writeDoc(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Body() dto: WriteDocDto,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const before: any = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 30000 },
+    ).catch(() => null);
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'PUT', body: { text: dto.text ?? '' }, timeoutMs: 30000 },
+    );
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_doc',
+        resourceId: `${id}/${ep || ''}/${stage}`,
+        before: before ? { chars: before.text?.length || 0 } : null,
+        after: { chars: (dto.text || '').length },
+        details: { stage, episode: ep, chars: (dto.text || '').length },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Delete('projects/:id/doc/:stage')
+  @ApiOperation({ summary: '删除某集某阶段的文档（软删除，进回收站可恢复）' })
+  async removeDoc(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'DELETE', timeoutMs: 30000 },
+    );
+    await this.audit
+      .log({
+        action: 'delete',
+        resource: 'drama_doc',
+        resourceId: `${id}/${ep || ''}/${stage}`,
+        details: { stage, episode: ep, trash: result?.trash },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  // ================= AI 生产 =================
+
+  @Post('projects/:id/run/:stage')
+  @SkipThrottle()
+  @ApiOperation({ summary: 'AI 生成某阶段内容（流式）' })
+  async runStage(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Body() dto: RunStageDto,
+    @Query('ep') ep?: string,
+  ): Promise<void> {
+    // 标注业务语义（由全局拦截器统一落库，一条请求一条记录）
+    await this.audit
+      .log({
+        action: 'ai_generate',
+        resource: 'drama_doc',
+        resourceId: `${id}/${ep || ''}/${stage}`,
+        details: { stage, episode: ep, instruction: dto?.instruction },
+      })
+      .catch(() => {});
+
+    await this.svc.streamSse(
+      res,
+      `/api/projects/${encodeURIComponent(id)}/run/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
+      { instruction: dto?.instruction || '' },
+    );
+  }
+
+  @Post('projects/:id/gate/:stage')
+  @ApiOperation({ summary: '跑某阶段的门禁检查' })
+  gate(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: {}, timeoutMs: 60000 },
+    );
+  }
+
+  @Get('projects/:id/pack')
+  @ApiOperation({ summary: '打包本集交付物' })
+  pack(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/pack?ep=${encodeURIComponent(ep || '')}`, {
+      timeoutMs: 60000,
+    });
+  }
+
+  @Post('projects/:id/export')
+  @ApiOperation({ summary: '导出本集交付文件' })
+  export(@Param('id') id: string, @Body() body: any, @Query('ep') ep?: string): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/export?ep=${encodeURIComponent(ep || '')}`, {
+      method: 'POST',
+      body: body || {},
+      timeoutMs: 120000,
+    });
   }
 }

@@ -1,0 +1,623 @@
+"""HTTP 层：标准库 http.server，零依赖。
+
+刻意不用 FastAPI：这服务要进 cdzl 内网，少一个依赖就少一个故障点。
+真要高并发，前面还有 Spring Boot 挡着；这里是单机创作台。
+"""
+
+import datetime
+import json
+import mimetypes
+import pathlib
+import re
+import threading
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import export, llm, scan, skills
+from .config import config
+from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
+from .stages import BY_ID, STAGES
+
+WEB_DIR = pathlib.Path(__file__).parent / "web"
+
+
+def _trash_list() -> list:
+    """回收站清单：删掉的东西去了哪，得看得见，否则"删除"等于"消失"。"""
+    root = trash_dir()
+    if not root.is_dir():
+        return []
+    out = []
+    for child in sorted(root.iterdir(), reverse=True):
+        if not child.is_dir():
+            continue
+        files = [p for p in child.rglob("*") if p.is_file()]
+        out.append({
+            "name": child.name,
+            "path": str(child),
+            "files": len(files),
+            "bytes": sum(p.stat().st_size for p in files),
+            "mtime": datetime.datetime.fromtimestamp(child.stat().st_mtime).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            ),
+        })
+    return out
+
+
+
+def _start_heartbeat(handler, interval: float = 15.0):
+    """SSE 心跳：反代（nginx proxy_read_timeout=60s / frp）按「最后一次收到字节」计时。
+
+    模型首字可能超过 60 秒（长上下文 + 推理模型），这段时间没有任何输出，
+    反代就会把连接掐掉，用户看到的就是"生成到一半突然中断"。
+    周期性发 SSE 注释帧（冒号开头，客户端解析器按规范忽略），不动业务协议。
+    """
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(interval):
+            try:
+                handler.wfile.write(b": keepalive\n\n")
+                handler.wfile.flush()
+            except Exception:  # 连接已断，没必要再喊
+                return
+
+    threading.Thread(target=beat, daemon=True, name="sse-heartbeat").start()
+    return stop
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "cdzl-drama/0.1"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if args and str(args[1]).startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+    # ---------- 工具 ----------
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _err(self, code, msg):
+        self._json({"error": msg}, code)
+
+    def _bytes(self, data: bytes, ctype: str, code: int = 200, extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_media(self, path: pathlib.Path):
+        """项目内的静态文件（图片/视频/缩略图），带最小 Range 支持。
+
+        浏览器拖进度条和 iOS Safari 播视频都依赖 206，只返回整文件会退化成
+        「先下完再播」。这里只支持单区间 bytes=start-end，够用且不会写错。
+        """
+        if not path.is_file():
+            return self._err(404, "文件不存在")
+        size = path.stat().st_size
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        rng = self.headers.get("Range")
+        if rng and rng.startswith("bytes="):
+            # 注意：rng[6:] 已经去掉了 "bytes="，正则里不能再写前缀
+            m = re.match(r"(\d*)-(\d*)", rng[6:])
+            if m:
+                start = int(m.group(1) or 0)
+                end = int(m.group(2)) if m.group(2) else size - 1
+                end = min(end, size - 1)
+                if start <= end:
+                    with path.open("rb") as f:
+                        f.seek(start)
+                        chunk = f.read(end - start + 1)
+                    return self._bytes(chunk, ctype, 206, {
+                        "Content-Range": f"bytes {start}-{end}/{size}",
+                        "Accept-Ranges": "bytes",
+                    })
+        with path.open("rb") as f:
+            self._bytes(f.read(), ctype, 200, {"Accept-Ranges": "bytes"})
+
+    def _serve_remote_video(self, ep: str, name: str):
+        """把 .188 上 ComfyUI output 里的成片代理给浏览器。
+
+        为什么走 ComfyUI 的 /view 而不另起文件服务：.88 到 .188 之间已经有
+        ssh 隧道（cdzl-comfy-tunnel），ComfyUI 的 /view 原生支持 Range（实测 206），
+        浏览器能直接拖进度条，不用再维护一个只读文件服务。
+        """
+        if not re.match(r"^EP[0-9A-Za-z_-]+$", ep or ""):
+            return self._err(400, "非法的集号")
+        if not re.match(r"^[\w\u4e00-\u9fa5.\-]+$", name or "") or ".." in name:
+            return self._err(400, "非法的文件名")
+
+        subdir = f"{config.video_subdir_prefix}/{ep}"
+        url = f"{config.comfy_url}/view?{urllib.parse.urlencode({'filename': name, 'subfolder': subdir, 'type': 'output'})}"
+        req = urllib.request.Request(url)
+        rng = self.headers.get("Range")
+        if rng:
+            req.add_header("Range", rng)
+        try:
+            resp = urllib.request.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            return self._err(404 if e.code == 404 else 502,
+                             f"取不到成片 {name}（ComfyUI 返回 {e.code}）")
+        except Exception as e:  # noqa: BLE001
+            return self._err(502, f"连不上 ComfyUI（{config.comfy_url}）：{e}")
+
+        try:
+            self.send_response(resp.status)
+            self.send_header("Content-Type", resp.headers.get("Content-Type") or "video/mp4")
+            for h in ("Content-Length", "Content-Range"):
+                v = resp.headers.get(h)
+                if v:
+                    self.send_header(h, v)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "private, max-age=60")
+            self.end_headers()
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # 用户拖进度条/关页面会主动断开，正常现象
+        finally:
+            resp.close()
+
+    def _read_raw(self) -> bytes:
+        """读请求体，必须支持 Transfer-Encoding: chunked。
+
+        Spring 的 RestClient + SimpleClientHttpRequestFactory 发 JSON 时走 chunked，
+        只按 Content-Length 读会拿到空体，下游表现就是「参数莫名缺失」
+        （真实踩过：经 console 透传建项目一律报「剧名不能为空」，直连 sidecar 却正常）。
+        """
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            chunks = []
+            while True:
+                line = self.rfile.readline(65536).strip()
+                if not line:
+                    break
+                try:
+                    size = int(line.split(b";")[0], 16)
+                except ValueError:
+                    break
+                if size == 0:
+                    # 吃掉 trailer 段，保证 keep-alive 连接干净
+                    while True:
+                        trailer = self.rfile.readline(65536)
+                        if trailer in (b"\r\n", b"\n", b""):
+                            break
+                    break
+                chunks.append(self.rfile.read(size))
+                self.rfile.read(2)  # 每块结尾的 CRLF
+            return b"".join(chunks)
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def _body(self) -> dict:
+        raw = self._read_raw()
+        if not raw.strip():
+            return {}
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return {}
+
+    def _static(self, rel: str):
+        path = (WEB_DIR / rel).resolve()
+        if not str(path).startswith(str(WEB_DIR.resolve())) or not path.is_file():
+            return self._err(404, "not found")
+        data = path.read_bytes()
+        ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _sse_open(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def _sse(self, event: str, data: dict):
+        self.wfile.write(
+            f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8")
+        )
+        self.wfile.flush()
+
+    @staticmethod
+    def _scan_dir(pid: str) -> pathlib.Path:
+        """项目 id 只允许单段安全字符：scan 走目录名而不是 Project.load，
+        是因为看板要能看见「目录在、元数据坏了」的项目。"""
+        if not re.match(r"^[\w\u4e00-\u9fa5.\-]+$", pid or "") or ".." in pid:
+            raise FileNotFoundError("非法的项目 id")
+        d = config.data_root / pid
+        if not d.is_dir():
+            raise FileNotFoundError(f"项目不存在：{pid}")
+        return d
+
+    @staticmethod
+    def _ep(query: dict, proj: Project) -> str:
+        """解析分集参数。
+
+        以前这里写的是「传了 ep 但不在列表里就回退到第一集」。
+        结果是：客户端拼错参数名（episode=）或传了还不存在的集时，
+        门禁会把结论写到第一集上——看起来全部通过，实际一条都没记账。
+        现在只要显式指定了集，就必须真实存在，否则 404。
+        """
+        eps = proj.episodes()
+        raw = (query.get("ep") or query.get("episode") or [None])[0]
+        if raw:
+            if raw not in eps:
+                raise FileNotFoundError(f"没有这一集：{raw}（现有：{', '.join(eps) or '无'}）")
+            return raw
+        if eps:
+            return eps[0]
+        raise FileNotFoundError("项目里还没有分集，先新建一集")
+
+    # ---------- 路由 ----------
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(parsed.query)
+        path = parsed.path
+        # 中文项目名走 URL 时是 percent-encoded，必须解码后再匹配目录名
+        seg = [urllib.parse.unquote(s) for s in path.split("/") if s]
+        try:
+            if path in ("/", "/index.html"):
+                return self._static("index.html")
+            if path.startswith("/static/"):
+                return self._static(path[len("/static/"):])
+            if path == "/api/health":
+                return self._json(self._health())
+            if path == "/api/projects":
+                return self._json({"projects": Project.list_all()})
+            if path == "/api/skills":
+                return self._json(skills.available())
+            if path == "/api/trash":
+                return self._json({"trash": _trash_list()})
+
+            # ---------- 进度看板（只读） ----------
+            if seg[:2] == ["api", "scan"]:
+                # /api/scan/video 必须排在 /api/scan/{id} 前面，否则 "video" 会被当成项目 id
+                if seg[2:] == ["video"]:
+                    return self._serve_remote_video(
+                        (q.get("ep") or [""])[0], (q.get("name") or [""])[0]
+                    )
+                if len(seg) == 2:
+                    return self._json({
+                        "projects": scan.scan_all(),
+                        "stages": scan.stage_defs(),
+                        "root": str(config.data_root),
+                        "root_exists": config.data_root.is_dir(),
+                        "allow_recheck": config.allow_recheck,
+                    })
+                pid = seg[2]
+                proj_dir = self._scan_dir(pid)
+                if len(seg) == 3:
+                    return self._json(scan.scan_project(proj_dir))
+                if seg[3] == "files" and len(seg) == 4:
+                    return self._json({"id": pid, "files": scan.file_tree(proj_dir)})
+                if seg[3] == "file" and len(seg) == 4:
+                    rel = (q.get("rel") or [""])[0]
+                    return self._serve_media(proj_dir / scan.safe_rel(rel))
+                return self._err(404, f"未知路径 {path}")
+
+            if seg[:2] == ["api", "projects"] and len(seg) >= 3:
+                proj = Project.load(seg[2])
+                if len(seg) == 3:
+                    return self._json(self._project_view(proj, self._ep(q, proj)))
+                if seg[3] == "doc" and len(seg) == 5:
+                    stage = BY_ID.get(seg[4])
+                    if not stage:
+                        return self._err(404, "阶段不存在")
+                    ep = self._ep(q, proj)
+                    return self._json({"stage": stage.id, "doc": stage.doc,
+                                       "path": f"{EPISODE_DIR}/{ep}/{stage.doc}",
+                                       "text": proj.read_doc(stage, ep)})
+                if seg[3] == "pack" and len(seg) == 4:
+                    return self._json(self._pack(proj, self._ep(q, proj)))
+            return self._err(404, f"未知路径 {path}")
+        except FileNotFoundError as e:
+            return self._err(404, str(e))
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            return self._err(500, str(e))
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(parsed.query)
+        seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
+        try:
+            if seg[:2] == ["api", "scan"] and len(seg) == 4 and seg[3] == "recheck":
+                if not config.allow_recheck:
+                    return self._err(403, "服务端已禁用复核（DRAMA_ALLOW_RECHECK=0）")
+                proj_dir = self._scan_dir(seg[2])
+                ep = (q.get("ep") or [""])[0]
+                if not ep:
+                    return self._err(400, "需要指定 ep，例如 ?ep=EP001")
+                return self._json(scan.recheck(proj_dir, ep))
+
+            if seg == ["api", "projects"]:
+                body = self._body()
+                title = (body.get("title") or "").strip()
+                if not title:
+                    return self._err(400, "剧名不能为空")
+                proj = Project.create(title, body.get("brief") or {})
+                return self._json({"id": proj.meta["id"],
+                                   "project": self._project_view(proj, proj.episodes()[0])})
+
+            if seg[:2] == ["api", "projects"] and len(seg) >= 4:
+                proj = Project.load(seg[2])
+                action = seg[3]
+
+                if action == "episodes":
+                    body = self._body()
+                    ep = (body.get("episode") or "").strip()
+                    if not ep:
+                        return self._err(400, "分集号不能为空，例如 EP002")
+                    return self._json(proj.scaffold(ep, body.get("title")))
+
+                if action == "run" and len(seg) == 5:
+                    return self._run_stage(proj, seg[4], self._ep(q, proj), self._body())
+                if action == "gate" and len(seg) == 5:
+                    stage = BY_ID.get(seg[4])
+                    if not stage:
+                        return self._err(404, "阶段不存在")
+                    return self._json(proj.gate(stage, self._ep(q, proj)))
+                if action == "export":
+                    return self._export(proj, self._ep(q, proj), self._body())
+                if action == "comfy" and len(seg) == 5 and seg[4] == "mapping":
+                    body = self._body()
+                    proj.meta.setdefault("comfy", {})["mapping"] = body.get("mapping") or {}
+                    proj.save()
+                    return self._json({"ok": True, "mapping": proj.meta["comfy"]["mapping"]})
+                if action == "comfy" and len(seg) == 5 and seg[4] == "template":
+                    wf = self._body().get("workflow")
+                    if not isinstance(wf, dict):
+                        return self._err(400, "workflow 必须是 API 格式 JSON 对象")
+                    (proj.path / "模板.json").write_text(
+                        json.dumps(wf, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+                    return self._json({"ok": True, "nodes": sorted(wf.keys())[:40]})
+            return self._err(404, f"未知路径 {parsed.path}")
+        except FileNotFoundError as e:
+            return self._err(404, str(e))
+        except DramaToolError as e:
+            # 官方脚本缺失 / 执行失败属于「服务端能力不可用」，不是请求写错了
+            return self._err(503, str(e))
+        except llm.LLMError as e:
+            return self._err(502, str(e))
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            return self._err(500, str(e))
+
+    def do_PUT(self):
+        parsed = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(parsed.query)
+        seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
+        try:
+            # 改项目元信息（剧名 / 简报）
+            if seg[:2] == ["api", "projects"] and len(seg) == 3:
+                proj = Project.load(seg[2])
+                applied = proj.update_meta(self._body())
+                return self._json({"ok": True, "applied": applied,
+                                   "project": self._project_view(proj, self._ep(q, proj))})
+
+            if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "doc":
+                proj = Project.load(seg[2])
+                stage = BY_ID.get(seg[4])
+                if not stage:
+                    return self._err(404, "阶段不存在")
+                ep = self._ep(q, proj)
+                proj.write_doc(stage, ep, self._body().get("text") or "")
+                return self._json({"ok": True, "chars": len(proj.read_doc(stage, ep))})
+            return self._err(404, "未知路径")
+        except FileNotFoundError as e:
+            return self._err(404, str(e))
+        except DramaToolError as e:
+            return self._err(400, str(e))
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(parsed.query)
+        seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
+        try:
+            # 删整项目：必须显式 confirm=true，避免误点直接蒸发一个项目
+            if seg[:2] == ["api", "projects"] and len(seg) == 3:
+                body = self._body()
+                if not body.get("confirm"):
+                    return self._err(400, "删除项目需要 confirm=true 二次确认")
+                proj = Project.load(seg[2])
+                out = proj.archive()
+                return self._json({"ok": True, **out})
+
+            # 删整集
+            if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "episodes":
+                proj = Project.load(seg[2])
+                return self._json({"ok": True, **proj.delete_episode(seg[4])})
+
+            # 删某集某阶段的文档
+            if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "doc":
+                proj = Project.load(seg[2])
+                stage = BY_ID.get(seg[4])
+                if not stage:
+                    return self._err(404, "阶段不存在")
+                return self._json({"ok": True, **proj.delete_doc(stage, self._ep(q, proj))})
+
+            return self._err(404, f"未知路径 {parsed.path}")
+        except FileNotFoundError as e:
+            return self._err(404, str(e))
+        except DramaToolError as e:
+            return self._err(400, str(e))
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            return self._err(500, str(e))
+
+    # ---------- 业务 ----------
+
+    def _health(self):
+        avail = skills.available()
+        needed = {s.skill: bool(avail["skills"].get(s.skill)) for s in STAGES}
+        tools = sorted(
+            p.name for p in (skills.skills_root() / "short-drama" / "scripts").glob("*.py")
+        ) if (skills.skills_root() / "short-drama" / "scripts").is_dir() else []
+        return {
+            "ok": True,
+            "config": config.describe(),
+            "skills_root": avail["root"],
+            "skills": needed,
+            "missing": [k for k, v in needed.items() if not v],
+            "official_tools": tools,
+            "stages": [
+                {"id": s.id, "name": s.name, "doc": s.doc, "deps": s.deps,
+                 "optional": s.optional, "hint": s.hint}
+                for s in STAGES
+            ],
+        }
+
+    def _project_view(self, proj: Project, episode: str) -> dict:
+        states = proj.states(episode)
+        eps = proj.episodes()
+        return {
+            "id": proj.meta["id"],
+            "title": proj.meta["title"],
+            "brief": proj.meta.get("brief", {}),
+            "created": proj.meta.get("created"),
+            "updated": proj.meta.get("updated"),
+            "episode": episode,
+            "episodes": eps,
+            "states": states,
+            "stages": [
+                {
+                    "id": s.id, "name": s.name, "doc": s.doc, "deps": s.deps,
+                    "optional": s.optional, "hint": s.hint,
+                    "status": states.get(s.id),
+                    "can_run": proj.can_run(s, episode),
+                    "chars": len(proj.read_doc(s, episode)),
+                    "gate": proj.meta.get("episodes", {}).get(episode, {}).get(s.id, {}).get("gate"),
+                }
+                for s in STAGES
+            ],
+            "comfy": proj.meta.get("comfy", {}),
+            "has_template": (proj.path / "模板.json").is_file(),
+            "progress": proj.progress(),
+        }
+
+    def _run_stage(self, proj: Project, sid: str, episode: str, body: dict):
+        stage = BY_ID.get(sid)
+        if not stage:
+            return self._err(404, "阶段不存在")
+        if not proj.can_run(stage, episode):
+            need = [BY_ID[d].name for d in stage.deps if d not in proj.passed(episode)]
+            return self._err(409, f"{stage.name} 需要先通过：{'、'.join(need)}")
+
+        self._sse_open()
+        stop_beat = _start_heartbeat(self)
+        try:
+            try:
+                skill = load_skill_for(stage)
+            except FileNotFoundError as e:
+                return self._sse("error", {"message": str(e)})
+
+            messages = build_messages(stage, skill, proj, episode, body.get("instruction") or "")
+            proj.mark_running(stage, episode)
+            chunks = []
+            try:
+                for delta in llm.stream(messages):
+                    chunks.append(delta)
+                    self._sse("delta", {"text": delta})
+            except llm.LLMError as e:
+                return self._sse("error", {"message": str(e)})
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                return self._sse("error", {"message": f"生成中断：{e}"})
+
+            text = "".join(chunks).strip()
+            if text.startswith("```"):
+                text = "\n".join(text.splitlines()[1:])
+                if text.rstrip().endswith("```"):
+                    text = text.rstrip()[:-3]
+            if not text:
+                return self._sse("error", {"message": "模型返回空内容，检查模型是否支持长上下文"})
+            proj.write_doc(stage, episode, text)
+            gate = proj.gate(stage, episode)
+            self._sse("done", {"chars": len(text), "gate": gate})
+        finally:
+            stop_beat.set()
+
+    def _pack(self, proj: Project, episode: str) -> dict:
+        return export.build_pack(
+            proj, episode,
+            proj.read_doc(BY_ID["image-prompts"], episode),
+            proj.read_doc(BY_ID["video-prompts"], episode),
+            proj.read_doc(BY_ID["storyboard"], episode),
+            proj.read_doc(BY_ID["assets"], episode),
+        )
+
+    def _export(self, proj: Project, episode: str, body: dict):
+        pack = self._pack(proj, episode)
+        out_dir = proj.path / "导出" / episode
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "prompt-pack.json").write_text(
+            json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+        written, unmapped = [], []
+        template_path = proj.path / "模板.json"
+        if template_path.is_file() and body.get("render_workflows", True):
+            template = json.loads(template_path.read_text(encoding="utf-8"))
+            mapping = proj.meta.get("comfy", {}).get("mapping", {})
+            size = body.get("size") or {"width": 720, "height": 1280}
+            for entry in pack["images"] + pack["videos"]:
+                wf, missed = export.render(
+                    template, entry, mapping, size,
+                    extra_negative=body.get("negative") or "",
+                )
+                name = export.filename_for(entry)
+                (out_dir / name).write_text(
+                    json.dumps(wf, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                written.append(name)
+                unmapped.extend(missed)
+
+        return self._json({
+            "ok": True,
+            "episode": episode,
+            "dir": str(out_dir),
+            "counts": pack["counts"],
+            "workflows": written,
+            "unmapped": sorted(set(unmapped)),
+            "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan")],
+            "note": None if written else "未渲染工作流：先上传 API 格式的 ComfyUI 模板",
+        })
+
+
+def serve():
+    config.ensure()
+    httpd = ThreadingHTTPServer((config.host, config.port), Handler)
+    avail = skills.available()
+    tools = (skills.skills_root() / "short-drama" / "scripts")
+    print(f"cdzl-drama sidecar  http://{config.host}:{config.port}")
+    print(f"  项目目录  {config.data_root}")
+    print(f"  技能目录  {avail['root']}（{len(avail['skills'])} 个）")
+    print(f"  官方工具  {'已就绪' if tools.is_dir() else '缺失 → 门禁降级'}")
+    if not avail["skills"]:
+        print("  ⚠ 未发现技能： npx skills add zenstory-ai/drama-skills -y -g")
+    print(f"  模型      {config.llm_base_url}  {config.llm_model}")
+    httpd.serve_forever()

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cdzl · 短剧创作台</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161a21; --panel-2:#1c212a; --line:#272d38;
+    --text:#e4e8ef; --muted:#8b95a6; --accent:#6ea8fe; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:15px;font-weight:500;margin:0}
+  .pill{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.ok{color:var(--ok);border-color:#1f3d2b}
+  .pill.bad{color:var(--bad);border-color:#4a2020}
+  main{flex:1;display:grid;grid-template-columns:250px 1fr;min-height:0}
+  aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+  .aside-head{padding:12px;border-bottom:1px solid var(--line)}
+  input,textarea,select,button{font:inherit;color:inherit}
+  input,textarea,select{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;width:100%}
+  input:focus,textarea:focus,select:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+  button{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:#3a4353}
+  button.primary{background:#1d3a63;border-color:#2a5490;color:#cfe1ff}
+  button.primary:hover{background:#224476}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .proj-list{overflow:auto;flex:1}
+  .proj{padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+  .proj:hover{background:var(--panel-2)}
+  .proj.active{background:#1b2432;border-left:2px solid var(--accent)}
+  .proj .t{font-size:13px}
+  .proj .m{font-size:11px;color:var(--muted)}
+  .workspace{display:flex;flex-direction:column;min-height:0}
+  .top{padding:10px 18px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .top h2{font-size:15px;font-weight:500;margin:0 6px 0 0}
+  .top select{width:auto;min-width:96px}
+  .steps{display:flex;gap:6px;padding:10px 18px;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--panel)}
+  .step{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;white-space:nowrap;min-width:88px;background:var(--panel-2)}
+  .step .n{font-size:12px}
+  .step .s{font-size:10px;color:var(--muted)}
+  .step.passed{border-color:#245c39;background:#132a1d}
+  .step.passed .s{color:var(--ok)}
+  .step.draft{border-color:#4a3c1b;background:#2a2415}
+  .step.draft .s{color:var(--warn)}
+  .step.locked{opacity:.45;cursor:not-allowed}
+  .step.running{border-color:#2a5490}
+  .step.sel{outline:1px solid var(--accent)}
+  .editor{flex:1;display:grid;grid-template-columns:1fr 330px;min-height:0}
+  .canvas{display:flex;flex-direction:column;min-height:0;padding:12px 18px;gap:8px}
+  .canvas .bar{display:flex;gap:8px;align-items:center}
+  .canvas .bar .sp{flex:1}
+  .path{font-size:11px;color:var(--muted);font-family:ui-monospace,Consolas,monospace}
+  textarea{flex:1;resize:none;font:13px/1.7 ui-monospace,Consolas,monospace;min-height:200px}
+  .side{border-left:1px solid var(--line);background:var(--panel);padding:12px;overflow:auto;font-size:12px}
+  .side h3{font-size:12px;font-weight:500;color:var(--muted);margin:0 0 8px}
+  .gate{margin-bottom:12px;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2)}
+  .gate.ok{border-color:#245c39}
+  .gate.bad{border-color:#4a2020}
+  .gate ul{margin:6px 0 0;padding-left:16px;color:var(--muted)}
+  .gate .warn{color:var(--warn)}
+  .hint{color:var(--muted);font-size:11px;margin:4px 0 0}
+  .empty{color:var(--muted);padding:40px;text-align:center}
+  .row{display:flex;gap:6px;margin-bottom:6px}
+  .row input{font-size:11px}
+  .k{width:74px;flex:none;color:var(--muted);font-size:11px;line-height:30px}
+  .log{font:11px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);white-space:pre-wrap;max-height:130px;overflow:auto;margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>cdzl · 短剧创作台</h1>
+  <span class="pill" id="p-skills">技能检测中</span>
+  <span class="pill" id="p-tools">官方工具</span>
+  <span class="pill" id="p-model">模型</span>
+</header>
+<main>
+  <aside>
+    <div class="aside-head">
+      <input id="new-title" placeholder="剧名，例如：外卖员的反击" />
+      <div class="row" style="margin-top:6px">
+        <input id="new-genre" placeholder="题材" />
+        <input id="new-eps" placeholder="总集数" />
+      </div>
+      <button class="primary" style="width:100%;margin-top:6px" id="btn-new">新建项目</button>
+    </div>
+    <div class="proj-list" id="proj-list"></div>
+  </aside>
+  <section class="workspace">
+    <div class="top">
+      <h2 id="proj-title">未选择项目</h2>
+      <select id="ep-sel" title="切换分集" hidden></select>
+      <button id="btn-ep" hidden>+ 分集</button>
+      <span style="flex:1"></span>
+      <button id="btn-template">上传 ComfyUI 模板</button>
+      <button id="btn-export">导出提示词包</button>
+      <input type="file" id="file-template" accept="application/json" hidden />
+    </div>
+    <div class="steps" id="steps"></div>
+    <div class="editor">
+      <div class="canvas">
+        <div class="bar">
+          <div>
+            <strong id="doc-name" style="font-size:13px">选择阶段</strong>
+            <div class="path" id="doc-path"></div>
+          </div>
+          <span class="sp"></span>
+          <button id="btn-save" disabled>保存</button>
+          <button id="btn-gate" disabled>门禁</button>
+          <button class="primary" id="btn-run" disabled>生成本阶段</button>
+        </div>
+        <textarea id="doc" placeholder="选中上方阶段后，这里显示与编辑 Markdown 正文。" spellcheck="false"></textarea>
+        <div class="log" id="log"></div>
+      </div>
+      <div class="side">
+        <h3>门禁结果</h3>
+        <div id="gate-box" class="gate"><span class="hint">尚未校验</span></div>
+        <h3>阶段提示</h3>
+        <p class="hint" id="stage-hint">—</p>
+        <h3>ComfyUI 字段映射</h3>
+        <p class="hint">填你工作流里的节点路径，如 <code>6.inputs.text</code></p>
+        <div id="mapping"></div>
+        <button id="btn-mapping" style="width:100%;margin-top:6px">保存映射</button>
+        <h3 style="margin-top:16px">导出</h3>
+        <p class="hint">生成 <code>导出/&lt;集&gt;/prompt-pack.json</code> 与逐条 workflow JSON。未上传模板时只出提示词包。</p>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const state = { health: null, proj: null, ep: null, stage: null, running: false };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function log(msg) {
+  const el = $('#log');
+  el.textContent = (el.textContent ? el.textContent + '\n' : '') + msg;
+  el.scrollTop = el.scrollHeight;
+}
+
+async function boot() {
+  const h = await api('/api/health');
+  state.health = h;
+  const ready = h.missing.length === 0;
+  const s = $('#p-skills');
+  s.textContent = ready ? `技能就绪 ${Object.keys(h.skills).length}` : `缺 ${h.missing.length} 个技能`;
+  s.className = 'pill ' + (ready ? 'ok' : 'bad');
+  const t = $('#p-tools');
+  t.textContent = h.official_tools.length ? `官方工具 ${h.official_tools.length}` : '官方工具缺失';
+  t.className = 'pill ' + (h.official_tools.length ? 'ok' : 'bad');
+  $('#p-model').textContent = h.config.llm_model;
+  if (!ready) log('⚠ 缺技能：' + h.missing.join(', ') + '\n  npx skills add zenstory-ai/drama-skills -y -g');
+  await loadProjects();
+}
+
+async function loadProjects() {
+  const { projects } = await api('/api/projects');
+  const el = $('#proj-list');
+  if (!projects.length) { el.innerHTML = '<div class="empty" style="padding:20px">暂无项目</div>'; return; }
+  el.innerHTML = projects.map(p => `
+    <div class="proj ${state.proj?.id === p.id ? 'active' : ''}" data-id="${p.id}">
+      <div class="t">${esc(p.title)}</div>
+      <div class="m">${p.episodes.length} 集 · 通过 ${p.progress.passed}/${p.progress.total}</div>
+    </div>`).join('');
+  el.querySelectorAll('.proj').forEach(n => n.onclick = () => openProject(n.dataset.id));
+}
+
+async function openProject(id, ep) {
+  state.proj = await api('/api/projects/' + id + (ep ? '?ep=' + ep : ''));
+  state.ep = state.proj.episode;
+  $('#proj-title').textContent = state.proj.title;
+  const sel = $('#ep-sel');
+  sel.hidden = false; $('#btn-ep').hidden = false;
+  sel.innerHTML = state.proj.episodes.map(e => `<option ${e === state.ep ? 'selected' : ''}>${e}</option>`).join('');
+  sel.onchange = () => openProject(state.proj.id, sel.value);
+  renderSteps(); renderMapping(); loadProjects();
+  const first = state.proj.stages.find(s => s.status === 'ready') || state.proj.stages[0];
+  if (first) selectStage(first.id);
+  $('#doc').value = '';
+}
+
+const LABEL = { passed: '已通过', draft: '草稿', ready: '可生成', locked: '未解锁', running: '生成中' };
+
+function renderSteps() {
+  $('#steps').innerHTML = state.proj.stages.map(s => `
+    <div class="step ${s.status} ${state.stage === s.id ? 'sel' : ''}" data-id="${s.id}" title="${esc(s.hint)}">
+      <span class="n">${s.name}${s.optional ? ' ·可选' : ''}</span>
+      <span class="s">${LABEL[s.status] || s.status}${s.chars ? ' · ' + s.chars : ''}</span>
+    </div>`).join('');
+  $('#steps').querySelectorAll('.step').forEach(n => {
+    n.onclick = () => { if (!n.classList.contains('locked')) selectStage(n.dataset.id); };
+  });
+}
+const currentStage = () => state.proj?.stages.find(s => s.id === state.stage);
+
+async function selectStage(id) {
+  state.stage = id;
+  const s = currentStage();
+  $('#doc-name').textContent = s.name;
+  $('#stage-hint').textContent = s.hint || '—';
+  const d = await api(`/api/projects/${state.proj.id}/doc/${id}?ep=${state.ep}`);
+  $('#doc-path').textContent = d.path;
+  $('#doc').value = d.text || '';
+  renderGate(s.gate);
+  ['#btn-save', '#btn-gate'].forEach(x => $(x).disabled = s.status === 'locked');
+  $('#btn-run').disabled = !s.can_run || state.running;
+  $('#btn-run').title = s.can_run ? '' : '上游阶段还没通过门禁';
+  renderSteps();
+}
+
+function renderGate(g) {
+  const box = $('#gate-box');
+  if (!g) { box.className = 'gate'; box.innerHTML = '<span class="hint">尚未校验</span>'; return; }
+  box.className = 'gate ' + (g.ok ? 'ok' : 'bad');
+  let html = `<div>${g.ok ? '通过' : '未通过'} <span class="hint">${esc(g.at || '')}</span></div>`;
+  if (g.reasons?.length) html += `<ul>${g.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
+  if (g.blocked_by?.length) html += `<div class="hint warn" style="margin-top:6px">其它文档未通过（不属于本阶段）</div><ul class="warn">${g.blocked_by.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
+  if (g.warnings?.length) html += `<div class="hint" style="margin-top:6px">提示</div><ul>${g.warnings.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
+  box.innerHTML = html;
+}
+
+async function runStage() {
+  if (state.running || !state.stage) return;
+  state.running = true; acc = '';
+  $('#btn-run').disabled = true;
+  $('#doc').value = '';
+  log(`▶ ${currentStage().name} 生成中…`);
+  try {
+    const res = await fetch(`/api/projects/${state.proj.id}/run/${state.stage}?ep=${state.ep}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (!res.ok || !res.body) throw new Error(await res.text());
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n'); buf = parts.pop();
+      parts.forEach(handleEvent);
+    }
+  } catch (e) {
+    log('✕ ' + e.message);
+  } finally {
+    state.running = false;
+    const cur = state.stage;
+    await openProject(state.proj.id, state.ep);
+    cur && selectStage(cur);
+  }
+}
+
+let acc = '';
+function handleEvent(block) {
+  const ev = (block.match(/^event: (.+)$/m) || [])[1];
+  const dl = (block.match(/^data: (.+)$/m) || [])[1];
+  if (!ev || !dl) return;
+  const data = JSON.parse(dl);
+  if (ev === 'delta') {
+    acc += data.text;
+    const el = $('#doc'); el.value = acc; el.scrollTop = el.scrollHeight;
+  } else if (ev === 'done') {
+    log(`✓ ${data.chars} 字，门禁${data.gate.ok ? '通过' : '未通过'}`);
+    renderGate(data.gate);
+  } else if (ev === 'error') {
+    log('✕ ' + data.message);
+  }
+}
+
+function renderMapping() {
+  const m = state.proj?.comfy?.mapping || {};
+  const keys = [['positive', '6.inputs.text'], ['negative', '7.inputs.text'], ['seed', '3.inputs.seed'], ['image', '10.inputs.image']];
+  $('#mapping').innerHTML = keys.map(([k, ph]) => `
+    <div class="row"><span class="k">${k}</span><input data-k="${k}" value="${esc(m[k] || '')}" placeholder="${ph}" /></div>`).join('');
+}
+async function saveMapping() {
+  const mapping = {};
+  $('#mapping').querySelectorAll('input').forEach(i => { if (i.value.trim()) mapping[i.dataset.k] = i.value.trim(); });
+  await api(`/api/projects/${state.proj.id}/comfy/mapping`, { method: 'POST', body: { mapping } });
+  state.proj.comfy = { ...(state.proj.comfy || {}), mapping };
+  log('✓ 映射已保存');
+}
+
+$('#btn-new').onclick = async () => {
+  const title = $('#new-title').value.trim();
+  if (!title) return log('✕ 先填剧名');
+  const brief = { genre: $('#new-genre').value.trim(), episode_count: $('#new-eps').value.trim() };
+  const r = await api('/api/projects', { method: 'POST', body: { title, brief } });
+  ['#new-title', '#new-genre', '#new-eps'].forEach(x => $(x).value = '');
+  await loadProjects(); openProject(r.id);
+};
+$('#btn-ep').onclick = async () => {
+  const next = 'EP' + String((state.proj.episodes.length + 1)).padStart(3, '0');
+  const ep = prompt('新建分集号', next);
+  if (!ep) return;
+  const r = await api(`/api/projects/${state.proj.id}/episodes`, { method: 'POST', body: { episode: ep } });
+  log(`✓ 已建 ${ep}，缺 ${r.gaps?.length ?? 0} 项文档`);
+  await openProject(state.proj.id, ep);
+};
+$('#btn-save').onclick = async () => {
+  await api(`/api/projects/${state.proj.id}/doc/${state.stage}?ep=${state.ep}`, { method: 'PUT', body: { text: $('#doc').value } });
+  log('✓ 已保存');
+  await openProject(state.proj.id, state.ep);
+};
+$('#btn-gate').onclick = async () => {
+  const g = await api(`/api/projects/${state.proj.id}/gate/${state.stage}?ep=${state.ep}`, { method: 'POST', body: {} });
+  renderGate(g);
+  log(g.ok ? '✓ 门禁通过' : '✕ 未通过：' + g.reasons.join('；'));
+  await openProject(state.proj.id, state.ep);
+};
+$('#btn-run').onclick = runStage;
+$('#btn-mapping').onclick = saveMapping;
+$('#btn-export').onclick = async () => {
+  if (!state.proj) return;
+  const r = await api(`/api/projects/${state.proj.id}/export?ep=${state.ep}`, { method: 'POST', body: { render_workflows: true } });
+  log(`⇩ ${r.episode} 导出：图 ${r.counts.images} / 视频 ${r.counts.videos} / 分镜 ${r.counts.shots}\n  ${r.dir}`);
+  if (r.workflows.length) log(`  ${r.workflows.length} 个 workflow 文件`);
+  if (r.unmapped.length) log(`  ⚠ 未命中字段：${r.unmapped.join(', ')}`);
+  if (r.orphan_videos.length) log(`  ⚠ 视频条目缺对应分镜：${r.orphan_videos.join(', ')}`);
+  if (r.note) log('  ' + r.note);
+};
+$('#btn-template').onclick = () => $('#file-template').click();
+$('#file-template').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f || !state.proj) return;
+  let wf; try { wf = JSON.parse(await f.text()); } catch { return log('✕ 不是合法 JSON'); }
+  const r = await api(`/api/projects/${state.proj.id}/comfy/template`, { method: 'POST', body: { workflow: wf } });
+  log(`✓ 模板已保存，节点：${r.nodes.join(', ')}`);
+  await openProject(state.proj.id, state.ep);
+};
+
+boot().catch(e => log('✕ 启动失败：' + e.message));
+</script>
+</body>
+</html>

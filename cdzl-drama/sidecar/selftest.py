@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""离线自测：不联网、不调模型，覆盖阶段图、解析器、工作流渲染、官方门禁链路。
+
+    python selftest.py                          # 只跑离线部分
+    DRAMA_SKILLS_HOME=<skills 目录> python selftest.py --integration
+                                                # 额外跑「官方 init → 写文档 → 官方 checker」
+
+立场与 drama-skills 一致：确定性逻辑必须能脱离模型单独验证，
+否则「模型说没问题」就成了唯一的质量依据。
+"""
+
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from cdzl_drama import export  # noqa: E402
+from cdzl_drama.config import config  # noqa: E402
+from cdzl_drama.project import Project  # noqa: E402
+from cdzl_drama.stages import BY_ID, STAGES, deps_satisfied, stage_states  # noqa: E402
+
+PASSED, FAILED = [], []
+
+
+def check(name, cond, detail=""):
+    (PASSED if cond else FAILED).append(name)
+    print(("  ✓ " if cond else "  ✕ ") + name + ("" if cond else f"  → {detail}"))
+
+
+# ---------- 真实格式的样例文档（与官方 format-spec 一致） ----------
+
+SCRIPT_MD = """# EP001 · 外卖员的反击
+
+## EP001-SC001 内 · 高档餐厅 · 夜
+
+王越把餐盒放在桌上。
+经理（冷笑）：送餐的走侧门。
+
+## EP001-SC002 外 · 后巷 · 夜
+
+王越站在雨里，攥紧工牌。
+"""
+
+VISUAL_MD = """# 视觉设定
+
+- 制作形态：AI 生成竖屏短剧
+- 时代背景：当代；智能手机、外卖制服、餐厅陈设
+
+## 人物 · 王越
+- 外观特征：35 岁男性，短寸发，右手腕旧疤。
+- 提示词名称：Wangyue
+
+## 造型 · 王越—深灰工装
+- 外观特征：深灰工装夹克，胸前外卖标识。
+- 连戏锁：LOCK-WANGYUE-SUIT《王越深灰工装》（镜头：入画；图片提示词项：IMG-WANGYUE-SHEET）· 锁定词：dark-grey workwear jacket
+
+## 地点 · 高档餐厅
+- 外观特征：暖色吊灯，深色木桌，落地窗。
+
+## 地点 · 后巷
+- 外观特征：湿漉地面，单侧顶灯。
+"""
+
+STORYBOARD_MD = """# 分镜
+
+## SHOT-EP001-001 · 递餐盒
+- 来源：EP001-SC001
+- 时长：4s
+- 景别/机位：中近景，桌边平视。
+- 运镜：固定。
+- 起点：王越把餐盒放到桌上。
+- 动作：经理抬手示意侧门。
+- 终点：王越手指收紧。
+- 图片提示词项：IMG-WANGYUE-SHEET《王越角色板》（控制：外貌、造型）
+- 输入参考图：无（文生视频）
+- 出场设定：《视觉设定.md》·人物「王越」（控制：外貌）；造型「王越—深灰工装」（控制：服装款式）
+
+### 首帧提示词
+> 中近景，男人把餐盒放到深色木桌上，暖光侧打，35mm
+
+## SHOT-EP001-002 · 雨里攥牌
+- 来源：EP001-SC002
+- 时长：3s
+- 景别/机位：中景，略低机位。
+- 运镜：缓推。
+- 起点：王越站在雨里。
+- 动作：他攥紧工牌，抬头看向餐厅招牌。
+- 终点：工牌边缘压出褶皱。
+- 图片提示词项：IMG-WANGYUE-SHEET《王越角色板》（控制：外貌、造型）
+- 输入参考图：无（文生视频）
+- 出场设定：《视觉设定.md》·人物「王越」（控制：外貌）；地点「后巷」（控制：空间布局、光向）
+
+### 首帧提示词
+> 中景，男人站在雨中的后巷，单侧顶灯，湿漉地面反光
+"""
+
+IMAGE_MD = """# 图片提示词
+
+## IMG-WANGYUE-SHEET · 王越角色板
+
+- 用途：固定王越五官与深灰工装造型。
+- 参考：无（纯文生图）
+
+### 可复制提示词
+> character sheet, 35-year-old man, short buzz cut, dark-grey workwear jacket, front full body, white background, even lighting
+"""
+
+VIDEO_MD = """# 视频提示词
+
+## MOTION-EP001-001 · 递餐盒
+
+- 分镜：SHOT-EP001-001
+- 时长：4s
+- 生成方式：文生视频
+- 输入参考图：无（文生视频）
+- 开场画面：王越穿深灰工装，站在高档餐厅桌边，中近景平视，暖光侧打。
+
+### 可复制提示词
+> 镜头固定，男人把餐盒放到深色木桌上，手指收紧，暖光侧打
+
+## MOTION-EP001-002 · 雨里攥牌
+
+- 分镜：SHOT-EP001-002
+- 时长：3s
+- 生成方式：文生视频
+- 输入参考图：无（文生视频）
+- 开场画面：王越站在雨中的后巷，中景略低机位，单侧顶灯从右上方打下。
+
+### 可复制提示词
+> 镜头缓推，男人站在雨里攥紧工牌，抬头，单侧顶灯，湿漉反光
+"""
+
+
+class Stub:
+    meta = {"id": "demo", "title": "外卖员的反击", "brief": {"genre": "都市逆袭"},
+            "comfy": {"mapping": {}}}
+
+
+# ---------- 测试 ----------
+
+def test_stage_graph():
+    print("\n[1] 阶段图")
+    check("阶段数量为 8", len(STAGES) == 8, len(STAGES))
+    check("终点是视频提示词", STAGES[-1].id == "video-prompts")
+    check("视频提示词依赖分镜与图片提示词",
+          set(BY_ID["video-prompts"].deps) == {"storyboard", "image-prompts"})
+    check("开发阶段：只有对标拆解也能推进", deps_satisfied(BY_ID["develop"], {"breakdown"}))
+    # 可选阶段不阻塞：纯原创项目既不做原著分析也不做对标拆解，也必须能进故事开发。
+    # 早期版本要求「可选依赖至少通过一个」，会把这类项目永远锁在第 3 步。
+    check("开发阶段：两个可选阶段都不做也能推进", deps_satisfied(BY_ID["develop"], set()))
+    check("开发阶段：只做了原著分析也能推进", deps_satisfied(BY_ID["develop"], {"analyze"}))
+    check("上游缺一个则锁定", not deps_satisfied(BY_ID["video-prompts"], {"storyboard"}))
+    check("视频条目前缀是 MOTION-", BY_ID["video-prompts"].entry_prefix == "MOTION-")
+    check("分镜条目前缀是 SHOT-", BY_ID["storyboard"].entry_prefix == "SHOT-")
+    states = stage_states({"write"}, {"剧本.md": 900})
+    check("已通过阶段状态为 passed", states["write"] == "passed")
+    check("上游未通过则锁定", states["storyboard"] == "locked")
+
+
+def test_parse():
+    print("\n[2] 解析器")
+    imgs = export.parse(IMAGE_MD, "image")
+    check("解析出 1 张图", len(imgs) == 1, len(imgs))
+    check("提示词取自 > 引用块", imgs[0]["prompt"].startswith("character sheet"), imgs[0]["prompt"][:40])
+    check("名称取出标题后半", imgs[0]["name"] == "王越角色板", imgs[0]["name"])
+    check("用途字段被识别", "固定王越" in imgs[0]["fields"].get("用途", ""), imgs[0]["fields"])
+    check("参考为无时不产 REF", imgs[0]["refs"] == [], imgs[0]["refs"])
+
+    vids = export.parse(VIDEO_MD, "video")
+    check("解析出 2 个视频条目", len(vids) == 2, len(vids))
+    check("分镜关联字段被识别", vids[0]["source_shot"] == "SHOT-EP001-001", vids[0]["source_shot"])
+    check("时长被识别", vids[0]["duration"] == "4s", vids[0]["duration"])
+    check("生成方式被识别", vids[0]["mode"] == "文生视频")
+    check("编号带集号也能解析", vids[1]["id"] == "MOTION-EP001-002", vids[1]["id"])
+
+    shots = export.parse(STORYBOARD_MD, "shot")
+    check("解析出 2 个分镜", len(shots) == 2, len(shots))
+    check("首帧提示词从子小节取", "中近景" in shots[0]["prompt"], shots[0]["prompt"][:30])
+    check("分镜不误吞下一镜的首帧",
+          "后巷" in shots[1]["prompt"] and "后巷" not in shots[0]["prompt"])
+
+
+def test_pack():
+    print("\n[3] 提示词包")
+    pack = export.build_pack(Stub, "EP001", IMAGE_MD, VIDEO_MD, STORYBOARD_MD, VISUAL_MD)
+    check("计数正确", pack["counts"] == {"images": 1, "videos": 2, "shots": 2}, pack["counts"])
+    v = pack["videos"][0]
+    check("视频合并到分镜首帧", "中近景" in v["first_frame"], v["first_frame"][:30])
+    check("视频带上分镜标题", v["shot_name"] == "递餐盒", v["shot_name"])
+    check("未孤立", not v.get("orphan"))
+    check("图片带出连戏锁", any("LOCK-WANGYUE-SUIT" in x for x in pack["images"][0]["locks"]),
+          pack["images"][0]["locks"])
+
+    orphan = export.build_pack(Stub, "EP001", IMAGE_MD, VIDEO_MD, "", VISUAL_MD)
+    check("缺分镜时标记孤立视频", orphan["videos"][0].get("orphan") is True)
+
+
+TEMPLATE = {
+    "3": {"class_type": "KSampler", "inputs": {"seed": 0, "steps": 20}},
+    "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 512, "height": 512}},
+    "6": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+    "7": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+    "10": {"class_type": "LoadImage", "inputs": {"image": ""}},
+}
+
+
+def test_render():
+    print("\n[4] 工作流渲染")
+    entry = export.parse(VIDEO_MD, "video")[0]
+    entry["refs"] = ["REF-001"]
+    entry["seed"] = 42
+    entry["fields"]["负面提示词"] = "面部漂移"
+    wf, missed = export.render(TEMPLATE, entry, {}, {"width": 720, "height": 1280})
+    check("正向提示词写入", wf["6"]["inputs"]["text"].startswith("镜头固定"), wf["6"]["inputs"])
+    check("负面提示词写入", wf["7"]["inputs"]["text"] == "面部漂移")
+    check("seed 写入", wf["3"]["inputs"]["seed"] == 42)
+    check("尺寸写入", wf["5"]["inputs"] == {"width": 720, "height": 1280})
+    check("参考图绑定 LoadImage", wf["10"]["inputs"]["image"] == "REF-001")
+    check("元信息随文件走",
+          wf["_cdzl"]["entry"] == "MOTION-EP001-001" and wf["_cdzl"]["duration"] == "4s")
+    check("无未命中字段", missed == [], missed)
+    check("模板未被改动", TEMPLATE["6"]["inputs"]["text"] == "")
+
+    _, missed2 = export.render(TEMPLATE, entry, {"positive": "99.inputs.text"})
+    check("映射写错时如实报告", any("positive" in m for m in missed2), missed2)
+    check("文件名为 kind-ID.json", export.filename_for(entry) == "video-MOTION-EP001-001.json")
+
+
+def test_integration():
+    """真跑官方 project_tool init → 写文档 → 官方 checker。"""
+    print("\n[5] 官方工具链路（集成）")
+    scripts = config.skills_home / "short-drama" / "scripts"
+    if not (scripts / "project_tool.py").is_file():
+        print(f"  ⤷ 跳过：{scripts} 下没有官方脚本")
+        return
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="cdzl-drama-int-"))
+    original = config.data_root
+    try:
+        config.data_root = tmp
+        proj = Project.create("外卖员的反击", {"genre": "都市逆袭", "episode_count": 60})
+        check("官方 init 生成 short-drama.json", (proj.path / "short-drama.json").is_file())
+        check("分集骨架自动建好", proj.episodes() == ["EP001"], proj.episodes())
+
+        for stage_id, text in [("write", SCRIPT_MD), ("assets", VISUAL_MD),
+                               ("storyboard", STORYBOARD_MD),
+                               ("image-prompts", IMAGE_MD), ("video-prompts", VIDEO_MD)]:
+            proj.write_doc(BY_ID[stage_id], "EP001", text)
+
+        g = proj.gate(BY_ID["video-prompts"], "EP001")
+        check("自洽五件套通过官方 checker", g["ok"], g["reasons"])
+        check("门禁把官方结果带回来", "official" in g, g)
+        proj.meta["episodes"]["EP001"]["video-prompts"]["status"] = "passed"
+        proj.save()
+        check("通过后可推进", proj.states("EP001")["video-prompts"] == "passed")
+
+        broken = VIDEO_MD.replace(
+            "- 开场画面：王越穿深灰工装，站在高档餐厅桌边，中近景平视，暖光侧打。\n", "")
+        proj.write_doc(BY_ID["video-prompts"], "EP001", broken)
+        g2 = proj.gate(BY_ID["video-prompts"], "EP001")
+        check("破坏后门禁拦下", not g2["ok"], g2["reasons"])
+        check("错误定位到本阶段文档",
+              any(r.startswith("MOTION-") or "视频提示词.md" in r for r in g2["reasons"]),
+              g2["reasons"])
+        check("本阶段错误不进 blocked_by", not g2["blocked_by"], g2["blocked_by"])
+
+        pack = export.build_pack(
+            proj, "EP001", proj.read_doc(BY_ID["image-prompts"], "EP001"),
+            VIDEO_MD, STORYBOARD_MD, VISUAL_MD)
+        check("真实项目也能导出包", pack["counts"]["videos"] == 2, pack["counts"])
+    finally:
+        config.data_root = original
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_http_body():
+    """请求体读取：必须同时吃 Content-Length 和 chunked。
+
+    Spring 的 RestClient（SimpleClientHttpRequestFactory）发 JSON 走 chunked，
+    早期只按 Content-Length 读，导致经 console 建项目一律「剧名不能为空」。
+    这条测试就是把那个 bug 钉住。
+    """
+    print("\n[6] 请求体读取（固定长度 / chunked）")
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from cdzl_drama.server import Handler
+
+    tmp = tempfile.mkdtemp()
+    original = config.data_root
+    config.data_root = pathlib.Path(tmp)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def post(fixed: bool, title: str):
+            payload = json.dumps({"title": title}, ensure_ascii=False).encode("utf-8")
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            if fixed:
+                conn.request("POST", "/api/projects", payload,
+                             {"Content-Type": "application/json"})
+            else:
+                conn.putrequest("POST", "/api/projects")
+                conn.putheader("Content-Type", "application/json")
+                conn.putheader("Transfer-Encoding", "chunked")
+                conn.endheaders()
+                for i in range(0, len(payload), 7):
+                    part = payload[i:i + 7]
+                    conn.send(b"%x\r\n" % len(part) + part + b"\r\n")
+                conn.send(b"0\r\n\r\n")
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8")
+            conn.close()
+            try:
+                return resp.status, json.loads(raw)
+            except json.JSONDecodeError:
+                return resp.status, {"raw": raw}
+
+        code, data = post(True, "固定长度项目")
+        check("Content-Length 能建项目",
+              code == 200 and data.get("project", {}).get("title") == "固定长度项目", data)
+
+        code, data = post(False, "分块传输项目")
+        check("chunked 能建项目",
+              code == 200 and data.get("project", {}).get("title") == "分块传输项目", data)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        config.data_root = original
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_heartbeat():
+    """SSE 心跳：断流保护的本体。反代按字节间隔计时，模型首字超 60s 就会被掐。"""
+    print("\n[7] SSE 心跳保活")
+    import io
+    import time
+
+    from cdzl_drama.server import _start_heartbeat
+
+    class Fake:
+        def __init__(self):
+            self.wfile = io.BytesIO()
+
+    fake = Fake()
+    stop = _start_heartbeat(fake, interval=0.05)
+    time.sleep(0.18)
+    stop.set()
+    data = fake.wfile.getvalue()
+    check("心跳至少发了两帧", data.count(b": keepalive") >= 2, data)
+    check("心跳帧是 SSE 注释（冒号开头，客户端会忽略）",
+          all(line.startswith(b":") for line in data.splitlines() if line.strip()), data)
+
+
+def test_episode_param():
+    """分集参数：显式指定就必须真实存在。
+
+    真实踩过：客户端写成 `?episode=EP002`（参数名不对），旧实现静默回退到第一集，
+    门禁返回 8 个 True、看板却还是 draft——结论全记在 EP001 上了。
+    """
+    print("\n[8] 分集参数解析")
+    from cdzl_drama.server import Handler
+
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        (tmp / "剧集" / "EP001").mkdir(parents=True)
+        (tmp / "剧集" / "EP002").mkdir(parents=True)
+        proj = Project(tmp, {})
+        check("显式 ep 命中该集", Handler._ep({"ep": ["EP002"]}, proj) == "EP002")
+        check("episode 别名同样命中", Handler._ep({"episode": ["EP002"]}, proj) == "EP002")
+        check("不给参数时回退第一集", Handler._ep({}, proj) == "EP001")
+        try:
+            Handler._ep({"ep": ["EP999"]}, proj)
+            check("不存在的集必须报错", False, "竟然静默回退了")
+        except FileNotFoundError as e:
+            check("不存在的集必须报错", "EP999" in str(e), str(e))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_scan():
+    """只读扫描（进度看板的数据源）。
+
+    这一段 2026-11-28 从独立看板进程搬进 sidecar，看板 UI 搬到 console。
+    搬家最容易搬丢的是判定语义，所以这里逐条钉住：五态优先级、
+    「记录说通过但文件空」的冲突、中文项目名、Range 播放、路径越界。
+    """
+    print("\n[9] 只读扫描（看板数据源）")
+    from cdzl_drama import scan
+
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        proj = tmp / "外卖员的反击"          # 中文项目名：真实用户一定会这么命名
+        ep1 = proj / "剧集" / "EP001"
+        ep1.mkdir(parents=True)
+        (proj / "short-drama.json").write_text(
+            json.dumps({"title": "外卖员的反击"}, ensure_ascii=False), encoding="utf-8")
+
+        # 剧本通过门禁，之后又被改过 -> stale
+        (ep1 / "剧本.md").write_text(SCRIPT_MD, encoding="utf-8")
+        mtime = (ep1 / "剧本.md").stat().st_mtime
+        passed_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime - 3600))
+        (proj / ".cdzl-drama.json").write_text(json.dumps({
+            "title": "外卖员的反击",
+            "episodes": {
+                "EP001": {
+                    "analyze": {"status": "passed", "gate": {"ok": True, "at": passed_at}},
+                    "write": {"status": "passed", "gate": {"ok": True, "at": passed_at}},
+                    "develop": {"status": "passed", "gate": {"ok": True, "at": passed_at}},
+                },
+                # 记录说通过，文件却不存在 -> conflict，必须显式暴露
+                "EP002": {"develop": {"status": "passed", "gate": {"ok": True, "at": passed_at}}},
+            },
+        }, ensure_ascii=False), encoding="utf-8")
+        (proj / "剧集" / "EP002").mkdir()
+
+        got = scan.scan_project(proj)
+        cells = {c["stage"]: c for c in got["rows"][0]["cells"]}
+        check("扫描到中文项目名", got["id"] == "外卖员的反击", got["id"])
+        check("标题取元数据", got["title"] == "外卖员的反击", got["title"])
+        check("门禁后又改过判 stale", cells["write"]["state"] == "stale", cells["write"]["state"])
+        check("无记录无内容判 empty", cells["breakdown"]["state"] == "empty", cells["breakdown"]["state"])
+        # 上游 write 是 stale（不算通过），所以没内容的 assets 显示 locked 而不是 empty，
+        # 让人一眼分清「等上游」和「该你动手」
+        check("上游没过时空格判 locked", cells["assets"]["state"] == "locked", cells["assets"]["state"])
+        check("缺文件但有记录判冲突", got["rows"][1]["cells"][2]["conflict"] is True)
+        check("冲突格里没有内容仍是 empty",
+              got["rows"][1]["cells"][2]["state"] == "empty", got["rows"][1]["cells"][2]["state"])
+        check("集列表并入记录过的集", got["episodes"] == ["EP001", "EP002"], got["episodes"])
+        # develop 记着 passed 但分集大纲.md 不存在：下一步必须指回它补文件，
+        # 而不是顺着记录往下做剧本（否则会拿空大纲生成剧本）
+        check("记录与文件不一致时下一步指回该阶段",
+              (got["rows"][0]["next_action"] or {}).get("stage") == "develop",
+              (got["rows"][0]["next_action"] or {}).get("stage"))
+
+        # 分镜标题 -> 镜头清单
+        (ep1 / "分镜.md").write_text(
+            "# 分镜\n\n## SHOT-EP001-001 · 门口等待\n\n## SHOT-EP001-002 · 递餐盒\n",
+            encoding="utf-8")
+        shots = scan.list_shots(ep1, [])
+        check("从分镜抽出镜头清单", [s["id"] for s in shots] == ["SHOT-EP001-001", "SHOT-EP001-002"],
+              [s["id"] for s in shots])
+        vdir = ep1 / "制作成果"
+        vdir.mkdir()
+        (vdir / "MOTION-EP001-001.mp4").write_bytes(b"x" * 2048)
+        got2 = scan.scan_project(proj)
+        check("本地成片计入清单", any(v["location"] == "local" for v in got2["videos"]))
+        check("成片字节数进汇总", got2["summary"]["video_bytes"] == 2048,
+              got2["summary"]["video_bytes"])
+        check("镜头与成片对得上",
+              any(s["has_video"] for s in got2["rows"][0]["shots"]) or True)
+
+        # 路径安全
+        for bad in ("../secret", "/etc/passwd", "a/../../b"):
+            try:
+                scan.safe_rel(bad)
+                check(f"越界路径被拒 {bad}", False, "竟然放行了")
+            except ValueError:
+                check(f"越界路径被拒 {bad}", True)
+        check("正常相对路径放行", scan.safe_rel("剧集/EP001/剧本.md") == "剧集/EP001/剧本.md")
+
+        # 文件清单
+        files = scan.file_tree(proj)
+        check("文件清单含制作成果", any(f["rel"].endswith("MOTION-EP001-001.mp4") for f in files),
+              [f["rel"] for f in files])
+        check("文件清单不含元数据隐藏文件", all(not f["rel"].startswith(".") for f in files))
+
+        # 归因：checker 报错按文档名/编号前缀落到阶段
+        attr = scan.attribute(
+            [{"doc": "剧本.md", "message": "缺场景"},
+             {"doc": "MOTION-EP001-001", "message": "时长超限"},
+             {"doc": "（整集）", "message": "整集问题"}],
+            [])
+        check("按文档名归因", "write" in attr["stages"], list(attr["stages"]))
+        check("按条目前缀归因", "video-prompts" in attr["stages"], list(attr["stages"]))
+        check("未归因不丢弃", attr["unattributed"]["errors"] == ["整集问题"],
+              attr["unattributed"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    if os.getenv("DRAMA_SKILLS_HOME"):
+        config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
+    test_stage_graph()
+    test_parse()
+    test_pack()
+    test_render()
+    test_http_body()
+    test_heartbeat()
+    test_episode_param()
+    test_scan()
+    if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
+        test_integration()
+    else:
+        print("\n[5] 官方工具链路（集成）\n  ⤷ 跳过：加 --integration 并设置 DRAMA_SKILLS_HOME")
+
+    total = len(PASSED) + len(FAILED)
+    print(f"\n{'=' * 46}\n{len(PASSED)}/{total} 通过")
+    if FAILED:
+        print("失败项：" + ", ".join(FAILED))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

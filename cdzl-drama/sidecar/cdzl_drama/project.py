@@ -1,0 +1,572 @@
+"""项目：直接复用 drama-skills 官方的 project_tool.py 建项目、官方 checker 做门禁。
+
+一条原则：**不重新实现它的规则**。
+  drama-skills 的价值有一半在那 60 多条确定性校验里（跨文档 ID 引用、
+  连戏锁语法、场景与镜头的对应关系）。自己仿写一遍，等于把这份价值打折。
+  所以这里用 subprocess 调它的脚本，只在它不可用时降级到内置结构检查。
+"""
+
+import datetime
+import json
+import pathlib
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+from typing import Dict, List, Optional, Tuple
+
+from . import skills
+from .config import config
+from .stages import BY_ID, STAGES, Stage, deps_satisfied, stage_states
+
+EPISODE_DIR = "剧集"
+META_FILE = ".cdzl-drama.json"
+META_STEM = "short-drama"
+# 官方输出两种前缀：`分镜.md: ...` 与 `MOTION-EP001-001: ...`
+ERROR_LINE = re.compile(
+    r"^(ERROR|WARNING)\s*[:：]\s*(?:([^\s:：]+?\.md|[A-Z][A-Z0-9]+-[A-Z0-9-]+)\s*[:：]\s*)?(.*)$"
+)
+PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填)")
+ID_PREFIX_STAGE = (
+    ("SHOT-", "storyboard"),
+    ("MOTION-", "video-prompts"),
+    ("MUSIC-", "video-prompts"),
+    ("GROUP-", "video-prompts"),
+    ("IMG-", "image-prompts"),
+    ("LOCK-", "assets"),
+)
+
+
+def _stage_of(ref: Optional[str]) -> Optional[str]:
+    """把一条校验错误归到阶段：按文档名或按编号前缀（SHOT-/MOTION-/IMG-/SC）。"""
+    if not ref:
+        return None
+    if ref.endswith(".md"):
+        for s in STAGES:
+            if s.doc == ref:
+                return s.id
+        return None
+    for prefix, sid in ID_PREFIX_STAGE:
+        if ref.startswith(prefix):
+            return sid
+    if re.match(r"^EP\d+-SC\d+", ref):
+        return "write"
+    return None
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _stamp() -> str:
+    """回收目录用的时间戳：秒级，够区分同一天内的两次删除。"""
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def trash_dir() -> pathlib.Path:
+    """回收目录：放在 data_root **之外**。
+
+    为什么不在 data_root 里面：扫描逻辑会把 data_root 的每个子目录当项目，
+    回收目录里躺着的旧项目会被当成"一个没有五件套的怪项目"混进列表。
+    挪到上一级就彻底隔离，同时仍在同一块盘上，人工恢复只需要 mv 回去。
+    """
+    return config.data_root.parent / "trash"
+
+
+def _slug() -> str:
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+
+
+class DramaToolError(RuntimeError):
+    pass
+
+
+class Project:
+    def __init__(self, path: pathlib.Path, meta: dict) -> None:
+        self.path = path
+        self.meta = meta
+
+    # ---------- 官方工具 ----------
+
+    @staticmethod
+    def tool_script(name: str) -> Optional[pathlib.Path]:
+        root = skills.skills_root()
+        p = root / "short-drama" / "scripts" / name
+        return p if p.is_file() else None
+
+    def _run_tool(self, script: str, args: List[str]) -> Tuple[int, str]:
+        path = self.tool_script(script)
+        if path is None:
+            raise DramaToolError(
+                f"找不到官方脚本 {script}，请确认 {skills.skills_root()}/short-drama/scripts 存在"
+            )
+        proc = subprocess.run(
+            [sys.executable, str(path), *args],
+            capture_output=True,
+            timeout=300,
+            cwd=str(self.path) if self.path.is_dir() else None,
+        )
+        out = (proc.stdout + proc.stderr).decode("utf-8", "replace").strip()
+        return proc.returncode, out
+
+    # ---------- 生命周期 ----------
+
+    @classmethod
+    def create(cls, title: str, brief: Optional[dict] = None) -> "Project":
+        config.ensure()
+        path = config.data_root / _slug()
+        brief = brief or {}
+        args = ["--title", title]
+        if brief.get("language"):
+            args += ["--language", brief["language"]]
+        if brief.get("prompt_language"):
+            args += ["--prompt-language", brief["prompt_language"]]
+        if brief.get("aspect_ratio"):
+            args += ["--aspect-ratio", brief["aspect_ratio"]]
+        if brief.get("episode_count"):
+            args += ["--episode-count", str(brief["episode_count"])]
+        if brief.get("target_seconds"):
+            args += ["--target-seconds", str(brief["target_seconds"])]
+
+        path.mkdir(parents=True, exist_ok=True)
+        tool = cls(path, {"id": path.name})
+        code, out = tool._run_tool("project_tool.py", ["init", str(path), *args])
+        if code != 0:
+            raise DramaToolError(f"官方 init 失败：{out[:400]}")
+
+        (path / "素材库").mkdir(exist_ok=True)
+        (path / "导出").mkdir(exist_ok=True)
+        meta = {
+            "id": path.name,
+            "title": title,
+            "brief": brief,
+            "created": _now(),
+            "updated": _now(),
+            "episodes": {},
+            "comfy": {"mapping": {}},
+        }
+        proj = cls(path, meta)
+        proj.save()
+        proj.scaffold("EP001")
+        return proj
+
+    @classmethod
+    def load(cls, pid: str) -> "Project":
+        path = config.data_root / pid
+        if not (path / f"{META_STEM}.json").is_file():
+            raise FileNotFoundError(f"项目 {pid} 不存在")
+        meta_file = path / META_FILE
+        meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.is_file() else {}
+        meta.setdefault("id", path.name)
+        meta.setdefault("episodes", {})
+        meta.setdefault("comfy", {"mapping": {}})
+        if not meta.get("title"):
+            meta["title"] = json.loads(
+                (path / f"{META_STEM}.json").read_text(encoding="utf-8")
+            ).get("title", path.name)
+        return cls(path, meta)
+
+    @classmethod
+    def list_all(cls) -> List[dict]:
+        config.ensure()
+        out = []
+        for child in sorted(config.data_root.iterdir(), reverse=True):
+            if not (child / f"{META_STEM}.json").is_file():
+                continue
+            try:
+                proj = cls.load(child.name)
+            except Exception:  # noqa: BLE001
+                continue
+            eps = proj.episodes()
+            out.append(
+                {
+                    "id": child.name,
+                    "title": proj.meta.get("title", child.name),
+                    "created": proj.meta.get("created", ""),
+                    "episodes": eps,
+                    "progress": proj.progress(),
+                }
+            )
+        return out
+
+    def save(self) -> None:
+        self.meta["updated"] = _now()
+        (self.path / META_FILE).write_text(
+            json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def scaffold(self, episode: str, title: Optional[str] = None) -> dict:
+        args = [str(self.path), episode]
+        if title:
+            args = [str(self.path), episode, "--title", title]
+        code, out = self._run_tool("project_tool.py", ["scaffold-episode", *args])
+        payload = {}
+        try:
+            payload = json.loads(out.splitlines()[-1]) if out else {}
+        except (json.JSONDecodeError, IndexError):
+            payload = {"raw": out[:400]}
+        self.meta["episodes"].setdefault(episode, {})
+        self.save()
+        return {"code": code, **payload}
+
+    # ---------- 分集与文档 ----------
+
+    def episodes(self) -> List[str]:
+        root = self.path / EPISODE_DIR
+        if not root.is_dir():
+            return []
+        return sorted(p.name for p in root.iterdir() if p.is_dir() and p.name.startswith("EP"))
+
+    def ep_dir(self, episode: str) -> pathlib.Path:
+        return self.path / EPISODE_DIR / episode
+
+    def doc_path(self, stage: Stage, episode: str) -> pathlib.Path:
+        return self.ep_dir(episode) / stage.doc
+
+    def read_doc(self, stage: Stage, episode: str) -> str:
+        p = self.doc_path(stage, episode)
+        return p.read_text(encoding="utf-8") if p.is_file() else ""
+
+    def write_doc(self, stage: Stage, episode: str, text: str) -> None:
+        d = self.ep_dir(episode)
+        d.mkdir(parents=True, exist_ok=True)
+        self.doc_path(stage, episode).write_text(text, encoding="utf-8")
+        ep = self.meta["episodes"].setdefault(episode, {})
+        ep.setdefault(stage.id, {})
+        ep[stage.id]["updated"] = _now()
+        if ep[stage.id].get("status") != "passed":
+            ep[stage.id]["status"] = "draft"
+        self.save()
+
+    def docs_present(self, episode: str) -> Dict[str, int]:
+        return {
+            s.doc: len(self.read_doc(s, episode))
+            for s in STAGES
+            if self.read_doc(s, episode).strip()
+        }
+
+    # ---------- 更新与删除（软删除，可恢复） ----------
+
+    def update_meta(self, patch: dict) -> dict:
+        """改剧名 / 简报。只开放这两个字段。
+
+        id、created、episodes 由系统维护，交给前端传等于把状态机交给浏览器。
+        """
+        applied: dict = {}
+        if "title" in patch and patch["title"] is not None:
+            title = str(patch["title"]).strip()
+            if not title:
+                raise DramaToolError("剧名不能为空")
+            applied["title"] = title
+        if "brief" in patch and patch["brief"] is not None:
+            incoming = patch["brief"] if isinstance(patch["brief"], dict) else {}
+            brief = dict(self.meta.get("brief") or {})
+            for k, v in incoming.items():
+                if v is None:
+                    continue
+                brief[str(k)] = str(v)
+            applied["brief"] = brief
+        if not applied:
+            return {}
+        self.meta.update(applied)
+        self.save()
+        return applied
+
+    def _to_trash(self, path: pathlib.Path, tag: str) -> pathlib.Path:
+        """把一个路径移进回收目录，返回它的新位置。"""
+        root = trash_dir()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{self.meta.get('id', 'unknown')}__{tag}__{_stamp()}"
+        # 同一秒内删两次同名的东西时，别把上一次覆盖掉
+        n = 1
+        while dest.exists():
+            dest = root / f"{self.meta.get('id', 'unknown')}__{tag}__{_stamp()}_{n}"
+            n += 1
+        shutil.move(str(path), str(dest))
+        return dest
+
+    def delete_doc(self, stage: Stage, episode: str) -> dict:
+        """删掉某集某阶段的产出文档，文件进回收目录（可人工找回）。"""
+        p = self.doc_path(stage, episode)
+        existed = p.is_file()
+        size = p.stat().st_size if existed else 0
+        dest = ""
+        if existed:
+            dest = str(self._to_trash(p, f"{episode}_{stage.id}"))
+        ep = self.meta.get("episodes", {}).get(episode, {})
+        if isinstance(ep, dict):
+            ep.pop(stage.id, None)
+        self.save()
+        return {
+            "removed": existed,
+            "bytes": size,
+            "doc": stage.doc,
+            "episode": episode,
+            "trash": dest,
+        }
+
+    def delete_episode(self, episode: str) -> dict:
+        """删掉整集（目录进回收目录）。分集是创作单位，删了要能找回来。"""
+        d = self.ep_dir(episode)
+        if not d.is_dir():
+            raise FileNotFoundError(f"分集 {episode} 不存在")
+        files = [p for p in d.rglob("*") if p.is_file()]
+        size = sum(p.stat().st_size for p in files)
+        dest = self._to_trash(d, episode)
+        self.meta.get("episodes", {}).pop(episode, None)
+        self.save()
+        return {
+            "removed": True,
+            "files": len(files),
+            "bytes": size,
+            "episode": episode,
+            "trash": str(dest),
+        }
+
+    def archive(self) -> dict:
+        """整项目软删除：项目目录整体移进回收目录。
+
+        不做 rm -rf：短剧项目里有原创手稿、分镜、素材，误删一次就没了。
+        移到回收目录后人工 mv 回去即可恢复。
+        """
+        dest = self._to_trash(self.path, "project")
+        return {"removed": True, "trash": str(dest)}
+
+    # ---------- 阶段状态 ----------
+
+    def passed(self, episode: str) -> set:
+        ep = self.meta.get("episodes", {}).get(episode, {})
+        return {sid for sid, st in ep.items() if isinstance(st, dict) and st.get("status") == "passed"}
+
+    def states(self, episode: str) -> dict:
+        return stage_states(self.passed(episode), self.docs_present(episode))
+
+    def can_run(self, stage: Stage, episode: str) -> bool:
+        """能不能生成本阶段：只看依赖是否通过，不看文档在不在。
+
+        脚手架会给每集预建五份空文档，所以「文档存在」不能当作可生成的依据，
+        否则用户能在没大纲的情况下直接让模型写剧本，等于绕过门禁。
+        """
+        return deps_satisfied(stage, self.passed(episode))
+
+    def progress(self) -> dict:
+        eps = self.episodes()
+        done = sum(len(self.passed(e)) for e in eps)
+        return {"episodes": len(eps), "passed": done, "total": len(eps) * len(STAGES)}
+
+    def mark_running(self, stage: Stage, episode: str) -> None:
+        self.meta["episodes"].setdefault(episode, {}).setdefault(stage.id, {})["status"] = "running"
+        self.save()
+
+    # ---------- 门禁：官方 checker ----------
+
+    def official_gate(self, episode: str) -> dict:
+        code, out = self._run_tool(
+            "creator_markdown_check.py",
+            [str(self.ep_dir(episode)), "--project-root", str(self.path)],
+        )
+        errors, warnings = [], []
+        for line in out.splitlines():
+            m = ERROR_LINE.match(line.strip())
+            if not m:
+                continue
+            level, doc, msg = m.groups()
+            item = {"doc": doc or "（整集）", "message": msg}
+            (errors if level == "ERROR" else warnings).append(item)
+        return {"ok": code == 0 and not errors, "code": code, "errors": errors,
+                "warnings": warnings, "raw": out[-1500:]}
+
+    def gate(self, stage: Stage, episode: str) -> dict:
+        """门禁 = 官方 checker 为准；官方脚本缺席时才降级到内置结构检查。
+
+        为什么以官方为准：它的规则覆盖跨文档契约（场景↔镜头↔视频条目↔连戏锁），
+        这些关系内置检查无从判断。服务再叠一层自己的阈值，只会在正常的短集上误报。
+        """
+        # 文档根本不存在 / 是空的，一律不算通过。
+        # 官方 checker 只核对"已存在的文档之间"的契约，缺一份它不会报错，
+        # 于是没动过的可选阶段（比如对标拆解）会被记成 passed，
+        # 仪表盘上就出现"已通过但一个字都没有"的矛盾态。
+        if not self.read_doc(stage, episode).strip():
+            ep = self.meta["episodes"].setdefault(episode, {})
+            ep.setdefault(stage.id, {})
+            ep[stage.id].update(
+                {
+                    "status": "draft",
+                    "gate": {
+                        "ok": False,
+                        "reasons": [f"{stage.doc} 还是空的"],
+                        "blocked_by": [],
+                        "warnings": [],
+                        "source": "internal",
+                        "at": _now(),
+                    },
+                }
+            )
+            self.save()
+            return {
+                "ok": False,
+                "reasons": [f"{stage.doc} 还是空的"],
+                "blocked_by": [],
+                "warnings": [],
+                "official": {"available": True, "code": 0, "errors": 0},
+            }
+
+        try:
+            official = self.official_gate(episode)
+            available = True
+        except DramaToolError:
+            official = {"ok": True, "code": 0, "errors": [], "warnings": [], "raw": ""}
+            available = False
+
+        mine, others = [], []
+        for e in official["errors"]:
+            if _stage_of(e["doc"]) == stage.id:
+                mine.append(f"{e['doc']}：{e['message']}")
+            else:
+                others.append(f"{e['doc']}：{e['message']}")
+
+        if not available:
+            mine += self._structural_checks(stage, episode)
+
+        reasons = mine
+        ok = not reasons
+        ep = self.meta["episodes"].setdefault(episode, {})
+        ep.setdefault(stage.id, {})
+        ep[stage.id].update(
+            {
+                "status": "passed" if ok else "draft",
+                "gate": {
+                    "ok": ok,
+                    "reasons": reasons,
+                    "blocked_by": others[:8],
+                    "warnings": [f"{e['doc']}：{e['message']}" for e in official["warnings"]][:8],
+                    "source": "official" if available else "internal",
+                    "at": _now(),
+                },
+            }
+        )
+        self.save()
+        return {
+            "ok": ok,
+            "reasons": reasons,
+            "blocked_by": others[:8],
+            "warnings": ep[stage.id]["gate"]["warnings"],
+            "official": {"available": available,
+                         "code": official["code"],
+                         "errors": len(official["errors"])},
+        }
+
+    def _structural_checks(self, stage: Stage, episode: str) -> List[str]:
+        """官方脚本缺席时的兜底检查：只看本文件结构与编号数量。"""
+        text = self.read_doc(stage, episode)
+        out: List[str] = []
+        if not text.strip():
+            return [f"{stage.doc} 还是空的"]
+        if stage.required_sections:
+            missing = [s for s in stage.required_sections if s not in text]
+            if missing:
+                out.append(f"缺少必要小节：{', '.join(missing)}")
+        if PLACEHOLDER.search(text):
+            out.append("仍有未完成的占位内容（TODO/待补充）")
+        if stage.entry_prefix:
+            found = len({
+                m.group(1) for m in re.finditer(r"\b([A-Z]{2,6}-[A-Za-z0-9-]+)\b", text)
+                if m.group(1).startswith(stage.entry_prefix)
+            })
+            if found < stage.min_entries:
+                out.append(f"只找到 {found} 条 {stage.entry_prefix} 条目，至少需要 {stage.min_entries} 条")
+        return out
+
+    # ---------- 上下文 ----------
+
+    def brief_text(self, episode: str) -> str:
+        b = self.meta.get("brief", {})
+        lines = [
+            f"剧名：{self.meta.get('title', '未命名')}",
+            f"当前分集：{episode}（文档目录：{EPISODE_DIR}/{episode}/）",
+        ]
+        for key, label in [
+            ("genre", "题材"), ("aspect_ratio", "画幅"), ("episode_count", "总集数"),
+            ("target_seconds", "单集时长（秒）"), ("audience", "目标受众"),
+            ("tone", "风格基调"), ("notes", "额外要求"),
+        ]:
+            if b.get(key):
+                lines.append(f"{label}：{b[key]}")
+        return "\n".join(lines)
+
+    def context_for(self, stage: Stage, episode: str) -> str:
+        chunks: List[Tuple[str, str]] = []
+        for s in STAGES:
+            if s.id not in stage.deps:
+                continue
+            text = self.read_doc(s, episode)
+            if text.strip():
+                chunks.append((f"{EPISODE_DIR}/{episode}/{s.doc}", text))
+        total = sum(len(t) for _, t in chunks) or 1
+        budget = config.context_budget
+        out = []
+        for name, text in chunks:
+            if total <= budget:
+                out.append(f"### 上游文档：{name}\n{text}")
+                continue
+            share = max(2000, int(budget * len(text) / total))
+            out.append(
+                f"### 上游文档：{name}（已截断，原 {len(text)} 字）\n"
+                f"{text[: int(share * 0.7)]}\n…（中略）…\n{text[-int(share * 0.3):]}"
+            )
+        return "\n\n".join(out)
+
+
+def load_skill_for(stage: Stage):
+    skill = skills.load(stage.skill)
+    if skill is None:
+        raise FileNotFoundError(
+            f"技能 {stage.skill} 未安装。安装方式：\n"
+            f"  npx skills add zenstory-ai/drama-skills -y -g\n"
+            f"或把 DRAMA_SKILLS_HOME 指向已克隆的仓库 skills 目录。"
+        )
+    return skill
+
+
+ID_RULES = {
+    "write": "场景标题写成 `## EP{集号}-SC001 内|外|内外 · 地点 · 日/夜`。",
+    "assets": "条目写成 `## <人物|造型|地点|道具> · <名称>`，跨镜不变的造型写 `- 连戏锁：LOCK-...`。",
+    "storyboard": "每个镜头 `## SHOT-{EP}-001 · 标题`，首帧可选 `### 首帧提示词` 段落。",
+    "image-prompts": "每条以 `## IMG-...` 开头，正文给可直接复制的提示词。",
+    "video-prompts": "每条以 `## MOTION-{EP}-001 · 标题` 开头，正文给可直接复制的视频提示词。",
+    "develop": "分集地图按集列清阶段性结果与下集钩子。",
+    "analyze": "给出改编价值判定与分集候选。",
+    "breakdown": "按集长、镜长、对白密度、开场与集尾拆解对标剧。",
+}
+
+
+def build_messages(stage: Stage, skill, project: Project, episode: str, instruction: str) -> List[dict]:
+    system = skill.body()
+    refs = skill.pick_references()
+    if refs:
+        listing = "\n".join(f"- {name}（{len(text)} 字）" for name, text in refs)
+        system += f"\n\n## 本技能可用的参考资料\n{listing}"
+        for name, text in refs[:2]:
+            system += f"\n\n### 参考：{name}\n{text[:5000]}"
+
+    parts = [
+        "## 项目简报",
+        project.brief_text(episode),
+        "",
+        project.context_for(stage, episode),
+        "",
+        "## 本次任务",
+        f"阶段：{stage.name}",
+        f"产出文件：{EPISODE_DIR}/{episode}/{stage.doc}",
+        f"编号约定：{ID_RULES.get(stage.id, '')}",
+        stage.hint and f"要点：{stage.hint}",
+        instruction.strip() or "按技能说明完成本阶段。",
+        "",
+        f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",
+        "不要写前言、解释、结语，不要包代码围栏，不要输出文件写入命令。",
+    ]
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "\n".join(p for p in parts if p)},
+    ]

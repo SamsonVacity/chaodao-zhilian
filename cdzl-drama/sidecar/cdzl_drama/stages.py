@@ -1,0 +1,156 @@
+"""阶段定义与状态机。
+
+一条铁律：阶段推进不靠模型自觉，靠门禁。没过的阶段，下一步按钮是灰的。
+
+阶段图沿用 drama-skills 官方：
+    原著分析 ─┐
+    对标拆解 ─┴→ 开发 → 剧本 → 视觉设定 → {图片提示词, 分镜} → 视频提示词
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+@dataclass
+class Stage:
+    id: str
+    name: str
+    skill: str            # drama-skills 里的技能目录名
+    doc: str              # 产出文档文件名（中文，必须与官方校验脚本一致）
+    deps: List[str]       # 上游阶段
+    optional: bool = False
+    min_chars: int = 400
+    # 文档必须包含的小标题关键词（结构门禁，宁松不严，免得挡住正常产出）
+    required_sections: List[str] = field(default_factory=list)
+    # 提示词类阶段要求的最少条目数（按 ID 前缀计数）
+    min_entries: int = 0
+    entry_prefix: Optional[str] = None
+    hint: str = ""
+
+
+STAGES: List[Stage] = [
+    Stage(
+        id="analyze",
+        name="原著分析",
+        skill="short-drama-novel-analyze",
+        doc="原著分析.md",
+        deps=[],
+        optional=True,
+        min_chars=600,
+        required_sections=["分集"],
+        hint="有原著时先做抽样快评，再决定要不要整本拆。没有原著可跳过。",
+    ),
+    Stage(
+        id="breakdown",
+        name="对标拆解",
+        skill="short-drama-breakdown",
+        doc="对标拆解.md",
+        deps=[],
+        optional=True,
+        min_chars=400,
+        hint="有对标爆款剧时拆它的集长、镜长、开场与集尾，反推提示词。",
+    ),
+    Stage(
+        id="develop",
+        name="故事开发",
+        skill="short-drama-develop",
+        doc="分集大纲.md",
+        deps=["analyze", "breakdown"],   # 任一存在即可推进
+        min_chars=600,
+        required_sections=["分集"],
+        hint="产出分集地图：每集阶段性结果 + 下集钩子。",
+    ),
+    Stage(
+        id="write",
+        name="分集剧本",
+        skill="short-drama-write",
+        doc="剧本.md",
+        deps=["develop"],
+        min_chars=800,
+        required_sections=["场景"],
+        hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。",
+    ),
+    Stage(
+        id="assets",
+        name="视觉设定",
+        skill="short-drama-assets",
+        doc="视觉设定.md",
+        deps=["write"],
+        min_chars=600,
+        required_sections=["角色"],
+        hint="人物造型、场景机位、道具状态，以及跨镜连戏锁的固定短语。",
+    ),
+    Stage(
+        id="image-prompts",
+        name="图片提示词",
+        skill="short-drama-image-prompts",
+        doc="图片提示词.md",
+        deps=["assets"],
+        min_chars=200,
+        min_entries=3,
+        entry_prefix="IMG-",
+        hint="角色/场景/道具参考图提示词，每条带 IMG-* 编号，便于导出绑定。",
+    ),
+    Stage(
+        id="storyboard",
+        name="分镜与首帧",
+        skill="short-drama-storyboard",
+        doc="分镜.md",
+        deps=["write", "assets"],
+        min_chars=600,
+        min_entries=3,
+        entry_prefix="SHOT-",
+        hint="逐句落镜：景别、运镜、起止画面、首帧提示词，每条带 SHOT-* 编号。",
+    ),
+    Stage(
+        id="video-prompts",
+        name="视频提示词",
+        skill="short-drama-video-prompts",
+        doc="视频提示词.md",
+        deps=["storyboard", "image-prompts"],
+        min_chars=500,
+        min_entries=3,
+        entry_prefix="MOTION-",
+        hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定。",
+    ),
+]
+
+BY_ID = {s.id: s for s in STAGES}
+
+FINAL_STAGE = "video-prompts"
+
+
+def deps_satisfied(stage: Stage, passed: set) -> bool:
+    """依赖判定：只认必需依赖，可选阶段（原著分析 / 对标拆解）不做也能往下走。
+
+    为什么不再要求「可选依赖至少通过一个」：optional 的含义就是可以跳过。
+    原来那版会让纯原创项目（既不拆原著也不拆对标）永远卡在第 3 步，
+    而这两个阶段本来就是「有素材才做」。
+    """
+    return all(d in passed for d in stage.deps if not BY_ID[d].optional)
+
+
+def stage_states(passed: set, docs: dict) -> dict:
+    """给前端算每个阶段该显示什么状态。"""
+    out = {}
+    for s in STAGES:
+        if s.id in passed:
+            status = "passed"
+        elif not deps_satisfied(s, passed):
+            # 依赖没满足就是锁死，哪怕脚手架已经预建了骨架文档。
+            # 顺序判断必须优先于"文件是否存在"：否则第 3 步锁着、第 4 步却显示草稿，
+            # 用户会以为流程可以乱走，前端导轨上的顺序约束也就失效了。
+            status = "locked"
+        elif docs.get(s.doc):
+            status = "draft"
+        else:
+            status = "ready"
+        out[s.id] = status
+    return out
+
+
+def entry_stage(skill: str) -> Optional[Stage]:
+    for s in STAGES:
+        if s.skill == skill:
+            return s
+    return None

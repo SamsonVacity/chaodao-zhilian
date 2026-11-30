@@ -1,0 +1,107 @@
+/**
+ * 短剧工坊 DTO
+ *
+ * 只校验"能挡住明显错误"的字段，不做过度约束：
+ * 创作类接口的参数形态还在长，校验太死会挡住正常使用。
+ * 但危险操作（删项目）必须显式确认，不能靠默认值蒙混过去。
+ */
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+
+/** 简报：建项目时的一次性设定（语言、画幅、集数、时长等） */
+export class DramaBriefDto {
+  @ApiPropertyOptional({ description: '作品语言', example: '中文' })
+  @IsOptional()
+  @IsString()
+  language?: string;
+
+  @ApiPropertyOptional({ description: '提示词语言', example: '中文' })
+  @IsOptional()
+  @IsString()
+  prompt_language?: string;
+
+  @ApiPropertyOptional({ description: '画幅比例', example: '9:16' })
+  @IsOptional()
+  @IsString()
+  aspect_ratio?: string;
+
+  @ApiPropertyOptional({ description: '计划集数', example: 12 })
+  @IsOptional()
+  episode_count?: number;
+
+  @ApiPropertyOptional({ description: '单集目标时长（秒）', example: 60 })
+  @IsOptional()
+  target_seconds?: number;
+
+  @ApiPropertyOptional({ description: '题材/一句话故事' })
+  @IsOptional()
+  @IsString()
+  logline?: string;
+}
+
+/** 新建项目 */
+export class CreateDramaProjectDto {
+  @ApiProperty({ description: '剧名', example: '重生之我在末世开超市' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  title: string;
+
+  @ApiPropertyOptional({ description: '创作简报' })
+  @IsOptional()
+  @IsObject()
+  brief?: DramaBriefDto;
+}
+
+/** 改项目元信息 */
+export class UpdateDramaProjectDto {
+  @ApiPropertyOptional({ description: '剧名' })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  title?: string;
+
+  @ApiPropertyOptional({ description: '创作简报（合并进原有简报）' })
+  @IsOptional()
+  @IsObject()
+  brief?: DramaBriefDto;
+}
+
+/** 删除项目：必须显式确认 */
+export class DeleteDramaProjectDto {
+  @ApiProperty({ description: '删除确认，必须为 true', example: true })
+  @IsBoolean()
+  confirm: boolean;
+}
+
+/** 新建分集 */
+export class CreateEpisodeDto {
+  @ApiProperty({ description: '分集号', example: 'EP003' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(32)
+  episode: string;
+
+  @ApiPropertyOptional({ description: '本集标题' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+}
+
+/** 写文档正文 */
+export class WriteDocDto {
+  @ApiProperty({ description: 'Markdown 正文' })
+  @IsString()
+  text: string;
+}
+
+/** AI 生成某阶段 */
+export class RunStageDto {
+  @ApiPropertyOptional({ description: '给模型的额外指令，例如"女主改成失忆"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  instruction?: string;
+}
