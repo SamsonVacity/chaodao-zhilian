@@ -1,0 +1,190 @@
+/* ============================================================
+   短剧工坊 · 主题层（三个页面共用）
+   ------------------------------------------------------------
+   创作列表 / 工作台 / 进度看板 原本各自硬编码浅色
+   （#fff 底 + #e8eaee 边框），在主站暗色主题下像一块白板，
+   眼睛被晃到。
+
+   这里把颜色抽成语义变量，挂在 .drama-root 上：
+     亮色 → .drama-root
+     暗色 → .drama-root[data-drama-theme='dark']
+   页面根节点带 data-drama-theme 即可整体换肤。
+
+   ★ 变量都带 fallback（var(--dr-x, #值)），
+     万一这个文件没被加载，页面仍是原来的浅色，不会变白底白字。
+   ============================================================ */
+
+.drama-root {
+  color-scheme: light;
+
+  /* ---- 表面 ---- */
+  --dr-bg: #ffffff;          /* 容器底 */
+  --dr-surface: #ffffff;     /* 卡片 / 面板 */
+  --dr-surface-2: #fbfcfe;   /* 侧栏 / 表头 */
+  --dr-surface-3: #f1f3f6;   /* 徽章 / 内嵌块 */
+  --dr-surface-hi: #ffffff;  /* 选中态面（tab on） */
+  --dr-hover: #fafbfc;       /* 行悬停 */
+  --dr-cell: #f7f8fa;        /* 矩阵格底 */
+  --dr-track: #eef1f5;       /* 进度槽 */
+  --dr-code-bg: #eef1f5;     /* 行内代码底 */
+  --dr-dot: #e2e6ec;         /* 未开始的小圆点 */
+
+  /* ---- 描边 ---- */
+  --dr-line: #e8eaee;
+  --dr-line-2: #f1f3f6;
+  --dr-line-hover: #d7dde6;
+
+  /* ---- 文字 ---- */
+  --dr-text-1: #1f2937;
+  --dr-text-2: #5b6472;
+  --dr-text-3: #97a0ad;
+  --dr-text-4: #cbd5e1;
+  --dr-text-code: #e2e8f0;
+
+  /* ---- 强调 / 状态 ---- */
+  --dr-accent: #6d28d9;
+  --dr-accent-soft: #eff6ff;
+
+  --dr-ok: #16a34a;
+  --dr-ok-text: #15803d;
+  --dr-ok-bg: #f0fdf4;
+  --dr-ok-bd: #bbf7d0;
+
+  --dr-warn: #d97706;
+  --dr-warn-text: #b45309;
+  --dr-warn-bg: #fef3c7;
+  --dr-warn-bd: #fcd34d;
+  --dr-warn-bg-soft: #fffdf7;
+
+  --dr-info: #3b82f6;
+  --dr-info-text: #1d4ed8;
+  --dr-info-bg: #dbeafe;
+  --dr-info-bd: #93c5fd;
+
+  --dr-bad: #dc2626;
+  --dr-bad-text: #b91c1c;
+  --dr-bad-bg: #fef2f2;
+  --dr-bad-bd: #fecaca;
+  --dr-bad-bg-strong: #fee2e2;
+
+  /* 选中态（分集卡 / 阶段 / 项目卡） */
+  --dr-sel-bd: #bfdbfe;
+  --dr-sel-ring: #eff6ff;
+
+  /* 「下一步」提示卡 */
+  --dr-next-bg: #eff6ff;
+  --dr-next-bd: #bfdbfe;
+  --dr-next-t1: #1e3a8a;
+  --dr-next-t2: #3b5f9e;
+  --dr-next-t3: #5b6b80;
+
+  /* 视频底（始终深色，两套主题都一样） */
+  --dr-video-bg: #0b0f14;
+
+  /* 代码块 */
+  --dr-pre-bg: #0f172a;
+  --dr-pre-fg: #e2e8f0;
+
+  /* 阴影 */
+  --dr-shadow: rgba(15, 23, 42, 0.06);
+  --dr-shadow-sm: rgba(15, 23, 42, 0.08);
+}
+
+/* ============================================================
+   暗色
+   ============================================================ */
+.drama-root[data-drama-theme='dark'] {
+  color-scheme: dark;
+
+  --dr-bg: #0b0e17;
+  --dr-surface: #12161f;
+  --dr-surface-2: #0e121a;
+  --dr-surface-3: #1a1f2b;
+  --dr-surface-hi: #262d3d;
+  --dr-hover: #1b2130;
+  --dr-cell: #141926;
+  --dr-track: #232a38;
+  --dr-code-bg: #10141d;
+  --dr-dot: #2a3141;
+
+  --dr-line: rgba(255, 255, 255, 0.09);
+  --dr-line-2: rgba(255, 255, 255, 0.06);
+  --dr-line-hover: rgba(255, 255, 255, 0.18);
+
+  --dr-text-1: #e6e9f2;
+  --dr-text-2: #9aa2b6;
+  --dr-text-3: #7b8397;
+  --dr-text-4: #6b7488;   /* 箭头/空心圆等装饰元素：原 #5a6376 对比度 3.2:1，偏弱 */
+  --dr-text-code: #d7dde8;
+
+  --dr-accent: #a78bfa;
+  --dr-accent-soft: rgba(124, 58, 237, 0.18);
+
+  --dr-ok: #4ade80;
+  --dr-ok-text: #86efac;
+  --dr-ok-bg: rgba(74, 222, 128, 0.13);
+  --dr-ok-bd: rgba(74, 222, 128, 0.38);
+
+  --dr-warn: #fbbf24;
+  --dr-warn-text: #fcd34d;
+  --dr-warn-bg: rgba(251, 191, 36, 0.13);
+  --dr-warn-bd: rgba(251, 191, 36, 0.38);
+  --dr-warn-bg-soft: rgba(251, 191, 36, 0.08);
+
+  --dr-info: #60a5fa;
+  --dr-info-text: #93c5fd;
+  --dr-info-bg: rgba(96, 165, 250, 0.13);
+  --dr-info-bd: rgba(96, 165, 250, 0.38);
+
+  --dr-bad: #f87171;
+  --dr-bad-text: #fca5a5;
+  --dr-bad-bg: rgba(248, 113, 113, 0.13);
+  --dr-bad-bd: rgba(248, 113, 113, 0.38);
+  --dr-bad-bg-strong: rgba(248, 113, 113, 0.22);
+
+  --dr-sel-bd: rgba(167, 139, 250, 0.5);
+  --dr-sel-ring: rgba(124, 58, 237, 0.2);
+
+  --dr-next-bg: rgba(124, 58, 237, 0.14);
+  --dr-next-bd: rgba(167, 139, 250, 0.4);
+  --dr-next-t1: #ddd6fe;
+  --dr-next-t2: #9fb0d8;
+  --dr-next-t3: #7c89a3;
+
+  --dr-video-bg: #05070c;
+
+  --dr-pre-bg: #0a0d16;
+  --dr-pre-fg: #d7dde8;
+
+  --dr-shadow: rgba(0, 0, 0, 0.45);
+  --dr-shadow-sm: rgba(0, 0, 0, 0.3);
+}
+
+/* ============================================================
+   主题切换按钮（三个页面复用，放在全局避免三份重复）
+   ============================================================ */
+.drama-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 5px 9px;
+  border: 1px solid var(--dr-line, #e8eaee);
+  border-radius: 7px;
+  background: var(--dr-surface, #fff);
+  color: var(--dr-text-2, #5b6472);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.drama-theme-btn:hover {
+  color: var(--dr-accent, #6d28d9);
+  border-color: var(--dr-line-hover, #d7dde6);
+}
+.drama-theme-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}

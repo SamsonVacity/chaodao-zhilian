@@ -13,8 +13,10 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NInput, NModal, createDiscreteApi } from 'naive-ui'
+import { NButton, NConfigProvider, NInput, NModal, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
+import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
+import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
   createDramaEpisode,
   deleteDramaEpisode,
@@ -29,6 +31,10 @@ import {
 } from '@/api/drama'
 
 const { message: msg } = createDiscreteApi(['message'])
+const { theme } = useDramaTheme()
+
+/** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
+const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
 const route = useRoute()
 const router = useRouter()
 
@@ -269,221 +275,226 @@ const doDelete = async () => {
 </script>
 
 <template>
-  <div class="wb">
-    <!-- ---------- 左：分集 ---------- -->
-    <aside class="wb-rail">
-      <div class="wb-rail-hd">
-        <span>分集</span>
-        <button class="wb-add" title="新建分集" @click="openEpModal">+</button>
-      </div>
-      <button
-        v-for="e in proj?.episodes || []"
-        :key="e"
-        class="wb-ep"
-        :class="{ on: e === ep }"
-        @click="ep = e"
-      >
-        {{ e }}
-      </button>
-      <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
+  <n-config-provider :theme="naiveTheme">
+  <div class="wb drama-root" :data-drama-theme="theme">
 
-      <div class="wb-rail-ft">
-        <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
-        <button class="wb-link" @click="router.push('/drama/progress')">进度看板</button>
-      </div>
-    </aside>
-
-    <!-- ---------- 右：主区 ---------- -->
-    <div class="wb-main">
-      <div v-if="err" class="wb-err">{{ err }}</div>
-      <div v-if="loading" class="wb-empty">载入中…</div>
-
-      <template v-else-if="proj">
-        <!-- 顶栏 -->
-        <header class="wb-top">
-          <div class="wb-top-l">
-            <h1>{{ proj.title }}</h1>
-            <span class="wb-chip">{{ ep }}</span>
-            <span v-if="proj.brief?.aspect_ratio" class="wb-chip">{{ proj.brief.aspect_ratio }}</span>
-            <span v-if="proj.brief?.logline" class="wb-log">{{ proj.brief.logline }}</span>
-          </div>
-          <div class="wb-top-r">
-            <n-button size="tiny" quaternary type="error" @click="askDeleteEpisode">删本集</n-button>
-          </div>
-        </header>
-
-        <!-- 阶段轨道 -->
-        <div class="wb-track">
-          <button
-            v-for="s in stages"
-            :key="s.id"
-            class="wb-st"
-            :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
-            :title="s.hint"
-            @click="stageId = s.id"
-          >
-            <span class="wb-st-n">{{ s.name }}</span>
-            <span class="wb-st-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
-          </button>
+      <!-- ---------- 左：分集 ---------- -->
+      <aside class="wb-rail">
+        <div class="wb-rail-hd">
+          <span>分集</span>
+          <button class="wb-add" title="新建分集" @click="openEpModal">+</button>
         </div>
+        <button
+          v-for="e in proj?.episodes || []"
+          :key="e"
+          class="wb-ep"
+          :class="{ on: e === ep }"
+          @click="ep = e"
+        >
+          {{ e }}
+        </button>
+        <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
 
-        <!-- 主体：文档 + AI -->
-        <div class="wb-body">
-          <!-- 文档 -->
-          <section class="wb-doc">
-            <div class="wb-doc-hd">
-              <div class="wb-doc-t">
-                <b>{{ curStage?.name }}</b>
-                <span v-if="curStage">{{ curStage.doc }}</span>
-                <span v-if="curStage?.chars" class="wb-doc-n">{{ curStage.chars }} 字</span>
-              </div>
-              <div class="wb-doc-act">
-                <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
-                  编辑
-                </n-button>
-                <template v-else>
-                  <n-button size="tiny" quaternary @click="editing = false">取消</n-button>
-                  <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
-                </template>
-                <n-button
-                  v-if="!editing && docText"
-                  size="tiny"
-                  quaternary
-                  type="error"
-                  @click="askDeleteDoc"
-                >
-                  删除
-                </n-button>
-              </div>
+        <div class="wb-rail-ft">
+          <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
+          <button class="wb-link" @click="router.push('/drama/progress')">进度看板</button>
+        </div>
+      </aside>
+
+      <!-- ---------- 右：主区 ---------- -->
+      <div class="wb-main">
+        <div v-if="err" class="wb-err">{{ err }}</div>
+        <div v-if="loading" class="wb-empty">载入中…</div>
+
+        <template v-else-if="proj">
+          <!-- 顶栏 -->
+          <header class="wb-top">
+            <div class="wb-top-l">
+              <h1>{{ proj.title }}</h1>
+              <span class="wb-chip">{{ ep }}</span>
+              <span v-if="proj.brief?.aspect_ratio" class="wb-chip">{{ proj.brief.aspect_ratio }}</span>
+              <span v-if="proj.brief?.logline" class="wb-log">{{ proj.brief.logline }}</span>
             </div>
+            <div class="wb-top-r">
+              <DramaThemeToggle />
+              <n-button size="tiny" quaternary type="error" @click="askDeleteEpisode">删本集</n-button>
+            </div>
+          </header>
 
-            <p v-if="curStage?.hint" class="wb-hint">{{ curStage.hint }}</p>
+          <!-- 阶段轨道 -->
+          <div class="wb-track">
+            <button
+              v-for="s in stages"
+              :key="s.id"
+              class="wb-st"
+              :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
+              :title="s.hint"
+              @click="stageId = s.id"
+            >
+              <span class="wb-st-n">{{ s.name }}</span>
+              <span class="wb-st-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
+            </button>
+          </div>
 
-            <div v-if="docLoading" class="wb-empty sm">读取中…</div>
-            <textarea
-              v-else-if="editing"
-              v-model="docText"
-              class="wb-editor"
-              spellcheck="false"
-              placeholder="在这里写这一阶段的产出…"
-            />
-            <div v-else-if="docText" class="wb-md" v-html="docHtml" />
-            <div v-else class="wb-blank">
-              <p>这一阶段还没有内容。</p>
-              <p class="wb-blank-s">
-                用右边的 AI 生成一版，或者自己动手写。
-                <template v-if="!canRun">
-                  <br />但要先通过上游阶段
-                  <template v-if="curStage?.deps?.length">
-                    （{{ curStage.deps.join('、') }}）
+          <!-- 主体：文档 + AI -->
+          <div class="wb-body">
+            <!-- 文档 -->
+            <section class="wb-doc">
+              <div class="wb-doc-hd">
+                <div class="wb-doc-t">
+                  <b>{{ curStage?.name }}</b>
+                  <span v-if="curStage">{{ curStage.doc }}</span>
+                  <span v-if="curStage?.chars" class="wb-doc-n">{{ curStage.chars }} 字</span>
+                </div>
+                <div class="wb-doc-act">
+                  <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
+                    编辑
+                  </n-button>
+                  <template v-else>
+                    <n-button size="tiny" quaternary @click="editing = false">取消</n-button>
+                    <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
                   </template>
-                  才能动这一步。
-                </template>
-              </p>
-            </div>
-
-            <!-- 门禁结果 -->
-            <div v-if="gateResult" class="wb-gate" :class="gateResult.ok ? 'ok' : 'bad'">
-              <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
-              <ul v-if="gateResult.errors?.length">
-                <li v-for="(e, i) in gateResult.errors" :key="i">{{ e }}</li>
-              </ul>
-              <ul v-if="gateResult.warnings?.length">
-                <li v-for="(w, i) in gateResult.warnings" :key="'w' + i">⚠ {{ w }}</li>
-              </ul>
-            </div>
-          </section>
-
-          <!-- AI -->
-          <section class="wb-ai">
-            <div class="wb-ai-hd">
-              <b>AI 生产</b>
-              <span class="wb-ai-m">模型会把当前阶段重写一遍</span>
-            </div>
-
-            <n-input
-              v-model:value="instruction"
-              type="textarea"
-              :rows="3"
-              placeholder="给模型的额外指令（可留空）。例：女主改成失忆，节奏再快一点"
-              :disabled="generating"
-            />
-
-            <div class="wb-ai-act">
-              <n-button
-                size="small"
-                type="primary"
-                :loading="generating"
-                :disabled="!canRun"
-                @click="generate"
-              >
-                {{ generating ? '生成中…' : '生成这一阶段' }}
-              </n-button>
-              <n-button v-if="generating" size="small" quaternary @click="stop">停止</n-button>
-              <n-button size="small" quaternary :disabled="generating" @click="runGate">只跑门禁</n-button>
-            </div>
-
-            <p v-if="!canRun" class="wb-locked">
-              这一阶段还锁着，先把上游阶段过了才能生成。
-            </p>
-
-            <div v-if="streamText" class="wb-stream">
-              <div class="wb-stream-hd">
-                <span>实时产出</span>
-                <span>{{ streamText.length }} 字</span>
+                  <n-button
+                    v-if="!editing && docText"
+                    size="tiny"
+                    quaternary
+                    type="error"
+                    @click="askDeleteDoc"
+                  >
+                    删除
+                  </n-button>
+                </div>
               </div>
-              <div class="wb-stream-b">{{ streamText }}</div>
-            </div>
-          </section>
-        </div>
-      </template>
-    </div>
 
-    <!-- ---------- 新建分集 ---------- -->
-    <n-modal v-model:show="epModal" preset="card" title="新建分集" style="max-width: 380px">
-      <label class="wb-fl">
-        <span>分集号</span>
-        <n-input v-model:value="epInput" placeholder="EP003" @keyup.enter="addEpisode" />
-      </label>
-      <template #footer>
-        <div class="wb-foot">
-          <n-button size="small" quaternary @click="epModal = false">取消</n-button>
-          <n-button size="small" type="primary" :loading="epBusy" @click="addEpisode">创建</n-button>
-        </div>
-      </template>
-    </n-modal>
+              <p v-if="curStage?.hint" class="wb-hint">{{ curStage.hint }}</p>
 
-    <!-- ---------- 删除确认 ---------- -->
-    <n-modal v-model:show="delModal" preset="card" title="确认删除" style="max-width: 400px">
-      <p class="wb-del-t">
-        确定删除{{ delKind === 'episode' ? `第 ${ep} 集` : `「${curStage?.name}」文档` }}吗？
-        内容会移入回收站，服务器上还留着，可恢复。
-      </p>
-      <template #footer>
-        <div class="wb-foot">
-          <n-button size="small" quaternary @click="delModal = false">取消</n-button>
-          <n-button size="small" type="error" :loading="delBusy" @click="doDelete">移入回收站</n-button>
-        </div>
-      </template>
-    </n-modal>
+              <div v-if="docLoading" class="wb-empty sm">读取中…</div>
+              <textarea
+                v-else-if="editing"
+                v-model="docText"
+                class="wb-editor"
+                spellcheck="false"
+                placeholder="在这里写这一阶段的产出…"
+              />
+              <div v-else-if="docText" class="wb-md" v-html="docHtml" />
+              <div v-else class="wb-blank">
+                <p>这一阶段还没有内容。</p>
+                <p class="wb-blank-s">
+                  用右边的 AI 生成一版，或者自己动手写。
+                  <template v-if="!canRun">
+                    <br />但要先通过上游阶段
+                    <template v-if="curStage?.deps?.length">
+                      （{{ curStage.deps.join('、') }}）
+                    </template>
+                    才能动这一步。
+                  </template>
+                </p>
+              </div>
+
+              <!-- 门禁结果 -->
+              <div v-if="gateResult" class="wb-gate" :class="gateResult.ok ? 'ok' : 'bad'">
+                <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
+                <ul v-if="gateResult.errors?.length">
+                  <li v-for="(e, i) in gateResult.errors" :key="i">{{ e }}</li>
+                </ul>
+                <ul v-if="gateResult.warnings?.length">
+                  <li v-for="(w, i) in gateResult.warnings" :key="'w' + i">⚠ {{ w }}</li>
+                </ul>
+              </div>
+            </section>
+
+            <!-- AI -->
+            <section class="wb-ai">
+              <div class="wb-ai-hd">
+                <b>AI 生产</b>
+                <span class="wb-ai-m">模型会把当前阶段重写一遍</span>
+              </div>
+
+              <n-input
+                v-model:value="instruction"
+                type="textarea"
+                :rows="3"
+                placeholder="给模型的额外指令（可留空）。例：女主改成失忆，节奏再快一点"
+                :disabled="generating"
+              />
+
+              <div class="wb-ai-act">
+                <n-button
+                  size="small"
+                  type="primary"
+                  :loading="generating"
+                  :disabled="!canRun"
+                  @click="generate"
+                >
+                  {{ generating ? '生成中…' : '生成这一阶段' }}
+                </n-button>
+                <n-button v-if="generating" size="small" quaternary @click="stop">停止</n-button>
+                <n-button size="small" quaternary :disabled="generating" @click="runGate">只跑门禁</n-button>
+              </div>
+
+              <p v-if="!canRun" class="wb-locked">
+                这一阶段还锁着，先把上游阶段过了才能生成。
+              </p>
+
+              <div v-if="streamText" class="wb-stream">
+                <div class="wb-stream-hd">
+                  <span>实时产出</span>
+                  <span>{{ streamText.length }} 字</span>
+                </div>
+                <div class="wb-stream-b">{{ streamText }}</div>
+              </div>
+            </section>
+          </div>
+        </template>
+      </div>
+
+      <!-- ---------- 新建分集 ---------- -->
+      <n-modal v-model:show="epModal" preset="card" title="新建分集" style="max-width: 380px">
+        <label class="wb-fl">
+          <span>分集号</span>
+          <n-input v-model:value="epInput" placeholder="EP003" @keyup.enter="addEpisode" />
+        </label>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary @click="epModal = false">取消</n-button>
+            <n-button size="small" type="primary" :loading="epBusy" @click="addEpisode">创建</n-button>
+          </div>
+        </template>
+      </n-modal>
+
+      <!-- ---------- 删除确认 ---------- -->
+      <n-modal v-model:show="delModal" preset="card" title="确认删除" style="max-width: 400px">
+        <p class="wb-del-t">
+          确定删除{{ delKind === 'episode' ? `第 ${ep} 集` : `「${curStage?.name}」文档` }}吗？
+          内容会移入回收站，服务器上还留着，可恢复。
+        </p>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary @click="delModal = false">取消</n-button>
+            <n-button size="small" type="error" :loading="delBusy" @click="doDelete">移入回收站</n-button>
+          </div>
+        </template>
+      </n-modal>
+  
   </div>
+  </n-config-provider>
 </template>
 
 <style scoped>
 .wb {
-  --wb-line: #e8eaee;
-  --wb-line-2: #f1f3f6;
-  --wb-t1: #1f2937;
-  --wb-t2: #5b6472;
-  --wb-t3: #97a0ad;
+  --wb-line: var(--dr-line);
+  --wb-line-2:var(--dr-line-2);
+  --wb-t1:var(--dr-text-1);
+  --wb-t2:var(--dr-text-2);
+  --wb-t3:var(--dr-text-3);
   /* ★ 这三个页面是固定浅底设计，而主站默认是暗色主题（--text-primary 是纯白）。
      之前 accent/danger/radius 引用的是全局不存在的 --cdzl-color-* 幽灵变量，
      var() 链一断，color 就退回「继承」→ 继承到主站的白色 → 白底白字，
      选中的分集看起来就"消失"了。这里给死值，颜色与主站紫保持一致。 */
-  --wb-accent: #6D28D9;
-  --wb-ok: #16a34a;
-  --wb-warn: #d97706;
-  --wb-bad: #DC2626;
+  --wb-accent: var(--dr-accent);
+  --wb-ok: var(--dr-ok);
+  --wb-warn: var(--dr-warn);
+  --wb-bad: var(--dr-bad);
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   /* ★ 必须显式给行高。缺了这一行，隐式行是 auto —— 会被 .wb-main 的内容
@@ -494,7 +505,7 @@ const doDelete = async () => {
   grid-template-rows: minmax(0, 1fr);
   height: calc(100vh - 24px);
   min-height: 520px;
-  background: #fff;
+  background: var(--dr-bg);
   /* 钉住本区域的文字色：浅底上任何未显式设色的元素都不会继承到主站的白色 */
   color: var(--wb-t1);
   border: 1px solid var(--wb-line);
@@ -505,7 +516,7 @@ const doDelete = async () => {
 /* ---------- 左栏 ---------- */
 .wb-rail {
   border-right: 1px solid var(--wb-line);
-  background: #fbfcfe;
+  background: var(--dr-surface-2);
   padding: 12px 10px;
   overflow-y: auto;
   display: flex;
@@ -522,7 +533,7 @@ const doDelete = async () => {
 }
 .wb-add {
   border: 1px solid var(--wb-line);
-  background: #fff;
+  background: var(--dr-surface);
   border-radius: 6px;
   width: 20px;
   height: 20px;
@@ -531,14 +542,14 @@ const doDelete = async () => {
   cursor: pointer;
   font-size: 14px;
 }
-.wb-add:hover { border-color: #d7dde6; color: var(--wb-accent); }
+.wb-add:hover { border-color: var(--dr-line-hover); color: var(--wb-accent); }
 .wb-ep {
   display: block;
   width: 100%;
   text-align: left;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: #fff;
+  background: var(--dr-surface);
   padding: 8px 10px;
   margin-bottom: 6px;
   cursor: pointer;
@@ -548,10 +559,10 @@ const doDelete = async () => {
   font-variant-numeric: tabular-nums;
   transition: border-color 0.14s, box-shadow 0.14s;
 }
-.wb-ep:hover { border-color: #d7dde6; }
+.wb-ep:hover { border-color: var(--dr-line-hover); }
 .wb-ep.on {
-  border-color: #bfdbfe;
-  box-shadow: 0 0 0 3px #eff6ff;
+  border-color: var(--dr-sel-bd);
+  box-shadow: 0 0 0 3px var(--dr-sel-ring);
   color: var(--wb-accent);
   font-weight: 600;
 }
@@ -584,9 +595,9 @@ const doDelete = async () => {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
 .wb-err {
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
+  border: 1px solid var(--dr-bad-bd);
+  background: var(--dr-bad-bg);
+  color: var(--dr-bad-text);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 12.5px;
@@ -635,14 +646,14 @@ const doDelete = async () => {
   align-items: flex-start;
   border: 1px solid var(--wb-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--dr-surface);
   padding: 6px 10px;
   cursor: pointer;
   font: inherit;
   transition: border-color 0.14s, box-shadow 0.14s;
 }
-.wb-st:hover { border-color: #d7dde6; }
-.wb-st.on { border-color: #bfdbfe; box-shadow: 0 0 0 3px #eff6ff; }
+.wb-st:hover { border-color: var(--dr-line-hover); }
+.wb-st.on { border-color: var(--dr-sel-bd); box-shadow: 0 0 0 3px var(--dr-sel-ring); }
 .wb-st-n { font-size: 12px; color: var(--wb-t1); white-space: nowrap; }
 .wb-st-s { font-size: 10.5px; color: var(--wb-t3); }
 .wb-st.ok { border-left: 3px solid var(--wb-ok); }
@@ -676,7 +687,7 @@ const doDelete = async () => {
   min-height: 0;
   overflow-y: auto;
 }
-.wb-ai { background: #fbfcfe; }
+.wb-ai { background: var(--dr-surface-2); }
 
 .wb-doc-hd {
   display: flex;
@@ -731,8 +742,8 @@ const doDelete = async () => {
   font-size: 11.5px;
 }
 .wb-md :deep(pre) {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--dr-pre-bg);
+  color: var(--dr-text-code);
   padding: 11px 12px;
   border-radius: 8px;
   overflow-x: auto;
@@ -755,8 +766,8 @@ const doDelete = async () => {
   font-size: 12px;
   line-height: 1.7;
 }
-.wb-gate.ok { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
-.wb-gate.bad { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.wb-gate.ok { border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); color: var(--dr-ok-text); }
+.wb-gate.bad { border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); color: var(--dr-bad-text); }
 .wb-gate ul { margin: 6px 0 0; padding-left: 18px; }
 
 /* ---------- AI ---------- */
@@ -774,7 +785,7 @@ const doDelete = async () => {
   margin-top: 12px;
   border: 1px solid var(--wb-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--dr-surface);
   overflow: hidden;
 }
 .wb-stream-hd {
@@ -799,5 +810,4 @@ const doDelete = async () => {
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }
 .wb-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }
-</style>
+.wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }</style>

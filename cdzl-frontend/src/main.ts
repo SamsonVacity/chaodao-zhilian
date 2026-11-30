@@ -10,6 +10,8 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
 // 样式
 import './assets/styles/main.scss'
+// 短剧工坊三页共用的明暗主题层（独立于主站主题）
+import './assets/styles/drama-theme.css'
 
 // API 初始化
 import { initApiClient } from './api/config'
