@@ -59,7 +59,17 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/StarDetailView.vue'),
   },
 
-  // 短剧进度看板（只读；数据来自 cdzl-drama sidecar）
+  // 短剧工坊
+  //   /drama          创作列表（项目增删改查）
+  //   /drama/:id      创作工作台（分集 · 阶段 · 文档编辑 · AI 生产）
+  //   /drama/progress 进度看板（只读）
+  // 顺序有讲究：progress 必须排在 :id 前面，否则 "progress" 会被当成项目 id。
+  {
+    path: '/drama',
+    name: 'DramaWorkshop',
+    component: () => import('@/views/drama/DramaWorkshopView.vue'),
+    meta: { requiresAuth: true },
+  },
   {
     path: '/drama/progress',
     name: 'DramaProgress',
@@ -67,8 +77,10 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
-    path: '/drama',
-    redirect: '/drama/progress',
+    path: '/drama/:id',
+    name: 'DramaWorkbench',
+    component: () => import('@/views/drama/DramaWorkbenchView.vue'),
+    meta: { requiresAuth: true },
   },
 
   // 设置

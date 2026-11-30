@@ -43,6 +43,9 @@ class Config:
         ).strip("/")
         # 页面上的「复核」会调官方 checker（只读，但会建官方锁文件）
         self.allow_recheck = os.getenv("DRAMA_ALLOW_RECHECK", "1") != "0"
+        # SSE 心跳间隔（秒）：必须显著小于链路上最短的 proxy_read_timeout，
+        # 云端 47 是 15s，所以默认取 5s 留 3 倍余量。
+        self.sse_heartbeat = float(os.getenv("DRAMA_SSE_HEARTBEAT", "5"))
 
     def ensure(self) -> None:
         self.data_root.mkdir(parents=True, exist_ok=True)

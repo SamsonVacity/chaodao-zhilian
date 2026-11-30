@@ -47,21 +47,28 @@ def _trash_list() -> list:
 
 
 
-def _start_heartbeat(handler, interval: float = 15.0):
-    """SSE 心跳：反代（nginx proxy_read_timeout=60s / frp）按「最后一次收到字节」计时。
+def _start_heartbeat(handler, interval: float = 5.0):
+    """SSE 心跳：反代（nginx proxy_read_timeout / frp）按「最后一次收到字节」计时。
 
-    模型首字可能超过 60 秒（长上下文 + 推理模型），这段时间没有任何输出，
-    反代就会把连接掐掉，用户看到的就是"生成到一半突然中断"。
+    模型首字可能超过一分钟（长上下文 + 推理模型），这段时间没有任何输出，
+    反代就会把连接掐掉，用户看到的就是"生成到一半突然中断"或"一直转圈"。
     周期性发 SSE 注释帧（冒号开头，客户端解析器按规范忽略），不动业务协议。
+
+    ★ 间隔必须**显著小于**链路上最短的 proxy_read_timeout。
+    链路上最短的是云端 47 的 proxy_read_timeout=15s，
+    所以心跳取 5s（3 倍余量），并且**第一帧立刻发**，
+    否则「等满一个间隔才发第一帧」正好撞上超时判定。
     """
     stop = threading.Event()
 
     def beat():
-        while not stop.wait(interval):
+        while True:
             try:
                 handler.wfile.write(b": keepalive\n\n")
                 handler.wfile.flush()
             except Exception:  # 连接已断，没必要再喊
+                return
+            if stop.wait(interval):
                 return
 
     threading.Thread(target=beat, daemon=True, name="sse-heartbeat").start()
@@ -528,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(409, f"{stage.name} 需要先通过：{'、'.join(need)}")
 
         self._sse_open()
-        stop_beat = _start_heartbeat(self)
+        stop_beat = _start_heartbeat(self, config.sse_heartbeat)
         try:
             try:
                 skill = load_skill_for(stage)

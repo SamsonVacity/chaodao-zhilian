@@ -237,3 +237,234 @@ export const dramaFileUrl = (id: string, rel: string) =>
 /** .188 上 ComfyUI 产物的代理地址（成片在远端，.88 上只有清单）。 */
 export const dramaVideoUrl = (ep: string, name: string) =>
   `/api/v1/drama/scan/video?ep=${encodeURIComponent(ep)}&name=${encodeURIComponent(name)}`
+
+// ============================================================
+// 创作工坊（增删改查 + AI 生产）
+//
+// 与上面的看板接口是两回事：
+//   看板   = 只读观察，「现在到哪了」
+//   工坊   = 动手，「改这一集的这一份文档」「让 AI 重写它」
+// 底层仍然落在 sidecar 的文件系统里，前端不另存一份状态。
+// ============================================================
+
+export interface DramaBrief {
+  language?: string
+  prompt_language?: string
+  aspect_ratio?: string
+  episode_count?: number
+  target_seconds?: number
+  logline?: string
+  [k: string]: any
+}
+
+export interface DramaStageDef {
+  id: string
+  name: string
+  doc: string
+  deps: string[]
+  optional: boolean
+  min_chars: number
+  min_entries: number
+  entry_prefix: string | null
+}
+
+export interface DramaStageState {
+  id: string
+  name: string
+  doc: string
+  deps: string[]
+  optional: boolean
+  hint: string
+  status: 'ready' | 'draft' | 'passed' | 'locked' | string
+  can_run: boolean
+  chars: number
+  gate: any
+}
+
+export interface DramaProjectSummary {
+  id: string
+  title: string
+  created?: string
+  updated?: string
+  brief?: DramaBrief
+  episodes: string[]
+  progress?: { episodes: number; passed: number; total: number }
+}
+
+export interface DramaProjectDetail {
+  id: string
+  title: string
+  brief: DramaBrief
+  created?: string
+  updated?: string
+  episode: string
+  episodes: string[]
+  states: Record<string, string>
+  stages: DramaStageState[]
+  comfy?: any
+  has_template?: boolean
+  progress?: { episodes: number; passed: number; total: number }
+}
+
+export interface DramaHealth {
+  ok: boolean
+  config: {
+    data_root: string
+    skills_home: string
+    llm_base_url: string
+    llm_model: string
+    llm_key_set: boolean
+  }
+  skills: Record<string, boolean>
+  missing: string[]
+  stages: any[]
+}
+
+export interface DramaTrashItem {
+  name: string
+  path: string
+  files: number
+  bytes: number
+  mtime: string
+}
+
+/** 项目列表 */
+export const listDramaProjects = () =>
+  http.get<{ projects: DramaProjectSummary[] }>('/drama/projects', { timeout: 15000 }).then((r) => unwrap<{ projects: DramaProjectSummary[] }>(r.data))
+
+/** 新建项目 */
+export const createDramaProject = (body: { title: string; brief?: DramaBrief }) =>
+  http.post<any>('/drama/projects', body, { timeout: 60000 }).then((r) => unwrap<any>(r.data))
+
+/** 项目详情（含分集与各阶段状态） */
+export const getDramaProject = (id: string, ep?: string) =>
+  http.get<DramaProjectDetail>(`/drama/projects/${encodeURIComponent(id)}`, { params: { ep }, timeout: 30000 }).then((r) => unwrap<DramaProjectDetail>(r.data))
+
+/** 改剧名 / 简报 */
+export const updateDramaProject = (id: string, body: { title?: string; brief?: DramaBrief }) =>
+  http.patch<any>(`/drama/projects/${encodeURIComponent(id)}`, body, { timeout: 30000 }).then((r) => unwrap<any>(r.data))
+
+/** 删项目（软删除，进回收站） */
+export const deleteDramaProject = (id: string) =>
+  http.delete<any>(`/drama/projects/${encodeURIComponent(id)}`, { data: { confirm: true }, timeout: 60000 }).then((r) => unwrap<any>(r.data))
+
+/** 新建分集 */
+export const createDramaEpisode = (id: string, episode: string, title?: string) =>
+  http.post<any>(`/drama/projects/${encodeURIComponent(id)}/episodes`, { episode, title }, { timeout: 60000 }).then((r) => unwrap<any>(r.data))
+
+/** 删分集（软删除） */
+export const deleteDramaEpisode = (id: string, ep: string) =>
+  http.delete<any>(`/drama/projects/${encodeURIComponent(id)}/episodes/${encodeURIComponent(ep)}`, { timeout: 60000 }).then((r) => unwrap<any>(r.data))
+
+/** 读文档 */
+export const getDramaStageDoc = (id: string, stage: string, ep?: string) =>
+  http.get<DramaDoc>(`/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}`, { params: { ep }, timeout: 30000 }).then((r) => unwrap<DramaDoc>(r.data))
+
+/** 存文档 */
+export const saveDramaStageDoc = (id: string, stage: string, ep: string | undefined, text: string) =>
+  http.put<any>(`/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}`, { text }, { params: { ep }, timeout: 30000 }).then((r) => unwrap<any>(r.data))
+
+/** 删文档（软删除） */
+export const deleteDramaStageDoc = (id: string, stage: string, ep?: string) =>
+  http.delete<any>(`/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}`, { params: { ep }, timeout: 30000 }).then((r) => unwrap<any>(r.data))
+
+/** 跑门禁 */
+export const gateDramaStage = (id: string, stage: string, ep?: string) =>
+  http.post<any>(`/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}`, {}, { params: { ep }, timeout: 60000 }).then((r) => unwrap<any>(r.data))
+
+/** 服务健康（含模型接入情况） */
+export const getDramaHealth = () =>
+  http.get<DramaHealth>('/drama/health', { timeout: 10000 }).then((r) => unwrap<DramaHealth>(r.data))
+
+/** 技能清单 */
+export const getDramaSkills = () =>
+  http.get<any>('/drama/skills', { timeout: 10000 }).then((r) => unwrap<any>(r.data))
+
+/** 阶段定义 */
+export const getDramaStages = () =>
+  http.get<{ stages: DramaStageDef[] }>('/drama/stages', { timeout: 30000 }).then((r) => unwrap<{ stages: DramaStageDef[] }>(r.data))
+
+/** 回收站 */
+export const getDramaTrash = () =>
+  http.get<{ trash: DramaTrashItem[] }>('/drama/trash', { timeout: 10000 }).then((r) => unwrap<{ trash: DramaTrashItem[] }>(r.data))
+
+/** SSE 事件 */
+export interface DramaSseEvent {
+  event: string
+  data: any
+}
+
+/**
+ * AI 生成某阶段（流式）。
+ *
+ * 为什么不用 EventSource：它带不了 Authorization 头。
+ * 改用 fetch + ReadableStream 手动拆 SSE 帧，
+ * 顺手也拿到了 abort 能力（用户点"停止"要能真的把上游请求掐断）。
+ */
+export const runDramaStage = (
+  id: string,
+  stage: string,
+  ep: string,
+  instruction: string,
+  onEvent: (e: DramaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const base = import.meta.env.VITE_API_BASE_URL || '/api/v1'
+  const url = `${base}/drama/projects/${encodeURIComponent(id)}/run/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep)}`
+  let token = ''
+  try {
+    token = useAuthStore().token
+  } catch {
+    /* pinia 未就绪时靠 cookie */
+  }
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ instruction }),
+    signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const t = await res.text()
+      let m = t
+      try {
+        m = JSON.parse(t)?.message || t
+      } catch {
+        /* 原文 */
+      }
+      throw new Error(m)
+    }
+    if (!res.body) throw new Error('浏览器不支持流式响应')
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      // SSE 以空行分帧；最后一段可能不完整，留在 buf 里等下一批
+      const frames = buf.split('\n\n')
+      buf = frames.pop() || ''
+      for (const frame of frames) {
+        let ev = 'message'
+        const dataLines: string[] = []
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) ev = line.slice(6).trim()
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+        }
+        if (!dataLines.length) continue
+        const raw = dataLines.join('\n')
+        let data: any = raw
+        try {
+          data = JSON.parse(raw)
+        } catch {
+          /* 不是 JSON 就按文本给 */
+        }
+        onEvent({ event: ev, data })
+      }
+    }
+  })
+}
+

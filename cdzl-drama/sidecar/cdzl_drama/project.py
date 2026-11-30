@@ -133,6 +133,14 @@ class Project:
         tool = cls(path, {"id": path.name})
         code, out = tool._run_tool("project_tool.py", ["init", str(path), *args])
         if code != 0:
+            # init 失败要把刚建的空目录收掉。
+            # 否则用户传错一个参数（比如把语言写成"中文"而不是 zh-CN），
+            # 就会在项目根目录留下一个空壳目录 —— 列表里看不见（没有五件套），
+            # 但它占着名字、也让人以为"项目建了却没出现"。
+            try:
+                shutil.rmtree(path, ignore_errors=True)
+            except Exception:  # noqa: BLE001
+                pass
             raise DramaToolError(f"官方 init 失败：{out[:400]}")
 
         (path / "素材库").mkdir(exist_ok=True)
