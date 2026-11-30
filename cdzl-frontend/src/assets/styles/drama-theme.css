@@ -188,3 +188,53 @@
   height: 13px;
   flex: none;
 }
+
+/* ============================================================
+   Markdown 表格（工作台与看板共用）
+   ------------------------------------------------------------
+   renderMarkdown 输出 <div class="dp-table-wrap"><table>…；
+   原著提取文件的「载体记录」、工作台里的对照表都靠它。
+   ============================================================ */
+.drama-root .dp-table-wrap {
+  overflow-x: auto;
+  margin: 10px 0 12px;
+  border: 1px solid var(--dr-line, #e8eaee);
+  border-radius: 8px;
+}
+.drama-root .dp-table-wrap table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.drama-root .dp-table-wrap th,
+.drama-root .dp-table-wrap td {
+  border-bottom: 1px solid var(--dr-line-2, #f1f3f6);
+  border-right: 1px solid var(--dr-line-2, #f1f3f6);
+  padding: 6px 10px;
+  vertical-align: top;
+  text-align: left;
+}
+.drama-root .dp-table-wrap th:last-child,
+.drama-root .dp-table-wrap td:last-child {
+  border-right: none;
+}
+.drama-root .dp-table-wrap tbody tr:last-child td {
+  border-bottom: none;
+}
+.drama-root .dp-table-wrap tbody tr:hover td {
+  background: var(--dr-hover, #fafbfc);
+}
+.drama-root .dp-table-wrap th {
+  background: var(--dr-surface-2, #fbfcfe);
+  color: var(--dr-text-1, #1f2937);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.drama-root .dp-table-wrap td {
+  color: var(--dr-text-2, #5b6472);
+}
+.drama-root .dp-table-wrap code,
+.drama-root .dp-table-wrap strong {
+  color: var(--dr-text-1, #1f2937);
+}

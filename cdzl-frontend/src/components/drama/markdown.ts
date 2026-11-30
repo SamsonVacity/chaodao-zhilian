@@ -28,7 +28,27 @@ export function renderMarkdown(src: string): string {
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
 
-  for (const line of lines) {
+  // 表格分隔行：|---|:--:| --- 两端竖杠可有可无，每格只允许冒号和短横，且至少一个短横
+  const isTableSep = (s: string | undefined): boolean => {
+    if (!s) return false
+    const t = s.trim()
+    if (!t.includes('-') || !t.includes('|')) return false
+    return cutEdgePipes(t)
+      .split('|')
+      .every((c) => /^ *:?-+:? *$/.test(c))
+  }
+  const cutEdgePipes = (s: string): string => s.replace(/^\s*\|/, '').replace(/\|\s*$/, '')
+  const tableAlign = (sep: string): ('left' | 'center' | 'right')[] =>
+    cutEdgePipes(sep.trim())
+      .split('|')
+      .map((c) => {
+        const t = c.trim()
+        if (t.startsWith(':') && t.endsWith(':')) return 'center'
+        return t.endsWith(':') ? 'right' : 'left'
+      })
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     if (line.trim().startsWith('```')) {
       if (fence) {
         out.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`)
@@ -42,6 +62,33 @@ export function renderMarkdown(src: string): string {
     }
     if (fence) {
       codeBuf.push(line)
+      continue
+    }
+
+    // 表格：当前行以 | 开头且下一行是分隔行。原著提取文件每章都带「载体记录」表，
+    // 不认表格就只剩一串竖杠纯文本。
+    if (line.trim().startsWith('|') && isTableSep(lines[i + 1])) {
+      closeList()
+      const align = tableAlign(lines[i + 1])
+      const row = (r: string, tag: 'th' | 'td') => {
+        const cells = cutEdgePipes(r.trim()).split('|')
+        return `<tr>${cells
+          .map(
+            (c, k) =>
+              `<${tag} style="text-align:${align[k] || 'left'}">${inline(c.trim())}</${tag}>`,
+          )
+          .join('')}</tr>`
+      }
+      const head = row(line, 'th')
+      const body: string[] = []
+      let j = i + 2
+      for (; j < lines.length && lines[j].trim().startsWith('|'); j++) {
+        body.push(row(lines[j], 'td'))
+      }
+      out.push(
+        `<div class="dp-table-wrap"><table><thead>${head}</thead><tbody>${body.join('')}</tbody></table></div>`,
+      )
+      i = j - 1
       continue
     }
 

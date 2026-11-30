@@ -353,8 +353,25 @@ const chDoc = reactive({ key: '', text: '', loading: false, error: '' })
 const source = computed(() => project.value?.source || null)
 const chapters = computed<SourceChapter[]>(() => srcList.value?.chapters || [])
 
-const chLabel = (c?: { seq: number; number: number | null }) =>
-  `第${c?.number ?? c?.seq ?? ''}${source.value?.chapter_unit || '章'}`
+/**
+ * 章的叫法。原著标题自带章号（第N章）就用它；无序号的书不能把索引序号冒充成章号——
+ * 《时空合成师》标题是「## 锚点觉醒」，索引第 3 行其实是全书第 1 章，写成「第3章」会误导。
+ * 无序号时退回技能自己的文件编号 ch-N（提取文件就叫 ch-N-extract.md，对得上）。
+ */
+const srcHasNumbers = computed(() => chapters.value.some((c) => c.number !== null))
+const chLabel = (c?: { seq: number; number: number | null }) => {
+  if (!c) return ''
+  if (c.number !== null && c.number !== undefined && srcHasNumbers.value) {
+    return `第${c.number}${source.value?.chapter_unit || '章'}`
+  }
+  return `ch-${c.seq}`
+}
+/** 「当前第 N 章」：当前章的条目还没拉到时先按书有没有章号给个兜底叫法 */
+const srcCurrentText = computed(() => {
+  const cur = source.value?.current
+  if (cur === null || cur === undefined) return ''
+  return chLabel(chapters.value.find((c) => c.seq === cur) || { seq: cur, number: null })
+})
 const chKey = (c: SourceChapter) => `${c.seq}|${c.done ? 1 : 0}|${c.mtime_text || ''}`
 
 /** 万字：长篇按「字」报数字太长（380356），按万字看更直观 */
@@ -782,7 +799,9 @@ watch(chSeq, async (seq) => {
                 <b>{{ source.done }}<em>/{{ source.chapter_count }}</em></b>
                 <span>
                   原著拆解 · 剩 {{ fmtCharsCn(source.remaining_chars) }}
-                  <template v-if="source.current">· 当前第 {{ source.current }} 章</template>
+                  <template v-if="srcCurrentText">
+                    <br />当前 {{ srcCurrentText }}
+                  </template>
                 </span>
               </div>
             </div>
@@ -1486,7 +1505,8 @@ watch(chSeq, async (seq) => {
 .dp-stat.bad b { color: var(--dp-warn); }
 /* 导入过原著的项目多一格「原著拆解」 */
 .dp-stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.dp-stat.src span { line-height: 1.45; }
+/* 原著这一格文字最长，固定两行（数字一行、叫法一行），比挤成参差的三行整齐 */
+.dp-stat.src span { line-height: 1.5; white-space: normal; }
 
 /* ---------- 主面板 ---------- */
 .dp-board {
@@ -1649,6 +1669,7 @@ watch(chSeq, async (seq) => {
 }
 .dp-md :deep(pre) { background: var(--dr-track); padding: 8px 10px; border-radius: 6px; overflow: auto; font-size: 11.5px; }
 .dp-md :deep(strong) { color: var(--dp-t1); }
+/* 表格样式在共用的 drama-theme.css 里（.drama-root .dp-table-wrap），工作台与看板同一套 */
 
 /* ---------- 原著某一章（章节目录点进来的阅读视图） ---------- */
 .dp-chapter { background: var(--dr-surface); border: 1px solid var(--dp-line); border-radius: 11px; overflow: hidden; }
