@@ -14,6 +14,7 @@ import { WebhooksService, WebhookEvent } from '../webhooks/webhooks.service';
 import { CryptoService } from '../common/crypto.service';
 import { RateLimiterService } from '../tokens/rate-limiter.service';
 import { getDefaultBaseUrl } from '../common/providers';
+import { fetchProxy } from '../common/outbound-proxy';
 import { Request, Response } from 'express';
 
 interface ProxyRequest {
@@ -212,7 +213,7 @@ export class ProxyService {
 
         if (isStream) {
           this.rateLimiterService.recordRequest(token.id, estimatedTokens);
-          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel);
+          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel, type);
         } else {
           const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
           const latency = Date.now() - startTime;
@@ -253,6 +254,16 @@ export class ProxyService {
           });
         }
 
+        // 【不重试的错误】4xx 是请求本身的问题（密钥错、模型名错、余额不足、
+        // 参数非法），换个渠道重试也是一样的错，还白等 3 轮。
+        // 只有 5xx 与网络错误才值得重试。
+        if (statusCode >= 400 && statusCode < 500) {
+          this.logger.warn(
+            `Channel #${channel.id} ${channel.name} 返回 ${statusCode}（客户端错误，不再重试）: ${error.message}`,
+          );
+          break;
+        }
+
         // 策略降级：auto → least-busy → weighted-random
         const originalStrategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
         if (originalStrategy === RoutingStrategy.AUTO && !strategyOverride) {
@@ -270,7 +281,16 @@ export class ProxyService {
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
       model: logModel, error: lastError?.message,
     });
-    throw new ServiceUnavailableException(`模型 ${logModel} 服务暂时不可用，请稍后重试`);
+    // 【错误透传】上游的真实原因必须带给调用方。
+    // 只说「服务暂时不可用」的话，用户对接外部 API 时无从下手 ——
+    // 到底是密钥错、模型名错、余额不足还是网络不通，必须看得见。
+    // 但不能把上游密钥之类的敏感信息原样带出去，所以做长度截断。
+    const detail = (lastError?.message || '').slice(0, 300);
+    throw new ServiceUnavailableException(
+      detail
+        ? `模型 ${logModel} 调用失败：${detail}`
+        : `模型 ${logModel} 服务暂时不可用，请稍后重试`,
+    );
   }
 
   private async handleAudioProxy(
@@ -317,7 +337,7 @@ export class ProxyService {
         }
 
         const apiKey = this.cryptoService.decrypt(channel.key);
-        const resp = await fetch(`${baseUrl}${endpoint}`, {
+        const resp = await fetchProxy(`${baseUrl}${endpoint}`, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${apiKey}` },
           body: formData,
@@ -337,7 +357,7 @@ export class ProxyService {
         delete proxyBody.stream;
 
         const apiKey = this.cryptoService.decrypt(channel.key);
-        const resp = await fetch(`${baseUrl}${endpoint}`, {
+        const resp = await fetchProxy(`${baseUrl}${endpoint}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -368,7 +388,7 @@ export class ProxyService {
     headers: Record<string, string>,
     body: any,
   ): Promise<any> {
-    const resp = await fetch(url, {
+    const resp = await fetchProxy(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -391,15 +411,25 @@ export class ProxyService {
     res: Response,
     token: Token,
     model: string,
+    type: string = 'chat',
   ): Promise<void> {
     const streamStartTime = Date.now();
     let firstTokenLatency = 0;
     let gotFirstChunk = false;
 
-    const resp = await fetch(url, {
+    // 【计费修复】流式默认拿不到 usage：ollama 等上游不在流里回 usage 字段，
+    // 于是 totalTokens 恒为 0 → 令牌额度不扣、日志 token 数为 0。
+    // 做法：① 请求上游时带上 stream_options.include_usage（OpenAI 兼容上游会回）
+    //      ② 仍拿不到时，用「估算的 prompt + 实际输出的字符数」兜底估算。
+    const upstreamBody = { ...body };
+    if (upstreamBody.stream_options === undefined) {
+      upstreamBody.stream_options = { include_usage: true };
+    }
+
+    const resp = await fetchProxy(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(body),
+      body: JSON.stringify(upstreamBody),
       signal: AbortSignal.timeout(300000),
     });
 
@@ -418,6 +448,9 @@ export class ProxyService {
 
     const decoder = new TextDecoder();
     let totalTokens = 0;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let outputChars = 0;
 
     const keepaliveInterval = setInterval(() => {
       if (!res.destroyed) {
@@ -443,8 +476,16 @@ export class ProxyService {
           if (line.startsWith('data: ') && line !== 'data: [DONE]') {
             try {
               const json = JSON.parse(line.slice(6));
-              if (json.usage?.total_tokens) {
-                totalTokens = json.usage.total_tokens;
+              if (json.usage) {
+                if (json.usage.prompt_tokens) promptTokens = json.usage.prompt_tokens;
+                if (json.usage.completion_tokens) completionTokens = json.usage.completion_tokens;
+                if (json.usage.total_tokens) totalTokens = json.usage.total_tokens;
+              }
+              // 累计输出字符数，作为拿不到 usage 时的兜底估算依据
+              const choices = json.choices || [];
+              for (const c of choices) {
+                const content = c?.delta?.content;
+                if (typeof content === 'string') outputChars += content.length;
               }
             } catch { /* ignore */ }
           }
@@ -470,7 +511,30 @@ export class ProxyService {
     if (totalTokens > 0) {
       this.metricsService.recordTokens(channel.id, totalTokens);
     }
-    await this.recordLog(token, model, 'chat', { usage: { total_tokens: totalTokens } }, firstTokenLatency, true);
+
+    // 【计费修复】上游没回 usage 时用估算兜底，否则额度不扣、日志 token 为 0。
+    // 估算口径：prompt 用请求体长度折算，completion 用实际输出字符数折算（约 4 字符/token）。
+    let billedPrompt = promptTokens;
+    let billedCompletion = completionTokens;
+    if (!totalTokens) {
+      billedPrompt = billedPrompt || Math.ceil(JSON.stringify(body.messages || []).length / 3);
+      billedCompletion = billedCompletion || Math.ceil(outputChars / 4);
+      totalTokens = billedPrompt + billedCompletion;
+    }
+    await this.recordLog(
+      token,
+      model,
+      type,
+      {
+        usage: {
+          prompt_tokens: billedPrompt,
+          completion_tokens: billedCompletion,
+          total_tokens: totalTokens,
+        },
+      },
+      firstTokenLatency || Date.now() - streamStartTime,
+      true,
+    );
   }
 
   private buildProxyUrl(channel: Channel, type: string): string {

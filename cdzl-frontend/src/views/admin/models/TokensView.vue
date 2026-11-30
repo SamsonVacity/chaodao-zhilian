@@ -191,11 +191,15 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link size="small" @click="showDetail(row)">
               <el-icon><View /></el-icon>
               详情
+            </el-button>
+            <el-button type="warning" link size="small" @click="handleGrant(row)">
+              <el-icon><Connection /></el-icon>
+              授权应用
             </el-button>
             <el-button type="success" link size="small" @click="handleRecharge(row)">
               <el-icon><Coin /></el-icon>
@@ -673,6 +677,123 @@
         <el-button @click="rechargeVisible = false">取消</el-button>
         <el-button type="primary" @click="handleRechargeSubmit" :loading="recharging">
           确认充值
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 授权给应用服务：创建令牌后一键下发，不用再去各服务里手动配 -->
+    <el-dialog
+      v-model="grantVisible"
+      title="授权应用服务使用"
+      width="560px"
+    >
+      <div v-if="grantToken" class="grant-content">
+        <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px;">
+          <template #title>
+            将令牌「{{ grantToken.name }}」授权给指定应用，系统会自动写入配置并使其生效，无需再到该服务里手动配置。
+          </template>
+        </el-alert>
+
+        <el-form :model="grantForm" label-width="100px">
+          <el-form-item label="目标应用" required>
+            <el-select
+              v-model="grantForm.target"
+              placeholder="选择要授权的应用服务"
+              style="width: 100%;"
+              :loading="targetsLoading"
+              @change="handleTargetChange"
+            >
+              <el-option
+                v-for="t in grantTargets"
+                :key="t.key"
+                :label="t.label"
+                :value="t.key"
+              >
+                <div class="target-option">
+                  <span class="target-option-label">{{ t.label }}</span>
+                  <el-tag v-if="t.authorized" size="small" type="success" effect="plain">已授权</el-tag>
+                  <span class="target-option-desc">{{ t.desc }}</span>
+                </div>
+              </el-option>
+            </el-select>
+          </el-form-item>
+
+          <el-form-item v-if="currentTarget" label="说明">
+            <div class="target-detail">
+              <div class="target-detail-row">
+                <span class="target-detail-key">接入方式</span>
+                <span class="target-detail-val">
+                  {{ currentTarget.mode === 'api' ? '运行时配置（秒级生效，不重启）' : '配置文件 + 重启服务' }}
+                </span>
+              </div>
+              <div class="target-detail-row">
+                <span class="target-detail-key">写入字段</span>
+                <span class="target-detail-val">
+                  <el-tag v-for="f in currentTarget.fields" :key="f" size="small" effect="plain" style="margin-right: 4px;">
+                    {{ f }}
+                  </el-tag>
+                </span>
+              </div>
+              <div v-if="currentTarget.authorized" class="target-detail-row">
+                <span class="target-detail-key">当前状态</span>
+                <span class="target-detail-val authorized">
+                  已授权 · {{ currentTarget.model }} · {{ currentTarget.applied_at }}
+                </span>
+              </div>
+            </div>
+          </el-form-item>
+
+          <el-form-item label="模型名称">
+            <el-input v-model="grantForm.model" placeholder="留空则使用令牌的对外模型名" />
+            <div class="form-hint-inline">
+              目标应用调用网关时使用的 model 参数
+            </div>
+          </el-form-item>
+
+          <el-form-item label="接入地址">
+            <el-input v-model="grantForm.base_url" placeholder="留空则使用默认网关地址" />
+            <div class="form-hint-inline">
+              应用侧的 API Base URL，会写入目标配置
+            </div>
+          </el-form-item>
+
+          <el-form-item label="输出上限">
+            <el-input-number v-model="grantForm.max_tokens" :min="256" :max="32768" :step="512" style="width: 200px;" />
+            <span class="form-hint-inline">tokens，防止外部 API 无限生成</span>
+          </el-form-item>
+        </el-form>
+
+        <!-- 该令牌已授权的应用 -->
+        <div v-if="tokenGrants.length" class="granted-list">
+          <div class="granted-list-title">本令牌已授权</div>
+          <div v-for="g in tokenGrants" :key="g.id" class="granted-item">
+            <div class="granted-item-main">
+              <span class="granted-item-name">{{ g.targetLabel || g.targetKey }}</span>
+              <el-tag
+                size="small"
+                :type="g.status === 'active' ? 'success' : g.status === 'failed' ? 'danger' : 'info'"
+                effect="plain"
+              >
+                {{ g.status === 'active' ? '生效中' : g.status === 'failed' ? '下发失败' : '已撤销' }}
+              </el-tag>
+              <span class="granted-item-meta">{{ g.model }} · {{ formatTime(g.appliedAt || g.createdAt) }}</span>
+            </div>
+            <el-button
+              v-if="g.status === 'active'"
+              type="danger"
+              link
+              size="small"
+              @click="handleRevokeGrant(g)"
+            >
+              撤销
+            </el-button>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="grantVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleGrantSubmit" :loading="granting">
+          授权并生效
         </el-button>
       </template>
     </el-dialog>
@@ -1351,6 +1472,152 @@ const handleRechargeSubmit = async () => {
   }
 }
 
+// ── 授权给应用服务 ──
+
+/** 可授权的目标应用 */
+interface GrantTarget {
+  key: string
+  label: string
+  mode: string
+  desc?: string
+  fields: string[]
+  authorized: boolean
+  applied_at?: string
+  model?: string
+  base_url?: string
+}
+
+/** 某令牌的授权记录 */
+interface TokenGrant {
+  id: number
+  tokenId: number
+  tokenName: string
+  targetKey: string
+  targetLabel: string
+  model: string
+  baseUrl: string
+  status: 'active' | 'revoked' | 'failed'
+  message?: string
+  createdAt: string
+  appliedAt?: string
+}
+
+const grantVisible = ref(false)
+const grantToken = ref<Token | null>(null)
+const granting = ref(false)
+const targetsLoading = ref(false)
+const grantTargets = ref<GrantTarget[]>([])
+const tokenGrants = ref<TokenGrant[]>([])
+const grantForm = reactive({
+  target: '',
+  model: '',
+  base_url: '',
+  max_tokens: 2048,
+})
+
+/** 当前选中的目标 */
+const currentTarget = computed(() =>
+  grantTargets.value.find(t => t.key === grantForm.target) || null
+)
+
+/** 拉取可授权的目标清单 */
+const fetchGrantTargets = async () => {
+  targetsLoading.value = true
+  try {
+    const res = await request.get('/models/grants/targets')
+    grantTargets.value = (res as any)?.data || []
+  } catch (error) {
+    handleApiError(error, '获取可授权应用失败')
+    grantTargets.value = []
+  } finally {
+    targetsLoading.value = false
+  }
+}
+
+/** 拉取某令牌的授权记录 */
+const fetchTokenGrants = async (tokenId: number) => {
+  try {
+    const res = await request.get('/models/grants', { params: { tokenId } })
+    tokenGrants.value = (res as any)?.data || []
+  } catch (error) {
+    handleApiError(error, '获取授权记录失败')
+    tokenGrants.value = []
+  }
+}
+
+/** 打开授权对话框 */
+const handleGrant = async (row: Token) => {
+  grantToken.value = row
+  grantForm.target = ''
+  grantForm.model = row.modelName || ''
+  grantForm.base_url = ''
+  grantForm.max_tokens = 2048
+  grantVisible.value = true
+  await Promise.all([fetchGrantTargets(), fetchTokenGrants(row.id)])
+}
+
+/** 切换目标时预填模型名 */
+const handleTargetChange = (key: string) => {
+  const t = grantTargets.value.find(x => x.key === key)
+  if (t?.model && !grantForm.model) {
+    grantForm.model = t.model
+  }
+}
+
+/** 提交授权 */
+const handleGrantSubmit = async () => {
+  if (!grantToken.value) return
+  if (!grantForm.target) {
+    ElMessage.warning('请选择要授权的应用')
+    return
+  }
+  granting.value = true
+  try {
+    await request.post(`/models/grants/token/${grantToken.value.id}`, {
+      target: grantForm.target,
+      model: grantForm.model || undefined,
+      base_url: grantForm.base_url || undefined,
+      max_tokens: grantForm.max_tokens,
+    })
+    ElMessage.success('授权成功，目标应用已生效')
+    logAudit({
+      module: 'tokens',
+      action: 'grant',
+      targetName: grantToken.value.name,
+      targetId: grantToken.value.id,
+    })
+    await Promise.all([fetchGrantTargets(), fetchTokenGrants(grantToken.value.id)])
+  } catch (error) {
+    handleApiError(error, '授权失败')
+    await fetchTokenGrants(grantToken.value.id)
+  } finally {
+    granting.value = false
+  }
+}
+
+/** 撤销授权 */
+const handleRevokeGrant = async (g: TokenGrant) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定撤销「${g.targetLabel || g.targetKey}」对令牌的授权吗？目标应用的配置会被清理。`,
+      '撤销授权',
+      { type: 'warning', confirmButtonText: '确定撤销', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await request.delete(`/models/grants/${g.id}`)
+    ElMessage.success('已撤销授权')
+    logAudit({ module: 'tokens', action: 'revoke_grant', targetName: g.targetLabel || g.targetKey, targetId: g.id })
+    if (grantToken.value) {
+      await Promise.all([fetchGrantTargets(), fetchTokenGrants(grantToken.value.id)])
+    }
+  } catch (error) {
+    handleApiError(error, '撤销失败')
+  }
+}
+
 // 初始化
 onMounted(() => {
   fetchAvailableModels()
@@ -1903,6 +2170,98 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .form-hint-inline {
   margin-left: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* ── 授权应用 ── */
+.target-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.target-option-label {
+  font-weight: 500;
+}
+
+.target-option-desc {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-detail {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.target-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.target-detail-key {
+  flex-shrink: 0;
+  width: 62px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.target-detail-val {
+  flex: 1;
+  color: rgba(255, 255, 255, 0.85);
+  word-break: break-all;
+}
+
+.target-detail-val.authorized {
+  color: #10b981;
+}
+
+.granted-list {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.granted-list-title {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 8px;
+}
+
+.granted-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+}
+
+.granted-item:last-child {
+  border-bottom: none;
+}
+
+.granted-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.granted-item-name {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.granted-item-meta {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.4);
 }

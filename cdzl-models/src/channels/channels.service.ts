@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { fetchProxy } from '../common/outbound-proxy';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
@@ -120,7 +121,7 @@ export class ChannelsService {
       try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
       const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
 
-      const response = await fetch(testUrl, {
+      const response = await fetchProxy(testUrl, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.cryptoService.decrypt(channel.key)}`,

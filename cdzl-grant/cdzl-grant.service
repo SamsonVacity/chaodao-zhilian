@@ -1,0 +1,20 @@
+[Unit]
+Description=CDZL Grant Agent (token authorization dispatcher)
+After=network.target
+
+[Service]
+Type=simple
+# ★ root 是有意的：env 模式要写 /opt/plotpilot/.env（root 属主 0600）
+#   并执行 docker compose，普通用户做不到。换成普通用户等于给代理开提权后门。
+User=root
+Group=root
+WorkingDirectory=/home/samson/cdzl-grant
+EnvironmentFile=/home/samson/cdzl-grant/grant-service.env
+ExecStart=/usr/bin/python3 run.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

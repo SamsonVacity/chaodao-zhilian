@@ -7,6 +7,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ChannelsModule } from './channels/channels.module';
 import { ChannelHealthModule } from './channels/channel-health.module';
 import { TokensModule } from './tokens/tokens.module';
+import { GrantsModule } from './grants/grants.module';
 import { ModelsModule } from './models/models.module';
 import { CustomModelModule } from './models/custom-model.module';
 import { LogsModule } from './logs/logs.module';
@@ -28,6 +29,7 @@ import { MigrationService } from './common/migration.service';
 import { Channel } from './channels/channel.entity';
 import { ChannelHealthLog } from './channels/channel-health.entity';
 import { Token } from './tokens/token.entity';
+import { TokenGrant } from './grants/grant.entity';
 import { Model } from './models/model.entity';
 import { CustomModel } from './models/custom-model.entity';
 import { Log } from './logs/log.entity';
@@ -54,7 +56,7 @@ import { Webhook } from './webhooks/webhook.entity';
             username: config.get<string>('DB_USERNAME', 'superlink'),
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
-            entities: [Channel, ChannelHealthLog, Token, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
+            entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
             synchronize: true,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           };
@@ -63,7 +65,7 @@ import { Webhook } from './webhooks/webhook.entity';
         return {
           type: 'better-sqlite3',
           database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
-          entities: [Channel, ChannelHealthLog, Token, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
+          entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
           synchronize: true,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
         };
@@ -73,6 +75,7 @@ import { Webhook } from './webhooks/webhook.entity';
     ChannelsModule,
     ChannelHealthModule,
     TokensModule,
+    GrantsModule,
     ModelsModule,
     CustomModelModule,
     LogsModule,

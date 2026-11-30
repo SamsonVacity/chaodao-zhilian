@@ -5,6 +5,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { Cron } from '@nestjs/schedule';
 import { Token, TokenStatus } from './token.entity';
 import { CreateTokenDto, UpdateTokenDto } from './dto/token.dto';
+import { TokenEventBus } from './token-event-bus.service';
+import { TokenRevokedPayload } from './token-events';
 
 @Injectable()
 export class TokensService {
@@ -13,6 +15,7 @@ export class TokensService {
   constructor(
     @InjectRepository(Token)
     private readonly tokenRepo: Repository<Token>,
+    private readonly eventBus: TokenEventBus,
   ) {}
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string; linkedUserId?: string }) {
@@ -90,6 +93,12 @@ export class TokensService {
     const token = await this.findOne(id);
     await this.tokenRepo.remove(token);
     this.logger.log(`删除令牌: ${token.name} (ID: ${id})`);
+    // 令牌没了，下游应用还在用它就是安全漏洞 —— 通知 Grants 清理
+    this.eventBus.emitRevoked({
+      tokenId: token.id,
+      tokenName: token.name,
+      deleted: true,
+    } as TokenRevokedPayload);
   }
 
   async revoke(id: number): Promise<Token> {
@@ -97,6 +106,12 @@ export class TokensService {
     token.status = TokenStatus.DISABLED;
     const saved = await this.tokenRepo.save(token);
     this.logger.log(`撤销令牌: ${saved.name} (ID: ${saved.id})`);
+    // 令牌禁用后下游必须同步失效，否则等于没禁
+    this.eventBus.emitRevoked({
+      tokenId: saved.id,
+      tokenName: saved.name,
+      deleted: false,
+    } as TokenRevokedPayload);
     return saved;
   }
 

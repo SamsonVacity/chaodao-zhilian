@@ -1,3 +1,4 @@
+import { fetchProxy } from '../common/outbound-proxy';
 import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -221,7 +222,7 @@ export class MonitorService {
         const testModel = models[0] || 'gpt-4o-mini';
 
         const startTime = Date.now();
-        const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
+        const resp = await fetchProxy(`${baseUrl}/v1/chat/completions`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${channel.key}`,

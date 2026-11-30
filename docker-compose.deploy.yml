@@ -73,6 +73,18 @@ services:
       - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
       - REDIS_PORT=${REDIS_PORT:-6379}
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      # ---- 出网代理 ----
+      # 外部 AI API（OpenAI / DeepSeek / 火山方舟…）直连会被掐断，
+      # 必须走 .88 本机的 sing-box 7890。Node 的 fetch 不读 HTTP_PROXY，
+      # 所以这里由 OUTBOUND_PROXY_URL 显式指定，代码里转成 undici dispatcher。
+      # 本机地址（127.0.0.1 等）仍然直连，不受影响。
+      - OUTBOUND_PROXY_URL=${OUTBOUND_PROXY_URL:-http://127.0.0.1:7890}
+    # ---- 令牌授权下发（cdzl-grant，宿主机侧代理）----
+    # GRANT_ENDPOINT / GRANT_AUTH_TOKEN / GRANT_PUBLIC_BASE_URL 全部走 env_file，
+    # 不在 environment 里重复声明 —— Compose 里 environment 的优先级高于 env_file，
+    # 重复声明且取不到值时会把 env_file 里的真值覆盖成空字符串，导致鉴权失效。
+    env_file:
+      - /home/samson/cdzl-grant/grant-service.env
     volumes:
       - /home/samson/cdzl-models-data:/data
   metrics:

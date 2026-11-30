@@ -3,9 +3,13 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { StructuredLogger } from './common/structured-logger';
+import { setupOutboundProxy } from './common/outbound-proxy';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
+
+  // 出网代理要在任何 fetch 之前配置好：外部 AI API 直连会被掐断
+  setupOutboundProxy();
 
   const app = await NestFactory.create(AppModule, {
     logger: (process.env.LOG_FORMAT || 'pretty') === 'json' 
