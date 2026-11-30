@@ -10,7 +10,10 @@ import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 
 
 /** 简报：建项目时的一次性设定（语言、画幅、集数、时长等） */
 export class DramaBriefDto {
-  @ApiPropertyOptional({ description: '作品语言', example: '中文' })
+  @ApiPropertyOptional({
+    description: '作品语言（BCP-47 标签，官方工具会校验；中文写 zh-CN 而不是「中文」）',
+    example: 'zh-CN',
+  })
   @IsOptional()
   @IsString()
   language?: string;
