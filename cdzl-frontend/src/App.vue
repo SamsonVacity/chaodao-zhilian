@@ -25,6 +25,18 @@ onMounted(() => {
   applyPerformanceDowngrade()
   appStore.init()
   authStore.init()
+
+  // 【进站主动校验】localStorage 里有 token 就立刻向后端确认一次。
+  // 此前登录态是「乐观渲染」：令牌过期后右上角照样显示已登录，
+  // 直到某次请求 401 才被纠正。现在进站即校验：
+  //   accessToken 有效       → 顺带刷新用户资料，无感；
+  //   accessToken 过期       → 401 → 拦截器用 refreshToken 静默续期，登录态无缝恢复；
+  //   refreshToken 也失效    → 刷新失败 → 自动登出并回登录页，右上角如实显示「登录」。
+  // 走 silentError 的 fetchProfile：失败不弹错误 toast（刷新失败分支的
+  // 「登录已过期」提示由拦截器负责，那是预期提示而非误报）。
+  if (localStorage.getItem('token')) {
+    authStore.fetchProfile()
+  }
 })
 </script>
 

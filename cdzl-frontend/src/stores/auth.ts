@@ -32,7 +32,54 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(localStorage.getItem('token'))
   const refreshToken = ref<string | null>(localStorage.getItem('refreshToken'))
 
-  const isLoggedIn = computed(() => !!token.value && !!user.value)
+  /**
+   * 从 JWT 里解出 exp（秒级 Unix 时间戳）。纯本地计算，不发请求。
+   * 解析失败（非标准 JWT / 没有 exp 字段）返回 null —— 调用方按
+   * 「无法判断」处理并保守放行，避免后端换了令牌格式把全员误杀下线。
+   */
+  const getTokenExp = (jwt: string | null | undefined): number | null => {
+    if (!jwt) return null
+    const parts = jwt.split('.')
+    if (parts.length !== 3) return null
+    try {
+      // JWT payload 是 base64url：把 -/_ 换回标准 base64 字符并补齐 padding
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+      const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : ''
+      const payload = JSON.parse(atob(b64 + pad))
+      return typeof payload.exp === 'number' ? payload.exp : null
+    } catch {
+      return null
+    }
+  }
+
+  /** exp 是否还没过期（留 30s 时钟偏移余量）。
+   *  连 JWT 三段式格式都不是的串必然无效（真伪由后端 401 兜底）；
+   *  但「标准格式却解不出 exp」按有效处理 —— 那是后端令牌格式变更的
+   *  合理形态，宁可放行也不能把全员误杀下线。 */
+  const isJwtUsable = (jwt: string | null | undefined): boolean => {
+    if (!jwt) return false
+    if (jwt.split('.').length !== 3) return false
+    const exp = getTokenExp(jwt)
+    return exp === null || exp * 1000 > Date.now() - 30_000
+  }
+
+  /**
+   * 登录态判断 —— 判据是「会话是否真的还能继续」，而不是「localStorage 里有没有存过」。
+   *
+   * 以前这里只看 token/user 是否存在，令牌过期后右上角照样显示已登录，
+   * 要等某次请求 401 才被纠正。现在分三层：
+   *   1. accessToken 有效                 → 正常登录态；
+   *   2. accessToken 过期但 refreshToken 有效（30 天滑动会话）→ 仍算登录，
+   *      下一次请求或进站校验会静默换新 token，用户无感；
+   *   3. 两个令牌都失效/不存在             → 未登录，UI 如实展示。
+   * 判据 2 很重要：路由守卫也用这个 computed，若把「accessToken 过期」直接判为
+   * 未登录，守卫会把本可静默续期的用户误踢到登录页，滑动会话就名存实亡了。
+   */
+  const isLoggedIn = computed(() => {
+    if (!user.value) return false
+    if (isJwtUsable(token.value)) return true
+    return isJwtUsable(refreshToken.value)
+  })
 
   /** 把后端返回的会话写进 store 与 localStorage */
   const applySession = (inner: any): boolean => {

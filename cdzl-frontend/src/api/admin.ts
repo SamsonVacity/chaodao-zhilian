@@ -90,6 +90,11 @@ adminRequest.interceptors.response.use(
         try {
           const authStore = useAuthStore()
           authStore.token = accessToken
+          // 【补】刷新接口会轮换 refreshToken，store 里也要同步。
+          // 漏掉的话 request.ts 下次刷新优先用 store 里的旧值
+          // （authStore.refreshToken || localStorage），旧值已被轮换作废
+          // → 刷新失败 → 用户被误登出。
+          if (newRefreshToken) authStore.refreshToken = newRefreshToken
         } catch { /* Pinia 未初始化 */ }
 
         processQueue()
