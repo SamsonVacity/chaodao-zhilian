@@ -247,6 +247,7 @@ const pct = (p?: DramaProjectSummary) => {
           </span>
           <span v-else class="dw-health"><i class="bad" />AI 未接入</span>
           <n-button size="small" quaternary @click="router.push('/drama/progress')">进度看板</n-button>
+          <n-button size="small" quaternary @click="router.push('/drama/outputs')">制作成果</n-button>
           <n-button size="small" quaternary @click="openTrash">回收站</n-button>
           <n-button size="small" type="primary" @click="openCreate">新建项目</n-button>
         </div>

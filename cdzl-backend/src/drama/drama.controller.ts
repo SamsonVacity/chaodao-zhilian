@@ -30,6 +30,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import * as http from 'http';
 import { AuditService } from '../audit/audit.service';
+import { Public } from '../common/decorators/public.decorator';
 import { DramaService } from './drama.service';
 import {
   CreateDramaProjectDto,
@@ -101,6 +102,26 @@ export class DramaController {
       }
     });
     upstream.end();
+  }
+
+  // ================= 制作成果（SPTP 媒体目录服务，只读） =================
+  // 台式机 D:\SPTP 的 sptp_server.py（8791）。看板页面可能经 SSO/域名走 HTTPS，
+  // 页面里直接引用 http://192.168.31.188:8791 会被浏览器按混合内容拦掉，
+  // 所以走后端同源转发；文件始终留在台式机，这里只做流式搬运（Range 原样透传）。
+
+  @Get(['sptp', 'sptp/*path'])
+  @Public()
+  @SkipThrottle()
+  @ApiOperation({ summary: '制作成果：SPTP 目录服务同源代理（索引 / 图片 / 视频 / 文档）' })
+  sptp(@Req() req: Request, @Res() res: Response): void {
+    // Express 5 的通配参数把多段路径用逗号拼接（不能用），改从 originalUrl 截取：
+    // 挂载点 = req.baseUrl（如 /api/v1/drama）+ '/sptp'，剩余部分保持百分号编码。
+    // Public：img/video 标签带不了 Authorization 头，且底层 sptp_server(8791)
+    // 本身就是局域网无鉴权服务，代理层再设卡只会造成 401，不增加任何防护。
+    const mount = `${req.baseUrl}/sptp`;
+    const at = req.originalUrl.indexOf(mount);
+    const rest = at >= 0 ? req.originalUrl.slice(at + mount.length) : '/';
+    this.pipe(req, res, `http://192.168.31.188:8791${rest || '/'}`);
   }
 
   // ================= 进度看板（只读） =================

@@ -63,7 +63,8 @@ const routes: RouteRecordRaw[] = [
   //   /drama          创作列表（项目增删改查）
   //   /drama/:id      创作工作台（分集 · 阶段 · 文档编辑 · AI 生产）
   //   /drama/progress 进度看板（只读）
-  // 顺序有讲究：progress 必须排在 :id 前面，否则 "progress" 会被当成项目 id。
+  //   /drama/outputs  制作成果（只读，引用台式机 SPTP 目录服务）
+  // 顺序有讲究：progress / outputs 必须排在 :id 前面，否则会被当成项目 id。
   {
     path: '/drama',
     name: 'DramaWorkshop',
@@ -74,6 +75,12 @@ const routes: RouteRecordRaw[] = [
     path: '/drama/progress',
     name: 'DramaProgress',
     component: () => import('@/views/DramaProgressView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/drama/outputs',
+    name: 'DramaOutputs',
+    component: () => import('@/views/drama/DramaOutputsView.vue'),
     meta: { requiresAuth: true },
   },
   {
