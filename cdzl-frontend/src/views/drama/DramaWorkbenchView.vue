@@ -1095,6 +1095,9 @@ const doDelete = async () => {
   gap: 8px;
   padding: 0 16px 9px;
   flex-wrap: wrap;
+  /* 弹性列里高度固定：不加这一条，文档一长这几行会被按比例压扁
+     （实测线上 2.3 万字的原著分析会把阶段轨道压成一条十几像素的窄缝） */
+  flex: none;
 }
 .wb-orch-t {
   font-size: 11.5px;
@@ -1152,6 +1155,7 @@ const doDelete = async () => {
   gap: 6px;
   flex-wrap: wrap;
   padding: 0 16px 10px;
+  flex: none;
 }
 .wb-pstep {
   font-size: 11px;
@@ -1187,6 +1191,7 @@ const doDelete = async () => {
   gap: 6px;
   padding: 0 16px 12px;
   overflow-x: auto;
+  flex: none;
 }
 .wb-st {
   flex: none;
@@ -1226,8 +1231,10 @@ const doDelete = async () => {
   padding: 0 16px 16px;
   overflow: hidden;
   min-height: 0;
-  /* 在 .wb-pipe-wrap 这个弹性列里，主体吃掉编排条/轨道之外的全部高度 */
-  flex: 1 1 auto;
+  /* 在 .wb-pipe-wrap 这个弹性列里，主体吃掉编排条/轨道之外的全部高度。
+     basis 取 0 而不是 auto：auto 会让「内容有多高」参与分配，
+     文档一长就反过来把上面几行挤扁。 */
+  flex: 1 1 0;
 }
 .wb-doc,
 .wb-ai {
