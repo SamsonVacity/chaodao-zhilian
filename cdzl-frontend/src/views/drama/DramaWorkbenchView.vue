@@ -1051,6 +1051,12 @@ const doDelete = async () => {
   height: calc(100vh - 24px);
   min-height: 520px;
   background: var(--dr-bg);
+  /* ★ 整块工作台是实心浅底，但主站有个 position:fixed; z-index:0 的星尘 canvas。
+     按 CSS 绘制顺序，z-index:0 的定位元素画在普通流背景之上、文字之上 ——
+     于是浅色主题下正文区会浮着一层彩色粒子（暗色主题不易察觉）。
+     这里把工作台自己提到 z-index:1，让它（连同背景）整体盖住星尘。 */
+  position: relative;
+  z-index: 1;
   /* 钉住本区域的文字色：浅底上任何未显式设色的元素都不会继承到主站的白色 */
   color: var(--wb-t1);
   border: 1px solid var(--wb-line);
