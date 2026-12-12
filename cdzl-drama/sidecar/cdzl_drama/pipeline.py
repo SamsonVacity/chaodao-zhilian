@@ -35,7 +35,7 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from . import llm
 from .config import config
-from .project import Project, build_messages, load_skill_for
+from .project import Project, build_prompt, load_skill_for
 from .stages import BY_ID, STAGES, Stage
 
 # 流水线状态文件。放项目根目录、以点开头 —— scan.file_tree 会跳过隐藏文件，
@@ -141,6 +141,37 @@ def save_state(proj: Project, data: dict) -> None:
 def episode_state(proj: Project, ep: str) -> Optional[dict]:
     st = load_state(proj)["episodes"].get(ep)
     return st if isinstance(st, dict) else None
+
+
+# ---------- 提示词预检 ----------
+
+
+def preview(proj: Project, ep: str, stage_id: str) -> dict:
+    """不调模型，只算这一步会注入什么。
+
+    界面上「这一步注入」那块就是它：技能正文多少字、带了几份参考、
+    上游产物几份、合计多少字、有没有撞到上下文预算。
+    组提示词只读文件，毫秒级，随便点。
+    """
+    stage = BY_ID.get(stage_id)
+    if stage is None:
+        raise KeyError(stage_id)
+    skill = load_skill_for(stage)
+    _, inject = build_prompt(stage, skill, proj, ep, "")
+    return {
+        "stage": stage.id,
+        "name": stage.name,
+        "doc": stage.doc,
+        "skill_digest": skill.digest(),
+        "model": config.model_for(stage),
+        "max_tokens": config.max_tokens_for(stage),
+        "can_run": proj.can_run(stage, ep),
+        "deps": [
+            {"id": d, "name": BY_ID[d].name, "passed": d in proj.passed(ep)}
+            for d in stage.deps
+        ],
+        **inject,
+    }
 
 
 # ---------- 计划 ----------
@@ -272,7 +303,7 @@ def run(
         pipeline_start  {ep, mode, plan, llm}
         step_skip       {stage, name, reason}
         step_start      {stage, name, doc, skill, skill_digest, index, total, chars_before,
-                         model, max_tokens}
+                         model, max_tokens, inject{skill_chars, refs_*, upstream_*, prompt_chars}}
         delta           {text}
         step_done       {stage, name, chars, gate{ok,reasons}, duration_ms, skill_digest}
         step_error      {stage, name, message}
@@ -398,6 +429,9 @@ def run(
                 yield ("pipeline_done", _finish(proj, data, ep, "error", str(e)))
                 return
             digest = skill.digest()
+            # 先组提示词再报 step_start：这样「这一步注入了什么」能和开跑同时到达前端，
+            # 不用等生成完才知道上下文只有可怜的几百字
+            messages, inject = build_prompt(stage, skill, proj, ep, instruction)
 
             yield ("step_start", {
                 "stage": stage.id, "name": stage.name, "doc": stage.doc,
@@ -407,10 +441,11 @@ def run(
                 # 这一步实际用的模型与上限：阶段级配置生效后，光看全局默认会误判
                 "model": config.model_for(stage),
                 "max_tokens": config.max_tokens_for(stage),
+                # 技能正文 / 参考资料 / 上游产物各自的量，界面上直接摊开
+                "inject": inject,
             })
 
             # ---- 生成 ----
-            messages = build_messages(stage, skill, proj, ep, instruction)
             proj.mark_running(stage, ep)
             chunks: List[str] = []
             t0 = time.monotonic()

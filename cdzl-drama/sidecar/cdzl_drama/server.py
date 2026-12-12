@@ -357,6 +357,9 @@ class Handler(BaseHTTPRequestHandler):
                 # 流水线快照：上次跑到哪、现在计划是什么、模型来自哪
                 if seg[3] == "pipeline" and len(seg) == 4:
                     return self._json(pipeline.status(proj, self._ep(q, proj)))
+                # 这一步会注入什么（不调模型）：技能正文 / 参考资料 / 上游产物
+                if seg[3] == "inject" and len(seg) == 5:
+                    return self._json(pipeline.preview(proj, self._ep(q, proj), seg[4]))
             return self._err(404, f"未知路径 {path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))

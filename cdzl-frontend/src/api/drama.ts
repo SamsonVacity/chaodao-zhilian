@@ -642,6 +642,66 @@ export const getDramaPipeline = (id: string, ep?: string) =>
     })
     .then((r) => unwrap<PipelineSnapshot>(r.data))
 
+/** 这一步会注入什么：技能正文 / 参考资料 / 上游产物（不调模型，只读文件） */
+export interface InjectStats {
+  stage: string
+  name: string
+  doc: string
+  skill?: string
+  skill_digest?: string
+  model?: string
+  max_tokens?: number
+  can_run?: boolean
+  deps?: { id: string; name: string; passed: boolean }[]
+  /** SKILL.md 正文字数 */
+  skill_chars: number
+  /** 技能自带的参考文件：总份数 / 实际注入份数 / 注入字数 */
+  refs_count: number
+  refs_injected?: number
+  refs_chars: number
+  /** 上游产物：注入了几份、共多少字、上下文预算 */
+  upstream_count: number
+  upstream_chars: number
+  upstream_budget?: number
+  /** system + user 合计字数 */
+  prompt_chars: number
+}
+
+/** 预检：这一步会注入什么（毫秒级，不调模型） */
+export const getDramaInject = (id: string, stage: string, ep?: string) =>
+  http
+    .get<InjectStats>(
+      `/drama/projects/${encodeURIComponent(id)}/inject/${encodeURIComponent(stage)}`,
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<InjectStats>(r.data))
+
+/** 当前生效的模型配置（不含密钥明文） */
+export interface DramaLlmConfig {
+  llm_base_url: string
+  llm_model: string
+  llm_provider: string
+  llm_key_set: boolean
+  llm_source: 'env' | 'runtime'
+  llm_max_tokens: number
+  llm_max_tokens_cap?: number
+  llm_timeout?: number
+  llm_temperature?: number
+  llm_stages?: Record<string, StageLlmInfo>
+  runtime_file?: string | null
+}
+
+export const getDramaLlmConfig = () =>
+  http
+    .get<DramaLlmConfig>('/drama/llm/config', { timeout: 10000 })
+    .then((r) => unwrap<DramaLlmConfig>(r.data))
+
+/** 探活：地址与密钥对不对得上（会真发一次最小请求） */
+export const probeDramaLlm = () =>
+  http
+    .get<{ ok: boolean; models?: string[]; error?: string }>('/drama/llm/probe', { timeout: 30000 })
+    .then((r) => unwrap<{ ok: boolean; models?: string[]; error?: string }>(r.data))
+
 export interface RunPipelineOptions {
   /** step = 逐步确认（默认），auto = 一键跑本集 */
   mode?: 'step' | 'auto'

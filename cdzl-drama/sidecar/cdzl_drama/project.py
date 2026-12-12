@@ -549,20 +549,36 @@ ID_RULES = {
 }
 
 
-def build_messages(stage: Stage, skill, project: Project, episode: str, instruction: str) -> List[dict]:
-    system = skill.body()
+def build_prompt(
+    stage: Stage, skill, project: Project, episode: str, instruction: str
+) -> Tuple[List[dict], dict]:
+    """组提示词，同时把这套提示词的「构成」一起返回。
+
+    为什么要返回统计：产出不对时，第一个要问的是「这一步到底喂了什么」——
+    技能正文多少字、带了几份参考、上游产物几份、有没有被预算截断。
+    这些数字不落进事件里，界面上就只能靠猜。
+    """
+    body = skill.body()
     refs = skill.pick_references()
+    system = body
+    refs_chars = 0
+    refs_injected = 0
     if refs:
         listing = "\n".join(f"- {name}（{len(text)} 字）" for name, text in refs)
         system += f"\n\n## 本技能可用的参考资料\n{listing}"
         for name, text in refs[:2]:
-            system += f"\n\n### 参考：{name}\n{text[:5000]}"
+            injected = text[:5000]
+            system += f"\n\n### 参考：{name}\n{injected}"
+            refs_chars += len(injected)
+            refs_injected += 1
+
+    upstream = project.context_for(stage, episode)
 
     parts = [
         "## 项目简报",
         project.brief_text(episode),
         "",
-        project.context_for(stage, episode),
+        upstream,
         "",
         "## 本次任务",
         f"阶段：{stage.name}",
@@ -574,7 +590,25 @@ def build_messages(stage: Stage, skill, project: Project, episode: str, instruct
         f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",
         "不要写前言、解释、结语，不要包代码围栏，不要输出文件写入命令。",
     ]
+    user = "\n".join(p for p in parts if p)
+    stats = {
+        "skill": stage.skill,
+        "skill_chars": len(body),
+        "refs_count": len(refs),
+        "refs_injected": refs_injected,
+        "refs_chars": refs_chars,
+        "upstream_count": upstream.count("### 上游文档："),
+        "upstream_chars": len(upstream),
+        "upstream_budget": config.context_budget,
+        "prompt_chars": len(system) + len(user),
+    }
     return [
         {"role": "system", "content": system},
-        {"role": "user", "content": "\n".join(p for p in parts if p)},
-    ]
+        {"role": "user", "content": user},
+    ], stats
+
+
+def build_messages(stage: Stage, skill, project: Project, episode: str, instruction: str) -> List[dict]:
+    """只要提示词时用这个（保持旧调用点不变）。"""
+    messages, _ = build_prompt(stage, skill, project, episode, instruction)
+    return messages

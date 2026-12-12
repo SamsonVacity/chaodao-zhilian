@@ -238,6 +238,25 @@ export class DramaController {
     return this.json('/api/trash', { timeoutMs: 10000 });
   }
 
+  // ================= 模型配置 =================
+  // 工坊右侧「外部 API」面板用：看一眼现在接的是谁、通不通，
+  // 要换就去后台模型管理（令牌授权），这里不提供改配置的入口。
+
+  @Get('llm/config')
+  @SkipThrottle()
+  @ApiOperation({ summary: '当前生效的模型配置（不含密钥明文）' })
+  llmConfig(): Promise<any> {
+    return this.json('/api/llm/config', { timeoutMs: 10000 });
+  }
+
+  @Get('llm/probe')
+  @SkipThrottle()
+  @ApiOperation({ summary: '模型连通性探活：地址和密钥对不对得上' })
+  llmProbe(): Promise<any> {
+    // 探活要真发一次最小请求（Anthropic 那路会花 1 个 token），超时给宽一点
+    return this.json('/api/llm/probe', { timeoutMs: 30000 });
+  }
+
   // ================= 项目增删改查 =================
 
   @Get('projects')
@@ -499,6 +518,21 @@ export class DramaController {
   pipeline(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
     return this.json(
       `/api/projects/${encodeURIComponent(id)}/pipeline?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Get('projects/:id/inject/:stage')
+  @SkipThrottle()
+  @ApiOperation({ summary: '这一步会注入什么（不调模型）：技能正文 / 参考资料 / 上游产物' })
+  inject(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/inject/${encodeURIComponent(stage)}` +
+        `?ep=${encodeURIComponent(ep || '')}`,
       { timeoutMs: 15000 },
     );
   }

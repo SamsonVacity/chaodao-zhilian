@@ -30,7 +30,6 @@ import { NButton, NConfigProvider, NInput, NModal, createDiscreteApi, darkTheme 
 import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
-import DramaMediaPanel from './DramaMediaPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
   createDramaEpisode,
@@ -47,6 +46,11 @@ import {
   type DramaProjectDetail,
   type DramaProjectSummary,
   type DramaStageState,
+  getDramaInject,
+  getDramaLlmConfig,
+  probeDramaLlm,
+  type DramaLlmConfig,
+  type InjectStats,
   type PipelineSnapshot,
   type PipelineStep,
   type RunPipelineOptions,
@@ -65,18 +69,25 @@ const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
-type Tab = 'pipeline' | 'matrix' | 'source' | 'media' | 'files'
+type Tab = 'pipeline' | 'matrix' | 'source'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · AI 生产' },
-  { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
+  { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
+  { id: 'matrix', label: '总览矩阵', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
-  { id: 'media', label: '成片', hint: '台式机 SPTP 目录里的图 / 片 / 文档' },
-  { id: 'files', label: '文件', hint: '项目工作区里的全部产出文件' },
 ]
 
 const TAB_IDS = TABS.map((t) => t.id)
-const readTab = (v: unknown): Tab => (TAB_IDS.includes(v as Tab) ? (v as Tab) : 'pipeline')
+/**
+ * 只认这三个标签。
+ *
+ * 旧的 ?tab=media / ?tab=files 已经下线（成片与文件并回「文件与成片」以外的视图，
+ * 按草图不再单独占标签）。旧链接不报错，静默落到流水线，别让人看到空白页。
+ */
+const readTab = (v: unknown): Tab => {
+  if (TAB_IDS.includes(v as Tab)) return v as Tab
+  return 'pipeline'
+}
 
 const tab = ref<Tab>(readTab(route.query.tab))
 
@@ -226,12 +237,14 @@ watch(stageId, () => {
     gateResult.value = null
   }
   loadDoc()
+  void loadInject()
 })
 
 onMounted(() => {
   void loadProject()
   void loadProjects()
   void loadPipeline()
+  void loadLlmConfig()
 })
 onBeforeUnmount(() => pipeAbort?.abort())
 
@@ -285,8 +298,6 @@ const save = async () => {
 
 const pipe = ref<PipelineSnapshot | null>(null)
 const pipeBusy = ref(false)
-/** 模板沿用旧的 generating：AI 区按钮的 loading / disabled 都看它 */
-const generating = pipeBusy
 const pipeMode = ref<'step' | 'auto'>('step')
 const pipeLive = ref<PipelineStep[]>([])
 const pipeSkips = ref<string[]>([])
@@ -361,6 +372,75 @@ function stageTitle(s: DramaStageState): string {
   return parts.filter(Boolean).join('\n')
 }
 
+// ---------- 外部 API（右侧面板） ----------
+
+const llmCfg = ref<DramaLlmConfig | null>(null)
+const probeBusy = ref(false)
+const probeResult = ref<{ ok: boolean; models?: string[]; error?: string } | null>(null)
+
+/** 端点只显示「协议 + 主机 + 端口」，路径太长会把右侧栏撑破 */
+const endpointShort = computed(() => {
+  const raw = llmCfg.value?.llm_base_url || pipe.value?.llm.base_url || ''
+  if (!raw) return '—'
+  try {
+    const u = new URL(raw)
+    return u.host + (u.pathname && u.pathname !== '/' ? u.pathname : '')
+  } catch {
+    return raw
+  }
+})
+
+const loadLlmConfig = async () => {
+  try {
+    llmCfg.value = await getDramaLlmConfig()
+  } catch {
+    // 拿不到就退回流水线快照里的那份（信息少一点，但不至于空着）
+    llmCfg.value = null
+  }
+}
+
+const runProbe = async () => {
+  probeBusy.value = true
+  probeResult.value = null
+  try {
+    probeResult.value = await probeDramaLlm()
+  } catch (e: any) {
+    probeResult.value = { ok: false, error: e?.response?.data?.message || e?.message || '探活失败' }
+  } finally {
+    probeBusy.value = false
+  }
+}
+
+// ---------- 这一步注入（右侧面板） ----------
+
+const inject = ref<InjectStats | null>(null)
+const injectLoading = ref(false)
+
+/**
+ * 预检不调模型，只读技能与上游文件，所以切阶段就能拉一次。
+ * 拿到的是「这一步会被喂什么」；真正开跑后 step_start 会带回同样的结构
+ * （内容可能因指令变了字数），以事件里那份为准。
+ */
+const loadInject = async () => {
+  if (!pid.value || !stageId.value) return
+  injectLoading.value = true
+  try {
+    inject.value = await getDramaInject(pid.value, stageId.value, ep.value || undefined)
+  } catch {
+    inject.value = null
+  } finally {
+    injectLoading.value = false
+  }
+}
+
+/** 注入量占上下文预算的比例，超过 100% 说明上游会被截断 */
+const injectPct = computed(() => {
+  const used = inject.value?.prompt_chars || 0
+  const budget = inject.value?.upstream_budget || 0
+  if (!budget) return 0
+  return Math.min(999, Math.round((used / budget) * 100))
+})
+
 const loadPipeline = async () => {
   if (!pid.value) return
   try {
@@ -401,6 +481,8 @@ const runPipeline = async (opts: RunPipelineOptions) => {
       } else if (e.event === 'step_start') {
         pipeCur.value = { stage: d.stage, name: d.name, index: d.index || 1, total: d.total || 1 }
         streamText.value = ''
+        // 事件里的构成是真正发出去的那份（预检可能因为指令不同而字数不同）
+        if (d.inject) inject.value = { ...(inject.value || {}), ...d.inject } as InjectStats
         if (d.stage) stageId.value = d.stage
       } else if (e.event === 'delta') {
         streamText.value += d.text ?? ''
@@ -454,13 +536,6 @@ const stopPipelineRun = async () => {
     // 停不下来也别卡住用户
   }
   pipeAbort?.abort()
-}
-
-/** AI 区「生成这一阶段」：走流水线点名这一步，同样装技能、过门禁、落状态 */
-const generate = () => runPipeline({ mode: 'step', stage: curStage.value?.id })
-
-const stop = () => {
-  void stopPipelineRun()
 }
 
 const runGate = async () => {
@@ -562,6 +637,26 @@ const doDelete = async () => {
         </button>
         <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
 
+        <!-- 本集阶段：竖排走完八步，画草图时就是这一栏 -->
+        <template v-if="tab === 'pipeline' && stages.length">
+          <div class="wb-rail-hd wb-rail-hd2">
+            <span>本集阶段</span>
+            <span class="wb-rail-n">{{ stages.filter((s) => s.status === 'passed').length }}/{{ stages.length }}</span>
+          </div>
+          <button
+            v-for="s in stages"
+            :key="s.id"
+            class="wb-stg"
+            :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
+            :title="stageTitle(s)"
+            @click="stageId = s.id"
+          >
+            <span class="wb-stg-d" />
+            <span class="wb-stg-n">{{ s.name }}</span>
+            <span class="wb-stg-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
+          </button>
+        </template>
+
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
           <button class="wb-link" @click="router.push('/drama/all')">全部项目矩阵</button>
@@ -626,213 +721,271 @@ const doDelete = async () => {
           </nav>
 
           <!-- ---------- 流水线（动手） ---------- -->
+          <!--
+            三段式，与草图一致：
+              左栏  分集 + 本集阶段（竖排，一眼看完八步）
+              中栏  阶段头 · 编排按钮 · 步骤流水 · 文档（生成时换成流式正文）
+              右栏  外部 API · 这一步注入
+          -->
           <template v-if="tab === 'pipeline'">
-          <!-- 整块一个 flex 列：顶栏/标签由外层管，编排条 · 步骤流水 · 阶段轨道 · 主体 -->
-          <div class="wb-pipe-wrap">
-          <!-- 编排控制条：逐步确认还是整集连跑，一眼看清当前模型来自哪 -->
-          <div class="wb-orch">
-            <span class="wb-orch-t">流水线</span>
-            <select v-model="pipeMode" class="wb-proj" :disabled="pipeBusy" title="逐步确认 = 跑完一步停下；一键跑只跑当前这一集">
-              <option value="step">逐步确认</option>
-              <option value="auto">一键跑本集</option>
-            </select>
-            <n-button
-              size="tiny"
-              type="primary"
-              :loading="pipeBusy"
-              :disabled="pipeBusy"
-              @click="runPipeline({ mode: pipeMode })"
-            >
-              {{ pipeBusy ? '跑着…' : pipeMode === 'auto' ? '一键跑本集' : '跑下一步' }}
-            </n-button>
-            <n-button v-if="pipeBusy" size="tiny" quaternary type="error" @click="stopPipelineRun">
-              停止
-            </n-button>
-            <span v-if="pipeRunning && !pipeBusy" class="wb-orch-busy" title="服务端还有一条流水线在跑（可能是别的页面开的）">
-              服务端在跑
-            </span>
-            <div class="wb-orch-r">
-              <!-- 阶段级模型：显示的必须是这一步真正发出去的值，不是全局默认 -->
-              <button
-                v-if="pipe?.llm"
-                class="wb-orch-llm"
-                :class="{ link: isAdmin }"
-                :disabled="!isAdmin"
-                :title="[
-                  `${stageLlm?.model || pipe.llm.model} · 单次输出上限 ${stageLlm?.max_tokens ?? pipe.llm.max_tokens} tokens`,
-                  `配置来源：${llmSourceText}`,
-                  pipe.llm.base_url ? `接口：${pipe.llm.base_url}` : '',
-                  isAdmin ? '点这里去后台「模型管理 › 令牌管理」换模型或重新授权' : '只有管理员能改模型授权',
-                ].filter(Boolean).join('\n')"
-                @click="openModelAdmin"
-              >
-                {{ stageLlm?.model || pipe.llm.model }} · 上限 {{ stageLlm?.max_tokens ?? pipe.llm.max_tokens }}
-              </button>
-              <span v-if="pipe?.llm" class="wb-orch-src">{{ llmSourceText }}</span>
-              <span v-if="pipeLastText" class="wb-orch-last">{{ pipeLastText }}</span>
-            </div>
-          </div>
-
-          <!-- 本次运行的步骤流水（跑完也留着，方便回头看哪一步没过） -->
-          <div v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice || pipeAskOverwrite" class="wb-steps">
-            <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
-              {{ s.name || s.stage }} · {{ s.gate_ok ? '过' : '没过' }} · {{ fmtLen(s.chars) }}
-            </span>
-            <span v-if="pipeSkips.length" class="wb-pstep skip">
-              跳过 {{ pipeSkips.join('、') }}
-            </span>
-            <span v-if="pipeCur" class="wb-pstep cur">
-              {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
-            </span>
-            <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
-            <button
-              v-if="pipeAskOverwrite && !pipeBusy"
-              class="wb-pstep ask"
-              @click="runPipeline({ mode: 'auto', overwrite: true })"
-            >
-              覆盖已有内容并继续
-            </button>
-          </div>
-
-          <!-- 阶段轨道 -->
-          <div class="wb-track">
-            <button
-              v-for="s in stages"
-              :key="s.id"
-              class="wb-st"
-              :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
-              :title="stageTitle(s)"
-              @click="stageId = s.id"
-            >
-              <span class="wb-st-n">{{ s.name }}</span>
-              <span class="wb-st-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
-            </button>
-          </div>
-
-          <!-- 主体：文档 + AI -->
-          <div class="wb-body">
-            <!-- 文档 -->
-            <section class="wb-doc">
-              <div class="wb-doc-hd">
-                <div class="wb-doc-t">
-                  <b>{{ curStage?.name }}</b>
-                  <span v-if="curStage">{{ curStage.doc }}</span>
-                  <span v-if="curStage?.chars" class="wb-doc-n">{{ curStage.chars }} 字</span>
-                </div>
-                <div class="wb-doc-act">
-                  <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
-                    编辑
-                  </n-button>
-                  <template v-else>
-                    <n-button size="tiny" quaternary @click="editing = false">取消</n-button>
-                    <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
-                  </template>
-                  <n-button
-                    v-if="!editing && docText"
-                    size="tiny"
-                    quaternary
-                    type="error"
-                    @click="askDeleteDoc"
-                  >
-                    删除
-                  </n-button>
-                </div>
+          <div class="wb-pipe">
+            <div class="wb-center">
+              <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
+              <div class="wb-shd">
+                <b>{{ curStage?.name || '—' }}</b>
+                <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}</span>
+                <span v-if="curStage?.chars" class="wb-shd-n">{{ curStage.chars }} 字</span>
+                <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
+                  {{ STATUS_META[curStage.status]?.label || curStage.status }}
+                </code>
+                <span v-if="inject?.skill" class="wb-shd-skill">{{ inject.skill }}</span>
               </div>
 
-              <p v-if="curStage?.hint" class="wb-hint">{{ curStage.hint }}</p>
-
-              <div v-if="docLoading" class="wb-empty sm">读取中…</div>
-              <textarea
-                v-else-if="editing"
-                v-model="docText"
-                class="wb-editor"
-                spellcheck="false"
-                placeholder="在这里写这一阶段的产出…"
-              />
-              <div v-else-if="docText" class="wb-md" v-html="docHtml" />
-              <div v-else class="wb-blank">
-                <p>这一阶段还没有内容。</p>
-                <p class="wb-blank-s">
-                  用右边的 AI 生成一版，或者自己动手写。
-                  <template v-if="!canRun">
-                    <br />但要先通过上游阶段
-                    <template v-if="curStage?.deps?.length">
-                      （{{ curStage.deps.join('、') }}）
-                    </template>
-                    才能动这一步。
-                  </template>
-                </p>
-              </div>
-
-              <!-- 门禁结果 -->
-              <div v-if="gateResult" class="wb-gate" :class="gateResult.ok ? 'ok' : 'bad'">
-                <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
-                <ul v-if="gateResult.errors?.length">
-                  <li v-for="(e, i) in gateResult.errors" :key="i">{{ e }}</li>
-                </ul>
-                <ul v-if="gateResult.warnings?.length">
-                  <li v-for="(w, i) in gateResult.warnings" :key="'w' + i">⚠ {{ w }}</li>
-                </ul>
-              </div>
-            </section>
-
-            <!-- AI -->
-            <section class="wb-ai">
-              <div class="wb-ai-hd">
-                <b>AI 生产</b>
-                <span class="wb-ai-m">模型会把当前阶段重写一遍</span>
-              </div>
-
-              <n-input
-                v-model:value="instruction"
-                type="textarea"
-                :rows="3"
-                placeholder="给模型的额外指令（可留空）。例：女主改成失忆，节奏再快一点"
-                :disabled="generating"
-              />
-
-              <div class="wb-ai-act">
-                <n-button
-                  size="small"
-                  type="primary"
-                  :loading="generating"
-                  :disabled="!canRun || pipeBusy"
-                  @click="generate"
+              <!-- 编排条：模式 + 三个动作（一键跑本集 / 跑这一步 / 停止） -->
+              <div class="wb-orch">
+                <select
+                  v-model="pipeMode"
+                  class="wb-proj wb-mode"
+                  :disabled="pipeBusy"
+                  title="逐步确认 = 跑完一步停下等人看；全自动 = 一直推到卡住"
                 >
-                  {{ generating ? '生成中…' : '生成这一阶段' }}
+                  <option value="step">逐步确认</option>
+                  <option value="auto">全自动</option>
+                </select>
+                <n-button
+                  size="tiny"
+                  type="primary"
+                  :loading="pipeBusy"
+                  :disabled="pipeBusy"
+                  title="按依赖顺序一路跑，只跑当前这一集"
+                  @click="runPipeline({ mode: 'auto' })"
+                >
+                  一键跑本集
                 </n-button>
-                <n-button v-if="generating" size="small" quaternary @click="stop">停止</n-button>
-                <n-button size="small" quaternary :disabled="generating" @click="runGate">只跑门禁</n-button>
+                <n-button
+                  size="tiny"
+                  :disabled="pipeBusy || !curStage?.can_run"
+                  :title="curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : '这一阶段还锁着'"
+                  @click="runPipeline({ mode: 'step', stage: curStage?.id })"
+                >
+                  跑这一步
+                </n-button>
+                <n-button
+                  v-if="pipeBusy"
+                  size="tiny"
+                  quaternary
+                  type="error"
+                  @click="stopPipelineRun"
+                >
+                  停止
+                </n-button>
+                <span
+                  v-if="pipeRunning && !pipeBusy"
+                  class="wb-orch-busy"
+                  title="服务端还有一条流水线在跑（可能是别的页面开的）"
+                >
+                  服务端在跑
+                </span>
+                <input
+                  v-model="instruction"
+                  class="wb-instr"
+                  :disabled="pipeBusy"
+                  placeholder="额外指令（可留空）"
+                  title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
+                />
               </div>
 
-              <p v-if="!canRun" class="wb-locked">
-                这一阶段还锁着，先把上游阶段过了才能生成。
-              </p>
+              <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 覆盖确认 -->
+              <div
+                v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice || pipeAskOverwrite"
+                class="wb-steps"
+              >
+                <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
+                  {{ s.name || s.stage }} · {{ s.gate_ok ? '过' : '没过' }} · {{ fmtLen(s.chars) }}
+                </span>
+                <span v-if="pipeSkips.length" class="wb-pstep skip">
+                  跳过 {{ pipeSkips.join('、') }}
+                </span>
+                <span v-if="pipeCur" class="wb-pstep cur">
+                  {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
+                </span>
+                <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
+                <button
+                  v-if="pipeAskOverwrite && !pipeBusy"
+                  class="wb-pstep ask"
+                  @click="runPipeline({ mode: 'auto', overwrite: true })"
+                >
+                  覆盖已有内容并继续
+                </button>
+              </div>
 
-              <div v-if="streamText" class="wb-stream">
-                <div class="wb-stream-hd">
-                  <span>实时产出</span>
-                  <span>{{ streamText.length }} 字</span>
+              <!-- 文档区：生成时整块换成流式正文，跑完落盘再显示文件内容 -->
+              <section class="wb-doc">
+                <div class="wb-doc-hd">
+                  <div class="wb-doc-t">
+                    <span v-if="pipeCur" class="wb-doc-live">正在生成 · {{ streamText.length }} 字</span>
+                    <span v-else-if="docLoading">读取中…</span>
+                    <span v-else>{{ docText ? '已有内容' : '还没有内容' }}</span>
+                  </div>
+                  <div class="wb-doc-act">
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      :disabled="pipeBusy || !curStage?.can_run"
+                      title="只重算门禁，不调模型"
+                      @click="runGate"
+                    >
+                      只跑门禁
+                    </n-button>
+                    <template v-if="!pipeCur">
+                      <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
+                        编辑
+                      </n-button>
+                      <template v-else>
+                        <n-button size="tiny" quaternary @click="editing = false">取消</n-button>
+                        <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
+                      </template>
+                      <n-button
+                        v-if="!editing && docText"
+                        size="tiny"
+                        quaternary
+                        type="error"
+                        @click="askDeleteDoc"
+                      >
+                        删除
+                      </n-button>
+                    </template>
+                  </div>
                 </div>
-                <div class="wb-stream-b">{{ streamText }}</div>
+
+                <div v-if="pipeCur" class="wb-stream">
+                  <div class="wb-stream-b">{{ streamText || '等模型吐第一个字…' }}</div>
+                </div>
+                <textarea
+                  v-else-if="editing"
+                  v-model="docText"
+                  class="wb-editor"
+                  spellcheck="false"
+                  placeholder="在这里写这一阶段的产出…"
+                />
+                <div v-else-if="docText" class="wb-md" v-html="docHtml" />
+                <div v-else class="wb-blank">
+                  <p>这一阶段还没有内容。</p>
+                  <p class="wb-blank-s">
+                    点上面「跑这一步」让 AI 生成一版，或者自己动手写。
+                    <template v-if="!canRun">
+                      <br />但要先通过上游阶段
+                      <template v-if="curStage?.deps?.length">
+                        （{{ inject?.deps?.length ? inject.deps.map((d) => d.name).join('、') : curStage.deps.join('、') }}）
+                      </template>
+                      才能动这一步。
+                    </template>
+                  </p>
+                </div>
+
+                <!-- 门禁结果 -->
+                <div v-if="gateResult" class="wb-gate" :class="gateResult.ok ? 'ok' : 'bad'">
+                  <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
+                  <ul v-if="gateResult.errors?.length">
+                    <li v-for="(e, i) in gateResult.errors" :key="i">{{ e }}</li>
+                  </ul>
+                  <ul v-if="gateResult.warnings?.length">
+                    <li v-for="(w, i) in gateResult.warnings" :key="'w' + i">⚠ {{ w }}</li>
+                  </ul>
+                </div>
+              </section>
+            </div>
+
+            <!-- ---------- 右栏：外部 API + 这一步注入 ---------- -->
+            <aside class="wb-side">
+              <div class="wb-card">
+                <div class="wb-card-hd">
+                  <b>外部 API</b>
+                  <span class="wb-card-tag" :class="{ ok: probeResult?.ok, bad: probeResult && !probeResult.ok }">
+                    {{ probeResult ? (probeResult.ok ? '连通' : '不通') : '未探活' }}
+                  </span>
+                </div>
+                <dl class="wb-kv">
+                  <dt>端点</dt>
+                  <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">{{ endpointShort }}</dd>
+                  <dt>协议</dt>
+                  <dd>{{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}</dd>
+                  <dt>模型</dt>
+                  <dd>
+                    {{ stageLlm?.model || llmCfg?.llm_model || pipe?.llm.model || '—' }}
+                    <span class="wb-kv-s">（{{ llmSourceText }}）</span>
+                  </dd>
+                  <dt>本步上限</dt>
+                  <dd>
+                    {{ stageLlm?.max_tokens ?? llmCfg?.llm_max_tokens ?? pipe?.llm.max_tokens ?? '—' }} tokens
+                    <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
+                  </dd>
+                </dl>
+                <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
+                <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
+                  可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
+                </p>
+                <div class="wb-card-act">
+                  <n-button size="tiny" quaternary :loading="probeBusy" @click="runProbe">探活</n-button>
+                  <n-button v-if="isAdmin" size="tiny" quaternary @click="openModelAdmin">切配置 ›</n-button>
+                </div>
               </div>
-            </section>
-          </div>
+
+              <div class="wb-card">
+                <div class="wb-card-hd">
+                  <b>这一步注入</b>
+                  <span v-if="inject?.skill_digest" class="wb-card-tag">{{ inject.skill_digest }}</span>
+                </div>
+                <div v-if="injectLoading" class="wb-card-empty">算着…</div>
+                <template v-else-if="inject">
+                  <dl class="wb-kv">
+                    <dt>SKILL.md</dt>
+                    <dd>{{ fmtLen(inject.skill_chars) }}</dd>
+                    <dt>参考资料</dt>
+                    <dd>
+                      {{ inject.refs_count }} 份
+                      <span v-if="inject.refs_injected" class="wb-kv-s">注入 {{ inject.refs_injected }} 份 · {{ fmtLen(inject.refs_chars) }}</span>
+                      <span v-else class="wb-kv-s">未附带</span>
+                    </dd>
+                    <dt>上游产物</dt>
+                    <dd>
+                      {{ inject.upstream_count }} 份 · {{ fmtLen(inject.upstream_chars) }}
+                    </dd>
+                    <dt>合计</dt>
+                    <dd>
+                      {{ fmtLen(inject.prompt_chars) }}
+                      <span class="wb-kv-s">预算 {{ injectPct >= 1 ? injectPct + '%' : '＜1%' }}</span>
+                    </dd>
+                    <dt>依赖</dt>
+                    <dd>
+                      <span
+                        v-for="d in inject.deps || []"
+                        :key="d.id"
+                        class="wb-dep"
+                        :class="{ ok: d.passed }"
+                      >{{ d.name }}</span>
+                      <span v-if="!(inject.deps || []).length" class="wb-kv-s">无上游</span>
+                    </dd>
+                  </dl>
+                  <p class="wb-card-note">
+                    只统计不进模型：切换阶段就会重算。
+                  </p>
+                </template>
+                <div v-else class="wb-card-empty">这一阶段还没有注入信息</div>
+              </div>
+            </aside>
           </div>
           </template>
 
           <!--
             ---------- 其它标签：内嵌只读面板 ----------
-            总览 / 原著 / 文件 都是 DramaBoardPanel（数据来自 sidecar /api/scan，
-            自己每 3 秒轮询）；成片是 DramaMediaPanel（台式机 SPTP 目录）。
+            总览矩阵 / 原著都是 DramaBoardPanel（数据来自 sidecar /api/scan，自己 3 秒轮询）。
             面板里点矩阵某一行会 emit open-episode，这里把它落到流水线。
           -->
           <div v-else class="wb-panel">
-            <DramaMediaPanel v-if="tab === 'media'" :novel-hint="proj.title" />
             <DramaBoardPanel
-              v-else
               :project-id="pid"
-              :panel="tab === 'source' ? 'chapter' : tab === 'files' ? 'files' : 'matrix'"
+              :panel="tab === 'source' ? 'chapter' : 'matrix'"
               embedded
               @open-episode="openEpisode"
             />
@@ -987,12 +1140,54 @@ const doDelete = async () => {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
 }
-/* 流水线那一路：编排条 / 步骤流水 / 阶段轨道 都是固定高，主体吃掉剩下的 */
-.wb-pipe-wrap {
+/* 流水线那一路：中栏（阶段头 · 编排 · 步骤 · 文档）+ 右栏（API · 注入） */
+.wb-pipe {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 14px;
+  padding: 0 16px 16px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.wb-center {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+}
+/* 阶段头：一行放完「第几步 · 产出文件 · 字数 · 状态 · 技能」 */
+.wb-shd {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 0 8px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.wb-shd b { font-size: 13.5px; color: var(--wb-t1); }
+.wb-shd-doc { font-size: 11.5px; color: var(--wb-t3); }
+.wb-shd-n { font-size: 11.5px; color: var(--wb-t3); font-variant-numeric: tabular-nums; }
+.wb-shd-st {
+  font-size: 10.5px;
+  border-radius: 999px;
+  padding: 1px 7px;
+  border: 1px solid var(--wb-line);
+  color: var(--wb-t3);
+}
+.wb-shd-st.ok { color: var(--wb-ok); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-shd-st.draft { color: var(--wb-warn); border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); }
+.wb-shd-st.ready { color: var(--wb-accent); border-color: var(--dr-sel-bd); }
+.wb-shd-st.locked { opacity: 0.6; }
+.wb-shd-skill {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--wb-t3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
 }
 .wb-err {
   border: 1px solid var(--dr-bad-bd);
@@ -1093,18 +1288,27 @@ const doDelete = async () => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 16px 9px;
+  padding: 0 0 9px;
   flex-wrap: wrap;
-  /* 弹性列里高度固定：不加这一条，文档一长这几行会被按比例压扁
-     （实测线上 2.3 万字的原著分析会把阶段轨道压成一条十几像素的窄缝） */
+  /* 弹性列里高度固定：不加这一条，文档一长这几行会被按比例压扁 */
   flex: none;
 }
-.wb-orch-t {
+.wb-orch .wb-mode { max-width: 104px; }
+/* 额外指令：一行窄输入，不抢文档区的地方 */
+.wb-instr {
+  flex: 1 1 160px;
+  min-width: 120px;
+  font: inherit;
   font-size: 11.5px;
-  color: var(--wb-t3);
-  letter-spacing: 0.04em;
+  color: var(--wb-t1);
+  background: var(--dr-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  outline: none;
 }
-.wb-orch .wb-proj { max-width: 118px; }
+.wb-instr:focus { border-color: var(--dr-sel-bd); }
+.wb-instr:disabled { opacity: 0.6; }
 .wb-orch-busy {
   font-size: 11px;
   color: var(--wb-warn);
@@ -1112,32 +1316,6 @@ const doDelete = async () => {
   background: var(--dr-warn-bg);
   border-radius: 999px;
   padding: 2px 8px;
-}
-.wb-orch-r {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.wb-orch-llm {
-  font-size: 11px;
-  color: var(--wb-t3);
-  background: var(--dr-surface-3);
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 2px 8px;
-  white-space: nowrap;
-  font-family: inherit;
-  font-variant-numeric: tabular-nums;
-  cursor: default;
-}
-.wb-orch-llm.link { cursor: pointer; }
-.wb-orch-llm.link:hover { border-color: var(--dr-sel-bd); color: var(--wb-t1); }
-.wb-orch-src {
-  font-size: 11px;
-  color: var(--wb-t3);
-  white-space: nowrap;
 }
 .wb-orch-last {
   font-size: 11px;
@@ -1154,7 +1332,7 @@ const doDelete = async () => {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding: 0 16px 10px;
+  padding: 0 0 10px;
   flex: none;
 }
 .wb-pstep {
@@ -1186,58 +1364,47 @@ const doDelete = async () => {
 .wb-pstep.ask:hover { border-color: var(--wb-warn); }
 
 /* ---------- 阶段轨道 ---------- */
-.wb-track {
+/* 左栏竖排阶段（草图的「本集阶段」）：细行 + 左侧色条，一眼看完八步 */
+.wb-rail-hd2 { margin-top: 14px; }
+.wb-rail-n { font-size: 10.5px; color: var(--wb-t3); font-variant-numeric: tabular-nums; }
+.wb-stg {
   display: flex;
-  gap: 6px;
-  padding: 0 16px 12px;
-  overflow-x: auto;
-  flex: none;
-}
-.wb-st {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-items: flex-start;
-  border: 1px solid var(--wb-line);
-  border-radius: 8px;
-  background: var(--dr-surface);
-  padding: 6px 10px;
-  cursor: pointer;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   font: inherit;
-  transition: border-color 0.14s, box-shadow 0.14s;
+  font-size: 12px;
+  color: var(--wb-t2);
+  padding: 5px 7px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s;
 }
-.wb-st:hover { border-color: var(--dr-line-hover); }
-.wb-st.on { border-color: var(--dr-sel-bd); box-shadow: 0 0 0 3px var(--dr-sel-ring); }
-.wb-st-n { font-size: 12px; color: var(--wb-t1); white-space: nowrap; }
-.wb-st-s { font-size: 10.5px; color: var(--wb-t3); }
-.wb-st.ok { border-left: 3px solid var(--wb-ok); }
-.wb-st.ok .wb-st-s { color: var(--wb-ok); }
-.wb-st.draft { border-left: 3px solid var(--wb-warn); }
-.wb-st.draft .wb-st-s { color: var(--wb-warn); }
-.wb-st.ready { border-left: 3px solid var(--wb-accent); }
-.wb-st.ready .wb-st-s { color: var(--wb-accent); }
-.wb-st.locked { opacity: 0.55; }
-.wb-st.locked .wb-st-s { color: var(--wb-t3); }
-
+.wb-stg:hover { background: var(--wb-line-2); }
+.wb-stg.on { background: var(--dr-sel-ring); border-color: var(--dr-sel-bd); color: var(--wb-t1); }
+.wb-stg-d {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wb-t3);
+}
+.wb-stg-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-stg-s { flex: none; font-size: 10px; color: var(--wb-t3); }
+.wb-stg.ok .wb-stg-d { background: var(--wb-ok); }
+.wb-stg.ok .wb-stg-s { color: var(--wb-ok); }
+.wb-stg.draft .wb-stg-d { background: var(--wb-warn); }
+.wb-stg.draft .wb-stg-s { color: var(--wb-warn); }
+.wb-stg.ready .wb-stg-d { background: var(--wb-accent); }
+.wb-stg.ready .wb-stg-s { color: var(--wb-accent); }
+.wb-stg.locked { opacity: 0.55; }
 /* ---------- 主体 ---------- */
-.wb-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  /* 同理：这一行也得锁死，否则文档区会被内容撑高，
-     .wb-doc 的 overflow-y:auto 形同虚设 */
-  grid-template-rows: minmax(0, 1fr);
-  gap: 14px;
-  padding: 0 16px 16px;
-  overflow: hidden;
-  min-height: 0;
-  /* 在 .wb-pipe-wrap 这个弹性列里，主体吃掉编排条/轨道之外的全部高度。
-     basis 取 0 而不是 auto：auto 会让「内容有多高」参与分配，
-     文档一长就反过来把上面几行挤扁。 */
-  flex: 1 1 0;
-}
-.wb-doc,
-.wb-ai {
+/* 文档区：吃掉中栏剩下的全部高度，内部自己滚。
+   必须有不透明底色 —— 页面底下是星尘动画，透出来整块看起来是脏的。 */
+.wb-doc {
   border: 1px solid var(--wb-line);
   border-radius: 10px;
   padding: 12px 14px;
@@ -1245,8 +1412,86 @@ const doDelete = async () => {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  flex: 1 1 0;
+  background: var(--dr-surface);
 }
-.wb-ai { background: var(--dr-surface-2); }
+
+/* ---------- 右栏卡片：外部 API / 这一步注入 ---------- */
+.wb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.wb-card {
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--dr-surface-2);
+  padding: 10px 12px;
+  flex: none;
+}
+.wb-card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--wb-line-2);
+  margin-bottom: 8px;
+}
+.wb-card-hd b { font-size: 12.5px; color: var(--wb-t1); }
+.wb-card-tag {
+  font-size: 10px;
+  color: var(--wb-t3);
+  border: 1px solid var(--wb-line);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.wb-card-tag.ok { color: var(--wb-ok); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-card-tag.bad { color: var(--wb-bad); border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); }
+.wb-kv {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 5px 8px;
+  margin: 0;
+  font-size: 11.5px;
+}
+.wb-kv dt { color: var(--wb-t3); }
+.wb-kv dd {
+  margin: 0;
+  color: var(--wb-t1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.wb-kv-s { color: var(--wb-t3); font-size: 10.5px; }
+.wb-card-act { display: flex; gap: 4px; margin-top: 8px; }
+.wb-card-note { font-size: 10.5px; color: var(--wb-t3); margin: 8px 0 0; line-height: 1.6; }
+.wb-card-empty { font-size: 11.5px; color: var(--wb-t3); padding: 6px 0; }
+.wb-probe-ok { font-size: 10.5px; color: var(--wb-ok); margin: 8px 0 0; line-height: 1.6; }
+.wb-probe-err {
+  font-size: 10.5px;
+  color: var(--wb-bad);
+  margin: 8px 0 0;
+  line-height: 1.6;
+  word-break: break-word;
+  max-height: 72px;
+  overflow: hidden;
+}
+.wb-dep {
+  display: inline-block;
+  font-size: 10.5px;
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-right: 4px;
+  border: 1px solid var(--wb-line);
+  color: var(--wb-t3);
+}
+.wb-dep.ok { color: var(--wb-ok); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-doc-live { color: var(--wb-accent); }
 
 .wb-doc-hd {
   display: flex;
@@ -1329,41 +1574,25 @@ const doDelete = async () => {
 .wb-gate.bad { border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); color: var(--dr-bad-text); }
 .wb-gate ul { margin: 6px 0 0; padding-left: 18px; }
 
-/* ---------- AI ---------- */
-.wb-ai-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.wb-ai-hd b { font-size: 13px; color: var(--wb-t1); }
-.wb-ai-m { font-size: 11px; color: var(--wb-t3); }
-.wb-ai-act { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.wb-locked {
-  font-size: 11.5px;
-  color: var(--wb-warn);
-  margin: 9px 0 0;
-  line-height: 1.6;
-}
+/* ---------- 流式正文（生成时代替文档区显示） ---------- */
 .wb-stream {
-  margin-top: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
   border: 1px solid var(--wb-line);
   border-radius: 8px;
   background: var(--dr-surface);
   overflow: hidden;
-}
-.wb-stream-hd {
   display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--wb-t3);
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--wb-line-2);
 }
 .wb-stream-b {
   padding: 9px 10px;
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: 12.5px;
+  line-height: 1.85;
   color: var(--wb-t1);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 320px;
   overflow-y: auto;
+  flex: 1 1 auto;
 }
 
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }

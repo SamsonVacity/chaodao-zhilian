@@ -700,6 +700,9 @@ def test_pipeline():
               starts[0])
         check("事件里带这一步的输出上限",
               starts[0].get("max_tokens") == config.max_tokens_for(BY_ID["develop"]), starts[0])
+        check("事件里带注入构成",
+              isinstance(starts[0].get("inject"), dict)
+              and starts[0]["inject"].get("skill_chars", 0) > 0, starts[0].get("inject"))
 
         state_file = proj_dir / pipeline.PIPE_FILE
         check("流水线状态落盘", state_file.is_file())
@@ -815,6 +818,20 @@ def test_pipeline():
         code, raw = do_http("POST", f"/api/projects/{pid}/pipeline/stop")
         check("没有在跑时停止请求如实返回 false",
               code == 200 and json.loads(raw).get("ok") is False, (code, raw[:200]))
+
+        # ---------- ⑧ 注入预检：不调模型就知道这一步喂了什么 ----------
+        before = calls["n"]
+        pv = pipeline.preview(proj, "EP001", "write")
+        check("预检给出注入构成",
+              pv["skill_chars"] > 0 and pv["prompt_chars"] > 0, pv)
+        check("预检不调模型", calls["n"] == before, (before, calls["n"]))
+        check("预检报出阶段上限",
+              pv["max_tokens"] == config.max_tokens_for(BY_ID["write"]), pv["max_tokens"])
+        check("预检带上依赖状态",
+              all("passed" in d for d in pv["deps"]), pv["deps"])
+        code, raw = do_http("GET", f"/api/projects/{pid}/inject/write?ep=EP001")
+        check("GET 注入预检 200",
+              code == 200 and json.loads(raw).get("stage") == "write", (code, raw[:200]))
     finally:
         if srv is not None:
             srv.shutdown()
