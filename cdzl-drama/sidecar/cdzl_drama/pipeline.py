@@ -1,0 +1,489 @@
+"""流水线编排：按阶段依赖顺序跑「逐步确认」和「一键跑本集」，可断点续跑。
+
+为什么单独一层，而不是让前端连点 8 次 /run/{stage}：
+  前端连点有两个真问题 —— ① 每次都要重新握手、重新拼上下文，中间断了用户不知道
+  停在哪一步；② "下一步该谁" 只能由认识门禁的一方回答，前端算就是第二套状态机。
+
+五条设计决定：
+
+1. **状态落在项目里，不落在内存**。`.cdzl-pipeline.json` 记每一步的结果，
+   服务重启、浏览器关掉、第 5 步卡住，回来还看得到上次停在哪。内存里只留
+   「正在跑」标记（那是运行时状态，不该持久化 —— 进程挂了它一定是假的）。
+
+2. **判定仍然只有一套**。能不能跑只看 `Project.can_run`，过没过只看 `Project.gate`。
+   编排层只回答"下一步该谁"，不重判依赖、不自判门禁。
+
+3. **默认逐步确认**。mode=step 跑完一步就停，把结论摆出来等人看。
+
+4. **auto 遇到「有内容但没通过门禁」会停下来问**。那种文档多半是手写的，
+   自动跑会直接覆盖。要覆盖必须显式 overwrite=true。
+
+5. **可选阶段默认跳过**。原著分析 / 对标拆解是「有素材才做」，项目里没导原著
+   还去跑，纯烧 token。要跑就 include_optional=true 或直接点名 stage。
+
+每一步都走 drama 技能：stage.skill → SKILL.md 正文进 system prompt。事件里带
+skill_digest（SKILL.md 的 sha1 前 12 位），前端据此能证明"这一步确实装了技能"，
+而不是模型裸跑。
+"""
+
+import datetime
+import json
+import pathlib
+import threading
+import time
+from typing import Dict, Iterator, List, Optional, Set, Tuple
+
+from . import llm
+from .config import config
+from .project import Project, build_messages, load_skill_for
+from .stages import BY_ID, STAGES, Stage
+
+# 流水线状态文件。放项目根目录、以点开头 —— scan.file_tree 会跳过隐藏文件，
+# 不会混进"项目文件清单"吓人。
+PIPE_FILE = ".cdzl-pipeline.json"
+
+# 一次运行最多推进多少步。防的是「门禁说过了但记录没更新」这类异常导致的死循环。
+MAX_STEPS = 12
+
+
+class PipelineBusy(RuntimeError):
+    """同一集已经有一条流水线在跑。"""
+
+
+class PipelineStopped(RuntimeError):
+    """收到停止指令。"""
+
+
+# ---------- 运行时登记（内存，不持久化） ----------
+
+_runs: Dict[str, threading.Event] = {}
+_runs_lock = threading.Lock()
+
+
+def _key(pid: str, ep: str) -> str:
+    return f"{pid}::{ep}"
+
+
+def is_running(pid: str, ep: str = "") -> bool:
+    with _runs_lock:
+        if ep:
+            return _key(pid, ep) in _runs
+        prefix = f"{pid}::"
+        return any(k.startswith(prefix) for k in _runs)
+
+
+def busy(pid: str, ep: str) -> bool:
+    return is_running(pid, ep)
+
+
+def _begin(pid: str, ep: str) -> threading.Event:
+    with _runs_lock:
+        k = _key(pid, ep)
+        if k in _runs:
+            raise PipelineBusy(f"{ep} 已经有一条流水线在跑")
+        ev = threading.Event()
+        _runs[k] = ev
+        return ev
+
+
+def _end(pid: str, ep: str) -> None:
+    with _runs_lock:
+        _runs.pop(_key(pid, ep), None)
+
+
+def stop(pid: str, ep: str) -> bool:
+    """请求停止。返回是否真有在跑的任务（没在跑就别谎报成功）。"""
+    with _runs_lock:
+        ev = _runs.get(_key(pid, ep))
+    if ev is None:
+        return False
+    ev.set()
+    return True
+
+
+# ---------- 状态文件 ----------
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _state_path(proj: Project) -> pathlib.Path:
+    return proj.path / PIPE_FILE
+
+
+def load_state(proj: Project) -> dict:
+    p = _state_path(proj)
+    data: dict = {}
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            # 状态文件坏了不该挡住创作：当成没有状态，下一步重写
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get("episodes"), dict):
+        data["episodes"] = {}
+    return data
+
+
+def save_state(proj: Project, data: dict) -> None:
+    data["version"] = 1
+    data["updated_at"] = _now()
+    p = _state_path(proj)
+    # 原子写：先落临时文件再 rename，避免读到半截 JSON
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def episode_state(proj: Project, ep: str) -> Optional[dict]:
+    st = load_state(proj)["episodes"].get(ep)
+    return st if isinstance(st, dict) else None
+
+
+# ---------- 计划 ----------
+
+
+def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
+    """这一集还差哪些阶段。只排除已通过的，不判断依赖是否满足 ——
+    依赖不满足时那是「锁着」，列出来正好让人看见卡在上游。"""
+    passed = proj.passed(ep)
+    return [
+        s.id for s in STAGES
+        if s.id not in passed and (include_optional or not s.optional)
+    ]
+
+
+def _pick(proj: Project, ep: str, include_optional: bool) -> Optional[Stage]:
+    """按 STAGES 的顺序找第一个「现在能跑」的阶段。
+
+    STAGES 的顺序本身就是合法拓扑序（deps 一定排在前面），所以顺着走、
+    跳过已通过 / 锁着的，第一个 can_run 的就是下一步。
+    """
+    passed = proj.passed(ep)
+    for s in STAGES:
+        if s.id in passed:
+            continue
+        if s.optional and not include_optional:
+            continue
+        if proj.can_run(s, ep):
+            return s
+    return None
+
+
+def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
+    """给前端的流水线快照：上次跑到哪 + 现在的计划 + 模型来源。"""
+    return {
+        "id": proj.meta.get("id"),
+        "ep": ep,
+        "running": is_running(proj.meta.get("id", ""), ep),
+        "state": episode_state(proj, ep),
+        "plan": plan(proj, ep, include_optional),
+        "passed": sorted(proj.passed(ep)),
+        "stages": [
+            {"id": s.id, "name": s.name, "doc": s.doc, "optional": s.optional}
+            for s in STAGES
+        ],
+        "llm": {
+            "model": config.llm_model,
+            "provider": config.llm_provider,
+            "source": config.llm_source,
+            "max_tokens": config.llm_max_tokens,
+            "base_url": config.llm_base_url,
+        },
+    }
+
+
+# ---------- 工具 ----------
+
+
+def _clean(text: str) -> str:
+    """去掉模型爱加的代码围栏。"""
+    text = text.strip()
+    if text.startswith("```"):
+        text = "\n".join(text.splitlines()[1:])
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3]
+    return text.strip()
+
+
+def _finish(proj: Project, data: dict, ep: str, status_: str, reason: str = "") -> dict:
+    """收尾：把结论落盘，并算一下下一条该谁。"""
+    st = data["episodes"].setdefault(ep, {})
+    st["status"] = status_
+    st["reason"] = reason
+    st["awaiting"] = status_ == "awaiting"
+    st["current"] = ""
+    st["finished_at"] = _now()
+    save_state(proj, data)
+
+    passed = proj.passed(ep)
+    # 「下一步」要和 auto 模式的取舍一致：可选阶段不算下一步，
+    # 否则界面上会一直提示「下一步：原著分析」，但一键跑根本不会去跑它。
+    remaining = plan(proj, ep)
+    nxt = BY_ID[remaining[0]] if remaining else None
+    return {
+        "ep": ep,
+        "status": status_,
+        "reason": reason,
+        "awaiting": st["awaiting"],
+        "ran": [s.get("stage") for s in (st.get("steps") or [])],
+        "next": ({"stage": nxt.id, "name": nxt.name, "doc": nxt.doc} if nxt else None),
+        "passed": len(passed),
+        "total": len(STAGES),
+    }
+
+
+def _record(data: dict, ep: str, step: dict) -> None:
+    st = data["episodes"].setdefault(ep, {})
+    steps = st.setdefault("steps", [])
+    if not isinstance(steps, list):
+        steps = st["steps"] = []
+    steps.append(step)
+
+
+# ---------- 主流程 ----------
+
+
+def run(
+    proj: Project,
+    ep: str,
+    mode: str = "step",
+    instruction: str = "",
+    stage_id: Optional[str] = None,
+    include_optional: bool = False,
+    overwrite: bool = False,
+) -> Iterator[Tuple[str, dict]]:
+    """跑流水线，逐事件 yield (event, payload)。事件名与前端约定：
+
+        pipeline_start  {ep, mode, plan, llm}
+        step_skip       {stage, name, reason}
+        step_start      {stage, name, doc, skill, skill_digest, index, total, chars_before}
+        delta           {text}
+        step_done       {stage, name, chars, gate{ok,reasons}, duration_ms, skill_digest}
+        step_error      {stage, name, message}
+        pipeline_done   {ep, status, reason, awaiting, ran, next, passed, total}
+
+    status 取值：done / awaiting / stopped / blocked / error。
+    """
+    mode = "auto" if str(mode).lower() == "auto" else "step"
+    only: Optional[Set[str]] = None
+    if stage_id:
+        if stage_id not in BY_ID:
+            yield ("error", {"message": f"阶段不存在：{stage_id}"})
+            return
+        only = {stage_id}
+
+    pid = proj.meta.get("id", "")
+    try:
+        stop_ev = _begin(pid, ep)
+    except PipelineBusy as e:
+        yield ("error", {"message": str(e)})
+        return
+
+    data = load_state(proj)
+    st_ep = data["episodes"].setdefault(ep, {})
+    st_ep.update({
+        "ep": ep,
+        "mode": mode,
+        "status": "running",
+        "reason": "",
+        "awaiting": False,
+        "current": "",
+        "started_at": _now(),
+        "finished_at": None,
+        "instruction": instruction[:200],
+        "steps": [],
+    })
+    save_state(proj, data)
+
+    planned = plan(proj, ep, include_optional or only is not None)
+    yield ("pipeline_start", {
+        "ep": ep,
+        "mode": mode,
+        "plan": planned,
+        "stage": (only and sorted(only)[0]) or None,
+        "llm": {
+            "model": config.llm_model,
+            "provider": config.llm_provider,
+            "source": config.llm_source,
+            "max_tokens": config.llm_max_tokens,
+        },
+    })
+
+    # 可选阶段跳过要说一声：不然用户看着 plan 里没有原著分析，
+    # 会以为流水线忘了这一步
+    if only is None and not include_optional:
+        passed = proj.passed(ep)
+        for s in STAGES:
+            if s.optional and s.id not in passed:
+                yield ("step_skip", {
+                    "stage": s.id, "name": s.name,
+                    "reason": "可选阶段（有素材才做），自动流程跳过",
+                })
+
+    ran: List[str] = []
+    try:
+        while True:
+            if stop_ev.is_set():
+                yield ("pipeline_done", _finish(proj, data, ep, "stopped", "已停止"))
+                return
+            if len(ran) >= MAX_STEPS:
+                yield ("pipeline_done", _finish(
+                    proj, data, ep, "stopped", f"一次最多推进 {MAX_STEPS} 步，剩下的请再跑一次"))
+                return
+
+            stage = BY_ID[sorted(only)[0]] if only else _pick(proj, ep, include_optional)
+            if stage is None:
+                # 三种收尾：全通 / 只剩可选阶段（auto 不跑它们）/ 上游没过导致全锁
+                rest = plan(proj, ep, True)
+                optional_only = rest and all(BY_ID[i].optional for i in rest)
+                if not rest:
+                    yield ("pipeline_done", _finish(
+                        proj, data, ep, "done", f"本集 {len(STAGES)} 个阶段全部通过"))
+                elif optional_only:
+                    names = "、".join(BY_ID[i].name for i in rest)
+                    yield ("pipeline_done", _finish(
+                        proj, data, ep, "done",
+                        f"本集必需阶段全部通过（{names}是可选阶段，自动流程不跑）",
+                    ))
+                else:
+                    yield ("pipeline_done", _finish(
+                        proj, data, ep, "blocked", "没有可以推进的阶段：上游还没通过门禁"))
+                return
+
+            # 点名跑某一步时也要过依赖检查：否则用户能在没大纲的情况下直接让模型写剧本
+            if only and not proj.can_run(stage, ep):
+                need = [BY_ID[d].name for d in stage.deps if d not in proj.passed(ep)]
+                msg = f"{stage.name} 需要先通过：{'、'.join(need)}"
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                yield ("pipeline_done", _finish(proj, data, ep, "blocked", msg))
+                return
+
+            existing = proj.read_doc(stage, ep).strip()
+            if (
+                existing
+                and mode == "auto"
+                and not overwrite
+                and stage.id not in proj.passed(ep)
+            ):
+                # 有内容却没通过门禁 —— 多半是手写稿。自动跑会直接覆盖掉。
+                yield ("pipeline_done", _finish(
+                    proj, data, ep, "awaiting",
+                    f"「{stage.name}」已有 {len(existing)} 字内容但没通过门禁，"
+                    f"自动跑会覆盖它；确认后点「跑这一步」或勾选覆盖",
+                ))
+                return
+
+            # ---- 装技能 ----
+            try:
+                skill = load_skill_for(stage)
+            except FileNotFoundError as e:
+                yield ("step_error", {"stage": stage.id, "name": stage.name,
+                                      "message": str(e)})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", str(e)))
+                return
+            digest = skill.digest()
+
+            yield ("step_start", {
+                "stage": stage.id, "name": stage.name, "doc": stage.doc,
+                "skill": stage.skill, "skill_digest": digest,
+                "index": len(ran) + 1, "total": max(1, len(planned)),
+                "chars_before": len(existing),
+            })
+
+            # ---- 生成 ----
+            messages = build_messages(stage, skill, proj, ep, instruction)
+            proj.mark_running(stage, ep)
+            chunks: List[str] = []
+            t0 = time.monotonic()
+            aborted = False
+            try:
+                for delta in llm.stream(messages):
+                    if stop_ev.is_set():
+                        aborted = True
+                        break
+                    chunks.append(delta)
+                    yield ("delta", {"text": delta})
+            except llm.LLMError as e:
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": len("".join(chunks)), "gate_ok": False,
+                                   "error": str(e), "at": _now(), "skill_digest": digest})
+                save_state(proj, data)
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": str(e)})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", str(e)))
+                return
+            except Exception as e:  # noqa: BLE001
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": len("".join(chunks)), "gate_ok": False,
+                                   "error": f"生成中断：{e}", "at": _now(),
+                                   "skill_digest": digest})
+                save_state(proj, data)
+                yield ("step_error", {"stage": stage.id, "name": stage.name,
+                                      "message": f"生成中断：{e}"})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", f"生成中断：{e}"))
+                return
+
+            duration = int((time.monotonic() - t0) * 1000)
+
+            if aborted:
+                # 停止了就不落盘：半截文档比没有文档更危险（会被当成草稿继续往下走）
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "stopped",
+                                   "chars": len("".join(chunks)), "gate_ok": False,
+                                   "at": _now(), "duration_ms": duration,
+                                   "skill_digest": digest})
+                save_state(proj, data)
+                yield ("pipeline_done", _finish(proj, data, ep, "stopped",
+                                                f"「{stage.name}」生成中被停止，这一阶段没有落盘"))
+                return
+
+            text = _clean("".join(chunks))
+            if not text:
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": 0, "gate_ok": False, "error": "模型返回空内容",
+                                   "at": _now(), "duration_ms": duration,
+                                   "skill_digest": digest})
+                save_state(proj, data)
+                msg = "模型返回空内容，检查模型是否支持长上下文 / 增大 max_tokens"
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                return
+
+            proj.write_doc(stage, ep, text)
+            gate = proj.gate(stage, ep)
+            ok = bool(gate.get("ok"))
+            reasons = gate.get("reasons") or []
+            _record(data, ep, {
+                "stage": stage.id, "name": stage.name,
+                "status": "passed" if ok else "failed",
+                "chars": len(text), "gate_ok": ok, "gate_reasons": reasons[:6],
+                "at": _now(), "duration_ms": duration,
+                "skill": stage.skill, "skill_digest": digest,
+            })
+            st_ep["current"] = stage.id
+            save_state(proj, data)
+            ran.append(stage.id)
+
+            yield ("step_done", {
+                "stage": stage.id, "name": stage.name, "chars": len(text),
+                "gate": {"ok": ok, "reasons": reasons[:6]},
+                "duration_ms": duration, "skill_digest": digest,
+            })
+
+            if not ok:
+                yield ("pipeline_done", _finish(
+                    proj, data, ep, "blocked",
+                    f"「{stage.name}」没通过门禁：" + ("；".join(reasons[:2]) or "见明细"),
+                ))
+                return
+
+            if mode == "step":
+                yield ("pipeline_done", _finish(
+                    proj, data, ep, "awaiting",
+                    "逐步确认：这一步已经过了门禁，看过没问题再点继续",
+                ))
+                return
+    finally:
+        _end(pid, ep)

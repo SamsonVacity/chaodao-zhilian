@@ -472,22 +472,18 @@ export interface DramaSseEvent {
 }
 
 /**
- * AI 生成某阶段（流式）。
+ * 通用 SSE 调用（POST + 手动拆帧 + abort）。
  *
  * 为什么不用 EventSource：它带不了 Authorization 头。
  * 改用 fetch + ReadableStream 手动拆 SSE 帧，
  * 顺手也拿到了 abort 能力（用户点"停止"要能真的把上游请求掐断）。
  */
-export const runDramaStage = (
-  id: string,
-  stage: string,
-  ep: string,
-  instruction: string,
+const ssePost = (
+  url: string,
+  body: any,
   onEvent: (e: DramaSseEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> => {
-  const base = import.meta.env.VITE_API_BASE_URL || '/api/v1'
-  const url = `${base}/drama/projects/${encodeURIComponent(id)}/run/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep)}`
   let token = ''
   try {
     token = useAuthStore().token
@@ -500,7 +496,7 @@ export const runDramaStage = (
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ instruction }),
+    body: JSON.stringify(body || {}),
     signal,
   }).then(async (res) => {
     if (!res.ok) {
@@ -544,4 +540,130 @@ export const runDramaStage = (
     }
   })
 }
+
+const apiBase = () => import.meta.env.VITE_API_BASE_URL || '/api/v1'
+
+/**
+ * AI 生成某阶段（流式）。
+ */
+export const runDramaStage = (
+  id: string,
+  stage: string,
+  ep: string,
+  instruction: string,
+  onEvent: (e: DramaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  ssePost(
+    `${apiBase()}/drama/projects/${encodeURIComponent(id)}/run/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep)}`,
+    { instruction },
+    onEvent,
+    signal,
+  )
+
+// ---------- 流水线编排 ----------
+
+/** 流水线里一步的结果 */
+export interface PipelineStep {
+  stage: string
+  name?: string
+  status: 'passed' | 'failed' | 'error' | 'stopped'
+  chars: number
+  gate_ok: boolean
+  gate_reasons?: string[]
+  at?: string
+  duration_ms?: number
+  skill?: string
+  skill_digest?: string
+  error?: string
+}
+
+/** 一集的流水线状态（sidecar 写在项目里的 .cdzl-pipeline.json） */
+export interface PipelineEpisodeState {
+  ep: string
+  mode: 'step' | 'auto'
+  status: 'running' | 'done' | 'awaiting' | 'stopped' | 'blocked' | 'error'
+  reason?: string
+  awaiting?: boolean
+  current?: string
+  started_at?: string
+  finished_at?: string | null
+  steps?: PipelineStep[]
+}
+
+export interface PipelineStageDef {
+  id: string
+  name: string
+  doc: string
+  optional?: boolean
+}
+
+export interface PipelineSnapshot {
+  id: string
+  ep: string
+  running: boolean
+  state: PipelineEpisodeState | null
+  plan: string[]
+  passed: string[]
+  stages: PipelineStageDef[]
+  llm: {
+    model: string
+    provider: string
+    source: string
+    max_tokens: number
+    base_url?: string
+  }
+}
+
+/** 流水线快照：上次跑到哪 + 当前计划 + 模型来源 */
+export const getDramaPipeline = (id: string, ep?: string) =>
+  http
+    .get<PipelineSnapshot>(`/drama/projects/${encodeURIComponent(id)}/pipeline`, {
+      params: { ep },
+      timeout: 15000,
+    })
+    .then((r) => unwrap<PipelineSnapshot>(r.data))
+
+export interface RunPipelineOptions {
+  /** step = 逐步确认（默认），auto = 一键跑本集 */
+  mode?: 'step' | 'auto'
+  /** 点名只跑某一步 */
+  stage?: string
+  instruction?: string
+  /** 连可选阶段（原著分析 / 对标拆解）一起跑 */
+  include_optional?: boolean
+  /** 允许覆盖已有草稿 */
+  overwrite?: boolean
+}
+
+/**
+ * 跑流水线（流式）。
+ *
+ * 事件：pipeline_start / step_skip / step_start / delta / step_done /
+ *       step_error / pipeline_done（异常时还有 error）。
+ * 一键跑只跑当前这一集 —— 编排层不做跨集连跑。
+ */
+export const runDramaPipeline = (
+  id: string,
+  ep: string,
+  opts: RunPipelineOptions,
+  onEvent: (e: DramaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  ssePost(
+    `${apiBase()}/drama/projects/${encodeURIComponent(id)}/pipeline/run?ep=${encodeURIComponent(ep)}`,
+    opts || {},
+    onEvent,
+    signal,
+  )
+
+/** 停止流水线。已经生成的内容不会落盘。 */
+export const stopDramaPipeline = (id: string, ep: string) =>
+  http
+    .post<{ ok: boolean; ep: string; running: boolean }>(
+      `/drama/projects/${encodeURIComponent(id)}/pipeline/stop`,
+      {},
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; ep: string; running: boolean }>(r.data))
 

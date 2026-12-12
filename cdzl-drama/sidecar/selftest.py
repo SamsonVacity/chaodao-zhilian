@@ -484,6 +484,206 @@ def test_scan():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_pipeline():
+    """流水线编排（逐步确认 / 一键跑本集 / 停止 / 覆盖保护）。
+
+    模型是假的（stub 流），技能是假的（stub Skill）—— 编排层的确定性必须
+    脱离模型单独验证。真正要钉住的是这几条语义：
+      · step 模式跑完一步就停，且只调一次模型
+      · 可选阶段默认跳过，并且明确告诉用户"跳过了"
+      · auto 碰到「有内容但没通过门禁」的文档要停下来问，不能直接覆盖手写稿
+      · 门禁不过 → blocked，不往下游喂
+      · 停止 → 半截正文不落盘
+      · 同一集不能有两条流水线
+    """
+    print("\n[10] 流水线编排")
+    import http.client
+    import threading
+    import urllib.parse
+    from http.server import ThreadingHTTPServer
+
+    from cdzl_drama import llm, pipeline, scan
+    from cdzl_drama.server import Handler
+
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    original = config.data_root
+    config.data_root = tmp
+
+    calls = {"n": 0, "text": ""}
+
+    class StubSkill:
+        name = "stub"
+        def body(self):  # noqa: D401
+            return "# stub 技能\n\n按技能说明产出。"
+        def references(self):
+            return []
+        def pick_references(self, budget=12000):
+            return []
+        def digest(self):
+            return "deadbeef1234"
+
+    def fake_stream(messages):
+        calls["n"] += 1
+        text = calls["text"] or "## 分集地图\n\n第 1 集：主角被裁员。\n第 2 集：发现旧合同。\n"
+        # 分块吐，模拟真实流式，顺带覆盖"多 chunk 拼接"
+        for i in range(0, len(text), 7):
+            yield text[i:i + 7]
+
+    old_load, old_stream = pipeline.load_skill_for, llm.stream
+    pipeline.load_skill_for = lambda stage: StubSkill()
+    llm.stream = fake_stream
+
+    srv = None
+    try:
+        proj_dir = tmp / "外卖员的反击"
+        (proj_dir / "剧集" / "EP001").mkdir(parents=True)
+        (proj_dir / "short-drama.json").write_text(
+            json.dumps({"title": "外卖员的反击"}, ensure_ascii=False), encoding="utf-8")
+        (proj_dir / ".cdzl-drama.json").write_text(
+            json.dumps({"title": "外卖员的反击", "episodes": {}}, ensure_ascii=False),
+            encoding="utf-8")
+        proj = Project.load("外卖员的反击")
+
+        def collect(**kw):
+            return list(pipeline.run(proj, kw.pop("ep", "EP001"), **kw))
+
+        def done_of(ev):
+            return [p for e, p in ev if e == "pipeline_done"][-1]
+
+        def payload(ev, name):
+            return [p for e, p in ev if e == name]
+
+        # ---------- ① 逐步确认 ----------
+        ev = collect(mode="step")
+        starts = payload(ev, "step_start")
+        check("逐步确认第一步是故事开发", starts and starts[0]["stage"] == "develop",
+              [s.get("stage") for s in starts])
+        check("可选阶段被跳过并说明",
+              {p["stage"] for p in payload(ev, "step_skip")} == {"analyze", "breakdown"},
+              payload(ev, "step_skip"))
+        check("逐步确认只跑一步", len(starts) == 1, len(starts))
+        check("逐步确认只调一次模型", calls["n"] == 1, calls["n"])
+        check("逐步确认跑完停成 awaiting", done_of(ev)["status"] == "awaiting", done_of(ev))
+        check("事件里带技能指纹", starts[0]["skill_digest"] == "deadbeef1234", starts[0])
+        check("事件里带技能名", starts[0]["skill"] == "short-drama-develop", starts[0])
+
+        state_file = proj_dir / pipeline.PIPE_FILE
+        check("流水线状态落盘", state_file.is_file())
+        st = pipeline.episode_state(proj, "EP001") or {}
+        check("落盘记下这一步", [s.get("stage") for s in st.get("steps") or []] == ["develop"],
+              st.get("steps"))
+        check("落盘记下门禁结论", (st.get("steps") or [{}])[0].get("gate_ok") is True,
+              st.get("steps"))
+        check("状态文件不进项目文件清单",
+              all(not f["rel"].startswith(".") for f in scan.file_tree(proj_dir)),
+              [f["rel"] for f in scan.file_tree(proj_dir)])
+
+        # ---------- ② 一键跑：遇到手写草稿要停下来问 ----------
+        calls["n"] = 0
+        proj.write_doc(BY_ID["write"], "EP001", SCRIPT_MD)   # 手写剧本（draft）
+        ev = collect(mode="auto")
+        d = done_of(ev)
+        check("auto 遇到已有草稿停下来问", d["status"] == "awaiting" and "覆盖" in d["reason"], d)
+        check("没有覆盖手写稿", proj.read_doc(BY_ID["write"], "EP001") == SCRIPT_MD)
+        check("停下来时没调模型", calls["n"] == 0, calls["n"])
+
+        # ---------- ③ 覆盖跑 → 门禁不过 → blocked ----------
+        calls["n"] = 0
+        # 注意：这段故意不提「场景」二字，否则结构检查会因为出现关键词而放行
+        calls["text"] = "# 剧本\n\n只有动作和对白，结构是散的。\n"
+        ev = collect(mode="auto", overwrite=True)
+        steps = payload(ev, "step_done")
+        check("覆盖后真的跑了剧本阶段", steps and steps[0]["stage"] == "write",
+              [s.get("stage") for s in steps])
+        check("门禁不过如实上报", steps and steps[0]["gate"]["ok"] is False, steps)
+        d = done_of(ev)
+        check("门禁不过时整条流停成 blocked", d["status"] == "blocked", d)
+        check("blocked 原因带上门禁理由", "门禁" in (d["reason"] or ""), d["reason"])
+        check("门禁不过没有继续往下游跑", calls["n"] == 1, calls["n"])
+        check("没通过的阶段状态回到 draft",
+              "develop" in proj.passed("EP001") and "write" not in proj.passed("EP001"),
+              proj.passed("EP001"))
+
+        # ---------- ④ 停止：半截正文不落盘 ----------
+        (proj_dir / "剧集" / "EP002").mkdir()
+        calls["n"] = 0
+
+        def stop_after_two(messages):
+            calls["n"] += 1
+            yield "## 分集地图\n\n写了一半"
+            pipeline.stop("外卖员的反击", "EP002")
+            yield "…然后被停掉了"
+
+        llm.stream = stop_after_two
+        ev = collect(ep="EP002", mode="auto")
+        d = done_of(ev)
+        check("停止后状态是 stopped", d["status"] == "stopped", d)
+        check("停止后半截正文不落盘", proj.read_doc(BY_ID["develop"], "EP002") == "",
+              proj.read_doc(BY_ID["develop"], "EP002")[:40])
+        check("停止原因说清楚哪一步被打断", "停止" in (d["reason"] or ""), d["reason"])
+
+        llm.stream = fake_stream
+        calls["text"] = ""
+
+        # ---------- ⑤ 并发保护 ----------
+        held = pipeline._begin("外卖员的反击", "EP001")
+        ev = collect(mode="step")
+        check("同一集不能两条流水线", ev[0][0] == "error" and "已经有一条" in ev[0][1]["message"],
+              ev[0])
+        pipeline._end("外卖员的反击", "EP001")
+        check("释放后可以再跑", pipeline.busy("外卖员的反击", "EP001") is False)
+
+        # ---------- ⑥ 只剩可选阶段也算本集完成 ----------
+        # 必需阶段全过、只剩原著分析/对标拆解没做，不能报成「卡在门禁」——
+        # 那两个是可选阶段，auto 本来就不跑。
+        ep_meta = proj.meta["episodes"].setdefault("EP001", {})
+        for sid in ("develop", "write", "assets", "image-prompts", "storyboard", "video-prompts"):
+            ep_meta.setdefault(sid, {})["status"] = "passed"
+        proj.save()
+        ev = collect(mode="auto")
+        d = done_of(ev)
+        check("只剩可选阶段时判完成", d["status"] == "done", d)
+        check("完成原因说明可选阶段没跑", "可选" in (d["reason"] or ""), d["reason"])
+        check("完成时不再有下一步", d["next"] is None, d["next"])
+        for sid in ("develop", "write", "assets", "image-prompts", "storyboard", "video-prompts"):
+            ep_meta.get(sid, {}).pop("status", None)
+        proj.save()
+
+        # ---------- ⑦ 状态快照 + HTTP 路由 ----------
+        snap = pipeline.status(proj, "EP001")
+        check("快照带计划", isinstance(snap["plan"], list) and snap["plan"], snap["plan"])
+        check("快照带八个阶段", len(snap["stages"]) == 8, len(snap["stages"]))
+        check("快照带模型来源", snap["llm"].get("source") in ("env", "runtime"), snap["llm"])
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def do_http(method, path, body=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            payload = json.dumps(body or {}).encode("utf-8") if body is not None else None
+            conn.request(method, path, payload,
+                         {"Content-Type": "application/json"} if payload else {})
+            r = conn.getresponse()
+            raw = r.read().decode("utf-8")
+            conn.close()
+            return r.status, raw
+
+        pid = urllib.parse.quote("外卖员的反击")
+        code, raw = do_http("GET", f"/api/projects/{pid}/pipeline")
+        check("GET 流水线快照 200", code == 200, (code, raw[:200]))
+        check("快照里带本次分集", json.loads(raw).get("ep") == "EP001", raw[:200])
+        code, raw = do_http("POST", f"/api/projects/{pid}/pipeline/stop")
+        check("没有在跑时停止请求如实返回 false",
+              code == 200 and json.loads(raw).get("ok") is False, (code, raw[:200]))
+    finally:
+        if srv is not None:
+            srv.shutdown()
+        pipeline.load_skill_for, llm.stream = old_load, old_stream
+        config.data_root = original
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -495,6 +695,7 @@ def main():
     test_heartbeat()
     test_episode_param()
     test_scan()
+    test_pipeline()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:

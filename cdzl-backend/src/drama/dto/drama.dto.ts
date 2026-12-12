@@ -108,3 +108,48 @@ export class RunStageDto {
   @MaxLength(4000)
   instruction?: string;
 }
+
+/**
+ * 跑流水线。
+ *
+ * mode 决定跑几步：
+ *   step（默认）= 逐步确认，跑完一步停下等人看
+ *   auto        = 一键跑本集，按依赖顺序一路推到卡住为止
+ * 注意 auto 不会"跨集"——一键跑只跑当前这一集，这是刻意的：
+ * 跨集连跑会把 60 集全交给模型，出问题没人能中途拦。
+ */
+export class RunPipelineDto {
+  @ApiPropertyOptional({
+    description: '运行模式：step 逐步确认（默认） / auto 一键跑本集',
+    enum: ['step', 'auto'],
+    example: 'step',
+  })
+  @IsOptional()
+  @IsString()
+  mode?: 'step' | 'auto';
+
+  @ApiPropertyOptional({ description: '只跑指定阶段（点名覆写这一步）', example: 'write' })
+  @IsOptional()
+  @IsString()
+  stage?: string;
+
+  @ApiPropertyOptional({ description: '给模型的额外指令' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  instruction?: string;
+
+  @ApiPropertyOptional({
+    description: '是否连可选阶段（原著分析 / 对标拆解）一起跑，默认 false',
+  })
+  @IsOptional()
+  @IsBoolean()
+  include_optional?: boolean;
+
+  @ApiPropertyOptional({
+    description: '允许覆盖已有草稿（auto 模式下遇到有内容但没过门禁的阶段，默认会停下来问）',
+  })
+  @IsOptional()
+  @IsBoolean()
+  overwrite?: boolean;
+}

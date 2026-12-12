@@ -37,14 +37,19 @@ import {
   deleteDramaEpisode,
   deleteDramaStageDoc,
   gateDramaStage,
+  getDramaPipeline,
   getDramaProject,
   getDramaStageDoc,
   listDramaProjects,
-  runDramaStage,
+  runDramaPipeline,
   saveDramaStageDoc,
+  stopDramaPipeline,
   type DramaProjectDetail,
   type DramaProjectSummary,
   type DramaStageState,
+  type PipelineSnapshot,
+  type PipelineStep,
+  type RunPipelineOptions,
 } from '@/api/drama'
 
 const { message: msg } = createDiscreteApi(['message'])
@@ -131,11 +136,9 @@ const editing = ref(false)
 const saving = ref(false)
 
 /** AI 生成 */
-const generating = ref(false)
 const instruction = ref('')
 const streamText = ref('')
 const gateResult = ref<any>(null)
-let abortCtrl: AbortController | null = null
 
 /** 新建分集 */
 const epModal = ref(false)
@@ -209,20 +212,25 @@ const loadDoc = async () => {
 
 watch([pid, ep], () => {
   stageId.value = ''
+  void loadPipeline()
   loadProject()
 })
 watch(stageId, () => {
   editing.value = false
-  streamText.value = ''
-  gateResult.value = null
+  // 流水线正在跑时不要清实时正文：那是用户盯着的产出
+  if (!pipeBusy.value) {
+    streamText.value = ''
+    gateResult.value = null
+  }
   loadDoc()
 })
 
 onMounted(() => {
   void loadProject()
   void loadProjects()
+  void loadPipeline()
 })
-onBeforeUnmount(() => abortCtrl?.abort())
+onBeforeUnmount(() => pipeAbort?.abort())
 
 // 站内从一个项目跳到另一个项目（下拉切换 / 从「全部项目」矩阵点回来）时，
 // 路由组件实例会被复用，pid 是初始化那一刻读的，不会自己跟着变，必须手动跟。
@@ -263,44 +271,152 @@ const save = async () => {
   }
 }
 
-// ---------- AI 生成 ----------
+// ---------- AI 生成 / 流水线编排 ----------
+//
+// 前端不再自己连点 /run/{stage}：一次请求交给 sidecar 的 pipeline，
+// 它按依赖顺序推进、每一步都过门禁、把结论写进项目里的 .cdzl-pipeline.json。
+// 这样「下一步该谁」「上次停在哪」只有一个答案，刷新页面也还在。
+//
+// 两种模式（用户定的）：step 逐步确认（默认，跑完一步停下等人看）、
+// auto 一键跑本集（只跑当前这一集，不跨集）。
 
-const generate = async () => {
-  if (!curStage.value || generating.value) return
-  generating.value = true
-  streamText.value = ''
-  gateResult.value = null
-  abortCtrl = new AbortController()
+const pipe = ref<PipelineSnapshot | null>(null)
+const pipeBusy = ref(false)
+/** 模板沿用旧的 generating：AI 区按钮的 loading / disabled 都看它 */
+const generating = pipeBusy
+const pipeMode = ref<'step' | 'auto'>('step')
+const pipeLive = ref<PipelineStep[]>([])
+const pipeSkips = ref<string[]>([])
+const pipeCur = ref<{ stage: string; name: string; index: number; total: number } | null>(null)
+const pipeNotice = ref<{ kind: 'info' | 'ok' | 'warn' | 'bad'; text: string } | null>(null)
+const pipeAskOverwrite = ref(false)
+let pipeAbort: AbortController | null = null
+
+/** 服务端还有任务在跑（可能是别的标签页/别的电脑开的） */
+const pipeRunning = computed(() => !!pipe.value?.running)
+
+const fmtLen = (n?: number) => {
+  const v = n || 0
+  return v >= 10000 ? `${(v / 10000).toFixed(1)} 万字` : `${v} 字`
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  running: '正在跑',
+  done: '本集全部通过',
+  awaiting: '等你确认',
+  stopped: '已停止',
+  blocked: '卡在门禁',
+  error: '出错了',
+}
+
+const pipeLastText = computed(() => {
+  const s = pipe.value?.state
+  if (!s) return ''
+  const n = s.steps?.length || 0
+  return `${STATUS_TEXT[s.status] || s.status}${n ? ` · 上次推进 ${n} 步` : ''}`
+})
+
+const loadPipeline = async () => {
+  if (!pid.value) return
   try {
-    await runDramaStage(
-      pid.value,
-      curStage.value.id,
-      ep.value || '',
-      instruction.value,
-      (e) => {
-        if (e.event === 'delta') streamText.value += e.data?.text ?? ''
-        else if (e.event === 'done') {
-          gateResult.value = e.data?.gate || null
-          msg.success('生成完成，已自动过门禁')
-        } else if (e.event === 'error') {
-          msg.error('生成失败：' + (e.data?.message || '未知错误'))
-        }
-      },
-      abortCtrl.signal,
-    )
-    // 生成完正文已由 sidecar 落盘，重新拉一次让文档区显示最新内容
-    await loadDoc()
-    await loadProject()
-  } catch (e: any) {
-    if (e?.name === 'AbortError') msg.warning('已停止生成')
-    else msg.error('生成失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    generating.value = false
-    abortCtrl = null
+    pipe.value = await getDramaPipeline(pid.value, ep.value || undefined)
+  } catch {
+    // 快照只服务提示，拿不到不影响创作
+    pipe.value = null
   }
 }
 
-const stop = () => abortCtrl?.abort()
+const handleDone = (d: any) => {
+  const kind =
+    d.status === 'done' ? 'ok' : d.status === 'error' ? 'bad' : d.status === 'blocked' ? 'warn' : 'info'
+  pipeNotice.value = { kind, text: d.reason || STATUS_TEXT[d.status] || '' }
+  // 自动跑被「已有草稿」挡住：给一个显式的覆盖按钮，绝不自作主张覆盖
+  pipeAskOverwrite.value = d.status === 'awaiting' && /覆盖/.test(String(d.reason || ''))
+}
+
+const runPipeline = async (opts: RunPipelineOptions) => {
+  if (pipeBusy.value || !pid.value) return
+  pipeBusy.value = true
+  streamText.value = ''
+  gateResult.value = null
+  pipeLive.value = []
+  pipeSkips.value = []
+  pipeCur.value = null
+  pipeNotice.value = null
+  pipeAskOverwrite.value = false
+  pipeAbort = new AbortController()
+  try {
+    await runDramaPipeline(pid.value, ep.value || '', opts, (e) => {
+      const d = e.data || {}
+      if (e.event === 'pipeline_start') {
+        const n = (d.plan || []).length
+        pipeNotice.value = { kind: 'info', text: n ? `计划推进 ${n} 步` : '没有可推进的阶段' }
+      } else if (e.event === 'step_skip') {
+        pipeSkips.value.push(d.name || d.stage)
+      } else if (e.event === 'step_start') {
+        pipeCur.value = { stage: d.stage, name: d.name, index: d.index || 1, total: d.total || 1 }
+        streamText.value = ''
+        if (d.stage) stageId.value = d.stage
+      } else if (e.event === 'delta') {
+        streamText.value += d.text ?? ''
+      } else if (e.event === 'step_done') {
+        pipeLive.value.push({
+          stage: d.stage,
+          name: d.name,
+          status: d.gate?.ok ? 'passed' : 'failed',
+          chars: d.chars || 0,
+          gate_ok: !!d.gate?.ok,
+          gate_reasons: d.gate?.reasons || [],
+          skill_digest: d.skill_digest,
+        })
+        pipeCur.value = null
+        gateResult.value = d.gate
+          ? { ok: !!d.gate.ok, errors: d.gate.reasons || [], warnings: [] }
+          : null
+      } else if (e.event === 'step_error') {
+        pipeNotice.value = {
+          kind: 'bad',
+          text: `${d.name || d.stage || ''}：${d.message || '失败'}`,
+        }
+        pipeCur.value = null
+      } else if (e.event === 'pipeline_done') {
+        pipeCur.value = null
+        handleDone(d)
+      } else if (e.event === 'error') {
+        pipeNotice.value = { kind: 'bad', text: d.message || '流水线失败' }
+      }
+    }, pipeAbort.signal)
+  } catch (e: any) {
+    if (e?.name === 'AbortError') msg.warning('已停止')
+    else msg.error('流水线失败：' + (e?.message || e))
+  } finally {
+    pipeBusy.value = false
+    pipeAbort = null
+    pipeCur.value = null
+    // 每一步 sidecar 都已落盘，重新拉文档与阶段状态；顺带刷新流水线快照
+    await loadDoc()
+    await loadProject()
+    await loadPipeline()
+  }
+}
+
+/** 停止：先让服务端停（半截正文不落盘），再掐本地读流以立刻释放 UI */
+const stopPipelineRun = async () => {
+  if (!pid.value) return
+  try {
+    await stopDramaPipeline(pid.value, ep.value || '')
+  } catch {
+    // 停不下来也别卡住用户
+  }
+  pipeAbort?.abort()
+}
+
+/** AI 区「生成这一阶段」：走流水线点名这一步，同样装技能、过门禁、落状态 */
+const generate = () => runPipeline({ mode: 'step', stage: curStage.value?.id })
+
+const stop = () => {
+  void stopPipelineRun()
+}
 
 const runGate = async () => {
   if (!curStage.value) return
@@ -466,6 +582,59 @@ const doDelete = async () => {
 
           <!-- ---------- 流水线（动手） ---------- -->
           <template v-if="tab === 'pipeline'">
+          <!-- 整块一个 flex 列：顶栏/标签由外层管，编排条 · 步骤流水 · 阶段轨道 · 主体 -->
+          <div class="wb-pipe-wrap">
+          <!-- 编排控制条：逐步确认还是整集连跑，一眼看清当前模型来自哪 -->
+          <div class="wb-orch">
+            <span class="wb-orch-t">流水线</span>
+            <select v-model="pipeMode" class="wb-proj" :disabled="pipeBusy" title="逐步确认 = 跑完一步停下；一键跑只跑当前这一集">
+              <option value="step">逐步确认</option>
+              <option value="auto">一键跑本集</option>
+            </select>
+            <n-button
+              size="tiny"
+              type="primary"
+              :loading="pipeBusy"
+              :disabled="pipeBusy"
+              @click="runPipeline({ mode: pipeMode })"
+            >
+              {{ pipeBusy ? '跑着…' : pipeMode === 'auto' ? '一键跑本集' : '跑下一步' }}
+            </n-button>
+            <n-button v-if="pipeBusy" size="tiny" quaternary type="error" @click="stopPipelineRun">
+              停止
+            </n-button>
+            <span v-if="pipeRunning && !pipeBusy" class="wb-orch-busy" title="服务端还有一条流水线在跑（可能是别的页面开的）">
+              服务端在跑
+            </span>
+            <div class="wb-orch-r">
+              <span v-if="pipe?.llm" class="wb-orch-llm" :title="pipe.llm.base_url">
+                {{ pipe.llm.model }} · {{ pipe.llm.source === 'runtime' ? '网关授权' : '环境变量' }}
+              </span>
+              <span v-if="pipeLastText" class="wb-orch-last">{{ pipeLastText }}</span>
+            </div>
+          </div>
+
+          <!-- 本次运行的步骤流水（跑完也留着，方便回头看哪一步没过） -->
+          <div v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice || pipeAskOverwrite" class="wb-steps">
+            <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
+              {{ s.name || s.stage }} · {{ s.gate_ok ? '过' : '没过' }} · {{ fmtLen(s.chars) }}
+            </span>
+            <span v-if="pipeSkips.length" class="wb-pstep skip">
+              跳过 {{ pipeSkips.join('、') }}
+            </span>
+            <span v-if="pipeCur" class="wb-pstep cur">
+              {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
+            </span>
+            <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
+            <button
+              v-if="pipeAskOverwrite && !pipeBusy"
+              class="wb-pstep ask"
+              @click="runPipeline({ mode: 'auto', overwrite: true })"
+            >
+              覆盖已有内容并继续
+            </button>
+          </div>
+
           <!-- 阶段轨道 -->
           <div class="wb-track">
             <button
@@ -568,7 +737,7 @@ const doDelete = async () => {
                   size="small"
                   type="primary"
                   :loading="generating"
-                  :disabled="!canRun"
+                  :disabled="!canRun || pipeBusy"
                   @click="generate"
                 >
                   {{ generating ? '生成中…' : '生成这一阶段' }}
@@ -589,6 +758,7 @@ const doDelete = async () => {
                 <div class="wb-stream-b">{{ streamText }}</div>
               </div>
             </section>
+          </div>
           </div>
           </template>
 
@@ -751,12 +921,19 @@ const doDelete = async () => {
 
 /* ---------- 主区 ---------- */
 /* min-height:0 —— 让 .wb-main 允许被压缩到 1fr 行高以内，否则内容又会顶开
-   行：顶栏 / 标签栏 / 阶段轨道 / 主体（其它标签只用最后一行，面板自己占满） */
+   行：顶栏 / 标签栏 / 内容（流水线或只读面板，各占满最后一行） */
 .wb-main {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+/* 流水线那一路：编排条 / 步骤流水 / 阶段轨道 都是固定高，主体吃掉剩下的 */
+.wb-pipe-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
 }
 .wb-err {
   border: 1px solid var(--dr-bad-bd);
@@ -840,10 +1017,8 @@ const doDelete = async () => {
   box-shadow: 0 0 0 3px var(--dr-sel-ring);
 }
 
-/* 内嵌面板：占满「阶段轨道 + 主体」两行，自己内部滚动 */
+/* 内嵌面板：独占最后一行，自己内部滚动 */
 .wb-panel {
-  grid-row: 3 / -1;
-  grid-column: 1 / -1;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -853,6 +1028,88 @@ const doDelete = async () => {
    Safari 上百分比高在 flex 项里时好时坏），两个都给上。 */
 .wb-panel > :deep(.dp),
 .wb-panel > :deep(.dm) { flex: 1 1 auto; min-height: 0; }
+
+/* ---------- 流水线编排条 ---------- */
+.wb-orch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 9px;
+  flex-wrap: wrap;
+}
+.wb-orch-t {
+  font-size: 11.5px;
+  color: var(--wb-t3);
+  letter-spacing: 0.04em;
+}
+.wb-orch .wb-proj { max-width: 118px; }
+.wb-orch-busy {
+  font-size: 11px;
+  color: var(--wb-warn);
+  border: 1px solid var(--dr-warn-bd);
+  background: var(--dr-warn-bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.wb-orch-r {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wb-orch-llm {
+  font-size: 11px;
+  color: var(--wb-t3);
+  background: var(--dr-surface-3);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.wb-orch-last {
+  font-size: 11px;
+  color: var(--wb-t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+/* 本次运行的步骤流水 */
+.wb-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0 16px 10px;
+}
+.wb-pstep {
+  font-size: 11px;
+  border-radius: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--wb-line);
+  background: var(--dr-surface);
+  color: var(--wb-t2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wb-pstep.ok { color: var(--dr-ok-text); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-pstep.bad { color: var(--dr-bad-text); border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); }
+.wb-pstep.cur { color: var(--wb-accent); border-color: var(--dr-sel-bd); background: var(--dr-sel-ring); }
+.wb-pstep.skip { color: var(--wb-t3); border-style: dashed; background: transparent; }
+.wb-pstep.note.ok { color: var(--dr-ok-text); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-pstep.note.info { color: var(--dr-info-text); border-color: var(--dr-info-bd); background: var(--dr-info-bg); }
+.wb-pstep.note.warn { color: var(--dr-warn-text); border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); }
+.wb-pstep.note.bad { color: var(--dr-bad-text); border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); }
+.wb-pstep.ask {
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  color: var(--dr-warn-text);
+  border-color: var(--dr-warn-bd);
+  background: var(--dr-warn-bg);
+}
+.wb-pstep.ask:hover { border-color: var(--wb-warn); }
 
 /* ---------- 阶段轨道 ---------- */
 .wb-track {
@@ -899,6 +1156,8 @@ const doDelete = async () => {
   padding: 0 16px 16px;
   overflow: hidden;
   min-height: 0;
+  /* 在 .wb-pipe-wrap 这个弹性列里，主体吃掉编排条/轨道之外的全部高度 */
+  flex: 1 1 auto;
 }
 .wb-doc,
 .wb-ai {

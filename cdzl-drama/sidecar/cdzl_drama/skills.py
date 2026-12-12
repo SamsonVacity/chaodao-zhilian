@@ -6,6 +6,7 @@
   3. cdzl 铁律「应用不进 monorepo」，服务只依赖路径，不依赖内容。
 """
 
+import hashlib
 import pathlib
 import re
 from typing import List, Optional, Tuple
@@ -38,6 +39,19 @@ class Skill:
         if not refs.is_dir():
             return []
         return sorted(p for p in refs.rglob("*.md") if p.is_file())
+
+    def digest(self) -> str:
+        """SKILL.md 的指纹（sha1 前 12 位）。
+
+        流水线每一步都会把它带进事件里：前端据此能证明「这一步确实装了技能」，
+        而不是模型裸跑；技能被改过时指纹会变，也方便事后追「同一段文字是谁写的」。
+        """
+        if not self.skill_md.is_file():
+            return ""
+        try:
+            return hashlib.sha1(self.skill_md.read_bytes()).hexdigest()[:12]
+        except OSError:
+            return ""
 
     def pick_references(self, budget: int = 12000) -> List[Tuple[str, str]]:
         """按需附带参考文件：先小文件后大文件，控制总预算。

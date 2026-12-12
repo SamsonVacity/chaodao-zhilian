@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import export, llm, scan, skills
+from . import export, llm, pipeline, scan, skills
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -354,6 +354,9 @@ class Handler(BaseHTTPRequestHandler):
                                        "text": proj.read_doc(stage, ep)})
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
+                # 流水线快照：上次跑到哪、现在计划是什么、模型来自哪
+                if seg[3] == "pipeline" and len(seg) == 4:
+                    return self._json(pipeline.status(proj, self._ep(q, proj)))
             return self._err(404, f"未知路径 {path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))
@@ -397,6 +400,21 @@ class Handler(BaseHTTPRequestHandler):
 
                 if action == "run" and len(seg) == 5:
                     return self._run_stage(proj, seg[4], self._ep(q, proj), self._body())
+                # ---------- 流水线编排（逐步确认 / 一键跑本集） ----------
+                if action == "pipeline" and len(seg) == 5 and seg[4] == "run":
+                    ep = self._ep(q, proj)
+                    pid = proj.meta.get("id", "")
+                    # 先占坑再开流：两条并发只能有一条成，另一条明确 409
+                    # （不能等 SSE 头都发出去了再说"正在跑"）
+                    if pipeline.busy(pid, ep):
+                        return self._err(409, f"{ep} 已经有一条流水线在跑，先停止或等它跑完")
+                    return self._run_pipeline(proj, ep, self._body())
+                if action == "pipeline" and len(seg) == 5 and seg[4] == "stop":
+                    ep = self._ep(q, proj)
+                    pid = proj.meta.get("id", "")
+                    ok = pipeline.stop(pid, ep)
+                    return self._json({"ok": ok, "ep": ep,
+                                       "running": pipeline.is_running(pid, ep)})
                 if action == "gate" and len(seg) == 5:
                     stage = BY_ID.get(seg[4])
                     if not stage:
@@ -588,6 +606,40 @@ class Handler(BaseHTTPRequestHandler):
             proj.write_doc(stage, episode, text)
             gate = proj.gate(stage, episode)
             self._sse("done", {"chars": len(text), "gate": gate})
+        finally:
+            stop_beat.set()
+
+    def _run_pipeline(self, proj: Project, episode: str, body: dict):
+        """流水线 SSE：逐个阶段推进，边跑边把事件写回浏览器。
+
+        和 _run_stage 的区别：这里一次请求可能跨多个阶段（auto 模式），
+        所以每一步都单独发 step_start / step_done，前端能看见"现在在第几步"。
+        停止由 pipeline.stop() 置位，迭代到下一个 chunk 就退出 ——
+        半截正文不落盘，避免把残稿当成草稿继续往下游喂。
+        """
+        self._sse_open()
+        stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        try:
+            mode = (body.get("mode") or "step").lower()
+            for event, payload in pipeline.run(
+                proj,
+                episode,
+                mode=mode,
+                instruction=body.get("instruction") or "",
+                stage_id=(body.get("stage") or None),
+                include_optional=bool(body.get("include_optional")),
+                overwrite=bool(body.get("overwrite")),
+            ):
+                self._sse(event, payload)
+        except (BrokenPipeError, ConnectionResetError):
+            # 用户关页面：请求停止，别让模型继续白跑
+            pipeline.stop(proj.meta.get("id", ""), episode)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            try:
+                self._sse("error", {"message": f"流水线中断：{e}"})
+            except Exception:  # noqa: BLE001
+                pass
         finally:
             stop_beat.set()
 

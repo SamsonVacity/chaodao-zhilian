@@ -36,6 +36,7 @@ import {
   CreateDramaProjectDto,
   CreateEpisodeDto,
   DeleteDramaProjectDto,
+  RunPipelineDto,
   RunStageDto,
   UpdateDramaProjectDto,
   WriteDocDto,
@@ -484,6 +485,71 @@ export class DramaController {
     return this.json(
       `/api/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}?ep=${encodeURIComponent(ep || '')}`,
       { method: 'POST', body: {}, timeoutMs: 60000 },
+    );
+  }
+
+  // ================= 流水线编排 =================
+  // 「逐步确认」和「一键跑本集」都走 sidecar 的 pipeline：多阶段串在一条 SSE 里，
+  // 每一步单独发 step_start / step_done，前端能看见现在在第几步。
+  // 编排状态（跑到哪、断点在哪）由 sidecar 写进项目里的 .cdzl-pipeline.json。
+
+  @Get('projects/:id/pipeline')
+  @SkipThrottle()
+  @ApiOperation({ summary: '流水线快照（上次跑到哪 + 当前计划 + 模型来源）' })
+  pipeline(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/pipeline?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/pipeline/run')
+  @SkipThrottle()
+  @ApiOperation({ summary: '跑流水线（流式）：mode=step 逐步确认 / mode=auto 一键跑本集' })
+  async runPipeline(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id') id: string,
+    @Body() dto: RunPipelineDto,
+    @Query('ep') ep?: string,
+  ): Promise<void> {
+    await this.audit
+      .log({
+        action: 'ai_generate',
+        resource: 'drama_pipeline',
+        resourceId: `${id}/${ep || ''}`,
+        details: {
+          mode: dto?.mode || 'step',
+          stage: dto?.stage,
+          overwrite: dto?.overwrite === true,
+          instruction: dto?.instruction,
+        },
+      })
+      .catch(() => {});
+
+    // 一键跑整集是「八步串行」，单步可能就要好几分钟，超时给足一小时；
+    // 真正的停止由前端调 pipeline/stop 触发，不靠这个超时。
+    await this.svc.streamSse(
+      res,
+      `/api/projects/${encodeURIComponent(id)}/pipeline/run?ep=${encodeURIComponent(ep || '')}`,
+      {
+        mode: dto?.mode || 'step',
+        instruction: dto?.instruction || '',
+        stage: dto?.stage || '',
+        include_optional: dto?.include_optional === true,
+        overwrite: dto?.overwrite === true,
+      },
+      3600000,
+    );
+  }
+
+  @Post('projects/:id/pipeline/stop')
+  @SkipThrottle()
+  @ApiOperation({ summary: '停止流水线（已生成的内容不落盘）' })
+  stopPipeline(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/pipeline/stop?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: {}, timeoutMs: 15000 },
     );
   }
 
