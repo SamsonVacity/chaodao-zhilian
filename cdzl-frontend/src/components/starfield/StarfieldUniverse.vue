@@ -136,7 +136,7 @@ function handleProductAction(product: Product) {
     window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
   } else if (product.id === 'drama-workshop') {
     // 【2026-11-30】工坊能干活了（建项目 / 改文档 / AI 生产），入口指向创作列表；
-    // 只读的进度看板仍在 /drama/progress，从工坊里可以跳过去。
+    // 只读的进度矩阵在 /drama/all（原 /drama/progress 已并进项目页）。
     window.open('/drama', '_blank')
   } else if (product.id === 'moshu' || product.id === 'plotpilot') {
     // 【2026-11-29】moshu.cdzl.cloud 已无解析（实测连不上），墨枢实际入口是 plotpilot 子域

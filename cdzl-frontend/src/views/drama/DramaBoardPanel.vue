@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * 短剧进度看板（只读）。
+ * 短剧进度看板（只读）——一个组件两种用法。
  *
- * 与 /drama（创作列表）和 /drama/:id（创作工作台）的分工：
- *   工作台 = 动手（写、生成、过门禁），一次只盯一集、一份文档；
- *   看板   = 观察（60 集 × 8 阶段现在到哪了、卡在哪、出了哪些片），不写任何东西。
+ *   ① 独立页 /drama/all：跨项目矩阵。不传 projectId，左栏列全部项目 + 原著章节目录。
+ *   ② 内嵌面板：项目页 /drama/:id 的「总览 / 文件 / 原著」三个标签页。
+ *      传 projectId + panel + embedded，此时不渲染自己的顶栏和左栏，外壳（标签栏、
+ *      项目切换、分集列表）由 DramaWorkbenchView 提供；矩阵里点一行会 emit
+ *      open-episode，由外层切到「流水线」标签并跳到那一集。
  *
  * 数据全部来自 sidecar 的 /api/scan：五态判定、下一步、镜头与成片比对都在那边算，
  * 这里只做展示。前端一旦自己算状态，「看板说的」和「门禁认的」就会慢慢分叉。
@@ -52,14 +54,34 @@ const router = useRouter()
 /** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
 const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
 
+const props = withDefaults(
+  defineProps<{
+    /** 固定到一个项目（内嵌模式）。不传 = 跨项目模式，左栏列出全部项目 */
+    projectId?: string
+    /** 只渲染哪个面板；内嵌时由外层标签页决定 */
+    panel?: 'ep' | 'matrix' | 'files' | 'chapter'
+    /** 内嵌：不渲染顶栏与左栏，外壳归外层页面 */
+    embedded?: boolean
+  }>(),
+  { projectId: '', panel: 'ep', embedded: false }
+)
+
+const emit = defineEmits<{
+  /**
+   * 「去处理这一集」：内嵌时外层切到流水线标签，跨项目页则跳到该项目页。
+   * projectId 一并带出去，跨项目页才知道要跳到哪个项目。
+   */
+  (e: 'open-episode', episode: string, projectId: string): void
+}>()
+
 // ---------- 状态 ----------
 
 const loading = ref(true)
 const err = ref('')
 const all = ref<ScanAll | null>(null)
-const pid = ref('')
+const pid = ref(props.projectId || '')
 const ep = ref('')
-const view = ref<'ep' | 'matrix' | 'files' | 'chapter'>('ep')
+const view = ref<'ep' | 'matrix' | 'files' | 'chapter'>(props.panel)
 const lastSync = ref('')
 const live = ref(false)
 const playing = ref(false)
@@ -152,7 +174,16 @@ async function refresh(force = false) {
       ep.value = ''
       return
     }
-    if (!d.projects.some((p) => p.id === pid.value)) pid.value = d.projects[0].id
+    // 内嵌到某个项目页：项目以外部为准，不能让「第一个项目」把它顶掉
+    if (props.projectId) {
+      if (!d.projects.some((p) => p.id === props.projectId)) {
+        err.value = `项目 ${props.projectId} 不在产出目录里（可能已被删除，或产出根不是这个）`
+        return
+      }
+      pid.value = props.projectId
+    } else if (!d.projects.some((p) => p.id === pid.value)) {
+      pid.value = d.projects[0].id
+    }
     const cur = d.projects.find((p) => p.id === pid.value)!
     if (!cur.rows.some((r) => r.episode === ep.value)) {
       ep.value = cur.rows[0]?.episode || ''
@@ -167,6 +198,14 @@ async function refresh(force = false) {
     }
     // 原著逐章清单：汇总指纹没变就不重拉（轮询只带汇总数字）
     void loadSource()
+    /*
+      文件清单是懒加载的（几百个文件不该跟着首屏一起拉），触发点在 watch(view) 上。
+      但内嵌成「文件」标签时，view 的初值就是 files，watch 不会在挂载时触发，
+      于是面板直接开在这页会一直是 0 个文件 —— 这里补一次。
+    */
+    if (view.value === 'files' && !filesLoading.value && filesFor.value !== pid.value) {
+      void loadFiles()
+    }
   } catch (e: any) {
     live.value = false
     err.value =
@@ -279,6 +318,40 @@ onBeforeUnmount(() => {
 watch(view, (v) => {
   if (v === 'files' && filesFor.value !== pid.value) void loadFiles()
 })
+
+// 外层标签页切换 → 换面板。内嵌时 view 的初值也来自 props.panel。
+watch(
+  () => props.panel,
+  (v) => {
+    if (v && view.value !== v) view.value = v
+  }
+)
+
+// 外层换项目（比如从「全部项目」矩阵点进某个项目）→ 整套本地缓存作废重来
+watch(
+  () => props.projectId,
+  (id) => {
+    if (!id || id === pid.value) return
+    pid.value = id
+    ep.value = ''
+    recheckResult.value = null
+    files.value = []
+    filesFor.value = ''
+    resetSource()
+    void refresh(true)
+  }
+)
+
+/** 矩阵点一行：独立页就地切到单集；内嵌时交给外层去开流水线标签 */
+function onPickRow(r: ScanRow) {
+  if (props.embedded) {
+    emit('open-episode', r.episode, pid.value)
+    return
+  }
+  ep.value = r.episode
+  view.value = 'ep'
+  recheckResult.value = null
+}
 
 // ---------- 矩阵 / 文件 ----------
 
@@ -572,14 +645,32 @@ watch(chSeq, async (seq) => {
     ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   void loadChapterDoc()
 })
+
+/**
+ * 内嵌成「原著」标签时没有左栏章节目录可点，进来必须自己落在某一章上，
+ * 否则面板一片空白。优先落在当前进度那一章（没拆完的话正好是下一章），
+ * 全拆完或没进度就落第一章。
+ */
+watch(
+  [() => props.panel, view, chapters, () => source.value?.current],
+  () => {
+    if (view.value !== 'chapter' || chSeq.value !== null) return
+    const chs = chapters.value
+    if (!chs.length) return
+    const cur = source.value?.current
+    const hit = cur === null || cur === undefined ? undefined : chs.find((c) => c.seq === cur)
+    openChapter((hit || chs[0]).seq)
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
   <n-config-provider :theme="naiveTheme">
-  <div class="dp drama-root" :data-drama-theme="theme">
+  <div class="dp drama-root" :class="{ embedded }" :data-drama-theme="theme">
 
-      <!-- ---------- 左：项目条 + 原著章节目录 ---------- -->
-        <aside class="dp-rail">
+      <!-- ---------- 左：项目条 + 原著章节目录（内嵌时由外层提供外壳，不渲染） ---------- -->
+        <aside v-if="!embedded" class="dp-rail">
           <div class="dp-rail-hd">项目 <span>{{ projects.length }}</span></div>
           <div class="dp-rail-cards">
             <template v-for="p in projects" :key="p.id">
@@ -694,8 +785,8 @@ watch(chSeq, async (seq) => {
           <div v-if="err" class="dp-err">{{ err }}</div>
 
           <template v-if="project">
-            <!-- 顶栏 -->
-            <header class="dp-top">
+            <!-- 顶栏（内嵌时由外层页面提供，不渲染） -->
+            <header v-if="!embedded" class="dp-top">
               <div class="dp-top-l">
                 <h1>{{ project.title }}</h1>
                 <div class="dp-chips">
@@ -914,6 +1005,14 @@ watch(chSeq, async (seq) => {
                     </div>
                   </template>
                   <div v-else class="dp-nx-done">本集 8 个阶段全部通过。</div>
+                  <!-- 跨项目页：看完了要能直接进去干活，不然只能退回列表再点一遍 -->
+                  <button
+                    v-if="!projectId"
+                    class="dp-nx-go"
+                    @click="emit('open-episode', row.episode, project.id)"
+                  >
+                    去处理这一集 ›
+                  </button>
                 </div>
 
                 <!-- 成片墙 -->
@@ -976,7 +1075,7 @@ watch(chSeq, async (seq) => {
                 :key="r.episode"
                 class="dp-mx-row"
                 :style="matrixCols"
-                @click="(ep = r.episode), (view = 'ep'), (recheckResult = null)"
+                @click="onPickRow(r)"
               >
                 <span class="dp-mx-ep">{{ r.episode }}</span>
                 <span v-for="c in r.cells" :key="c.stage" class="dp-mx-cell" :class="c.state" :title="stageName(c.stage) + ' · ' + STATE_LABEL[c.state]" />
@@ -1062,6 +1161,22 @@ watch(chSeq, async (seq) => {
                 </div>
                 <div v-else class="dp-md chapter" v-html="renderMarkdown(chDoc.text)" />
               </div>
+            </div>
+
+            <!-- ---------- 原著（没有原著 / 没有索引时的空态） ---------- -->
+            <div v-else-if="view === 'chapter'" class="dp-empty big">
+              <template v-if="!source">
+                <b>这个项目还没有导入原著。</b>
+                <br />把小说原文放进项目的 <code>原著/</code> 目录（或让拆解流程先建
+                <code>_index.json</code>），这里才会列出章节。
+              </template>
+              <template v-else>
+                <b>原著已放入项目，但还没建章节索引。</b>
+                <br />先跑 <code>novel_index.py index</code>；索引建好后本页每 3 秒自动跟上，不用手动刷新。
+                <template v-if="source.orphans">
+                  <br />另外有 {{ source.orphans }} 个提取文件对不上章节。
+                </template>
+              </template>
             </div>
 
             <!-- ---------- 文件 ---------- -->
@@ -1156,7 +1271,20 @@ watch(chSeq, async (seq) => {
   overflow: hidden;
   align-items: stretch;
 }
+/*
+  内嵌到项目页时：没有自己的左栏，宽度让给主区；高度不写 100vh-24px
+  （那是「独立整页」的算法），改成撑满外层给的栅格行，否则会顶出可视区。
+  边框/圆角也交给外层容器，避免出现两层套框。
+*/
+.dp.embedded {
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
 .dp-loading { padding: 40px; text-align: center; font-size: 13px; color: var(--dp-t3); }
+
 
 /* ---------- 项目条 ---------- */
 /* 纵向弹性：上半是项目卡（多了自己滚），下半是展开的章节目录（占满剩余高度，内部滚动） */
@@ -1733,6 +1861,20 @@ watch(chSeq, async (seq) => {
 .dp-nx-m .st.draft { background: var(--dr-info-bg); color: var(--dr-info-text); }
 .dp-nx-m .st.empty { background: var(--dr-surface-3); color: var(--dr-text-2); }
 .dp-nx-done { font-size: 12.5px; color: var(--dp-ok); margin-top: 4px; }
+.dp-nx-go {
+  margin-top: 10px;
+  width: 100%;
+  border: 1px solid var(--dr-next-bd);
+  border-radius: 7px;
+  background: var(--dr-surface);
+  color: var(--dr-next-t1);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 5px 8px;
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s;
+}
+.dp-nx-go:hover { border-color: var(--dp-accent); color: var(--dp-accent); }
 
 .dp-sec { border-top: 1px solid var(--dp-line-2); padding: 12px 14px 14px; }
 .dp-sec-hd { font-size: 11.5px; color: var(--dp-t3); margin-bottom: 9px; letter-spacing: 0.03em; }

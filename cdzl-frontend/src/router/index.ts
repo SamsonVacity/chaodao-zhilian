@@ -61,10 +61,15 @@ const routes: RouteRecordRaw[] = [
 
   // 短剧工坊
   //   /drama          创作列表（项目增删改查）
-  //   /drama/:id      创作工作台（分集 · 阶段 · 文档编辑 · AI 生产）
-  //   /drama/progress 进度看板（只读）
-  //   /drama/outputs  制作成果（只读，引用台式机 SPTP 目录服务）
-  // 顺序有讲究：progress / outputs 必须排在 :id 前面，否则会被当成项目 id。
+  //   /drama/:id      项目页（一页五个标签，看和做合在一起）
+  //                     ?tab=pipeline 流水线（动手）· ?tab=matrix 总览
+  //                     ?tab=source 原著 · ?tab=media 成片 · ?tab=files 文件
+  //   /drama/all      全部项目（跨项目矩阵，原是 /drama/progress）
+  // 顺序有讲究：all 必须排在 :id 前面，否则会被当成项目 id。
+  //
+  // /drama/progress 与 /drama/outputs 已合并进项目页，旧链接留重定向：
+  //   progress → 不能猜是哪部剧，落到「全部项目」；
+  //   outputs  → 单部剧的成片在 ?tab=media，同样先落到「全部项目」再挑。
   {
     path: '/drama',
     name: 'DramaWorkshop',
@@ -72,17 +77,13 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
-    path: '/drama/progress',
-    name: 'DramaProgress',
-    component: () => import('@/views/DramaProgressView.vue'),
+    path: '/drama/all',
+    name: 'DramaAll',
+    component: () => import('@/views/drama/DramaAllView.vue'),
     meta: { requiresAuth: true },
   },
-  {
-    path: '/drama/outputs',
-    name: 'DramaOutputs',
-    component: () => import('@/views/drama/DramaOutputsView.vue'),
-    meta: { requiresAuth: true },
-  },
+  { path: '/drama/progress', redirect: '/drama/all' },
+  { path: '/drama/outputs', redirect: '/drama/all' },
   {
     path: '/drama/:id',
     name: 'DramaWorkbench',

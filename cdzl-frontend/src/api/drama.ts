@@ -33,7 +33,7 @@ http.interceptors.response.use(
   (err) => {
     // 令牌过期/被禁用：直接回登录页，别让看板停在「Request failed with status code 401」
     if (err?.response?.status === 401 && typeof window !== 'undefined') {
-      window.location.href = '/login?redirect=/drama/progress'
+      window.location.href = '/login?redirect=/drama/all'
     }
     return Promise.reject(err)
   },

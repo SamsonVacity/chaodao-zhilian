@@ -2,12 +2,12 @@
 /**
  * 短剧工坊 · 创作列表（/drama）
  *
- * 与看板（/drama/progress）的分工，看板页的注释里已经写死了：
- *   看板 = 观察（60 集 × 8 阶段现在到哪了），只读，不写任何东西
- *   工坊 = 动手（建项目、加分集、改剧名、删掉不要的东西）
+ * 这页只做「项目这一层」的增删改查；单个项目内部（分集 / 阶段 / 文档 / AI 生产）
+ * 在项目页 /drama/:id 里做，那页用标签把「流水线 · 总览 · 原著 · 成片 · 文件」
+ * 合在一起，原来的 /drama/progress 与 /drama/outputs 都已经并进去了。
+ * 只有跨项目的总览还留在 /drama/all。
  *
- * 这页做的是"项目这一层"的增删改查；单个项目内部（分集 / 阶段 / 文档 / AI 生成）
- * 在工作台 /drama/:id 里做。
+ * 观察与动手的分工没有变：看板那部分只读、不写任何东西，判定全在 sidecar。
  *
  * 视觉沿用看板页的 --dp- 设计语言（浅色、密集、克制），只是换前缀为 --dw-。
  */
@@ -246,8 +246,11 @@ const pct = (p?: DramaProjectSummary) => {
             <i class="ok" />AI 就绪 · {{ health.config.llm_model }}
           </span>
           <span v-else class="dw-health"><i class="bad" />AI 未接入</span>
-          <n-button size="small" quaternary @click="router.push('/drama/progress')">进度看板</n-button>
-          <n-button size="small" quaternary @click="router.push('/drama/outputs')">制作成果</n-button>
+          <!--
+            进度看板与制作成果已并入项目页的标签（?tab=matrix / media）。
+            从列表这里进不去具体某部剧的成片，只能进「全部项目」的跨项目矩阵。
+          -->
+          <n-button size="small" quaternary @click="router.push('/drama/all')">全部项目矩阵</n-button>
           <n-button size="small" quaternary @click="openTrash">回收站</n-button>
           <n-button size="small" type="primary" @click="openCreate">新建项目</n-button>
         </div>

@@ -1,6 +1,19 @@
 <script setup lang="ts">
 /**
- * 短剧工坊 · 创作工作台（/drama/:id）
+ * 短剧工坊 · 项目页（/drama/:id）——「看」和「做」合并成同一页，用顶部标签切换
+ *
+ *   ?tab=pipeline  流水线（动手）：选集 · 阶段轨道 · 文档编辑 · AI 生产
+ *   ?tab=matrix    总览（观察）：本集/全部集矩阵 · 阶段瓶颈 · 下一步
+ *   ?tab=source    原著：章节目录 + 每章拆解结果
+ *   ?tab=media     成片：台式机 SPTP 目录里的图 / 片 / 文档
+ *   ?tab=files     文件：项目工作区里的全部产出文件
+ *
+ * 合并前的三个页面（工作台 / 进度看板 / 制作成果）各有一套顶栏、各拉一次全量数据，
+ * 来回看一次要跳两次页；现在共用一页一个外壳，点矩阵某一行直接落到那一集的流水线。
+ * 状态判定仍然只在 sidecar 的 /api/scan 算，这里不自算。
+ *
+ * 顶栏的项目下拉带「全部项目」一项，切过去是 /drama/all 的跨项目矩阵
+ * （原来 /drama/progress 的用途，现在只剩矩阵，没有单集和文件视图）。
  *
  * 一次只盯一集、一份文档：
  *   左栏   = 选集（EP001…），加集、删集
@@ -16,6 +29,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NInput, NModal, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
+import DramaBoardPanel from './DramaBoardPanel.vue'
+import DramaMediaPanel from './DramaMediaPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
   createDramaEpisode,
@@ -24,9 +39,11 @@ import {
   gateDramaStage,
   getDramaProject,
   getDramaStageDoc,
+  listDramaProjects,
   runDramaStage,
   saveDramaStageDoc,
   type DramaProjectDetail,
+  type DramaProjectSummary,
   type DramaStageState,
 } from '@/api/drama'
 
@@ -38,13 +55,73 @@ const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
 const route = useRoute()
 const router = useRouter()
 
+// ---------- 标签页 ----------
+
+type Tab = 'pipeline' | 'matrix' | 'source' | 'media' | 'files'
+
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · AI 生产' },
+  { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
+  { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
+  { id: 'media', label: '成片', hint: '台式机 SPTP 目录里的图 / 片 / 文档' },
+  { id: 'files', label: '文件', hint: '项目工作区里的全部产出文件' },
+]
+
+const TAB_IDS = TABS.map((t) => t.id)
+const readTab = (v: unknown): Tab => (TAB_IDS.includes(v as Tab) ? (v as Tab) : 'pipeline')
+
+const tab = ref<Tab>(readTab(route.query.tab))
+
+/** 切标签写进 URL：刷新 / 分享 / 后退都还停在同一个标签上 */
+function setTab(t: Tab) {
+  if (tab.value === t) return
+  tab.value = t
+  router.replace({ query: { ...route.query, tab: t } })
+}
+
+watch(
+  () => route.query.tab,
+  (v) => {
+    const t = readTab(v)
+    if (t !== tab.value) tab.value = t
+  }
+)
+
+// ---------- 项目切换 ----------
+
+const projects = ref<DramaProjectSummary[]>([])
+const projSwitching = ref(false)
+
+const loadProjects = async () => {
+  try {
+    const d = await listDramaProjects()
+    projects.value = d.projects || []
+  } catch {
+    // 项目列表只服务于下拉，拉不到不影响主体（下拉里还留着「全部项目」）
+  }
+}
+
+const onSwitchProject = (e: Event) => {
+  const v = (e.target as HTMLSelectElement).value
+  if (v === '__all__') {
+    router.push('/drama/all')
+    return
+  }
+  if (!v || v === pid.value) return
+  projSwitching.value = true
+  router
+    .push({ path: `/drama/${v}`, query: { tab: 'pipeline' } })
+    .finally(() => (projSwitching.value = false))
+}
+
 // ---------- 状态 ----------
 
 const pid = ref(String(route.params.id || ''))
 const loading = ref(true)
 const err = ref('')
 const proj = ref<DramaProjectDetail | null>(null)
-const ep = ref('')
+/** 初始分集可来自 URL（从「全部项目」矩阵点进来时带 ?ep=EP003） */
+const ep = ref(String(route.query.ep || ''))
 const stageId = ref('')
 
 /** 当前阶段的文档 */
@@ -106,7 +183,11 @@ const loadProject = async () => {
     }
     await loadDoc()
   } catch (e: any) {
-    err.value = e?.response?.data?.message || e?.message || '项目加载失败'
+    const m = e?.response?.data?.message || e?.message || '项目加载失败'
+    // 已经有内容时不再用整屏横幅顶掉正在看的文档（横幅会多占一行栅格，
+    // 把标签栏和面板挤到同一行），改成一条轻提示。
+    if (proj.value) msg.error(m)
+    else err.value = m
   } finally {
     loading.value = false
   }
@@ -137,8 +218,33 @@ watch(stageId, () => {
   loadDoc()
 })
 
-onMounted(loadProject)
+onMounted(() => {
+  void loadProject()
+  void loadProjects()
+})
 onBeforeUnmount(() => abortCtrl?.abort())
+
+// 站内从一个项目跳到另一个项目（下拉切换 / 从「全部项目」矩阵点回来）时，
+// 路由组件实例会被复用，pid 是初始化那一刻读的，不会自己跟着变，必须手动跟。
+watch(
+  () => route.params.id,
+  (id) => {
+    const next = String(id || '')
+    if (next && next !== pid.value) pid.value = next
+  }
+)
+
+/** 左栏选集：在别的标签页点分集，意思是「我要动手弄这一集」，顺手切回流水线 */
+function selectEp(e: string) {
+  ep.value = e
+  setTab('pipeline')
+}
+
+/** 总览矩阵点一行：直接落到那一集的流水线，而不是再开一个只读详情 */
+function openEpisode(e: string) {
+  ep.value = e
+  setTab('pipeline')
+}
 
 // ---------- 文档编辑 ----------
 
@@ -289,7 +395,7 @@ const doDelete = async () => {
           :key="e"
           class="wb-ep"
           :class="{ on: e === ep }"
-          @click="ep = e"
+          @click="selectEp(e)"
         >
           {{ e }}
         </button>
@@ -297,13 +403,13 @@ const doDelete = async () => {
 
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
-          <button class="wb-link" @click="router.push('/drama/progress')">进度看板</button>
+          <button class="wb-link" @click="router.push('/drama/all')">全部项目矩阵</button>
         </div>
       </aside>
 
       <!-- ---------- 右：主区 ---------- -->
       <div class="wb-main">
-        <div v-if="err" class="wb-err">{{ err }}</div>
+        <div v-if="err && !proj" class="wb-err">{{ err }}</div>
         <div v-if="loading" class="wb-empty">载入中…</div>
 
         <template v-else-if="proj">
@@ -316,11 +422,50 @@ const doDelete = async () => {
               <span v-if="proj.brief?.logline" class="wb-log">{{ proj.brief.logline }}</span>
             </div>
             <div class="wb-top-r">
+              <!--
+                项目下拉：这里既是「换一个项目」，也是「退出项目，看全部项目」。
+                最后一项「全部项目」跳到 /drama/all 的跨项目矩阵（原进度看板的位置）。
+              -->
+              <select
+                class="wb-proj"
+                :value="pid"
+                :disabled="projSwitching"
+                title="切换项目 / 查看全部项目矩阵"
+                @change="onSwitchProject"
+              >
+                <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.title }}</option>
+                <option disabled value="">──────────</option>
+                <option value="__all__">全部项目 · 跨项目矩阵</option>
+              </select>
               <DramaThemeToggle />
-              <n-button size="tiny" quaternary type="error" @click="askDeleteEpisode">删本集</n-button>
+              <n-button
+                v-if="tab === 'pipeline'"
+                size="tiny"
+                quaternary
+                type="error"
+                @click="askDeleteEpisode"
+              >
+                删本集
+              </n-button>
             </div>
           </header>
 
+          <!-- 标签：看和做在同一页 -->
+          <nav class="wb-tabs">
+            <button
+              v-for="t in TABS"
+              :key="t.id"
+              class="wb-tab"
+              :class="{ on: tab === t.id }"
+              :title="t.hint"
+              @click="setTab(t.id)"
+            >
+              {{ t.label }}
+            </button>
+          </nav>
+
+          <!-- ---------- 流水线（动手） ---------- -->
+          <template v-if="tab === 'pipeline'">
           <!-- 阶段轨道 -->
           <div class="wb-track">
             <button
@@ -444,6 +589,24 @@ const doDelete = async () => {
                 <div class="wb-stream-b">{{ streamText }}</div>
               </div>
             </section>
+          </div>
+          </template>
+
+          <!--
+            ---------- 其它标签：内嵌只读面板 ----------
+            总览 / 原著 / 文件 都是 DramaBoardPanel（数据来自 sidecar /api/scan，
+            自己每 3 秒轮询）；成片是 DramaMediaPanel（台式机 SPTP 目录）。
+            面板里点矩阵某一行会 emit open-episode，这里把它落到流水线。
+          -->
+          <div v-else class="wb-panel">
+            <DramaMediaPanel v-if="tab === 'media'" :novel-hint="proj.title" />
+            <DramaBoardPanel
+              v-else
+              :project-id="pid"
+              :panel="tab === 'source' ? 'chapter' : tab === 'files' ? 'files' : 'matrix'"
+              embedded
+              @open-episode="openEpisode"
+            />
           </div>
         </template>
       </div>
@@ -587,12 +750,13 @@ const doDelete = async () => {
 .wb-link:hover { background: var(--wb-line-2); color: var(--wb-accent); }
 
 /* ---------- 主区 ---------- */
-/* min-height:0 —— 让 .wb-main 允许被压缩到 1fr 行高以内，否则内容又会顶开 */
+/* min-height:0 —— 让 .wb-main 允许被压缩到 1fr 行高以内，否则内容又会顶开
+   行：顶栏 / 标签栏 / 阶段轨道 / 主体（其它标签只用最后一行，面板自己占满） */
 .wb-main {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
 }
 .wb-err {
   border: 1px solid var(--dr-bad-bd);
@@ -630,6 +794,65 @@ const doDelete = async () => {
   text-overflow: ellipsis;
   max-width: 420px;
 }
+
+/* 项目下拉：与页面其它控件同一套描边/圆角，原生 select 但不土 */
+.wb-proj {
+  max-width: 230px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--wb-t2);
+  background: var(--dr-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: 7px;
+  padding: 4px 7px;
+  cursor: pointer;
+  outline: none;
+}
+.wb-proj:hover { border-color: var(--dr-line-hover); color: var(--wb-accent); }
+.wb-proj:disabled { opacity: 0.6; cursor: progress; }
+
+/* ---------- 标签栏 ---------- */
+.wb-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 16px 10px;
+  border-bottom: 1px solid var(--wb-line-2);
+  overflow-x: auto;
+}
+.wb-tab {
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--wb-t2);
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: color 0.14s, background 0.14s, border-color 0.14s;
+}
+.wb-tab:hover { color: var(--wb-t1); background: var(--wb-line-2); }
+.wb-tab.on {
+  color: var(--wb-accent);
+  font-weight: 600;
+  background: var(--dr-surface);
+  border-color: var(--dr-sel-bd);
+  box-shadow: 0 0 0 3px var(--dr-sel-ring);
+}
+
+/* 内嵌面板：占满「阶段轨道 + 主体」两行，自己内部滚动 */
+.wb-panel {
+  grid-row: 3 / -1;
+  grid-column: 1 / -1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* 面板根节点撑满这一格：height:100% 在弹性列里不如 flex 稳（父高由栅格给，但
+   Safari 上百分比高在 flex 项里时好时坏），两个都给上。 */
+.wb-panel > :deep(.dp),
+.wb-panel > :deep(.dm) { flex: 1 1 auto; min-height: 0; }
 
 /* ---------- 阶段轨道 ---------- */
 .wb-track {
