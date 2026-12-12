@@ -86,7 +86,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, defineAsyncComponent, provide } from 'vue'
+import { ref, defineAsyncComponent, provide, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Monitor } from '@element-plus/icons-vue'
 
 // 懒加载子页面组件（按需加载，减少首屏体积）
@@ -104,7 +105,28 @@ const ApiDocsView = defineAsyncComponent(() => import('./models/ApiDocsView.vue'
 const RatesView = defineAsyncComponent(() => import('./models/RatesView.vue'))
 const WebhooksView = defineAsyncComponent(() => import('./models/WebhooksView.vue'))
 
-const activeTab = ref('dashboard')
+const route = useRoute()
+const TABS = ['dashboard', 'channels', 'tokens', 'models', 'usage', 'draw', 'task', 'quota', 'coupons', 'invites', 'apidocs', 'rates', 'webhooks']
+
+/**
+ * 标签能通过 ?tab= 直接指定。
+ *
+ * 为什么加：短剧工坊那边「换模型 / 重新授权」要能深链到「令牌管理」，
+ * 光跳 /admin/models 会落在数据看板，用户还得自己找标签。
+ * 非法值一律回落到数据看板，不用 404 或者空白页惩罚手写 URL 的人。
+ */
+const tabFromQuery = () => {
+  const q = String(route.query.tab || '')
+  return TABS.includes(q) ? q : 'dashboard'
+}
+const activeTab = ref(tabFromQuery())
+watch(
+  () => route.query.tab,
+  () => {
+    const t = tabFromQuery()
+    if (t !== activeTab.value) activeTab.value = t
+  },
+)
 
 // 跨 Tab 跳转函数 — 子组件 inject 后可直接切换 Tab
 const switchTab = (tabName: string) => {

@@ -587,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
             proj.mark_running(stage, episode)
             chunks = []
             try:
-                for delta in llm.stream(messages):
+                for delta in llm.stream(messages, stage=stage):
                     chunks.append(delta)
                     self._sse("delta", {"text": delta})
             except llm.LLMError as e:

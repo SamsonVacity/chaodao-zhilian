@@ -10,6 +10,44 @@ def _expand(value: str) -> str:
     return os.path.expanduser(os.path.expandvars(value))
 
 
+def _stage_id(stage) -> str:
+    """Stage 对象 / 阶段 id / None 都能吃。"""
+    if stage is None:
+        return ""
+    if isinstance(stage, str):
+        return stage.strip()
+    return str(getattr(stage, "id", "") or "")
+
+
+def _parse_stage_map(raw) -> dict:
+    """环境变量里的阶段覆盖：JSON 优先，退化为 "write=8192,develop=4096"。
+
+    退化写法是给 systemd EnvironmentFile 手改用的 —— 在那里面塞带引号的
+    JSON 很容易被 shell 吃掉引号，写 k=v 更不容易出错。
+    """
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return {}
+    text = raw.strip()
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+            return data if isinstance(data, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+    out = {}
+    for pair in text.split(","):
+        if "=" not in pair:
+            continue
+        k, v = pair.split("=", 1)
+        if k.strip() and v.strip():
+            out[k.strip()] = v.strip()
+    return out
+
+
 class Config:
     """配置对象。
 
@@ -39,6 +77,17 @@ class Config:
         # 单次生成的输出上限。外部 API 不设上限会一直生成到自然结束，
         # 纯 CPU 上 qwen3:14b 能跑 5 分钟以上，且费用不可控。
         self.llm_max_tokens = int(os.getenv("DRAMA_LLM_MAX_TOKENS", "2048"))
+        # ---------- 阶段级覆盖 ----------
+        # 「哪个阶段用哪个模型、输出上限多少」与全局默认解耦：
+        #   剧本一集要 3000～8000 字，全局 2048 会被截在中间；
+        #   分析/提示词是结构化产出，4096 足够，给多了只会灌水。
+        # 优先级：运行时覆盖文件 > 环境变量 > 阶段自带建议 > 全局默认。
+        # 环境变量写 JSON：DRAMA_LLM_STAGE_MODELS={"write":"qwen3:32b"}
+        #                 DRAMA_LLM_STAGE_MAX_TOKENS={"write":8192}
+        self.llm_stage_models: dict = {}
+        self.llm_stage_max_tokens: dict = {}
+        # 硬上限：>0 时对最终生效值做 min()，防手抖写出 200000 把费用跑飞
+        self.llm_max_tokens_cap = int(os.getenv("DRAMA_LLM_MAX_TOKENS_CAP", "0"))
         # provider: local | openai | anthropic | gateway
         #   local    —— 兼容 OpenAI 协议的自建推理服务（ollama / vllm / llama.cpp）
         #   openai   —— OpenAI 官方或任何 OpenAI 兼容的外部 API
@@ -78,7 +127,74 @@ class Config:
         self._lock = threading.RLock()
         # 记录运行时覆盖前后的差异来源，便于 /api/health 展示
         self.llm_source = "env"
+        self._apply_stage_overrides(
+            {
+                "llm_stage_models": os.getenv("DRAMA_LLM_STAGE_MODELS", ""),
+                "llm_stage_max_tokens": os.getenv("DRAMA_LLM_STAGE_MAX_TOKENS", ""),
+            },
+            from_env=True,
+        )
         self._load_runtime()
+
+    # ---------- 阶段级覆盖 ----------
+
+    def _apply_stage_overrides(self, data: dict, from_env: bool = False) -> None:
+        """把 {阶段id: 值} 形式的覆盖并进内存。
+
+        环境变量那一路是字符串（JSON，或者手写 "write=8192,develop=4096"），
+        运行时文件那一路已经是对象；两种入口在这里统一成 dict。
+        解析失败一律忽略而不是抛异常：配置写错不该让服务起不来。
+        """
+        for key, target, cast in (
+            ("llm_stage_models", self.llm_stage_models, "str"),
+            ("llm_stage_max_tokens", self.llm_stage_max_tokens, "int"),
+        ):
+            raw = data.get(key)
+            parsed = _parse_stage_map(raw) if from_env else raw
+            if not isinstance(parsed, dict):
+                continue
+            for stage_id, val in parsed.items():
+                if not isinstance(stage_id, str) or not stage_id.strip():
+                    continue
+                if cast == "str":
+                    if isinstance(val, str) and val.strip():
+                        target[stage_id.strip()] = val.strip()
+                else:
+                    try:
+                        num = int(float(val))
+                    except (TypeError, ValueError):
+                        continue
+                    if num > 0:
+                        target[stage_id.strip()] = num
+
+    def model_for(self, stage=None) -> str:
+        """这一阶段该用哪个模型。stage 可以是 Stage 对象，也可以是阶段 id。"""
+        sid = _stage_id(stage)
+        if sid and sid in self.llm_stage_models:
+            return self.llm_stage_models[sid]
+        own = getattr(stage, "model", None)
+        return own or self.llm_model
+
+    def max_tokens_for(self, stage=None) -> int:
+        """这一阶段的输出上限，按「覆盖 > 阶段建议 > 全局」取值，再过硬上限。"""
+        sid = _stage_id(stage)
+        if sid and sid in self.llm_stage_max_tokens:
+            val = int(self.llm_stage_max_tokens[sid])
+        else:
+            val = getattr(stage, "max_tokens", None) or self.llm_max_tokens
+            val = int(val)
+        if self.llm_max_tokens_cap > 0:
+            val = min(val, self.llm_max_tokens_cap)
+        return max(val, 256)
+
+    def source_for(self, stage=None) -> str:
+        """这一阶段的配置来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段默认」。"""
+        sid = _stage_id(stage)
+        if sid and (sid in self.llm_stage_models or sid in self.llm_stage_max_tokens):
+            return "runtime" if self.llm_source == "runtime" else "env-stage"
+        if getattr(stage, "model", None) or getattr(stage, "max_tokens", None):
+            return "stage"
+        return "global"
 
     # ---------- 运行时覆盖 ----------
 
@@ -106,6 +222,7 @@ class Config:
                 self.llm_temperature = float(data["llm_temperature"])
             if isinstance(data.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(data["llm_max_tokens"])
+            self._apply_stage_overrides(data)
             self.llm_source = "runtime"
 
     def apply_runtime(self, payload: dict) -> dict:
@@ -121,6 +238,9 @@ class Config:
                 self.llm_temperature = float(payload["llm_temperature"])
             if isinstance(payload.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(payload["llm_max_tokens"])
+            if isinstance(payload.get("llm_max_tokens_cap"), (int, float)):
+                self.llm_max_tokens_cap = max(int(payload["llm_max_tokens_cap"]), 0)
+            self._apply_stage_overrides(payload)
             self.llm_source = "runtime"
 
             if self.runtime_file:
@@ -137,6 +257,11 @@ class Config:
                             "llm_timeout": self.llm_timeout,
                             "llm_temperature": self.llm_temperature,
                             "llm_max_tokens": self.llm_max_tokens,
+                            "llm_max_tokens_cap": self.llm_max_tokens_cap,
+                            # 阶段级覆盖也落盘：授权下发改了某阶段的模型，
+                            # 重启后不该悄悄退回全局默认
+                            "llm_stage_models": self.llm_stage_models,
+                            "llm_stage_max_tokens": self.llm_stage_max_tokens,
                             "updated_at": _now(),
                         },
                         ensure_ascii=False,
@@ -162,6 +287,16 @@ class Config:
             self.llm_temperature = float(os.getenv("DRAMA_LLM_TEMPERATURE", "0.7"))
             self.llm_max_tokens = int(os.getenv("DRAMA_LLM_MAX_TOKENS", "2048"))
             self.llm_provider = os.getenv("DRAMA_LLM_PROVIDER", "local")
+            # 阶段级覆盖回到环境变量那一层（环境变量里也可能写了覆盖）
+            self.llm_stage_models = {}
+            self.llm_stage_max_tokens = {}
+            self._apply_stage_overrides(
+                {
+                    "llm_stage_models": os.getenv("DRAMA_LLM_STAGE_MODELS", ""),
+                    "llm_stage_max_tokens": os.getenv("DRAMA_LLM_STAGE_MAX_TOKENS", ""),
+                },
+                from_env=True,
+            )
             self.llm_source = "env"
             if self.runtime_file and self.runtime_file.exists():
                 try:
@@ -185,8 +320,30 @@ class Config:
             "llm_timeout": self.llm_timeout,
             "llm_temperature": self.llm_temperature,
             "llm_max_tokens": self.llm_max_tokens,
+            "llm_max_tokens_cap": self.llm_max_tokens_cap,
+            "llm_stage_models": dict(self.llm_stage_models),
+            "llm_stage_max_tokens": dict(self.llm_stage_max_tokens),
+            # 每个阶段最终生效什么，一次给全：前端不用自己算优先级，
+            # 排查「为什么这步只出了 800 字」也能直接看这里
+            "llm_stages": self.stage_table(),
             "runtime_file": str(self.runtime_file) if self.runtime_file else None,
             "gate_command": self.gate_command or None,
+        }
+
+    def stage_table(self) -> dict:
+        """每个阶段生效的模型与上限（含来源），供 /api/llm/config 与流水线快照复用。"""
+        try:
+            from .stages import STAGES  # 延迟导入，避免 config ↔ stages 循环
+        except Exception:  # noqa: BLE001
+            return {}
+        return {
+            s.id: {
+                "name": s.name,
+                "model": self.model_for(s),
+                "max_tokens": self.max_tokens_for(s),
+                "source": self.source_for(s),
+            }
+            for s in STAGES
         }
 
 

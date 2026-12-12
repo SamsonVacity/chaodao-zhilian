@@ -26,6 +26,11 @@ class Stage:
     min_entries: int = 0
     entry_prefix: Optional[str] = None
     hint: str = ""
+    # 这一阶段的输出上限与模型。留空就走全局默认（DRAMA_LLM_MAX_TOKENS / DRAMA_LLM_MODEL）。
+    # 为什么按阶段给：剧本一集要 3000～8000 字，用全局 2048 会被截在中间；
+    # 而分析、提示词这类结构化产出 4096 就够，给太多只会让模型灌水。
+    max_tokens: Optional[int] = None
+    model: Optional[str] = None
 
 
 STAGES: List[Stage] = [
@@ -39,6 +44,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["分集"],
         hint="有原著时先做抽样快评，再决定要不要整本拆。没有原著可跳过。",
+        max_tokens=4096,
     ),
     Stage(
         id="breakdown",
@@ -49,6 +55,7 @@ STAGES: List[Stage] = [
         optional=True,
         min_chars=400,
         hint="有对标爆款剧时拆它的集长、镜长、开场与集尾，反推提示词。",
+        max_tokens=4096,
     ),
     Stage(
         id="develop",
@@ -59,6 +66,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["分集"],
         hint="产出分集地图：每集阶段性结果 + 下集钩子。",
+        max_tokens=4096,
     ),
     Stage(
         id="write",
@@ -69,6 +77,7 @@ STAGES: List[Stage] = [
         min_chars=800,
         required_sections=["场景"],
         hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。",
+        max_tokens=8192,
     ),
     Stage(
         id="assets",
@@ -79,6 +88,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["角色"],
         hint="人物造型、场景机位、道具状态，以及跨镜连戏锁的固定短语。",
+        max_tokens=4096,
     ),
     Stage(
         id="image-prompts",
@@ -90,6 +100,7 @@ STAGES: List[Stage] = [
         min_entries=3,
         entry_prefix="IMG-",
         hint="角色/场景/道具参考图提示词，每条带 IMG-* 编号，便于导出绑定。",
+        max_tokens=4096,
     ),
     Stage(
         id="storyboard",
@@ -101,6 +112,7 @@ STAGES: List[Stage] = [
         min_entries=3,
         entry_prefix="SHOT-",
         hint="逐句落镜：景别、运镜、起止画面、首帧提示词，每条带 SHOT-* 编号。",
+        max_tokens=4096,
     ),
     Stage(
         id="video-prompts",
@@ -112,6 +124,7 @@ STAGES: List[Stage] = [
         min_entries=3,
         entry_prefix="MOTION-",
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定。",
+        max_tokens=4096,
     ),
 ]
 

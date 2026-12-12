@@ -575,6 +575,9 @@ export interface PipelineStep {
   duration_ms?: number
   skill?: string
   skill_digest?: string
+  /** 这一步实际用的模型与输出上限（阶段级配置生效后与全局不同） */
+  model?: string
+  max_tokens?: number
   error?: string
 }
 
@@ -596,6 +599,18 @@ export interface PipelineStageDef {
   name: string
   doc: string
   optional?: boolean
+  /** 这一阶段生效的模型与上限 */
+  model?: string
+  max_tokens?: number
+}
+
+/** 阶段级模型与上限：source 说明这个值来自哪一层 */
+export interface StageLlmInfo {
+  name?: string
+  model: string
+  max_tokens: number
+  /** runtime 网关授权 / env-stage 环境变量 / stage 阶段默认 / global 全局默认 */
+  source: string
 }
 
 export interface PipelineSnapshot {
@@ -611,7 +626,10 @@ export interface PipelineSnapshot {
     provider: string
     source: string
     max_tokens: number
+    max_tokens_cap?: number
     base_url?: string
+    /** 每个阶段生效的模型与上限 */
+    stages?: Record<string, StageLlmInfo>
   }
 }
 

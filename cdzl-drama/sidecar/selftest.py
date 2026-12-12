@@ -162,6 +162,136 @@ def test_stage_graph():
     check("上游未通过则锁定", states["storyboard"] == "locked")
 
 
+def test_stage_models():
+    """阶段级模型与输出上限（[11]）。
+
+    要钉住的语义：
+      · 剧本阶段的建议上限高于全局默认（2048 会把一集剧本截在中间）
+      · 优先级：阶段覆盖 > 阶段自带建议 > 全局；硬上限最后夹一层
+      · 真正发出去的请求体里带的是**这一阶段**的值，不是全局默认
+    """
+    print("\n[11] 阶段级模型与输出上限")
+    from dataclasses import replace
+
+    from cdzl_drama import llm as llm_mod
+
+    saved = (
+        config.llm_model,
+        config.llm_max_tokens,
+        config.llm_provider,
+        dict(config.llm_stage_models),
+        dict(config.llm_stage_max_tokens),
+        config.llm_max_tokens_cap,
+    )
+    try:
+        config.llm_model = "global-model"
+        config.llm_max_tokens = 2048
+        config.llm_provider = "local"
+        config.llm_stage_models = {}
+        config.llm_stage_max_tokens = {}
+        config.llm_max_tokens_cap = 0
+
+        # ---------- 阶段自带建议 ----------
+        check("剧本阶段的建议上限是 8192", BY_ID["write"].max_tokens == 8192,
+              BY_ID["write"].max_tokens)
+        check("剧本上限高于全局默认",
+              config.max_tokens_for(BY_ID["write"]) > config.llm_max_tokens)
+        check("提示词阶段是 4096", config.max_tokens_for(BY_ID["image-prompts"]) == 4096)
+        check("没有建议值的阶段回落到全局",
+              config.max_tokens_for(replace(BY_ID["write"], max_tokens=None)) == 2048)
+        check("没有指定模型时用全局模型", config.model_for(BY_ID["write"]) == "global-model")
+        check("阶段自带值的来源标成 stage", config.source_for(BY_ID["write"]) == "stage")
+
+        # ---------- 阶段级覆盖 ----------
+        config.llm_stage_max_tokens = {"write": 6000}
+        config.llm_stage_models = {"write": "big-model"}
+        check("阶段覆盖盖掉自带建议", config.max_tokens_for(BY_ID["write"]) == 6000,
+              config.max_tokens_for(BY_ID["write"]))
+        check("阶段覆盖换掉模型", config.model_for(BY_ID["write"]) == "big-model")
+        check("覆盖只影响这一阶段",
+              config.max_tokens_for(BY_ID["storyboard"]) == 4096)
+        check("覆盖的来源标成 env-stage", config.source_for(BY_ID["write"]) == "env-stage")
+        config.llm_source = "runtime"
+        check("运行时下发的覆盖标成 runtime",
+              config.source_for(BY_ID["write"]) == "runtime")
+        config.llm_source = "env"
+
+        # ---------- 硬上限与下限 ----------
+        config.llm_max_tokens_cap = 5000
+        check("硬上限夹住过大的阶段值", config.max_tokens_for(BY_ID["write"]) == 5000,
+              config.max_tokens_for(BY_ID["write"]))
+        config.llm_max_tokens_cap = 0
+        config.llm_stage_max_tokens = {"write": 100}
+        check("过小的值抬到 256", config.max_tokens_for(BY_ID["write"]) == 256,
+              config.max_tokens_for(BY_ID["write"]))
+
+        # ---------- 环境变量写法 ----------
+        from cdzl_drama.config import _parse_stage_map
+
+        check("环境变量吃 JSON",
+              _parse_stage_map('{"write": 8192}') == {"write": 8192},
+              _parse_stage_map('{"write": 8192}'))
+        check("环境变量吃 k=v 写法",
+              _parse_stage_map("write=8192,develop=4096") == {"write": "8192", "develop": "4096"},
+              _parse_stage_map("write=8192,develop=4096"))
+        check("环境变量写坏了不抛异常", _parse_stage_map("{不是 JSON") == {},
+              _parse_stage_map("{不是 JSON"))
+
+        # ---------- 真正发出去的请求体 ----------
+        config.llm_stage_max_tokens = {"write": 6000}
+        config.llm_stage_models = {"write": "big-model"}
+        captured = {}
+
+        def fake_urlopen(req, timeout=None):
+            captured["payload"] = json.loads(req.data.decode("utf-8"))
+            raise llm_mod.LLMError("stub 到为止")
+
+        old_urlopen = llm_mod.urllib.request.urlopen
+        llm_mod.urllib.request.urlopen = fake_urlopen
+        try:
+            try:
+                list(llm_mod.stream([{"role": "user", "content": "hi"}], stage=BY_ID["write"]))
+            except llm_mod.LLMError:
+                pass
+        finally:
+            llm_mod.urllib.request.urlopen = old_urlopen
+
+        check("请求体用的是阶段模型", captured.get("payload", {}).get("model") == "big-model",
+              captured.get("payload", {}).get("model"))
+        check("请求体用的是阶段上限", captured.get("payload", {}).get("max_tokens") == 6000,
+              captured.get("payload", {}).get("max_tokens"))
+
+        # 不传阶段时仍是全局默认（旧调用点不能因此变行为）
+        captured.clear()
+        llm_mod.urllib.request.urlopen = fake_urlopen
+        try:
+            try:
+                list(llm_mod.stream([{"role": "user", "content": "hi"}]))
+            except llm_mod.LLMError:
+                pass
+        finally:
+            llm_mod.urllib.request.urlopen = old_urlopen
+        check("不传阶段时仍用全局上限",
+              captured.get("payload", {}).get("max_tokens") == 2048,
+              captured.get("payload", {}).get("max_tokens"))
+
+        # ---------- 汇总表 ----------
+        table = config.stage_table()
+        check("阶段表覆盖八个阶段", len(table) == 8, len(table))
+        check("阶段表带来源", all("source" in v for v in table.values()), table)
+    finally:
+        (
+            config.llm_model,
+            config.llm_max_tokens,
+            config.llm_provider,
+            models,
+            caps,
+            config.llm_max_tokens_cap,
+        ) = saved
+        config.llm_stage_models = models
+        config.llm_stage_max_tokens = caps
+
+
 def test_parse():
     print("\n[2] 解析器")
     imgs = export.parse(IMAGE_MD, "image")
@@ -522,7 +652,7 @@ def test_pipeline():
         def digest(self):
             return "deadbeef1234"
 
-    def fake_stream(messages):
+    def fake_stream(messages, stage=None):
         calls["n"] += 1
         text = calls["text"] or "## 分集地图\n\n第 1 集：主角被裁员。\n第 2 集：发现旧合同。\n"
         # 分块吐，模拟真实流式，顺带覆盖"多 chunk 拼接"
@@ -566,6 +696,10 @@ def test_pipeline():
         check("逐步确认跑完停成 awaiting", done_of(ev)["status"] == "awaiting", done_of(ev))
         check("事件里带技能指纹", starts[0]["skill_digest"] == "deadbeef1234", starts[0])
         check("事件里带技能名", starts[0]["skill"] == "short-drama-develop", starts[0])
+        check("事件里带这一步的模型", starts[0].get("model") == config.model_for(BY_ID["develop"]),
+              starts[0])
+        check("事件里带这一步的输出上限",
+              starts[0].get("max_tokens") == config.max_tokens_for(BY_ID["develop"]), starts[0])
 
         state_file = proj_dir / pipeline.PIPE_FILE
         check("流水线状态落盘", state_file.is_file())
@@ -608,7 +742,7 @@ def test_pipeline():
         (proj_dir / "剧集" / "EP002").mkdir()
         calls["n"] = 0
 
-        def stop_after_two(messages):
+        def stop_after_two(messages, stage=None):
             calls["n"] += 1
             yield "## 分集地图\n\n写了一半"
             pipeline.stop("外卖员的反击", "EP002")
@@ -654,6 +788,11 @@ def test_pipeline():
         check("快照带计划", isinstance(snap["plan"], list) and snap["plan"], snap["plan"])
         check("快照带八个阶段", len(snap["stages"]) == 8, len(snap["stages"]))
         check("快照带模型来源", snap["llm"].get("source") in ("env", "runtime"), snap["llm"])
+        check("快照每阶段带模型与上限",
+              all("model" in s and "max_tokens" in s for s in snap["stages"]),
+              snap["stages"][:2])
+        check("快照带阶段级模型表", len(snap["llm"].get("stages") or {}) == 8,
+              (snap["llm"].get("stages") or {}).keys())
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         port = srv.server_address[1]
@@ -696,6 +835,7 @@ def main():
     test_episode_param()
     test_scan()
     test_pipeline()
+    test_stage_models()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:

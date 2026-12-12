@@ -120,6 +120,39 @@ qwen3 等模型默认开"思考模式"：`content` 返回**空字符串**，正�
 - `qwen3:14b` — 3215 prompt + 200 completion = 57.6s
 - `qwen3:8b` — 3215 prompt + 200 completion = 34.4s
 
+### ★ 阶段级模型与输出上限
+
+八个阶段的产出长度差一个量级：剧本一集 3000～8000 字，图片提示词几百字。
+全用同一个 `DRAMA_LLM_MAX_TOKENS` 只有两种结果 —— 剧本被截在半句话上，
+或者提示词白烧几倍的钱。所以 `stages.py` 给每个阶段写了建议值：
+
+| 阶段 | 建议上限 |
+|---|---|
+| 原著分析 / 对标拆解 / 故事开发 / 视觉设定 / 图片提示词 / 分镜 / 视频提示词 | 4096 |
+| 分集剧本 `write` | 8192 |
+
+取值优先级（`config.max_tokens_for()` / `model_for()`）：
+
+```
+运行时覆盖文件（授权下发） > 环境变量 > 阶段建议值 > 全局 DRAMA_LLM_MAX_TOKENS
+```
+
+想单独换某一阶段的模型，改环境变量即可（JSON 或 `k=v` 两种写法都认）：
+
+```bash
+DRAMA_LLM_STAGE_MODELS={"write":"qwen3:32b","storyboard":"qwen3:32b"}
+DRAMA_LLM_STAGE_MAX_TOKENS=write=8192,storyboard=4096
+# 可选硬上限：>0 时对最终生效值做 min()，防手抖写出 200000 把费用跑飞
+DRAMA_LLM_MAX_TOKENS_CAP=16000
+```
+
+运行时覆盖文件同样支持这两个键（`llm_stage_models` / `llm_stage_max_tokens`），
+所以「授权下发」可以只给某一阶段换模型，不影响其它阶段。
+
+`GET /api/llm/config` 与流水线快照都会给出**每阶段最终生效**的
+`model` / `max_tokens` / `source`（`runtime` / `env-stage` / `stage` / `global`），
+前端编排条显示的就是这个值 —— 不是全局默认，免得「为什么这集只出了 800 字」查不明白。
+
 ### ★ 运行时覆盖（授权下发的落点）
 
 `DRAMA_LLM_RUNTIME_FILE` 指向一个 JSON 文件，内容形如：
@@ -131,6 +164,8 @@ qwen3 等模型默认开"思考模式"：`content` 返回**空字符串**，正�
   "llm_model": "cdzl-local",
   "llm_provider": "gateway",
   "llm_max_tokens": 2048,
+  "llm_stage_models": { "write": "cdzl-large" },
+  "llm_stage_max_tokens": { "write": 8192 },
   "updated_at": "2026-11-30T12:00:00+08:00"
 }
 ```
@@ -170,9 +205,10 @@ sidecar/
     ├── config.py          # 环境变量配置
     ├── server.py          # HTTP 路由
     ├── project.py         # 项目 / 分集 / 文档读写与删除
-    ├── stages.py          # 8 个阶段与依赖状态机
+    ├── stages.py          # 8 个阶段与依赖状态机（含各阶段建议输出上限）
+    ├── pipeline.py        # 流水线编排（逐步确认 / 一键跑本集 / 停止）
     ├── scan.py            # 看板扫描（只读）
-    ├── llm.py             # OpenAI 兼容客户端
+    ├── llm.py             # OpenAI 兼容客户端（按阶段取模型与上限）
     ├── skills.py          # 技能发现
     ├── export.py          # 交付打包
     └── web/index.html     # sidecar 自带的极简页面

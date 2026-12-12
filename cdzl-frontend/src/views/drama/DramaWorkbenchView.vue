@@ -50,7 +50,9 @@ import {
   type PipelineSnapshot,
   type PipelineStep,
   type RunPipelineOptions,
+  type StageLlmInfo,
 } from '@/api/drama'
+import { useAuthStore } from '@/stores/auth'
 
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
@@ -59,6 +61,7 @@ const { theme } = useDramaTheme()
 const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
@@ -315,6 +318,48 @@ const pipeLastText = computed(() => {
   const n = s.steps?.length || 0
   return `${STATUS_TEXT[s.status] || s.status}${n ? ` · 上次推进 ${n} 步` : ''}`
 })
+
+/**
+ * 这一阶段生效的模型与输出上限。
+ *
+ * 阶段级配置由 sidecar 定（剧本 8192、提示词 4096），前端只负责如实显示
+ * 「用哪个模型、上限多少、来自哪一层」——显示出来的必须是真正发出去的值，
+ * 不能拿全局默认糊弄，否则「为什么这集只出了 800 字」永远查不明白。
+ */
+const stageLlm = computed<StageLlmInfo | null>(() => {
+  const sid = curStage.value?.id
+  if (!sid) return null
+  return pipe.value?.llm?.stages?.[sid] || null
+})
+
+const stageLlmOf = (sid: string): StageLlmInfo | null => pipe.value?.llm?.stages?.[sid] || null
+
+const LLM_SOURCE_TEXT: Record<string, string> = {
+  runtime: '网关授权',
+  'env-stage': '环境变量（阶段）',
+  stage: '阶段默认',
+  global: '全局默认',
+}
+
+const llmSourceText = computed(
+  () => LLM_SOURCE_TEXT[stageLlm.value?.source || pipe.value?.llm.source || ''] || '环境变量',
+)
+
+const isAdmin = computed(() => auth.user?.role === 'admin')
+
+/** 换模型 / 换授权：跳后台模型管理的「令牌管理」标签 */
+const openModelAdmin = () => {
+  if (!isAdmin.value) return
+  router.push({ path: '/admin/models', query: { tab: 'tokens' } })
+}
+
+/** 阶段卡片的悬浮说明：技能提示 + 这一阶段实际用的模型与上限 */
+function stageTitle(s: DramaStageState): string {
+  const llm = stageLlmOf(s.id)
+  const parts = [s.hint || '']
+  if (llm) parts.push(`模型 ${llm.model} · 上限 ${llm.max_tokens} tokens`)
+  return parts.filter(Boolean).join('\n')
+}
 
 const loadPipeline = async () => {
   if (!pid.value) return
@@ -607,9 +652,23 @@ const doDelete = async () => {
               服务端在跑
             </span>
             <div class="wb-orch-r">
-              <span v-if="pipe?.llm" class="wb-orch-llm" :title="pipe.llm.base_url">
-                {{ pipe.llm.model }} · {{ pipe.llm.source === 'runtime' ? '网关授权' : '环境变量' }}
-              </span>
+              <!-- 阶段级模型：显示的必须是这一步真正发出去的值，不是全局默认 -->
+              <button
+                v-if="pipe?.llm"
+                class="wb-orch-llm"
+                :class="{ link: isAdmin }"
+                :disabled="!isAdmin"
+                :title="[
+                  `${stageLlm?.model || pipe.llm.model} · 单次输出上限 ${stageLlm?.max_tokens ?? pipe.llm.max_tokens} tokens`,
+                  `配置来源：${llmSourceText}`,
+                  pipe.llm.base_url ? `接口：${pipe.llm.base_url}` : '',
+                  isAdmin ? '点这里去后台「模型管理 › 令牌管理」换模型或重新授权' : '只有管理员能改模型授权',
+                ].filter(Boolean).join('\n')"
+                @click="openModelAdmin"
+              >
+                {{ stageLlm?.model || pipe.llm.model }} · 上限 {{ stageLlm?.max_tokens ?? pipe.llm.max_tokens }}
+              </button>
+              <span v-if="pipe?.llm" class="wb-orch-src">{{ llmSourceText }}</span>
               <span v-if="pipeLastText" class="wb-orch-last">{{ pipeLastText }}</span>
             </div>
           </div>
@@ -642,7 +701,7 @@ const doDelete = async () => {
               :key="s.id"
               class="wb-st"
               :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
-              :title="s.hint"
+              :title="stageTitle(s)"
               @click="stageId = s.id"
             >
               <span class="wb-st-n">{{ s.name }}</span>
@@ -1062,8 +1121,19 @@ const doDelete = async () => {
   font-size: 11px;
   color: var(--wb-t3);
   background: var(--dr-surface-3);
+  border: 1px solid transparent;
   border-radius: 999px;
   padding: 2px 8px;
+  white-space: nowrap;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.wb-orch-llm.link { cursor: pointer; }
+.wb-orch-llm.link:hover { border-color: var(--dr-sel-bd); color: var(--wb-t1); }
+.wb-orch-src {
+  font-size: 11px;
+  color: var(--wb-t3);
   white-space: nowrap;
 }
 .wb-orch-last {

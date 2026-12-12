@@ -183,7 +183,16 @@ def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
         "plan": plan(proj, ep, include_optional),
         "passed": sorted(proj.passed(ep)),
         "stages": [
-            {"id": s.id, "name": s.name, "doc": s.doc, "optional": s.optional}
+            {
+                "id": s.id,
+                "name": s.name,
+                "doc": s.doc,
+                "optional": s.optional,
+                # 这一阶段生效的模型与上限：前端直接在阶段轨道上显示，
+                # 不用再去查 /api/llm/config
+                "model": config.model_for(s),
+                "max_tokens": config.max_tokens_for(s),
+            }
             for s in STAGES
         ],
         "llm": {
@@ -191,7 +200,9 @@ def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
             "provider": config.llm_provider,
             "source": config.llm_source,
             "max_tokens": config.llm_max_tokens,
+            "max_tokens_cap": config.llm_max_tokens_cap,
             "base_url": config.llm_base_url,
+            "stages": config.stage_table(),
         },
     }
 
@@ -260,7 +271,8 @@ def run(
 
         pipeline_start  {ep, mode, plan, llm}
         step_skip       {stage, name, reason}
-        step_start      {stage, name, doc, skill, skill_digest, index, total, chars_before}
+        step_start      {stage, name, doc, skill, skill_digest, index, total, chars_before,
+                         model, max_tokens}
         delta           {text}
         step_done       {stage, name, chars, gate{ok,reasons}, duration_ms, skill_digest}
         step_error      {stage, name, message}
@@ -392,6 +404,9 @@ def run(
                 "skill": stage.skill, "skill_digest": digest,
                 "index": len(ran) + 1, "total": max(1, len(planned)),
                 "chars_before": len(existing),
+                # 这一步实际用的模型与上限：阶段级配置生效后，光看全局默认会误判
+                "model": config.model_for(stage),
+                "max_tokens": config.max_tokens_for(stage),
             })
 
             # ---- 生成 ----
@@ -401,7 +416,7 @@ def run(
             t0 = time.monotonic()
             aborted = False
             try:
-                for delta in llm.stream(messages):
+                for delta in llm.stream(messages, stage=stage):
                     if stop_ev.is_set():
                         aborted = True
                         break

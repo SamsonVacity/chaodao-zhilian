@@ -26,13 +26,17 @@ def _anthropic_messages(messages: List[dict]) -> List[dict]:
     return out
 
 
-def _post(messages: List[dict], stream: bool):
+def _post(messages: List[dict], stream: bool, stage=None):
+    # 每个阶段可以用不同的模型和输出上限：剧本要长，提示词要省。
+    # stage 传 Stage 对象或阶段 id 都行，不传就走全局默认。
+    model = config.model_for(stage)
+    max_tokens = config.max_tokens_for(stage)
     if _is_anthropic():
         payload = {
-            "model": config.llm_model,
+            "model": model,
             "messages": _anthropic_messages(messages),
             "stream": stream,
-            "max_tokens": config.llm_max_tokens,
+            "max_tokens": max_tokens,
             "temperature": config.llm_temperature,
         }
         headers = {
@@ -43,13 +47,13 @@ def _post(messages: List[dict], stream: bool):
         url = config.llm_base_url.rstrip("/") + "/messages"
     else:
         payload = {
-            "model": config.llm_model,
+            "model": model,
             "messages": messages,
             "stream": stream,
             "temperature": config.llm_temperature,
             # 外部 API 不设上限会一直生成到自然结束，纯 CPU 上能跑 5 分钟以上，
             # 费用也不可控，所以显式给上限。
-            "max_tokens": config.llm_max_tokens,
+            "max_tokens": max_tokens,
         }
         headers = {
             "Content-Type": "application/json",
@@ -138,14 +142,14 @@ def _iter_sse(resp) -> Iterator[str]:
         yield "".join(pending_reasoning)
 
 
-def stream(messages: List[dict]) -> Iterator[str]:
+def stream(messages: List[dict], stage=None) -> Iterator[str]:
     """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
-    resp = _post(messages, stream=True)
+    resp = _post(messages, stream=True, stage=stage)
     yield from _iter_sse(resp)
 
 
-def complete(messages: List[dict]) -> str:
-    return "".join(stream(messages))
+def complete(messages: List[dict], stage=None) -> str:
+    return "".join(stream(messages, stage=stage))
 
 
 def probe() -> dict:
