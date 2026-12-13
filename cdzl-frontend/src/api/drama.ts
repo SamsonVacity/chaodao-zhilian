@@ -685,6 +685,10 @@ export interface DramaLlmConfig {
   llm_source: 'env' | 'runtime'
   llm_max_tokens: number
   llm_max_tokens_cap?: number
+  /** 环境变量里设置过的模型配置项；不在这两项名单里的值用的是代码默认值 */
+  llm_env_keys?: string[]
+  /** 仍在用代码默认值的配置项（授权生效时为空数组） */
+  llm_defaults?: string[]
   llm_timeout?: number
   llm_temperature?: number
   llm_stages?: Record<string, StageLlmInfo>

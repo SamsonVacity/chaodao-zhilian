@@ -10,6 +10,23 @@ def _expand(value: str) -> str:
     return os.path.expanduser(os.path.expandvars(value))
 
 
+# 模型配置项对应的环境变量名
+_LLM_ENV_NAMES = {
+    "llm_base_url": "DRAMA_LLM_BASE_URL",
+    "llm_api_key": "DRAMA_LLM_API_KEY",
+    "llm_model": "DRAMA_LLM_MODEL",
+    "llm_provider": "DRAMA_LLM_PROVIDER",
+    "llm_max_tokens": "DRAMA_LLM_MAX_TOKENS",
+    "llm_timeout": "DRAMA_LLM_TIMEOUT",
+    "llm_temperature": "DRAMA_LLM_TEMPERATURE",
+}
+
+
+def _env_llm_keys() -> set:
+    """环境变量里真正设置了值的模型配置项（空串不算设置）。"""
+    return {k for k, name in _LLM_ENV_NAMES.items() if os.getenv(name, "").strip()}
+
+
 def _stage_id(stage) -> str:
     """Stage 对象 / 阶段 id / None 都能吃。"""
     if stage is None:
@@ -127,6 +144,9 @@ class Config:
         self._lock = threading.RLock()
         # 记录运行时覆盖前后的差异来源，便于 /api/health 展示
         self.llm_source = "env"
+        # 环境变量里真正设置了值的模型配置项。没设置的那些，生效的就是代码默认值 ——
+        # 以前一律报成「环境变量」，其实服务器上可能一项都没配，排查时会被误导。
+        self.llm_env_keys = _env_llm_keys()
         self._apply_stage_overrides(
             {
                 "llm_stage_models": os.getenv("DRAMA_LLM_STAGE_MODELS", ""),
@@ -188,7 +208,7 @@ class Config:
         return max(val, 256)
 
     def source_for(self, stage=None) -> str:
-        """这一阶段用的**模型**来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段指定」。
+        """这一阶段用的**模型**来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段指定 / 默认配置」。
 
         只看模型，不看输出上限：8 个阶段都带输出上限的建议值，但不带模型。
         以前只要阶段带建议上限就标成 stage，于是「模型明明来自环境变量或网关授权」
@@ -198,7 +218,9 @@ class Config:
             return "runtime" if self.llm_source == "runtime" else "env-stage"
         if getattr(stage, "model", None):
             return "stage"
-        return "runtime" if self.llm_source == "runtime" else "global"
+        if self.llm_source == "runtime":
+            return "runtime"
+        return "env" if "llm_model" in self.llm_env_keys else "default"
 
     # ---------- 运行时覆盖 ----------
 
@@ -302,6 +324,7 @@ class Config:
                 from_env=True,
             )
             self.llm_source = "env"
+            self.llm_env_keys = _env_llm_keys()
             if self.runtime_file and self.runtime_file.exists():
                 try:
                     self.runtime_file.unlink()
@@ -321,6 +344,13 @@ class Config:
             "llm_provider": self.llm_provider,
             "llm_key_set": bool(self.llm_api_key),
             "llm_source": self.llm_source,
+            # 环境变量里设置过的模型配置项；不在这个名单里的，生效的就是代码默认值
+            "llm_env_keys": sorted(self.llm_env_keys),
+            # 仍在用代码默认值的配置项（密钥不列，它有没有设置由 llm_key_set 说明）。
+            # 运行时授权生效时，所有值都来自授权下发，这里为空。
+            "llm_defaults": []
+            if self.llm_source == "runtime"
+            else sorted(k for k in _LLM_ENV_NAMES if k not in self.llm_env_keys and k != "llm_api_key"),
             "llm_timeout": self.llm_timeout,
             "llm_temperature": self.llm_temperature,
             "llm_max_tokens": self.llm_max_tokens,

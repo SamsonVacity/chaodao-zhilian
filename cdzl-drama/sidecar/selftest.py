@@ -200,11 +200,24 @@ def test_stage_models():
         check("没有建议值的阶段回落到全局",
               config.max_tokens_for(replace(BY_ID["write"], max_tokens=None)) == 2048)
         check("没有指定模型时用全局模型", config.model_for(BY_ID["write"]) == "global-model")
-        check("阶段没带模型时来源跟着全局走（env → global）",
-              config.source_for(BY_ID["write"]) == "global")
+        saved_env_keys = config.llm_env_keys
+        config.llm_env_keys = set()
+        check("环境变量一项都没配时来源如实标成 default",
+              config.source_for(BY_ID["write"]) == "default")
+        check("默认值清单里列出没配置的项",
+              "llm_model" in config.describe().get("llm_defaults", []),
+              config.describe().get("llm_defaults"))
+        config.llm_env_keys = {"llm_model"}
+        check("环境变量配过模型名时来源标成 env",
+              config.source_for(BY_ID["write"]) == "env")
+        config.llm_env_keys = saved_env_keys
         check("网关授权生效后来源标成 runtime",
               (setattr(config, "llm_source", "runtime"),
                config.source_for(BY_ID["write"]) == "runtime",
+               setattr(config, "llm_source", "env"))[1])
+        check("网关授权生效后不再有「默认值」",
+              (setattr(config, "llm_source", "runtime"),
+               config.describe().get("llm_defaults") == [],
                setattr(config, "llm_source", "env"))[1])
         check("阶段自带模型的才标成 stage",
               config.source_for(replace(BY_ID["write"], model="own-model")) == "stage")

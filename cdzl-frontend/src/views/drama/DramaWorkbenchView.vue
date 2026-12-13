@@ -353,12 +353,18 @@ const LLM_SOURCE_TEXT: Record<string, string> = {
   runtime: '网关授权',
   'env-stage': '环境变量（阶段）',
   stage: '阶段指定',
+  env: '环境变量',
+  // 没有配置过、用的是代码默认值
+  default: '默认配置',
   global: '环境变量',
 }
 
 const llmSourceText = computed(
   () => LLM_SOURCE_TEXT[stageLlm.value?.source || pipe.value?.llm.source || ''] || '环境变量',
 )
+
+/** 某个全局配置项是否还在用代码默认值（服务器没配置过它） */
+const isDefaultCfg = (key: string) => !!llmCfg.value?.llm_defaults?.includes(key)
 
 const isAdmin = computed(() => auth.user?.role === 'admin')
 
@@ -1092,9 +1098,15 @@ const doDelete = async () => {
                 </div>
                 <dl class="wb-kv">
                   <dt>端点</dt>
-                  <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">{{ endpointShort }}</dd>
+                  <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">
+                    {{ endpointShort }}
+                    <span v-if="isDefaultCfg('llm_base_url')" class="wb-kv-def">默认</span>
+                  </dd>
                   <dt>协议</dt>
-                  <dd>{{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}</dd>
+                  <dd>
+                    {{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}
+                    <span v-if="isDefaultCfg('llm_provider')" class="wb-kv-def">默认</span>
+                  </dd>
                   <dt>模型</dt>
                   <dd>
                     {{ stageLlm?.model || llmCfg?.llm_model || pipe?.llm.model || '—' }}
@@ -1104,6 +1116,7 @@ const doDelete = async () => {
                   <dd>
                     {{ stageLlm?.max_tokens ?? llmCfg?.llm_max_tokens ?? pipe?.llm.max_tokens ?? '—' }} tokens
                     <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
+                    <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
                   </dd>
                 </dl>
                 <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
@@ -1698,6 +1711,16 @@ const doDelete = async () => {
   font-variant-numeric: tabular-nums;
 }
 .wb-kv-s { color: var(--wb-t3); font-size: 10.5px; }
+/* 「默认」小标：这一项服务器没有配置过，用的是代码里的默认值 */
+.wb-kv-def {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--wb-line);
+  border-radius: 999px;
+  color: var(--wb-t3);
+  font-size: 10px;
+  white-space: nowrap;
+}
 .wb-card-act { display: flex; gap: 4px; margin-top: 8px; }
 .wb-card-note { font-size: 10.5px; color: var(--wb-t3); margin: 8px 0 0; line-height: 1.6; }
 .wb-card-empty { font-size: 11.5px; color: var(--wb-t3); padding: 6px 0; }
