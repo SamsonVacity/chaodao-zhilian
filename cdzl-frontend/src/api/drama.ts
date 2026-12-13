@@ -174,8 +174,21 @@ export interface SourceScan {
   orphans: number
   /** 汇总指纹：变了才需要重拉逐章清单 */
   signature: string
+  /** 原著从哪来（plotpilot / upload）。手工建的索引没有这一项 */
+  origin?: SourceOrigin | null
   /** 全量扫描（/drama/scan）里恒为空数组，逐章清单从 /drama/scan/:id/source 取 */
   chapters: SourceChapter[]
+}
+
+/** 原著的来源。kind: plotpilot = 从 PlotPilot 导入；upload = 上传的外部小说 */
+export interface SourceOrigin {
+  kind: string
+  novel_id?: string
+  title?: string
+  stage?: string | null
+  imported_at?: string
+  /** 章节索引由谁建立：official（官方 novel_index.py）/ builtin（内置镜像）等 */
+  indexer?: string
 }
 
 export interface SourceChapterDoc {
@@ -188,6 +201,68 @@ export interface SourceChapterDoc {
   size: number
   mtime_text: string | null
   text: string
+}
+
+/** 原著某一章的原文（小说本身，不是拆解提取） */
+export interface SourceOriginal {
+  seq: number
+  number: number | null
+  title: string
+  heading: string
+  line_start: number
+  line_end: number
+  source_name: string | null
+  /** 原著文件相对项目根的路径；文件不在项目里时为 null */
+  path: string | null
+  exists: boolean
+  /** 本章全文（含标题行） */
+  text: string
+  /** 本章正文（去掉标题行，页面正文区直接显示这一份） */
+  body: string
+}
+
+/** PlotPilot 里的一本小说（只带汇总，不带正文） */
+export interface PlotPilotNovel {
+  id: string
+  title: string
+  author: string
+  stage: string | null
+  autopilot_status: string | null
+  target_chapters: number | null
+  /** 有正文的章数（正文为空的章不计入） */
+  chapter_count: number
+  empty_chapters: number
+  total_word_count: number
+}
+
+export interface PlotPilotNovels {
+  url: string
+  novels: PlotPilotNovel[]
+}
+
+/** 一次导入的结果（PlotPilot 导入与外部上传相同） */
+export interface SourceImportResult {
+  ok: boolean
+  source_name: string
+  chapter_count: number
+  source_chars: number
+  /** 同一本书同步时新增的章数；换书时等于 chapter_count */
+  added: number
+  /** 是否替换了项目里原有的原著 */
+  replaced: boolean
+  indexer: string
+  origin: SourceOrigin
+  problems: string[]
+  warnings: string[]
+}
+
+export interface SourceUploadChunk {
+  upload_id: string
+  name: string
+  seq: number
+  text: string
+  last: boolean
+  confirm?: boolean
 }
 
 export interface ScanProject {
@@ -306,6 +381,52 @@ export const getDramaChapter = (id: string, seq: number) =>
       timeout: 30000,
     })
     .then((r) => unwrap<SourceChapterDoc>(r.data))
+
+/** 原著某一章的原文（小说本身）。索引里没有行号或原著文件不在项目里时 exists=false */
+export const getDramaOriginal = (id: string, seq: number) =>
+  http
+    .get<SourceOriginal>(`/drama/scan/${encodeURIComponent(id)}/original/${seq}`, { timeout: 30000 })
+    .then((r) => unwrap<SourceOriginal>(r.data))
+
+// ---------- 原著导入 ----------
+// 两条入口在 sidecar 那边落到同一个地方：项目根的「输入/<原著文件>」+
+// 「项目开发/source-analysis/_index.json」。导入后看板照常从这两处扫描，不另存状态。
+
+/** PlotPilot 里写好的小说清单。force=true 跳过服务端的 30 秒缓存 */
+export const listPlotPilotNovels = (force = false) =>
+  http
+    .get<PlotPilotNovels>('/drama/plotpilot/novels', {
+      params: force ? { force: '1' } : undefined,
+      timeout: 120000,
+    })
+    .then((r) => unwrap<PlotPilotNovels>(r.data))
+
+/**
+ * 从 PlotPilot 导入一本小说。项目里已经是同一本时等于「同步最新章节」；
+ * 换成别的书服务端会回 409，需要带上 confirm=true 重发。
+ */
+export const importPlotPilotNovel = (id: string, novelId: string, confirm = false) =>
+  http
+    .post<SourceImportResult>(
+      `/drama/projects/${encodeURIComponent(id)}/source/import-plotpilot`,
+      { novel_id: novelId, confirm },
+      { timeout: 180000 },
+    )
+    .then((r) => unwrap<SourceImportResult>(r.data))
+
+/**
+ * 外部小说分片上传。后端请求体有 100KB 上限，整本书由调用方切片逐片发送；
+ * 最后一片带 last=true，服务端这时才落盘并建索引（返回 SourceImportResult）。
+ * 中间分片返回 { ok, received, chars }。
+ */
+export const uploadSourceChunk = (id: string, body: SourceUploadChunk) =>
+  http
+    .post<SourceImportResult | { ok: boolean; received: number; chars: number }>(
+      `/drama/projects/${encodeURIComponent(id)}/source/upload`,
+      body,
+      { timeout: 60000 },
+    )
+    .then((r) => unwrap<SourceImportResult | { ok: boolean; received: number; chars: number }>(r.data))
 
 /** 项目内文件的直链（图片/缩略图/文本）。走 <img> 的 src，不经过 axios。 */
 export const dramaFileUrl = (id: string, rel: string) =>

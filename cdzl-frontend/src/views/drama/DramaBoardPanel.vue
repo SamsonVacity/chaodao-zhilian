@@ -27,10 +27,15 @@ import {
   dramaVideoUrl,
   getDramaChapter,
   getDramaDoc,
+  getDramaOriginal,
+  importPlotPilotNovel,
+  listPlotPilotNovels,
   scanDramaAll,
   scanDramaFiles,
   scanDramaRecheck,
   scanDramaSource,
+  uploadSourceChunk,
+  type PlotPilotNovel,
   type ScanAll,
   type ScanCell,
   type ScanCellState,
@@ -635,7 +640,7 @@ const chTitle = computed(() =>
   chLabel(chMeta.value || (chSeq.value !== null ? { seq: chSeq.value, number: null } : undefined))
 )
 
-// 看的章变了：重读正文，并把左栏目录滚到它那一行
+// 看的章变了：重读原文与拆解，并把左栏目录滚到它那一行
 watch(chSeq, async (seq) => {
   ensureVisible(seq)
   await nextTick()
@@ -643,8 +648,266 @@ watch(chSeq, async (seq) => {
   document
     .querySelector(`.dp-src-scroll [data-seq="${seq}"]`)
     ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  void loadChapterDoc()
+  void loadOriginal()
+  void syncChapterDoc()
 })
+
+// ---------- 原文 / 拆解 ----------
+//
+// 「原著」页既要能看小说本身（原文），也要能看拆解出来的东西（拆解提取）。
+// 两者是同一章的两份文本，用一组开关切换；默认停在原文 —— 拆到哪一章了，
+// 得先能看到那一章写了什么。两份都由 sidecar 按 _index.json 的行号截，这里不算边界。
+
+const chTab = ref<'original' | 'extract'>('original')
+/** 章节视图自带的目录栏。内嵌到工坊时左栏不渲染，目录只能由这里提供，所以默认展开 */
+const chToc = ref(props.embedded)
+const chOrig = reactive({ key: '', text: '', loading: false, error: '', exists: false })
+
+async function loadOriginal() {
+  const seq = chSeq.value
+  const id = pid.value
+  const s = source.value
+  if (seq === null) return
+  // 原著文件或索引换了（比如刚同步了新章节）才重读；翻回同一章不重复请求
+  const key = `${seq}|${s?.source_name || ''}|${s?.index_mtime_text || ''}`
+  if (chOrig.key === key && (chOrig.text || chOrig.loading)) return
+  chOrig.key = key
+  chOrig.loading = true
+  chOrig.error = ''
+  chOrig.text = ''
+  chOrig.exists = false
+  try {
+    const d = await getDramaOriginal(id, seq)
+    if (id !== pid.value || seq !== chSeq.value) return
+    chOrig.text = (d.body || d.text || '').replace(/\r/g, '')
+    chOrig.exists = !!d.exists
+  } catch (e: any) {
+    if (id !== pid.value || seq !== chSeq.value) return
+    chOrig.error = errText(e, '原文读取失败')
+  } finally {
+    if (id === pid.value && seq === chSeq.value) chOrig.loading = false
+  }
+}
+
+watch(chTab, (tab) => {
+  if (tab === 'original') void loadOriginal()
+  else void syncChapterDoc()
+})
+
+// ---------- 导入原著 ----------
+//
+// 两条入口：
+//   1. 从 PlotPilot 导入 —— PlotPilot 写完的小说都在同一台机器上，选一本即可；
+//      同一本书再点一次就是「同步最新章节」（已拆的章节照旧对得上）。
+//   2. 导入外部小说 —— 选一个 .txt / .md 文件。后端请求体有 100KB 上限，
+//      整本书在浏览器里切片逐片上传，最后一片到达时服务端才落盘、建章节索引。
+// 规则：
+//   1. 文件在浏览器里先解码（UTF-8 / UTF-16 / GBK 都认），服务端只收纯文本。
+//   2. 项目里已经有原著时，换一本书必须二次确认（服务端回 409，这里再带 confirm 重发）。
+//   3. 导入成功后清掉本地的目录缓存重新拉取，并落在第一章。
+
+const UPLOAD_CHUNK = 20000 // 每片 2 万字（约 60KB），留足后端 100KB 的余量
+
+const impOpen = ref(false)
+const impTab = ref<'plotpilot' | 'file'>('plotpilot')
+const ppNovels = ref<PlotPilotNovel[]>([])
+const ppLoading = ref(false)
+const ppErr = ref('')
+const ppQuery = ref('')
+/** 正在导入：PlotPilot 小说 id，或 'file' */
+const impBusy = ref('')
+/** 服务端要求二次确认（要换掉项目里已有的原著） */
+const impConflict = ref<{ message: string; retry: () => void } | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+/** 上传进度：已传片数 / 总片数 */
+const upDone = ref(0)
+const upTotal = ref(0)
+const upName = ref('')
+/** 待确认替换的文件：确认后要整本重传 */
+let pendingFile: File | null = null
+
+/** 现在这本原著对应的 PlotPilot 小说 id（不是 PlotPilot 来源时为空） */
+const ppCurrentId = computed(() =>
+  source.value?.origin?.kind === 'plotpilot' ? source.value.origin?.novel_id || '' : ''
+)
+
+const PP_STAGE: Record<string, string> = {
+  completed: '已完结',
+  reviewing: '审核中',
+  drafting: '写作中',
+  generating: '写作中',
+  published: '已发布'
+}
+
+const ppFiltered = computed(() => {
+  const q = ppQuery.value.trim().toLowerCase()
+  if (!q) return ppNovels.value
+  return ppNovels.value.filter(
+    (n) => n.title.toLowerCase().includes(q) || (n.author || '').toLowerCase().includes(q)
+  )
+})
+
+/** 接口报错时取一句人话：sidecar 的 error → 后端的 message → axios 的 message */
+function errText(e: any, fallback: string) {
+  const d = e?.response?.data
+  return d?.error || d?.message || e?.message || fallback
+}
+
+function openImport(tab: 'plotpilot' | 'file' = 'plotpilot') {
+  impOpen.value = true
+  impTab.value = tab
+  impConflict.value = null
+  if (tab === 'plotpilot' && !ppNovels.value.length) void loadNovels()
+}
+
+function closeImport() {
+  if (impBusy.value) return
+  impOpen.value = false
+  impConflict.value = null
+  pendingFile = null
+  upDone.value = 0
+  upTotal.value = 0
+}
+
+async function loadNovels(force = false) {
+  ppLoading.value = true
+  ppErr.value = ''
+  try {
+    const d = await listPlotPilotNovels(force)
+    ppNovels.value = d?.novels || []
+  } catch (e: any) {
+    ppErr.value = errText(e, '读取 PlotPilot 小说清单失败')
+  } finally {
+    ppLoading.value = false
+  }
+}
+
+/** 导入成功后的收尾：提示 → 清本地目录缓存 → 重拉 → 落在第一章 */
+async function afterImport(r: any, fallbackTitle: string) {
+  impOpen.value = false
+  impConflict.value = null
+  pendingFile = null
+  upDone.value = 0
+  upTotal.value = 0
+  const title = r?.origin?.title || r?.source_name || fallbackTitle
+  if (r?.added && r.added < (r.chapter_count || 0)) {
+    msg.success(`《${title}》已同步 ${r.added} 章新内容，全书 ${r.chapter_count} 章`)
+  } else if (r?.replaced) {
+    msg.success(`已换成《${title}》，共 ${r.chapter_count} 章`)
+  } else {
+    msg.success(`已导入《${title}》，共 ${r.chapter_count} 章`)
+  }
+  const notes: string[] = [...(r?.warnings || []), ...(r?.problems || [])]
+  if (notes.length) msg.warning(notes.slice(0, 2).join('；'), { duration: 8000 })
+
+  resetSource()
+  chTab.value = 'original'
+  // 目录缓存清空后由 refresh 重拉；章号也归零了，
+  // 下面「原著标签页自动落在某一章」的 watch 会在新目录到达后把页面带到第一章
+  srcList.value = null
+  await refresh(true)
+}
+
+/** 把 409（要换掉已有原著）变成弹窗里的二次确认，其余错误直接提示 */
+function importFailed(e: any, retry: () => void) {
+  if (e?.response?.status === 409) {
+    impConflict.value = { message: errText(e, '这个项目已经有原著了，换书需要确认。'), retry }
+    return
+  }
+  msg.error(errText(e, '导入失败'))
+}
+
+async function doImportPlotPilot(n: PlotPilotNovel, confirm = false) {
+  if (impBusy.value) return
+  impBusy.value = n.id
+  impConflict.value = null
+  try {
+    const r = await importPlotPilotNovel(pid.value, n.id, confirm)
+    await afterImport(r, n.title)
+  } catch (e: any) {
+    importFailed(e, () => void doImportPlotPilot(n, true))
+  } finally {
+    impBusy.value = ''
+  }
+}
+
+/**
+ * 浏览器里把文件解码成文本。
+ * 带 BOM 的按 BOM 走；其余先按严格 UTF-8 试，失败再按 GB18030（国内小说 txt 多半是 GBK）。
+ * 解不出来也不卡死，按 UTF-8 容错解码，交给服务端判断内容是否可用。
+ */
+async function decodeFile(buf: ArrayBuffer): Promise<string> {
+  const bytes = new Uint8Array(buf)
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(buf.slice(3))
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(buf.slice(2))
+  }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(buf.slice(2))
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf)
+  } catch {
+    /* 不是合法 UTF-8，换编码再试 */
+  }
+  try {
+    return new TextDecoder('gb18030').decode(buf)
+  } catch {
+    return new TextDecoder('utf-8').decode(buf)
+  }
+}
+
+async function uploadFile(file: File, confirm = false) {
+  if (impBusy.value) return
+  impBusy.value = 'file'
+  impConflict.value = null
+  try {
+    if (file.size > 150 * 1024 * 1024) throw new Error('文件超过 150MB，请先拆分成几卷再导入')
+    const text = await decodeFile(await file.arrayBuffer())
+    if (!text.trim()) throw new Error('文件内容是空的')
+    upName.value = file.name
+    upTotal.value = Math.max(1, Math.ceil(text.length / UPLOAD_CHUNK))
+    upDone.value = 0
+    // 服务端只认同一本书的连续分片，中途换文件会拼成一本残书，所以每本书一个独立的 upload_id
+    const uploadId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    let result: any = null
+    for (let seq = 0; ; seq++) {
+      const from = seq * UPLOAD_CHUNK
+      const last = from + UPLOAD_CHUNK >= text.length
+      const r = await uploadSourceChunk(pid.value, {
+        upload_id: uploadId,
+        name: file.name,
+        seq,
+        text: text.slice(from, from + UPLOAD_CHUNK),
+        last,
+        confirm
+      })
+      if (last) {
+        result = r
+        break
+      }
+      upDone.value = seq + 1
+    }
+    await afterImport(result, file.name)
+  } catch (e: any) {
+    // 要换掉已有原著：整本重传，确认后再发一遍
+    pendingFile = file
+    importFailed(e, () => {
+      if (pendingFile) void uploadFile(pendingFile, true)
+    })
+  } finally {
+    impBusy.value = ''
+  }
+}
+
+function onPickFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) void uploadFile(file)
+}
 
 /**
  * 内嵌成「原著」标签时没有左栏章节目录可点，进来必须自己落在某一章上，
@@ -1108,7 +1371,50 @@ watch(
             </div>
 
             <!-- ---------- 原著某一章 ---------- -->
-            <div v-else-if="view === 'chapter' && chSeq !== null" class="dp-chapter">
+            <!-- 目录栏：独立页的左栏自带章节目录；内嵌到工坊时左栏不渲染，这里自己带一个可收起的目录 -->
+            <div v-else-if="view === 'chapter' && chSeq !== null" class="dp-chapter" :class="{ toc: chToc }">
+              <div v-if="chToc" class="dp-chv-toc">
+                <div class="dp-chv-toc-hd">
+                  <b>目录</b>
+                  <span>{{ chapters.length }} 章</span>
+                  <button class="dp-x" title="收起目录" @click="chToc = false">收起</button>
+                </div>
+                <div class="dp-src-tools">
+                  <n-input v-model:value="srcQuery" size="tiny" placeholder="章号 / 标题" clearable />
+                  <button class="dp-src-fl" :class="{ on: srcTodoOnly }" title="只看还没拆解的章" @click="srcTodoOnly = !srcTodoOnly">
+                    只看未拆
+                  </button>
+                </div>
+                <div class="dp-src-scroll">
+                  <button v-if="srcHiddenLo" class="dp-src-more" @click="srcPadLo += 40">
+                    ▲ 前面还有 {{ srcHiddenLo }} 章
+                  </button>
+                  <button
+                    v-for="c in srcVisible"
+                    :key="c.seq"
+                    :data-seq="c.seq"
+                    class="dp-ch"
+                    :class="{ done: c.done, cur: c.seq === source?.current, sel: c.seq === chSeq }"
+                    :title="`${chLabel(c)} ${c.title} · ${c.done ? '已拆解 ' + (c.mtime_text || '') : '未拆解'} · 原文 ${fmtCharsCn(c.chars)}`"
+                    @click="openChapter(c.seq)"
+                  >
+                    <span class="dp-ch-n">{{ c.number ?? c.seq }}</span>
+                    <span class="dp-ch-t">{{ c.title || '（无标题）' }}</span>
+                    <span v-if="c.seq === source?.current" class="dp-ch-cur" title="当前进度：下一章拆这里">当前</span>
+                  </button>
+                  <button v-if="srcHiddenHi" class="dp-src-more" @click="srcPadHi += 40">
+                    ▼ 后面还有 {{ srcHiddenHi }} 章
+                  </button>
+                  <button v-if="srcWindowed && (srcHiddenLo || srcHiddenHi)" class="dp-src-more all" @click="srcAll = true">
+                    显示全部 {{ chapters.length }} 章
+                  </button>
+                  <div v-if="!srcVisible.length" class="dp-src-hint">
+                    {{ srcTodoOnly && !srcQuery.trim() ? '没有未拆解的章了。' : '没有匹配的章节。' }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="dp-chv-main">
               <div class="dp-chv-hd">
                 <div class="dp-chv-l">
                   <div class="dp-chv-kicker">
@@ -1126,6 +1432,17 @@ watch(
                     <span>原文 {{ fmtCharsCn(chMeta?.chars) }}</span>
                     <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
                     <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
+                    <span v-if="ppCurrentId" class="dp-chv-tag">PlotPilot</span>
+                  </div>
+                  <!-- 原文 / 拆解：同一章的两份文本，默认看原文 -->
+                  <div class="dp-chv-tabs" role="tablist">
+                    <button role="tab" :aria-selected="chTab === 'original'" :class="{ on: chTab === 'original' }" @click="chTab = 'original'">
+                      原文
+                    </button>
+                    <button role="tab" :aria-selected="chTab === 'extract'" :class="{ on: chTab === 'extract' }" @click="chTab = 'extract'">
+                      拆解
+                      <i v-if="chMeta?.done" class="dp-chv-tab-ok" title="这一章已拆解">✓</i>
+                    </button>
                   </div>
                 </div>
                 <div class="dp-chv-nav">
@@ -1143,23 +1460,53 @@ watch(
                       <path d="M9 18l6-6-6-6" />
                     </svg>
                   </button>
+                  <!--
+                    原著来源是 PlotPilot 时，这里直接给「同步最新章节」：
+                    PlotPilot 那边续写了几章，点一下目录就跟上，不用重新导入。
+                  -->
+                  <button
+                    v-if="ppCurrentId"
+                    class="dp-back"
+                    :disabled="!!impBusy"
+                    title="拉取这本小说在 PlotPilot 里新写好的章节"
+                    @click="doImportPlotPilot({ id: ppCurrentId, title: source?.origin?.title || '' } as PlotPilotNovel)"
+                  >
+                    {{ impBusy === ppCurrentId ? '同步中…' : '同步最新章节' }}
+                  </button>
+                  <button class="dp-back" :class="{ on: chToc }" title="展开 / 收起章节目录" @click="chToc = !chToc">目录</button>
+                  <button class="dp-back x" :disabled="!!impBusy" title="换一本原著，或重新导入" @click="openImport('plotpilot')">更换原著</button>
                   <button class="dp-back x" title="回到单集视图" @click="view = 'ep'">返回</button>
                 </div>
               </div>
               <div class="dp-chv-body">
-                <div v-if="chDoc.loading" class="dp-doc-loading">读取中…</div>
-                <div v-else-if="chDoc.error" class="dp-err">{{ chDoc.error }}</div>
-                <div v-else-if="!chMeta?.done" class="dp-empty big">
-                  <b>{{ chTitle }}还没有拆解。</b>
-                  <br />原文约 {{ fmtCharsCn(chMeta?.chars) }}。
-                  <template v-if="chMeta?.seq === source?.current">
-                    这就是当前进度所在的一章——AI 正在拆这里，拆完后这个页面会自动更新。
-                  </template>
-                  <template v-else>
-                    提取文件：<code>{{ source && chMeta ? `项目开发/source-analysis/chapters/ch-${chMeta.seq}-extract.md` : '' }}</code>
-                  </template>
-                </div>
-                <div v-else class="dp-md chapter" v-html="renderMarkdown(chDoc.text)" />
+                <template v-if="chTab === 'original'">
+                  <!-- 原文按纯文本原样显示（保留换行，不走 Markdown 渲染）：
+                       小说正文不是 Markdown，交给渲染器会把换行吞成一大段 -->
+                  <div v-if="chOrig.loading" class="dp-doc-loading">读取中…</div>
+                  <div v-else-if="chOrig.error" class="dp-err">{{ chOrig.error }}</div>
+                  <div v-else-if="!chOrig.exists" class="dp-empty big">
+                    <b>原著文件不在项目里，读不到这一章的原文。</b>
+                    <br v-if="source?.source_name" />把 <code>输入/{{ source?.source_name }}</code> 放回项目即可；
+                    也可以在「更换原著」里重新导入一次。
+                  </div>
+                  <div v-else class="dp-plain">{{ chOrig.text }}</div>
+                </template>
+                <template v-else>
+                  <div v-if="chDoc.loading" class="dp-doc-loading">读取中…</div>
+                  <div v-else-if="chDoc.error" class="dp-err">{{ chDoc.error }}</div>
+                  <div v-else-if="!chMeta?.done" class="dp-empty big">
+                    <b>{{ chTitle }}还没有拆解。</b>
+                    <br />原文约 {{ fmtCharsCn(chMeta?.chars) }}。
+                    <template v-if="chMeta?.seq === source?.current">
+                      这就是当前进度所在的一章——AI 正在拆这里，拆完后这个页面会自动更新。
+                    </template>
+                    <template v-else>
+                      提取文件：<code>{{ source && chMeta ? `项目开发/source-analysis/chapters/ch-${chMeta.seq}-extract.md` : '' }}</code>
+                    </template>
+                  </div>
+                  <div v-else class="dp-md chapter" v-html="renderMarkdown(chDoc.text)" />
+                </template>
+              </div>
               </div>
             </div>
 
@@ -1167,16 +1514,22 @@ watch(
             <div v-else-if="view === 'chapter'" class="dp-empty big">
               <template v-if="!source">
                 <b>这个项目还没有导入原著。</b>
-                <br />把小说原文放进项目的 <code>原著/</code> 目录（或让拆解流程先建
-                <code>_index.json</code>），这里才会列出章节。
+                <br />从 PlotPilot 选一本写好的小说，或者上传一份小说文件；
+                导入后这里会列出全书目录，可以逐章看原文、看拆解。
               </template>
               <template v-else>
-                <b>原著已放入项目，但还没建章节索引。</b>
-                <br />先跑 <code>novel_index.py index</code>；索引建好后本页每 3 秒自动跟上，不用手动刷新。
-                <template v-if="source.orphans">
-                  <br />另外有 {{ source.orphans }} 个提取文件对不上章节。
-                </template>
+                <b>{{ source.state === 'unindexed' ? '原著已放进项目，但还没建章节索引。' : '原著的章节索引读不出来。' }}</b>
+                <br />重新导入一次会自动建好索引<template v-if="source.orphans">（已有的 {{ source.orphans }} 个提取文件会原样保留）</template>；
+                也可以在项目目录里跑 <code>novel_index.py index</code>，建好后本页每 3 秒自动跟上。
               </template>
+              <div class="dp-empty-act">
+                <button class="dp-imp-btn" :disabled="!!impBusy" @click="openImport('plotpilot')">
+                  从 PlotPilot 导入
+                </button>
+                <button class="dp-imp-btn ghost" :disabled="!!impBusy" @click="openImport('file')">
+                  导入外部小说
+                </button>
+              </div>
             </div>
 
             <!-- ---------- 文件 ---------- -->
@@ -1231,6 +1584,109 @@ watch(
         </div>
   
   </div>
+
+  <!--
+    导入原著弹窗。挂到 body 上（Teleport）：工作台外层一旦出现 transform，
+    留在组件里的 position:fixed 就会被它截住，弹窗会跟着页面滚动、还会被裁掉。
+    挂到 body 后拿不到 .dp 上的主题变量，所以自己再包一层 .drama-root。
+  -->
+  <Teleport to="body">
+    <div
+      v-if="impOpen"
+      class="dp-mask drama-root"
+      :data-drama-theme="theme"
+      @click.self="closeImport"
+    >
+      <div class="dp-modal" role="dialog" aria-modal="true" aria-label="导入原著">
+        <div class="dp-md-hd">
+          <b>导入原著</b>
+          <button class="dp-x" :disabled="!!impBusy" @click="closeImport">关闭</button>
+        </div>
+        <div class="dp-md-tabs" role="tablist">
+          <button role="tab" :aria-selected="impTab === 'plotpilot'" :class="{ on: impTab === 'plotpilot' }" @click="impTab = 'plotpilot'">
+            从 PlotPilot 导入
+          </button>
+          <button role="tab" :aria-selected="impTab === 'file'" :class="{ on: impTab === 'file' }" @click="impTab = 'file'">
+            导入外部小说
+          </button>
+        </div>
+
+        <!-- PlotPilot：选一本写好的小说 -->
+        <div v-if="impTab === 'plotpilot'" class="dp-md-body">
+          <div class="dp-md-hint">
+            PlotPilot 里已经写出正文的书都在这里。选一本导入，这里就会列出全书目录；
+            以后 PlotPilot 续写了新章节，在原著页点「同步最新章节」即可跟上。
+          </div>
+          <div class="dp-md-tools">
+            <n-input v-model:value="ppQuery" size="small" placeholder="搜书名 / 作者" clearable />
+            <button class="dp-back" :disabled="ppLoading" title="跳过 30 秒缓存，重新读取" @click="loadNovels(true)">刷新</button>
+          </div>
+          <div v-if="ppLoading && !ppNovels.length" class="dp-doc-loading">正在读取 PlotPilot 的小说…</div>
+          <div v-else-if="ppErr" class="dp-err">
+            {{ ppErr }}
+            <div class="dp-empty-act">
+              <button class="dp-back" @click="loadNovels(true)">重试</button>
+            </div>
+          </div>
+          <div v-else-if="!ppFiltered.length" class="dp-md-hint">
+            {{ ppQuery.trim() ? '没有匹配的书。' : 'PlotPilot 里还没有写出正文的小说。' }}
+          </div>
+          <div v-else class="dp-novels">
+            <div v-for="n in ppFiltered" :key="n.id" class="dp-novel" :class="{ cur: n.id === ppCurrentId }">
+              <div class="dp-nv-l">
+                <div class="dp-nv-t">
+                  {{ n.title }}
+                  <span v-if="n.id === ppCurrentId" class="dp-chv-tag">当前原著</span>
+                </div>
+                <div class="dp-nv-m">
+                  <span v-if="n.author">{{ n.author }} · </span>
+                  <span>{{ PP_STAGE[n.stage || ''] || n.stage || '未知状态' }}</span>
+                  · {{ n.chapter_count }} 章
+                  <template v-if="n.total_word_count"> · {{ fmtCharsCn(n.total_word_count) }}</template>
+                  <template v-if="n.empty_chapters"> · {{ n.empty_chapters }} 章还没写</template>
+                </div>
+              </div>
+              <button
+                class="dp-imp-btn sm"
+                :disabled="!!impBusy"
+                @click="doImportPlotPilot(n)"
+              >
+                <template v-if="impBusy === n.id">{{ n.id === ppCurrentId ? '同步中…' : '导入中…' }}</template>
+                <template v-else-if="n.id === ppCurrentId">同步最新章节</template>
+                <template v-else>导入</template>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 外部小说：选文件，浏览器分片上传 -->
+        <div v-else class="dp-md-body">
+          <div class="dp-md-hint">
+            支持 .txt / .md 文件，UTF-8、GBK、UTF-16 编码都可以。章节按「第N章 / 第N回 / 第N节」这样的标题行自动切分。
+          </div>
+          <div class="dp-md-drop">
+            <input ref="fileInput" type="file" accept=".txt,.md,.markdown,.text,text/plain,text/markdown" hidden @change="onPickFile" />
+            <button class="dp-imp-btn" :disabled="!!impBusy" @click="fileInput?.click()">
+              {{ impBusy === 'file' ? '正在导入…' : '选择小说文件' }}
+            </button>
+            <div v-if="upTotal && impBusy === 'file'" class="dp-prog">
+              <span>{{ upName }} · 已上传 {{ upDone }}/{{ upTotal }} 片</span>
+              <div class="dp-prog-track"><i :style="{ width: (upDone / upTotal * 100).toFixed(1) + '%' }" /></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 服务端要求二次确认：换书会影响已经拆好的章节 -->
+        <div v-if="impConflict" class="dp-conflict">
+          <div>{{ impConflict.message }}</div>
+          <div class="dp-conflict-act">
+            <button class="dp-imp-btn danger" :disabled="!!impBusy" @click="impConflict.retry()">确认替换</button>
+            <button class="dp-back" :disabled="!!impBusy" @click="impConflict = null">先不换</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
   </n-config-provider>
 </template>
 
@@ -1801,6 +2257,34 @@ watch(
 
 /* ---------- 原著某一章（章节目录点进来的阅读视图） ---------- */
 .dp-chapter { background: var(--dr-surface); border: 1px solid var(--dp-line); border-radius: 11px; overflow: hidden; }
+/* 带目录栏时：左目录、右正文，两栏各自滚动 */
+.dp-chapter.toc { display: grid; grid-template-columns: 248px minmax(0, 1fr); align-items: stretch; }
+.dp-chv-toc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100vh - 170px);
+  border-right: 1px solid var(--dp-line-2);
+  background: var(--dr-surface-2);
+}
+.dp-chv-toc-hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 11px 10px 4px 12px;
+  font-size: 12px;
+  color: var(--dp-t1);
+}
+.dp-chv-toc-hd b { font-weight: 650; }
+.dp-chv-toc-hd span { color: var(--dp-t3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dp-chv-main { display: flex; flex-direction: column; min-width: 0; }
+/* 目录栏里复用左栏的章节行与工具条，去掉为左栏层级留出的缩进 */
+.dp-chv-toc .dp-src-tools { padding: 2px 6px 4px 8px; }
+.dp-chv-toc .dp-ch { padding-left: 10px; }
+.dp-chv-toc .dp-ch::before { margin-left: 0; margin-right: 2px; }
+.dp-chv-toc .dp-src-more { width: calc(100% - 14px); margin: 3px 4px 3px 7px; }
+.dp-back.on { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dr-accent-soft); }
 .dp-chv-hd {
   display: flex;
   align-items: flex-start;
@@ -2035,6 +2519,186 @@ watch(
   .dp-top-r { margin-left: 0; width: 100%; }
   .dp-eps { overflow-x: auto; }
 }
+/* ---------- 原文（纯文本）与「原文 / 拆解」切换 ---------- */
+/* 小说正文不是 Markdown：交给渲染器会把单个换行吞成一大段，所以原文按纯文本原样显示 */
+.dp-plain {
+  max-width: 880px;
+  font-size: 13.5px;
+  line-height: 1.85;
+  color: var(--dr-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dp-chv-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 9px;
+  padding: 2px;
+  background: var(--dr-track);
+  border-radius: 7px;
+}
+.dp-chv-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--dp-t2);
+  padding: 3px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-chv-tabs button.on {
+  background: var(--dr-surface);
+  color: var(--dp-t1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.dp-chv-tab-ok { font-style: normal; font-size: 10px; font-weight: 700; color: var(--dp-ok); }
+.dp-chv-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--dp-accent);
+  background: var(--dr-accent-soft);
+  border: 1px solid var(--dr-sel-bd);
+}
+
+/* ---------- 导入原著 ---------- */
+/* 强调按钮用「浅底 + 描边 + 强调色文字」而不是实心色块：
+   暗色主题下强调色本身是浅紫，实心底上压白字会看不清。 */
+.dp-imp-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dp-accent);
+  background: var(--dr-accent-soft);
+  border: 1px solid var(--dp-accent);
+  border-radius: 7px;
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.dp-imp-btn:hover { background: var(--dr-sel-ring); }
+.dp-imp-btn:disabled { opacity: 0.5; cursor: default; }
+.dp-imp-btn.sm { font-size: 11.5px; padding: 3px 11px; }
+.dp-imp-btn.ghost { color: var(--dp-t2); background: var(--dr-surface); border-color: var(--dp-line); }
+.dp-imp-btn.ghost:hover { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dr-hover); }
+.dp-imp-btn.danger { color: var(--dr-bad-text); background: var(--dr-bad-bg); border-color: var(--dr-bad-bd); }
+.dp-imp-btn.danger:hover { background: var(--dr-bad-bg-strong); }
+.dp-empty-act { margin-top: 16px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+/* 弹窗：挂到 body 上，遮罩盖住整页（含主站的星尘背景） */
+.dp-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.45);
+  color: var(--dp-t1);
+  /* 弹窗挂在 body 上，拿不到 .dp 里的 --dp-* 别名；复用同一批按钮/标签样式，这里补一份同样的映射 */
+  --dp-line: var(--dr-line);
+  --dp-line-2: var(--dr-line-2);
+  --dp-t1: var(--dr-text-1);
+  --dp-t2: var(--dr-text-2);
+  --dp-t3: var(--dr-text-3);
+  --dp-accent: var(--dr-accent);
+  --dp-ok: var(--dr-ok);
+}
+.dp-modal {
+  width: min(620px, 100%);
+  max-height: min(78vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--dr-surface);
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+.dp-md-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--dp-line-2);
+  background: var(--dr-surface-2);
+  font-size: 14px;
+}
+.dp-md-hd b { color: var(--dp-t1); font-weight: 650; }
+.dp-md-tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: 12px 16px 0;
+  padding: 2px;
+  background: var(--dr-track);
+  border-radius: 8px;
+}
+.dp-md-tabs button {
+  flex: 1;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--dp-t2);
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dp-md-tabs button.on {
+  background: var(--dr-surface-hi);
+  color: var(--dp-t1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.dp-md-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; overflow-y: auto; }
+.dp-md-hint { font-size: 12px; line-height: 1.7; color: var(--dp-t3); }
+.dp-md-tools { display: flex; align-items: center; gap: 8px; margin: 10px 0; flex: none; }
+.dp-novels { display: flex; flex-direction: column; gap: 6px; }
+.dp-novel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  background: var(--dr-surface);
+}
+.dp-novel.cur { border-color: var(--dr-sel-bd); background: var(--dr-accent-soft); }
+.dp-nv-l { flex: 1; min-width: 0; }
+.dp-nv-t { font-size: 13px; font-weight: 600; color: var(--dp-t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-nv-t .dp-chv-tag { margin-left: 8px; }
+.dp-nv-m { font-size: 11.5px; color: var(--dp-t3); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.dp-md-drop { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 0 4px; }
+.dp-prog { width: 100%; max-width: 420px; font-size: 11.5px; color: var(--dp-t3); font-variant-numeric: tabular-nums; }
+.dp-prog-track { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--dr-track); overflow: hidden; }
+.dp-prog-track i { display: block; height: 100%; border-radius: 3px; background: var(--dp-accent); transition: width 0.15s; }
+.dp-conflict {
+  flex: none;
+  margin: 0 16px 16px;
+  padding: 11px 13px;
+  border: 1px solid var(--dr-warn-bd);
+  border-radius: 8px;
+  background: var(--dr-warn-bg);
+  color: var(--dr-warn-text);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.dp-conflict-act { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+
 @media (max-width: 620px) {
   .dp-main { padding: 10px 10px 24px; }
   .dp-stats, .dp-stats.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
