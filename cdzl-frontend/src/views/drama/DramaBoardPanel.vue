@@ -29,6 +29,7 @@ import {
   getDramaDoc,
   getDramaOriginal,
   getSourceExtract,
+  getSourceBinding,
   importPlotPilotNovel,
   listPlotPilotNovels,
   scanDramaAll,
@@ -47,6 +48,7 @@ import {
   type ScanRecheck,
   type ScanRow,
   type SourceChapter,
+  type SourceBinding,
   type SourceExtractChapter,
   type SourceExtractRequest,
   type SourceExtractStatus,
@@ -211,6 +213,8 @@ async function refresh(force = false) {
     void loadSource()
     // 逐章拆解的进度：在跑时跟着轮询，没在跑时只在章节指纹变了才重拉
     void loadExtract()
+    // PlotPilot 写作进度：自带一分钟节流
+    void loadBinding()
     /*
       文件清单是懒加载的（几百个文件不该跟着首屏一起拉），触发点在 watch(view) 上。
       但内嵌成「文件」标签时，view 的初值就是 files，watch 不会在挂载时触发，
@@ -267,6 +271,7 @@ function pick(id: string) {
   if (view.value === 'chapter') view.value = 'ep'
   void loadSource()
   void loadExtract()
+  void loadBinding()
 }
 
 async function loadFiles() {
@@ -478,6 +483,10 @@ function resetSource() {
   chDoc.text = ''
   chDoc.error = ''
   chDoc.loading = false
+  bind.value = null
+  bindAt = 0
+  ex.status = null
+  exKey = ''
 }
 
 async function loadSource() {
@@ -813,6 +822,57 @@ async function extractStop() {
   }
 }
 
+// ---------- 与 PlotPilot 的绑定：写作进度 / 新章节 ----------
+//
+// 原著是 PlotPilot 导入的时，项目就与那本小说绑定（索引的 origin 里记着 novel_id）。
+// 这里每分钟对一次进度：PlotPilot 续写了几章，「同步最新章节」才有东西可同步，
+// 不同步的话新章节拆不到 —— 提示要早于用户发现「怎么少了几章」。
+
+const BIND_INTERVAL = 60 * 1000
+const bind = ref<SourceBinding | null>(null)
+let bindAt = 0
+
+async function loadBinding(force = false) {
+  const id = pid.value
+  const cur = ppCurrentId.value
+  if (!id || !cur) {
+    bind.value = null
+    bindAt = 0
+    return
+  }
+  if (!force && bind.value && bind.value.novel_id === cur && Date.now() - bindAt < BIND_INTERVAL) return
+  bindAt = Date.now()
+  try {
+    const d = await getSourceBinding(id)
+    if (id !== pid.value) return
+    bind.value = d
+  } catch {
+    // 拉不到 PlotPilot 进度不影响看原著；下一次轮询再试
+    if (id === pid.value) bindAt = 0
+  }
+}
+
+/** 写作进度一句话：已写几章 / 目标几章 + 阶段 */
+const bindProgress = computed(() => {
+  const b = bind.value
+  if (!b || !b.available) return ''
+  const target = b.target_chapters ? ` / 目标 ${b.target_chapters} 章` : ''
+  const stage = PP_STAGE[b.stage || ''] || b.stage || ''
+  return `已写 ${b.written ?? 0} 章${target}${stage ? ` · ${stage}` : ''}`
+})
+/** 自动写作的运行状态（PlotPilot 的 autopilot） */
+const BIND_AUTO: Record<string, string> = {
+  running: '自动写作中',
+  stopped: '已停止',
+  paused: '已暂停',
+  completed: '已完结',
+  error: '出错',
+}
+const bindAutoText = computed(() => {
+  const s = bind.value?.autopilot_status || ''
+  return s ? BIND_AUTO[s] || s : ''
+})
+
 // ---------- 导入原著 ----------
 //
 // 两条入口：
@@ -943,6 +1003,8 @@ async function doImportPlotPilot(n: PlotPilotNovel, confirm = false) {
   try {
     const r = await importPlotPilotNovel(pid.value, n.id, confirm)
     await afterImport(r, n.title)
+    // 同步完立刻对一次进度：新章节数应该归零
+    await loadBinding(true)
   } catch (e: any) {
     importFailed(e, () => void doImportPlotPilot(n, true))
   } finally {
@@ -1552,6 +1614,35 @@ watch(
                     <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
                     <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
                     <span v-if="ppCurrentId" class="dp-chv-tag">PlotPilot</span>
+                    <!--
+                      与 PlotPilot 小说的绑定：那本书写到哪了、比导入时多出几章。
+                      多出来的章不在项目里，得「同步最新章节」之后才拆得到，所以给出直接入口。
+                    -->
+                    <template v-if="bind?.available">
+                      <span
+                        class="dp-chv-book"
+                        :title="`《${bind.title || ''}》在 PlotPilot 里的写作进度${bindAutoText ? '（' + bindAutoText + '）' : ''}`"
+                      >
+                        《{{ bind.title || source?.origin?.title || '未命名' }}》{{ bindProgress }}
+                        <i v-if="bindAutoText" class="dp-chv-auto">{{ bindAutoText }}</i>
+                      </span>
+                      <button
+                        v-if="bind.new_chapters"
+                        class="dp-chv-new"
+                        :disabled="!!impBusy || exRunning"
+                        :title="exRunning ? '拆解进行中，先停止再同步' : '把 PlotPilot 新写好的章节拉进项目；已拆的章节照旧对得上'"
+                        @click="doImportPlotPilot({ id: ppCurrentId, title: bind.title || '' } as PlotPilotNovel)"
+                      >
+                        新增 {{ bind.new_chapters }} 章，点此同步
+                      </button>
+                    </template>
+                    <span
+                      v-else-if="bind && !bind.available && (bind.missing || bind.error)"
+                      class="dp-chv-book dp-chv-warn"
+                      :title="bind.missing ? 'PlotPilot 里已经找不到这本小说，项目里的原著仍可正常查看和拆解' : bind.error"
+                    >
+                      {{ bind.missing ? 'PlotPilot 里已找不到这本小说' : 'PlotPilot 进度暂时读不到' }}
+                    </span>
                     <span v-if="ex.status?.model" class="dp-chv-book" title="模型配置里「原著拆解」一项生效的模型">拆解模型 {{ ex.status.model }}</span>
                   </div>
                   <!-- 原文 / 拆解：同一章的两份文本，默认看原文 -->
@@ -2511,6 +2602,12 @@ watch(
 .dp-ex-spin { width: 10px; height: 10px; border: 2px solid var(--dp-line-2); border-top-color: var(--dp-accent); border-radius: 50%; animation: dp-ex-rot 0.9s linear infinite; }
 @keyframes dp-ex-rot { to { transform: rotate(360deg); } }
 .dp-ex-problems { margin: 6px 0 6px; padding-left: 18px; line-height: 1.7; }
+/* PlotPilot 绑定：写作进度是说明文字，新章节是可点的入口 */
+.dp-chv-auto { font-style: normal; margin-left: 4px; color: var(--dp-t3); }
+.dp-chv-new { padding: 1px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--dp-accent); background: var(--dr-accent-soft); border: 1px solid var(--dp-accent); cursor: pointer; }
+.dp-chv-new:hover { filter: brightness(1.05); }
+.dp-chv-new:disabled { opacity: 0.5; cursor: default; }
+.dp-chv-warn { color: var(--dr-warn-text); }
 .dp-chv-body { padding: 16px 22px 28px; max-height: calc(100vh - 300px); min-height: 200px; overflow: auto; }
 /* 章节正文是拿来读的（一屏几千字），比折叠面板里的文档预览放大一档 */
 .dp-md.chapter { max-width: 880px; font-size: 13.5px; line-height: 1.85; }

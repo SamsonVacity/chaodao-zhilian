@@ -694,6 +694,62 @@ def upload_chunk(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
     return _write_book(proj_dir, name, content, index, origin, state)
 
 
+# ---------- 与 PlotPilot 的绑定：写作进度与新章节提示 ----------
+#
+# 项目里这本原著如果是 PlotPilot 导入的，索引的 origin 里记着 novel_id，
+# 工坊项目与那本小说就算绑定了。这里回答两个问题：
+#   1. 那本小说在 PlotPilot 里写到第几章了（写作进度）；
+#   2. 比导入时多出了几章（新章节提示），多出来的要点「同步最新章节」才能拆到。
+# 不在这里自动同步：换书/追加会改写原著文件，必须由创作者点一下确认。
+
+
+def binding(proj_dir: pathlib.Path) -> dict:
+    """项目当前原著在 PlotPilot 里的写作进度。不是 PlotPilot 来源时 available=False。"""
+    from . import scan  # 延迟导入：scan 依赖 source_import，避免循环引用
+
+    src = scan.scan_source(proj_dir, with_chapters=False)
+    origin = src.get("origin") if isinstance(src.get("origin"), dict) else {}
+    out = {
+        "kind": origin.get("kind"),
+        "source_name": src.get("source_name"),
+        "imported_chapters": src.get("chapter_count", 0),
+        "extract_done": src.get("done", 0),
+        "available": False,
+        "checked_at": _now(),
+    }
+    novel_id = str(origin.get("novel_id") or "")
+    if origin.get("kind") != "plotpilot" or not novel_id:
+        return out
+    out["novel_id"] = novel_id
+    try:
+        novels = list_novels()["novels"]
+    except SourceImportError as e:
+        out["error"] = str(e)
+        return out
+    novel = next((n for n in novels if n.get("id") == novel_id), None)
+    if novel is None:
+        # PlotPilot 那边把这本书删了：如实说，不猜
+        out["missing"] = True
+        return out
+    written = int(novel.get("chapter_count") or 0)
+    imported = int(out["imported_chapters"] or 0)
+    out.update({
+        "available": True,
+        "title": novel.get("title"),
+        "author": novel.get("author"),
+        "stage": novel.get("stage"),
+        "autopilot_status": novel.get("autopilot_status"),
+        "target_chapters": novel.get("target_chapters"),
+        "written": written,
+        "empty_chapters": novel.get("empty_chapters", 0),
+        "total_word_count": novel.get("total_word_count", 0),
+        # 比导入时多出来的章：这些章还不在项目里，得同步之后才拆得到
+        "new_chapters": max(0, written - imported),
+        "imported_at": origin.get("imported_at"),
+    })
+    return out
+
+
 def _now() -> str:
     import datetime
 

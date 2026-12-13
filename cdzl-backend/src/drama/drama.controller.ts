@@ -311,6 +311,13 @@ export class DramaController {
     return this.json(`/api/scan/${encodeURIComponent(id)}/source/extract`, { timeoutMs: 30000 });
   }
 
+  @Get('scan/:id/source/binding')
+  @SkipThrottle()
+  @ApiOperation({ summary: '项目当前原著在 PlotPilot 里的写作进度与新增章节数' })
+  sourceBinding(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/scan/${encodeURIComponent(id)}/source/binding`, { timeoutMs: 120000 });
+  }
+
   @Post('projects/:id/source/extract')
   @ApiOperation({ summary: '开始逐章拆解（from/to/count 选范围；overwrite=true 重拆已有的章）' })
   async startSourceExtract(@Param('id') id: string, @Body() body: any): Promise<any> {

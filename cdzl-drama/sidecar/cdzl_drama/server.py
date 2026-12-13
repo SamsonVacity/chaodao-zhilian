@@ -346,6 +346,9 @@ class Handler(BaseHTTPRequestHandler):
                 # 逐章拆解的进度（后台线程在跑，页面轮询这里）
                 if seg[3:] == ["source", "extract"] and len(seg) == 5:
                     return self._json(source_extract.status(pid, proj_dir))
+                # 这本原著在 PlotPilot 里写到哪了、比导入时多出几章
+                if seg[3:] == ["source", "binding"] and len(seg) == 5:
+                    return self._json(source_import.binding(proj_dir))
                 if seg[3] == "file" and len(seg) == 4:
                     rel = (q.get("rel") or [""])[0]
                     return self._serve_media(proj_dir / scan.safe_rel(rel))

@@ -265,6 +265,31 @@ export interface SourceUploadChunk {
   confirm?: boolean
 }
 
+/** 项目当前原著在 PlotPilot 里的写作进度（不是 PlotPilot 来源时 available=false） */
+export interface SourceBinding {
+  kind: string | null
+  source_name: string | null
+  imported_chapters: number
+  extract_done: number
+  available: boolean
+  checked_at: string
+  novel_id?: string
+  title?: string
+  author?: string
+  stage?: string | null
+  autopilot_status?: string | null
+  target_chapters?: number | null
+  written?: number
+  empty_chapters?: number
+  total_word_count?: number
+  /** 比导入时多出来的章：同步之后才拆得到 */
+  new_chapters?: number
+  imported_at?: string
+  /** PlotPilot 里已经找不到这本书 */
+  missing?: boolean
+  error?: string
+}
+
 /** 一轮逐章拆解的范围；不传 from 时从当前进度所在章起，默认一次 20 章 */
 export interface SourceExtractRequest {
   from?: number | null
@@ -500,6 +525,12 @@ export const stopSourceExtract = (id: string) =>
   http
     .post<{ ok: boolean; running: boolean }>(`/drama/projects/${encodeURIComponent(id)}/source/extract/stop`)
     .then((r) => unwrap<{ ok: boolean; running: boolean }>(r.data))
+
+/** 原著在 PlotPilot 里的写作进度与新章节数。服务端有 30 秒缓存，不用频繁拉。 */
+export const getSourceBinding = (id: string) =>
+  http
+    .get<SourceBinding>(`/drama/scan/${encodeURIComponent(id)}/source/binding`)
+    .then((r) => unwrap<SourceBinding>(r.data))
 
 /** .188 上 ComfyUI 产物的代理地址（成片在远端，.88 上只有清单）。 */
 export const dramaVideoUrl = (ep: string, name: string) =>

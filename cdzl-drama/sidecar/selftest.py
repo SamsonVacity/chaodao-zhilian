@@ -896,6 +896,14 @@ def test_source_import():
         check("导入文件名已清洗（路径分隔符被替换）", r["source_name"] == "诗镇山河_测试.md", r["source_name"])
         check("空正文章节写进提醒", any("正文为空" in w for w in r["warnings"]), str(r["warnings"]))
 
+        # 与 PlotPilot 的绑定：刚导入完，写作进度与项目一致，没有新章节
+        b0 = source_import.binding(proj)
+        check("绑定：PlotPilot 来源可查到那本书",
+              b0["available"] is True and b0["kind"] == "plotpilot" and b0["novel_id"] == "novel-1", str(b0))
+        check("绑定：刚导入时写作进度与项目一致",
+              b0["written"] == 2 and b0["imported_chapters"] == 2 and b0["new_chapters"] == 0, str(b0))
+        check("绑定：带书的进度信息", b0["stage"] == "completed" and b0["empty_chapters"] == 1, str(b0))
+
         src = scan.scan_source(proj)
         check("看板扫描：原著 ready 且带来源 plotpilot",
               src["state"] == "ready" and (src["origin"] or {}).get("kind") == "plotpilot",
@@ -914,6 +922,10 @@ def test_source_import():
         ex.parent.mkdir(parents=True)
         ex.write_text("# 提取", encoding="utf-8")
         book["chapters"].append({"number": 4, "title": "诗名初显", "content": "第四章正文。", "word_count": 6})
+        source_import.list_novels(force=True)
+        b1 = source_import.binding(proj)
+        check("绑定：PlotPilot 多写了 1 章 → 提示新增 1 章",
+              b1["available"] and b1["written"] == 3 and b1["new_chapters"] == 1, str(b1))
         r2 = source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-1"})
         check("同步：新增 1 章，不需要确认",
               r2["chapter_count"] == 3 and r2["added"] == 1 and not r2["replaced"], str(r2))
@@ -930,6 +942,32 @@ def test_source_import():
             check("已有原著时换书必须确认", e.code == 409, str(e))
         r3 = source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-2", "confirm": True})
         check("确认后换书成功", r3["replaced"] and r3["chapter_count"] == 3, str(r3))
+        source_import.list_novels(force=True)
+        b2 = source_import.binding(proj)
+        check("绑定：换书后跟到新书", b2["available"] and b2["novel_id"] == "novel-2", str(b2))
+
+        # PlotPilot 那边把书删了 / 连不上：如实说，不能装作一切正常
+        source_import._fetch_novels = lambda: []
+        try:
+            source_import._NOVELS["at"] = 0
+            b3 = source_import.binding(proj)
+            check("绑定：书在 PlotPilot 里被删 → missing", b3.get("missing") is True and not b3["available"], str(b3))
+        finally:
+            source_import._fetch_novels = lambda: [book, book2]
+            source_import.list_novels(force=True)
+
+        def _boom():
+            raise source_import.SourceImportError(502, "连不上 PlotPilot")
+
+        source_import._fetch_novels = _boom
+        try:
+            source_import._NOVELS["at"] = 0  # 让缓存过期，逼它重新去问 PlotPilot
+            b4 = source_import.binding(proj)
+            check("绑定：连不上 PlotPilot → error，不抛异常",
+                  b4.get("error") and not b4["available"], str(b4))
+        finally:
+            source_import._fetch_novels = lambda: [book, book2]
+            source_import.list_novels(force=True)
 
         # 分片上传：文件名带路径回溯，正文里混一句「第三章」
         text = "第一章 起势\n\n正文一。\n\n第二章 转折\n\n他想起第三章的事。\n"
@@ -945,6 +983,9 @@ def test_source_import():
         check("上传后看板切到新书", (src3["origin"] or {}).get("kind") == "upload"
               and src3["chapter_count"] == 2, str(src3.get("origin")))
         check("上传的书原文可读", "第三章的事" in scan.read_original(proj, 2)["body"])
+        b5 = source_import.binding(proj)
+        check("绑定：上传来源不查 PlotPilot",
+              b5["kind"] == "upload" and b5["available"] is False and "novel_id" not in b5, str(b5))
         check("分片正文里提到的章号不另起一章",
               all("起势" in c["title"] or "转折" in c["title"] for c in src3["chapters"]),
               str([c["title"] for c in src3["chapters"]]))
@@ -1258,6 +1299,9 @@ def test_source_extract():
             q = urllib.parse.quote(pid)
             code, body = do_http("GET", f"/api/scan/{q}/source/extract")
             check("GET source/extract 返回拆解状态", code == 200 and body.get("status") == "done", body)
+            code, body = do_http("GET", f"/api/scan/{q}/source/binding")
+            check("GET source/binding 返回绑定信息",
+                  code == 200 and body.get("imported_chapters") == 5 and body.get("available") is False, body)
             code, body = do_http("POST", f"/api/projects/{q}/source/extract/stop")
             check("POST source/extract/stop 返回 ok", code == 200 and body.get("ok") is False, body)
             code, body = do_http("POST", f"/api/projects/{q}/source/extract",

@@ -67,6 +67,7 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | POST | `/api/projects/{id}/source/extract` | 开始一轮逐章拆解（`{from?, to?, count?, overwrite?}`；后台跑，立即返回） |
 | GET | `/api/scan/{id}/source/extract` | 逐章拆解的进度（最近一轮 + 全书还剩多少） |
 | POST | `/api/projects/{id}/source/extract/stop` | 停止拆解（正在生成的那一章不落盘） |
+| GET | `/api/scan/{id}/source/binding` | 这本原著在 PlotPilot 里的写作进度（已写几章、比导入时多出几章） |
 | GET | `/api/llm/config` | 回显当前模型接入配置（**不含密钥明文**） |
 | GET | `/api/llm/probe` | 对当前配置的连通性探活 |
 | PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |
@@ -100,8 +101,21 @@ NestJS 侧需要同步登记白名单路由（`drama.controller.ts`）：
 `GET drama/plotpilot/novels`、`POST drama/projects/:id/source/import-plotpilot`、
 `POST drama/projects/:id/source/upload`、`GET drama/scan/:id/original/:seq`、
 `POST drama/projects/:id/source/extract`、`GET drama/scan/:id/source/extract`、
-`POST drama/projects/:id/source/extract/stop`。
+`POST drama/projects/:id/source/extract/stop`、`GET drama/scan/:id/source/binding`。
 上传路由跳过限流（一本长篇要传一百多片，而限流是每分钟 100 次），审计只记最后一片。
+
+### ★ 工坊项目与 PlotPilot 小说的绑定
+
+从 PlotPilot 导入过原著的项目，就与那本小说绑定（索引的 `origin.novel_id` 记着是哪一本）。
+「原著」页头部据此显示小说的写作进度（已写几章 / 目标几章 / 当前阶段），
+并在小说续写后提示**新增了几章** —— 新章要点「同步最新章节」才会进到项目里，
+之后才能拆解、才能进「原著分析」的素材。不自动同步：同步会改写原著文件，得由创作者点一下。
+
+- `GET scan/:id/source/binding`：`available=true` 时带 `title / author / written / target_chapters /
+  stage / autopilot_status / new_chapters / imported_chapters / imported_at`。
+- 上传来源的原著不查 PlotPilot（`available=false`）；书在 PlotPilot 里被删了回 `missing=true`；
+  连不上 PlotPilot 回 `error`。两种情况页面都如实提示，不影响已导入的原著阅读与拆解。
+- 小说清单走 30 秒缓存，前端 60 秒最多刷新一次，页面轮询不压 PlotPilot。
 
 ### ★ 逐章拆解（工坊里的 S2）
 
