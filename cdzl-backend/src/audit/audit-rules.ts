@@ -249,7 +249,7 @@ export function diffObject(
  * 原则：所有写操作都记；读操作只记真正有审计价值的（导出、终端、敏感查询），
  * 避免高频无意义请求把库灌满。
  */
-export function shouldAudit(method: string, path: string): boolean {
+export function shouldAudit(method: string, path: string, body?: any): boolean {
   const m = (method || '').toUpperCase();
   const clean = (path || '').split('?')[0];
 
@@ -260,6 +260,11 @@ export function shouldAudit(method: string, path: string): boolean {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(m)) {
     // 高频无意义写操作：标记已读
     if (/\/announcements\/\d+\/read$/.test(clean)) return false;
+    // 短剧工坊导入外部小说是分片上传：一本长篇上百片，逐片落库只会灌满审计日志。
+    // 只有最后一片（last=true，真正落盘建索引的那一片）算一次「导入」。
+    if (/\/drama\/projects\/[^/]+\/source\/upload$/.test(clean) && body?.last !== true) {
+      return false;
+    }
     return true;
   }
 

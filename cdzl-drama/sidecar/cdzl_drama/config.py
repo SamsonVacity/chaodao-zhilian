@@ -134,6 +134,11 @@ class Config:
         ).strip("/")
         # 页面上的「复核」会调官方 checker（只读，但会建官方锁文件）
         self.allow_recheck = os.getenv("DRAMA_ALLOW_RECHECK", "1") != "0"
+        # PlotPilot 写好的小说（本机 8005，无需鉴权）。工坊「原著」页从这里拉章节目录与正文，
+        # 拉不到不影响其它功能，所以解析失败也只表现为导入按钮报错。
+        self.plotpilot_url = (
+            os.getenv("DRAMA_PLOTPILOT_URL") or "http://127.0.0.1:8005/api/v1"
+        ).rstrip("/")
         # SSE 心跳间隔（秒）：必须显著小于链路上最短的 proxy_read_timeout，
         # 云端 47 是 15s，所以默认取 5s 留 3 倍余量。
         self.sse_heartbeat = float(os.getenv("DRAMA_SSE_HEARTBEAT", "5"))

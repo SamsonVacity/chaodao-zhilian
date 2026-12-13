@@ -36,7 +36,7 @@ export class AuditInterceptor implements NestInterceptor {
     const req: any = context.switchToHttp().getRequest();
     const res: any = context.switchToHttp().getResponse();
 
-    if (!shouldAudit(req.method, req.originalUrl || req.url)) {
+    if (!shouldAudit(req.method, req.originalUrl || req.url, req.body)) {
       return next.handle();
     }
 

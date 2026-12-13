@@ -60,10 +60,43 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | GET | `/api/scan` | 全量扫描（看板用） |
 | GET | `/api/scan/{id}/source` | 原著章节目录（逐章清单；`/api/scan` 里只带汇总数字） |
 | GET | `/api/scan/{id}/chapter/{seq}` | 原著某一章的提取正文（`seq` = `_index.json` 的 `sequence`） |
+| GET | `/api/scan/{id}/original/{seq}` | 原著某一章的**原文**（小说本身，不是拆解提取；按索引行号截取） |
+| GET | `/api/plotpilot/novels` | PlotPilot 里写好的小说清单（`?force=1` 跳过 30 秒缓存） |
+| POST | `/api/projects/{id}/source/import-plotpilot` | 从 PlotPilot 导入一本小说（`{novel_id, confirm?}`） |
+| POST | `/api/projects/{id}/source/upload` | 导入外部小说（分片上传，见下） |
 | GET | `/api/llm/config` | 回显当前模型接入配置（**不含密钥明文**） |
 | GET | `/api/llm/probe` | 对当前配置的连通性探活 |
 | PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |
 | DELETE | `/api/llm/config` | 复位到 env 基线（撤销授权走这条） |
+
+### ★ 原著导入（工坊「原著」页的入口）
+
+两条入口在 sidecar 这边落到同一个地方：原著写到项目根的 `输入/<文件名>`，
+章节索引写到 `项目开发/source-analysis/_index.json`（与 short-drama-novel-analyze 的约定一致，
+看板与拆解流程照常从这两处读，不另存状态）。导入后索引里多一项 `origin`，
+说明这本原著从哪来（`kind: plotpilot | upload`）以及索引由谁建立（`indexer`）。
+
+- **PlotPilot 导入**（`import-plotpilot`）：从 `DRAMA_PLOTPILOT_URL`（默认 `http://127.0.0.1:8005/api/v1`）
+  拉章节正文，每章写成 `## 第N章 标题`。章节边界是精确已知的，索引直接按落盘行号生成，
+  **不走正则**——正文里只要有一行以「第三章」开头，正则就会把一章劈成两半。
+  PlotPilot 后续续写后对同一本再调一次即「同步最新章节」：已有章节的行号不变，已拆的 `ch-N-extract.md` 照旧对得上。
+  正文为空的章会被跳过，并在返回的 `warnings` 里列出。
+- **外部小说上传**（`upload`）：后端请求体有 100KB 上限，整本书由前端切片逐片转发，
+  每片 `{upload_id, name, seq, text, last, confirm?}`，最后一片带 `last=true` 时才落盘并建索引
+  （中间分片返回 `{ok, received, chars}`，最后一片返回导入结果）。
+  文件在浏览器里先解码（UTF-8 / UTF-16 / GB18030），服务端只收纯文本；分片只放内存，1 小时没传完自动丢弃。
+  建索引**优先调用官方 `novel_index.py`**（`DRAMA_SKILLS_HOME/short-drama-novel-analyze/scripts/`），
+  官方脚本缺席时才退回内置的同规则实现，并如实记在 `origin.indexer` 里；
+  两种规则都认不出章节的书退化为整本一章，不丢内容。
+- **换书必须确认**：项目里已有原著时，换成另一本（或上传另一份文件）服务端回 `409`，
+  需带 `confirm=true` 重发；同步同一本 PlotPilot 小说不算换书，不需要确认。
+  已有的拆解文件不会被删除，但换书后可能对不上新的章节目录。
+- 文件名一律清洗（去路径分隔符、路径回溯与非法字符），落点由代码拼出，不接受外部传路径。
+
+NestJS 侧需要同步登记白名单路由（`drama.controller.ts`）：
+`GET drama/plotpilot/novels`、`POST drama/projects/:id/source/import-plotpilot`、
+`POST drama/projects/:id/source/upload`、`GET drama/scan/:id/original/:seq`。
+上传路由跳过限流（一本长篇要传一百多片，而限流是每分钟 100 次），审计只记最后一片。
 
 ## 部署
 

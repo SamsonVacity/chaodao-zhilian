@@ -860,6 +860,124 @@ def test_pipeline():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_source_import():
+    """原著导入：PlotPilot 同步、外部小说分片上传、按行号读原文。
+
+    不联网：PlotPilot 的返回用假数据顶替。章节边界以官方 novel_index.py 为准，
+    官方脚本缺席时走内置镜像 —— 两种都要能建出同一份目录，否则看板和拆解流程会分叉。
+    """
+    print("\n[12] 原著导入（PlotPilot 同步 / 分片上传 / 原文读取）")
+    from cdzl_drama import scan, source_import
+    from cdzl_drama.config import config as cfg
+
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    saved_fetch = source_import._fetch_novels
+    saved_root = cfg.data_root
+    try:
+        proj = tmp / "诗镇山河"
+        (proj / "剧集" / "EP001").mkdir(parents=True)
+        (proj / "short-drama.json").write_text(
+            json.dumps({"title": "诗镇山河"}, ensure_ascii=False), encoding="utf-8")
+        cfg.data_root = tmp
+
+        book = {"id": "novel-1", "title": "诗镇山河/测试", "stage": "completed", "chapters": [
+            # 正文里提到「第三章」：这是角色在说话，不能被当成章边界
+            {"number": 1, "title": "废子执笔", "content": "第一段。\n\n他想起第三章的事。", "word_count": 20},
+            {"number": 2, "title": "没有正文", "content": "  ", "word_count": 0},
+            {"number": 3, "title": "十步一杀", "content": "第三章正文。", "word_count": 6},
+        ]}
+        source_import._fetch_novels = lambda: [book]
+        novels = source_import.list_novels(force=True)["novels"]
+        check("PlotPilot 清单：跳过空正文章节",
+              novels[0]["chapter_count"] == 2 and novels[0]["empty_chapters"] == 1, str(novels))
+
+        r = source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-1"})
+        check("PlotPilot 导入：建好 2 章索引", r["ok"] and r["chapter_count"] == 2, str(r))
+        check("导入文件名已清洗（路径分隔符被替换）", r["source_name"] == "诗镇山河_测试.md", r["source_name"])
+        check("空正文章节写进提醒", any("正文为空" in w for w in r["warnings"]), str(r["warnings"]))
+
+        src = scan.scan_source(proj)
+        check("看板扫描：原著 ready 且带来源 plotpilot",
+              src["state"] == "ready" and (src["origin"] or {}).get("kind") == "plotpilot",
+              str(src.get("origin")))
+        o = scan.read_original(proj, 1)
+        check("原文：按行号截出本章正文，不串到下一章",
+              o["exists"] and "第一段" in o["body"] and "第三章正文" not in o["body"], o["body"][:40])
+        check("原文：标题行不在正文里重复", not o["body"].startswith("## 第1章"), o["body"][:30])
+        o3 = scan.read_original(proj, 2)
+        check("原文：章号跳号时按索引序号取章（第 3 章是索引第 2 行）",
+              o3["number"] == 3 and "第三章正文。" in o3["body"] and o3["heading"] == "## 第3章 十步一杀",
+              str(o3))
+
+        # 模拟第 1 章已拆解，再往 PlotPilot 追加一章
+        ex = proj / scan.SOURCE_DIR / scan.SOURCE_CHAPTERS_DIR / "ch-1-extract.md"
+        ex.parent.mkdir(parents=True)
+        ex.write_text("# 提取", encoding="utf-8")
+        book["chapters"].append({"number": 4, "title": "诗名初显", "content": "第四章正文。", "word_count": 6})
+        r2 = source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-1"})
+        check("同步：新增 1 章，不需要确认",
+              r2["chapter_count"] == 3 and r2["added"] == 1 and not r2["replaced"], str(r2))
+        src2 = scan.scan_source(proj)
+        check("同步后已拆的第 1 章仍对得上", src2["done"] == 1 and src2["chapters"][0]["done"], str(src2["done"]))
+
+        # 换另一本书：必须显式确认
+        book2 = dict(book, id="novel-2", title="另一本")
+        source_import._fetch_novels = lambda: [book, book2]
+        try:
+            source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-2"})
+            check("已有原著时换书必须确认", False, "没有报错")
+        except source_import.SourceImportError as e:
+            check("已有原著时换书必须确认", e.code == 409, str(e))
+        r3 = source_import.import_plotpilot(proj.name, proj, {"novel_id": "novel-2", "confirm": True})
+        check("确认后换书成功", r3["replaced"] and r3["chapter_count"] == 3, str(r3))
+
+        # 分片上传：文件名带路径回溯，正文里混一句「第三章」
+        text = "第一章 起势\n\n正文一。\n\n第二章 转折\n\n他想起第三章的事。\n"
+        half = len(text) // 2
+        a = source_import.upload_chunk(proj.name, proj, {
+            "upload_id": "u1", "seq": 0, "name": "../../etc/passwd.txt", "text": text[:half]})
+        b = source_import.upload_chunk(proj.name, proj, {
+            "upload_id": "u1", "seq": 1, "text": text[half:], "confirm": True, "last": True})
+        check("分片上传：收齐后落盘并建索引", a["received"] == 1 and b["chapter_count"] == 2, str(b))
+        check("上传文件名已清洗", "/" not in b["source_name"] and ".." not in b["source_name"],
+              b["source_name"])
+        src3 = scan.scan_source(proj)
+        check("上传后看板切到新书", (src3["origin"] or {}).get("kind") == "upload"
+              and src3["chapter_count"] == 2, str(src3.get("origin")))
+        check("上传的书原文可读", "第三章的事" in scan.read_original(proj, 2)["body"])
+        check("分片正文里提到的章号不另起一章",
+              all("起势" in c["title"] or "转折" in c["title"] for c in src3["chapters"]),
+              str([c["title"] for c in src3["chapters"]]))
+
+        # 缺分片：必须报错，不能写一本残书进去
+        try:
+            source_import.upload_chunk(proj.name, proj, {"upload_id": "u2", "seq": 0, "text": "a"})
+            source_import.upload_chunk(proj.name, proj, {"upload_id": "u2", "seq": 2, "text": "c",
+                                                         "confirm": True, "last": True})
+            check("分片缺失时报错", False, "没有报错")
+        except source_import.SourceImportError as e:
+            check("分片缺失时报错", e.code == 400, str(e))
+        # 上传缺确认：同样要挡
+        try:
+            source_import.upload_chunk(proj.name, proj, {"upload_id": "u3", "seq": 0, "text": "正文", "last": True})
+            check("已有原著时上传另一本必须确认", False, "没有报错")
+        except source_import.SourceImportError as e:
+            check("已有原著时上传另一本必须确认", e.code == 409, str(e))
+        check("PlotPilot 导入按精确边界建索引（不走正则）", r3["indexer"] == "plotpilot-exact", r3["indexer"])
+        check("上传按官方脚本或内置镜像分章",
+              b["indexer"] in ("official", "builtin", "official+loose", "builtin+loose"), b["indexer"])
+
+        try:
+            source_import.import_plotpilot(proj.name, proj, {"novel_id": "nope", "confirm": True})
+            check("PlotPilot 里没有的书返回 404", False, "没有报错")
+        except source_import.SourceImportError as e:
+            check("PlotPilot 里没有的书返回 404", e.code == 404, str(e))
+    finally:
+        source_import._fetch_novels = saved_fetch
+        cfg.data_root = saved_root
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -873,6 +991,7 @@ def main():
     test_scan()
     test_pipeline()
     test_stage_models()
+    test_source_import()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:

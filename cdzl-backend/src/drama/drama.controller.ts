@@ -185,6 +185,17 @@ export class DramaController {
     return this.json(`/api/scan/${encodeURIComponent(id)}/chapter/${n}`, { timeoutMs: 30000 });
   }
 
+  @Get('scan/:id/original/:seq')
+  @SkipThrottle()
+  @ApiOperation({ summary: '原著某一章的原文（小说本身，不是拆解提取）' })
+  original(@Param('id') id: string, @Param('seq') seq: string): Promise<any> {
+    const n = String(seq || '');
+    if (!/^[0-9]{1,7}$/.test(n)) {
+      throw new BadRequestException('章号必须是数字');
+    }
+    return this.json(`/api/scan/${encodeURIComponent(id)}/original/${n}`, { timeoutMs: 30000 });
+  }
+
   @Get('scan/:id/file')
   @SkipThrottle()
   @ApiOperation({ summary: '项目内文件直链（图片 / 缩略图 / 文本）' })
@@ -212,6 +223,82 @@ export class DramaController {
   }
 
   // ================= 工坊元信息 =================
+
+  @Get('plotpilot/novels')
+  @ApiOperation({ summary: 'PlotPilot 里写好的小说清单（原著导入入口）' })
+  plotPilotNovels(@Query('force') force?: string): Promise<any> {
+    const refresh = force === '1' || force === 'true' ? '1' : '0';
+    return this.json(`/api/plotpilot/novels?force=${refresh}`, { timeoutMs: 120000 });
+  }
+
+  // ================= 原著导入 =================
+  // 两种入口落到 sidecar 都是「输入/ 下的原著文件 + 项目开发/source-analysis/_index.json」，
+  // 看板照常从这两处扫描，不另存一份状态。
+
+  @Post('projects/:id/source/import-plotpilot')
+  @ApiOperation({ summary: '从 PlotPilot 导入一本小说（已有同一本时同步最新章节；换书需 confirm=true）' })
+  async importPlotPilot(@Param('id') id: string, @Body() body: any): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}/source/import-plotpilot`, {
+      method: 'POST',
+      body: { novel_id: body?.novel_id, confirm: body?.confirm === true },
+      timeoutMs: 180000,
+    });
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_source',
+        resourceId: id,
+        targetName: result?.source_name,
+        details: {
+          kind: 'plotpilot',
+          novel_id: body?.novel_id,
+          chapter_count: result?.chapter_count,
+          added: result?.added,
+          replaced: result?.replaced,
+        },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  // 分片上传：后端请求体有 100KB 上限，整本几百万字的小说只能由前端切片逐片转发，
+  // 最后一片（last=true）到达时 sidecar 才落盘并建索引。
+  // 路由跳过限流：限流是每分钟 100 次，一本长篇要传一百多片，不跳过会在半路被 429 掐断；
+  // 审计只记最后一片（见 audit-rules.shouldAudit），中间的分片不落库。
+  @Post('projects/:id/source/upload')
+  @SkipThrottle()
+  @ApiOperation({ summary: '导入外部小说（分片上传；最后一片带 last=true 时落盘建索引，换书需 confirm=true）' })
+  async uploadSource(@Param('id') id: string, @Body() body: any): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}/source/upload`, {
+      method: 'POST',
+      body: {
+        upload_id: body?.upload_id,
+        name: body?.name,
+        seq: body?.seq,
+        text: body?.text,
+        last: body?.last === true,
+        confirm: body?.confirm === true,
+      },
+      timeoutMs: 60000,
+    });
+    if (result?.ok && result?.chapter_count) {
+      await this.audit
+        .log({
+          action: 'create',
+          resource: 'drama_source',
+          resourceId: id,
+          targetName: result?.source_name,
+          details: {
+            kind: 'upload',
+            source_chars: result?.source_chars,
+            chapter_count: result?.chapter_count,
+            replaced: result?.replaced,
+          },
+        })
+        .catch(() => {});
+    }
+    return result;
+  }
 
   @Get('health')
   @ApiOperation({ summary: '短剧服务健康状态（含模型接入情况）' })

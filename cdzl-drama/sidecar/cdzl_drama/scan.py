@@ -448,6 +448,7 @@ def stage_defs() -> List[dict]:
 # _index.json（章数、标题、每章字数都记好了）。这里**不自己认章节标题**：
 # 官方脚本认不出的书，这里再写一套正则只会多一套互相打架的边界。
 # 没有索引就老实显示「未建索引」。
+# （工坊里的「导入原著」走 source_import.py：它调用官方脚本建索引，边界与这里同源。）
 #
 # 一章算不算拆完，口径与官方 coverage() 完全一致：
 #   项目开发/source-analysis/chapters/ch-N-extract.md 存在即算（N = chapters[].sequence）。
@@ -482,6 +483,7 @@ def _empty_source(state: str) -> dict:
         "problems": [],
         "orphans": 0,
         "signature": state,
+        "origin": None,
         "chapters": [],
     }
 
@@ -550,6 +552,9 @@ def scan_source(proj_dir: pathlib.Path, with_chapters: bool = True) -> dict:
     out["source_name"] = src.get("artifact")
     out["source_chars"] = int(src.get("char_count") or 0)
     out["chapter_unit"] = index.get("chapter_unit")
+    # 原著从哪来（plotpilot / upload），由导入时写进索引；手工建的索引没有这一项
+    origin = index.get("origin")
+    out["origin"] = dict(origin) if isinstance(origin, dict) else None
     out["problems"] = [str(p) for p in (index.get("problems") or [])][:20]
 
     # 原著文件大小：只做展示（索引里记的是字符数，这里是磁盘字节）
@@ -649,6 +654,75 @@ def read_source_chapter(proj_dir: pathlib.Path, seq: int) -> dict:
         "size": ch["size"],
         "mtime_text": ch["mtime_text"],
         "text": _read_text(p, 2_000_000) if exists else "",
+    }
+
+
+# 原著文件按行切开后的缓存：{路径: (mtime, 字节数, 行列表)}
+# 只留最近用到的几本。前端翻一章就取一次原文，不能每翻一章都把几 MB 的整本重读重切。
+_ORIGINAL_LINES: Dict[str, tuple] = {}
+_ORIGINAL_CACHE_MAX = 4
+
+
+def _source_lines(path: pathlib.Path) -> List[str]:
+    """整本原著按行切开。切法与官方索引器一致（按 \\n 切，行号从 1 起），
+    这样索引里的 line_start / line_end 能直接对上。"""
+    st = path.stat()
+    hit = _ORIGINAL_LINES.get(str(path))
+    if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+        return hit[2]
+    # newline="" ：不做换行符转换，和官方索引器 raw.decode() 的切法保持一致
+    with path.open("r", encoding="utf-8", errors="replace", newline="") as f:
+        lines = f.read().split("\n")
+    if len(_ORIGINAL_LINES) >= _ORIGINAL_CACHE_MAX:
+        _ORIGINAL_LINES.pop(next(iter(_ORIGINAL_LINES)))
+    _ORIGINAL_LINES[str(path)] = (st.st_mtime, st.st_size, lines)
+    return lines
+
+
+def read_original(proj_dir: pathlib.Path, seq: int) -> dict:
+    """读一章的原著原文（按索引里的行号从原著文件里截）。
+
+    与 read_source_chapter 的区别：那边读的是「拆解提取」，这边读的是「小说本身」。
+    索引里没有行号（太旧或手工写的索引）时如实返回 exists=False，不猜边界。
+    """
+    sa = proj_dir / SOURCE_DIR
+    idx_path = sa / SOURCE_INDEX
+    if not idx_path.is_file():
+        raise FileNotFoundError("这个项目还没有导入原著")
+    index = json.loads(_read_text(idx_path, 20_000_000))
+    rows = index.get("chapters") if isinstance(index, dict) else None
+    row = next((r for r in (rows or []) if isinstance(r, dict) and int(r.get("sequence") or 0) == seq), None)
+    if row is None:
+        raise FileNotFoundError(f"索引里没有第 {seq} 章")
+
+    name = str(((index.get("source") or {}).get("artifact")) or "")
+    pure = pathlib.PurePosixPath(name.replace("\\", "/"))
+    path = None
+    if name and not pure.is_absolute() and ".." not in pure.parts:
+        for cand in (proj_dir / SOURCE_INPUT_DIR / name, sa / name):
+            if cand.is_file():
+                path = cand
+                break
+
+    start, end = int(row.get("line_start") or 0), int(row.get("line_end") or 0)
+    text = ""
+    if path is not None and 1 <= start <= end:
+        text = "\n".join(l.rstrip("\r") for l in _source_lines(path)[start - 1:end])
+    # 标题行已经显示在页面标题区，正文里不再重复一遍
+    lines = text.split("\n")
+    body = "\n".join(lines[1:]).strip() if lines and lines[0].strip() == str(row.get("heading") or "").strip() else text.strip()
+    return {
+        "seq": seq,
+        "number": row.get("source_number"),
+        "title": str(row.get("title") or ""),
+        "heading": str(row.get("heading") or ""),
+        "line_start": start,
+        "line_end": end,
+        "source_name": name or None,
+        "path": str(path.relative_to(proj_dir)).replace("\\", "/") if path is not None else None,
+        "exists": bool(text.strip()),
+        "text": text[:2_000_000],
+        "body": body[:2_000_000],
     }
 
 
