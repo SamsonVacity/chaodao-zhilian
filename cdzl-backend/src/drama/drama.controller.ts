@@ -300,6 +300,57 @@ export class DramaController {
     return result;
   }
 
+  // ================= 逐章拆解 =================
+  // 拆解在 sidecar 的后台线程里一章一章做：开始接口立即返回，页面轮询状态。
+  // 这里只透传，不持有任务状态 —— 状态只有 sidecar 一份，避免两边各说各话。
+
+  @Get('scan/:id/source/extract')
+  @SkipThrottle()
+  @ApiOperation({ summary: '逐章拆解的进度（最近一轮跑到哪、全书还剩多少）' })
+  sourceExtractStatus(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/scan/${encodeURIComponent(id)}/source/extract`, { timeoutMs: 30000 });
+  }
+
+  @Post('projects/:id/source/extract')
+  @ApiOperation({ summary: '开始逐章拆解（from/to/count 选范围；overwrite=true 重拆已有的章）' })
+  async startSourceExtract(@Param('id') id: string, @Body() body: any): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}/source/extract`, {
+      method: 'POST',
+      body: {
+        from: body?.from,
+        to: body?.to,
+        count: body?.count,
+        overwrite: body?.overwrite === true,
+      },
+      timeoutMs: 60000,
+    });
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_extract',
+        resourceId: id,
+        targetName: result?.source?.current != null ? `ch-${result.source.current}` : undefined,
+        details: {
+          from: result?.from,
+          to: result?.to,
+          total: result?.total,
+          overwrite: result?.overwrite,
+          model: result?.model,
+        },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('projects/:id/source/extract/stop')
+  @ApiOperation({ summary: '停止逐章拆解（正在生成的那一章不落盘）' })
+  stopSourceExtract(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/source/extract/stop`, {
+      method: 'POST',
+      timeoutMs: 30000,
+    });
+  }
+
   @Get('health')
   @ApiOperation({ summary: '短剧服务健康状态（含模型接入情况）' })
   health(): Promise<any> {

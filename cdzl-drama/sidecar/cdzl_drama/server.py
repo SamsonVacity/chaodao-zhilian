@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import export, llm, pipeline, scan, skills, source_import
+from . import export, llm, pipeline, scan, skills, source_extract, source_import
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -343,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
                     if not re.fullmatch(r"[0-9]{1,7}", seg[4]):
                         return self._err(400, "章号必须是数字")
                     return self._json(scan.read_original(proj_dir, int(seg[4])))
+                # 逐章拆解的进度（后台线程在跑，页面轮询这里）
+                if seg[3:] == ["source", "extract"] and len(seg) == 5:
+                    return self._json(source_extract.status(pid, proj_dir))
                 if seg[3] == "file" and len(seg) == 4:
                     rel = (q.get("rel") or [""])[0]
                     return self._serve_media(proj_dir / scan.safe_rel(rel))
@@ -371,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, f"未知路径 {path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))
-        except source_import.SourceImportError as e:
+        except (source_import.SourceImportError, source_extract.SourceExtractError) as e:
             return self._err(e.code, str(e))
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -392,12 +395,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(scan.recheck(proj_dir, ep))
 
             # ---------- 原著导入（PlotPilot 同步 / 外部小说分片上传） ----------
-            if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "source":
+            if seg[:2] == ["api", "projects"] and len(seg) >= 5 and seg[3] == "source":
                 proj_dir = self._scan_dir(seg[2])
                 if seg[4] == "upload":
                     return self._json(source_import.upload_chunk(seg[2], proj_dir, self._body()))
                 if seg[4] == "import-plotpilot":
                     return self._json(source_import.import_plotpilot(seg[2], proj_dir, self._body()))
+                # 逐章拆解：开始（后台跑）/ 停止
+                if seg[4] == "extract" and len(seg) == 5:
+                    return self._json(source_extract.start(seg[2], proj_dir, self._body()))
+                if seg[4] == "extract" and len(seg) == 6 and seg[5] == "stop":
+                    return self._json({"ok": source_extract.stop(seg[2]),
+                                       "running": source_extract.is_running(seg[2])})
 
             if seg == ["api", "projects"]:
                 body = self._body()
@@ -459,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, f"未知路径 {parsed.path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))
-        except source_import.SourceImportError as e:
+        except (source_import.SourceImportError, source_extract.SourceExtractError) as e:
             return self._err(e.code, str(e))
         except DramaToolError as e:
             # 官方脚本缺失 / 执行失败属于「服务端能力不可用」，不是请求写错了

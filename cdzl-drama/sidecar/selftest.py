@@ -297,7 +297,7 @@ def test_stage_models():
 
         # ---------- 汇总表 ----------
         table = config.stage_table()
-        check("阶段表覆盖八个阶段", len(table) == 8, len(table))
+        check("阶段表覆盖八个阶段 + 原著拆解", len(table) == 9 and "extract" in table, len(table))
         check("阶段表带来源", all("source" in v for v in table.values()), table)
     finally:
         (
@@ -814,7 +814,7 @@ def test_pipeline():
         check("快照每阶段带模型与上限",
               all("model" in s and "max_tokens" in s for s in snap["stages"]),
               snap["stages"][:2])
-        check("快照带阶段级模型表", len(snap["llm"].get("stages") or {}) == 8,
+        check("快照带阶段级模型表", len(snap["llm"].get("stages") or {}) == 9,
               (snap["llm"].get("stages") or {}).keys())
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -978,6 +978,255 @@ def test_source_import():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_source_extract():
+    """逐章拆解（工坊里的 S2）：格式自检、重试、跳过、停止、断点、熔断、接口。
+
+    模型与技能都是假的。要钉住的语义：
+      · 合规格式原样通过，缺段 / 情节点不是四段 / 载体记录无数据行都要被拦下
+      · 格式不过带问题清单重试 1 次，仍不过不落正式文件，草稿留在 _failed/
+      · 已拆的章默认跳过，overwrite 才重拆
+      · 停止：半截提取不落盘
+      · 连续调不通模型 → 整轮停下
+      · 文件说在跑而内存里没有 → 如实报「已中断」
+    """
+    print("\n[12] 逐章拆解")
+    import re
+    import threading
+    import time as _time
+    from cdzl_drama import llm, scan, skills, source_extract
+
+    good = (
+        "# ch-{n} 雨夜\n\n> 原著文件：输入/{book}；本章第 1–12 行\n\n"
+        "## 概要\n\n王越冒雨把餐送到餐厅，被经理拦在侧门。他记起三年前被同一家餐厅辞退的旧事，"
+        "攥紧工牌没有离开。经理发现餐单上的签名是董事长的名字，态度立刻变了。王越没有当场点破，"
+        "只要求按流程验收。雨还在下，他拿着签好字的回执走进大堂。\n\n"
+        "## 情节点\n\n"
+        "P1 行动 | 王越把餐盒放到桌上（第2–3行） | 涉及：王越、餐盒、餐厅 | 功能：从送餐切入，立场是被动一方\n"
+        "P2 对话 | 经理让王越走侧门（第4行） | 涉及：经理、王越、侧门 | 功能：强弱关系压到最低点\n"
+        "P3 信息 | 餐单签名是董事长（第6行） | 涉及：餐单、董事长 | 功能：底牌亮出，强弱易位\n"
+        "P4 兑现 | 王越拿到签好的回执（第10行） | 涉及：王越、回执 | 功能：本章目标达成\n\n"
+        "## 载体记录\n\n| 关键信息 | 原文载体 | 通道 | 观众效果 |\n|---|---|---|---|\n"
+        "| 餐单签名是董事长 | 经理翻看餐单后的态度变化 | 可见行动 | 解气爽感 |\n"
+        "| 王越三年前被辞退 | 内心独白 | 心理叙述 | 憋屈施压 |\n\n"
+        "## 出场人物\n\n- 王越：送餐员，忍让后拿回主动。\n- 经理：餐厅经理，先倨后恭。\n\n"
+        "## 未决项\n\n- 董事长与王越的关系本章未明。\n"
+    )
+    bad = "# ch-{n} 雨夜\n\n## 概要\n\n王越送餐被拦。\n\n## 情节点\n\n王越放下餐盒，经理让他走侧门。\n\n## 出场人物\n\n王越\n\n## 未决项\n\n无\n"
+
+    def fmt(t, n, book="测试书.md"):
+        return t.format(n=n, book=book)
+
+    # ---------- 格式自检 ----------
+    ok = source_extract.check_extract(fmt(good, 1), 1)
+    check("合规格式通过自检", ok == [], ok)
+    p = source_extract.check_extract(fmt(bad, 1), 1)
+    check("缺情节点 / 载体记录会被拦下", any("情节点" in x for x in p) and any("载体记录" in x for x in p), p)
+    p = source_extract.check_extract(fmt(good, 1).replace("# ch-1 雨夜", "# ch-2 雨夜"), 1)
+    check("首行章号对不上会被拦下", any("首行" in x for x in p), p)
+    broken = fmt(good, 1).replace("P2 对话 | 经理让王越走侧门（第4行）", "P2 对话 经理让王越走侧门")
+    p = source_extract.check_extract(broken, 1)
+    check("情节点不是四段会被拦下", any("格式不对" in x for x in p), p)
+    wrong_type = fmt(good, 1).replace("P3 信息 |", "P3 评价 |")
+    p = source_extract.check_extract(wrong_type, 1)
+    check("类型不在七项内会被拦下", any("七项" in x for x in p), p)
+
+    # ---------- 后台拆解 ----------
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    original_root = config.data_root
+    config.data_root = tmp
+    lock = threading.Lock()
+    calls = []
+    force_bad = set()
+    old_load, old_stream = skills.load, llm.stream
+
+    class StubSkill:
+        name = "stub"
+
+        def __init__(self):
+            self.path = tmp
+
+        def body(self):
+            return "# stub 技能"
+
+        def references(self):
+            return []
+
+        def pick_references(self, budget=12000):
+            return []
+
+        def digest(self):
+            return "deadbeef1234"
+
+    def fake_stream(messages, stage=None):
+        user = messages[-1]["content"]
+        n = int(re.search(r"# ch-(\d+)", user).group(1))
+        slow = "慢书.md" in user
+        with lock:
+            calls.append(n)
+        if n in (3, 4, 5) and not slow:
+            raise llm.LLMError("模型接口 500：boom")
+        if n in force_bad or (n == 2 and "上一稿的问题" not in user):
+            yield fmt(bad, n)
+            return
+        text = fmt(good, n, "慢书.md" if slow else "测试书.md")
+        step = 20 if slow else 200
+        for i in range(0, len(text), step):
+            if slow:
+                _time.sleep(0.05)
+            yield text[i:i + step]
+
+    skills.load = lambda name: StubSkill()
+    llm.stream = fake_stream
+    try:
+        pid = "拆解测试"
+        proj_dir = tmp / pid
+        lines, rows = [], []
+        for n in range(1, 6):
+            lines.append(f"## 第{n}章 第{n}回")
+            lines.extend(["正文" * 60, ""])
+            rows.append({"sequence": n, "source_number": n, "unit": "章", "title": f"第{n}回",
+                         "heading": f"## 第{n}章 第{n}回", "line_start": len(lines) - 1,
+                         "line_end": len(lines), "char_count": 120})
+        (proj_dir / "输入").mkdir(parents=True)
+        (proj_dir / "项目开发" / "source-analysis").mkdir(parents=True)
+        (proj_dir / "输入" / "测试书.md").write_text("\n".join(lines), encoding="utf-8")
+        (proj_dir / "项目开发" / "source-analysis" / "_index.json").write_text(
+            json.dumps({"source": {"artifact": "测试书.md"}, "chapters": rows}, ensure_ascii=False),
+            encoding="utf-8")
+
+        r = source_extract.start(pid, proj_dir, {"from": 1, "to": 5})
+        check("开跑后立即返回 running", r["running"] and r["status"] == "running" and r["total"] == 5, r)
+        try:
+            source_extract.start(pid, proj_dir, {})
+            busy = False
+        except source_extract.SourceExtractError as e:
+            busy = e.code == 409
+        check("同一项目不能同时跑两轮（409）", busy)
+        deadline = _time.time() + 15
+        while source_extract.is_running(pid) and _time.time() < deadline:
+            _time.sleep(0.05)
+
+        st = source_extract.status(pid, proj_dir)
+        check("合格的章落盘成 ch-N-extract.md",
+              all(source_extract.extract_path(proj_dir, n).is_file() for n in (1, 2)), st["done"])
+        check("格式不过先重试（ch2 第二稿通过）", sorted(calls).count(2) >= 2 and 2 in st["done"], calls)
+        check("调不通模型的章不落盘", 3 in [f["seq"] for f in st["failed"]]
+              and not source_extract.extract_path(proj_dir, 3).exists(), st["failed"])
+        check("连续 3 章调不通模型 → 整轮停下", st["status"] == "error" and "调不通模型" in st["message"], st)
+        check("熔断后后面的章不再调用模型", 1 not in calls[calls.index(5):] and 6 not in calls, calls)
+        check("状态文件如实记了用量", st["prompt_chars"] > 0 and st["output_chars"] > 0, st)
+        check("全书口径的剩余数与索引一致", st["source"]["remaining"] == 3 and st["source"]["done"] == 2, st["source"])
+        progress = (proj_dir / "项目开发" / "source-analysis" / "_progress.md").read_text(encoding="utf-8")
+        check("_progress.md 记了拆完与待补拆",
+              "ch-1 拆解完成" in progress and "ch-3 待补拆" in progress
+              and "ch-3 拆解完成" not in progress, progress)
+        draft = proj_dir / "项目开发" / "source-analysis" / "chapters" / "_failed"
+        check("重试通过的章不留草稿", not draft.exists(), draft)
+
+        # 两次都格式不过：不覆盖已有文件，草稿留在 _failed/
+        calls.clear()
+        force_bad.add(2)
+        source_extract.start(pid, proj_dir, {"from": 2, "to": 2, "overwrite": True})
+        deadline = _time.time() + 15
+        while source_extract.is_running(pid) and _time.time() < deadline:
+            _time.sleep(0.05)
+        st = source_extract.status(pid, proj_dir)
+        check("两次格式不过 → 记为待补拆，正好调两次模型",
+              [f["seq"] for f in st["failed"]] == [2] and st["status"] == "done" and calls.count(2) == 2,
+              (st["failed"], calls))
+        check("重拆失败不破坏已有的提取文件，草稿留在 _failed/",
+              source_extract.extract_path(proj_dir, 2).is_file()
+              and (draft / "ch-2-extract.md").is_file(), list(draft.iterdir()) if draft.exists() else None)
+        force_bad.clear()
+
+        # 已拆的章：再点「继续拆解」不会重复调模型，开跑前就如实告知没有要拆的
+        calls.clear()
+        try:
+            source_extract.start(pid, proj_dir, {"from": 1, "to": 2})
+            rejected = ""
+        except source_extract.SourceExtractError as e:
+            rejected = e.message if hasattr(e, "message") else str(e)
+        check("全都拆完时再开跑 → 409 且不调模型", "没有需要拆解" in rejected and calls == [], (rejected, calls))
+
+        # ---------- 停止：半截提取不落盘 ----------
+        pid2 = "停拆测试"
+        proj2 = tmp / pid2
+        (proj2 / "输入").mkdir(parents=True)
+        (proj2 / "项目开发" / "source-analysis").mkdir(parents=True)
+        (proj2 / "输入" / "慢书.md").write_text("## 第1章 慢\n\n正文" * 80, encoding="utf-8")
+        (proj2 / "项目开发" / "source-analysis" / "_index.json").write_text(json.dumps(
+            {"source": {"artifact": "慢书.md"}, "chapters": [
+                {"sequence": 1, "source_number": 1, "unit": "章", "title": "慢",
+                 "heading": "## 第1章 慢", "line_start": 1, "line_end": 3, "char_count": 240}]},
+            ensure_ascii=False), encoding="utf-8")
+        source_extract.start(pid2, proj2, {})
+        _time.sleep(0.3)
+        check("停止请求对在跑的任务返回 True", source_extract.stop(pid2))
+        deadline = _time.time() + 15
+        while source_extract.is_running(pid2) and _time.time() < deadline:
+            _time.sleep(0.05)
+        st = source_extract.status(pid2, proj2)
+        check("停止后状态是 stopped，这一章没有落盘",
+              st["status"] == "stopped" and not source_extract.extract_path(proj2, 1).exists(), st)
+        check("没在跑时停止返回 False", source_extract.stop("不存在") is False)
+
+        # ---------- 文件说在跑、内存里没有 ----------
+        state = source_extract.load_state(proj2)
+        state.update({"status": "running", "current": {"seq": 1}})
+        source_extract._save(proj2, state)
+        st = source_extract.status(pid2, proj2)
+        check("服务重启后如实报「已中断」", st["status"] == "interrupted" and not st["running"], st)
+
+        # ---------- HTTP ----------
+        import http.client
+        import urllib.parse
+        from http.server import ThreadingHTTPServer
+        from cdzl_drama.server import Handler
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def do_http(method, path, body=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            payload = json.dumps(body or {}).encode("utf-8") if body is not None else None
+            conn.request(method, path, payload,
+                         {"Content-Type": "application/json"} if payload else {})
+            r = conn.getresponse()
+            raw = r.read().decode("utf-8")
+            conn.close()
+            try:
+                return r.status, json.loads(raw)
+            except ValueError:
+                return r.status, raw
+
+        try:
+            q = urllib.parse.quote(pid)
+            code, body = do_http("GET", f"/api/scan/{q}/source/extract")
+            check("GET source/extract 返回拆解状态", code == 200 and body.get("status") == "done", body)
+            code, body = do_http("POST", f"/api/projects/{q}/source/extract/stop")
+            check("POST source/extract/stop 返回 ok", code == 200 and body.get("ok") is False, body)
+            code, body = do_http("POST", f"/api/projects/{q}/source/extract",
+                                 {"from": 4, "to": 4, "count": 1})
+            check("POST source/extract 开跑（会因调不通模型熔断）", code == 200 and body.get("running") is True, body)
+            deadline = _time.time() + 15
+            while source_extract.is_running(pid) and _time.time() < deadline:
+                _time.sleep(0.05)
+            code, body = do_http("POST", f"/api/projects/{q}/source/extract", {"from": 1, "to": 2})
+            check("范围内没有要拆的章 → 409", code == 409, (code, body))
+            code, body = do_http("POST", f"/api/projects/{q}/source/extract", {"from": 1, "to": 0})
+            check("to 小于 from → 400", code == 400, (code, body))
+            code, body = do_http("POST", f"/api/projects/{q}/source/extract", {"from": "x"})
+            check("章号不是整数 → 400", code == 400, (code, body))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+    finally:
+        skills.load, llm.stream = old_load, old_stream
+        config.data_root = original_root
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -992,6 +1241,7 @@ def main():
     test_pipeline()
     test_stage_models()
     test_source_import()
+    test_source_extract()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:

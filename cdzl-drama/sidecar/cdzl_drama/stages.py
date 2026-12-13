@@ -132,6 +132,19 @@ BY_ID = {s.id: s for s in STAGES}
 
 FINAL_STAGE = "video-prompts"
 
+# 逐章拆解（原著页「拆解本章 / 继续拆解」）。它不进 STAGES：STAGES 是「集 × 阶段」矩阵的行，
+# 拆解是整本书的事，不属于任何一集；单独定义是为了让模型 / 输出上限能按阶段 id `extract`
+# 单独配置（llm_stage_models / llm_stage_max_tokens），和在「模型配置」里被列出来。
+EXTRACT_STAGE = Stage(
+    id="extract",
+    name="原著拆解",
+    skill="short-drama-novel-analyze",
+    doc="ch-N-extract.md",
+    deps=[],
+    max_tokens=4096,
+    hint="按官方逐章提取格式，一章一份 ch-N-extract.md；拆解结果供「原著分析」取用。",
+)
+
 
 def deps_satisfied(stage: Stage, passed: set) -> bool:
     """依赖判定：只认必需依赖，可选阶段（原著分析 / 对标拆解）不做也能往下走。

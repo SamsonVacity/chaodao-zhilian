@@ -28,12 +28,15 @@ import {
   getDramaChapter,
   getDramaDoc,
   getDramaOriginal,
+  getSourceExtract,
   importPlotPilotNovel,
   listPlotPilotNovels,
   scanDramaAll,
   scanDramaFiles,
   scanDramaRecheck,
   scanDramaSource,
+  startSourceExtract,
+  stopSourceExtract,
   uploadSourceChunk,
   type PlotPilotNovel,
   type ScanAll,
@@ -44,6 +47,9 @@ import {
   type ScanRecheck,
   type ScanRow,
   type SourceChapter,
+  type SourceExtractChapter,
+  type SourceExtractRequest,
+  type SourceExtractStatus,
   type SourceScan
 } from '@/api/drama'
 
@@ -203,6 +209,8 @@ async function refresh(force = false) {
     }
     // 原著逐章清单：汇总指纹没变就不重拉（轮询只带汇总数字）
     void loadSource()
+    // 逐章拆解的进度：在跑时跟着轮询，没在跑时只在章节指纹变了才重拉
+    void loadExtract()
     /*
       文件清单是懒加载的（几百个文件不该跟着首屏一起拉），触发点在 watch(view) 上。
       但内嵌成「文件」标签时，view 的初值就是 files，watch 不会在挂载时触发，
@@ -258,6 +266,7 @@ function pick(id: string) {
   resetSource()
   if (view.value === 'chapter') view.value = 'ep'
   void loadSource()
+  void loadExtract()
 }
 
 async function loadFiles() {
@@ -693,6 +702,116 @@ watch(chTab, (tab) => {
   if (tab === 'original') void loadOriginal()
   else void syncChapterDoc()
 })
+
+// ---------- 逐章拆解 ----------
+//
+// 拆解是整本书的事，不属于任何一集：服务端在后台一章一章拆，页面只做三件事 ——
+// 发起、轮询、停止。规则：
+//   1. 状态只有服务端一份（.cdzl-extract.json），这里不自己数「拆到第几章」。
+//   2. 没在跑时，只在章节汇总指纹变了（刚拆完一章 / 换了项目）才重拉状态；
+//      在跑时跟着 3 秒轮询走。
+//   3. 拆完一章，正在看的那一章会自动从「未拆解」变成「拆解」正文（syncChapterDoc）。
+//   4. 「继续拆解」从当前进度所在章起、一次拆 N 章；N 选「全部」就一口气拆到书尾。
+
+const EX_COUNTS = [
+  { label: '10 章', value: 10 },
+  { label: '20 章', value: 20 },
+  { label: '50 章', value: 50 },
+  { label: '全书', value: 0 }
+]
+const ex = reactive<{ status: SourceExtractStatus | null; busy: boolean; error: string }>({
+  status: null,
+  busy: false,
+  error: ''
+})
+/** 「继续拆解」一次拆多少章；0 = 全书 */
+const exCount = ref(20)
+const exRunning = computed(() => !!ex.status?.running)
+/** 这一轮已经拆完几章（含没通过的，按「已处理」算进度） */
+const exProcessed = computed(() => {
+  const s = ex.status
+  if (!s) return 0
+  return (s.done?.length || 0) + (s.failed?.length || 0) + (s.skipped?.length || 0)
+})
+const exPct = computed(() => {
+  const s = ex.status
+  if (!s || !s.total) return 0
+  return Math.min(100, Math.round((exProcessed.value / s.total) * 100))
+})
+const exFailedOf = (seq: number | null): SourceExtractChapter | undefined =>
+  seq === null ? undefined : ex.status?.failed?.find((f) => f.seq === seq)
+let exKey = ''
+
+async function loadExtract(force = false) {
+  const id = pid.value
+  const s = source.value
+  if (!id || !s || s.state !== 'ready') {
+    ex.status = null
+    exKey = ''
+    return
+  }
+  const key = `${id}|${s.signature}|${exRunning.value ? 'r' : ''}`
+  if (!force && key === exKey) return
+  exKey = key
+  try {
+    const d = await getSourceExtract(id)
+    if (id !== pid.value) return
+    ex.status = d
+    ex.error = ''
+  } catch (e: any) {
+    if (id !== pid.value) return
+    // 老版本 sidecar 没有这个接口：不弹错误，只是不显示拆解入口
+    ex.error = errText(e, '拆解状态读取失败')
+  }
+}
+
+async function runExtract(body: SourceExtractRequest, fallback: string) {
+  const id = pid.value
+  if (!id || ex.busy) return
+  ex.busy = true
+  try {
+    const d = await startSourceExtract(id, body)
+    if (id !== pid.value) return
+    ex.status = d
+    ex.error = ''
+    exKey = ''
+    msg.success(d.running ? '已开始拆解，可以离开这个页面，拆解在后台继续' : fallback)
+  } catch (e: any) {
+    msg.error(errText(e, fallback))
+  } finally {
+    if (id === pid.value) ex.busy = false
+  }
+}
+
+/** 拆当前正在看的这一章（已拆的会重拆） */
+function extractThis() {
+  const seq = chSeq.value
+  if (seq === null) return
+  void runExtract({ from: seq, to: seq, overwrite: !!chMeta.value?.done }, '这一章已开始拆解')
+}
+
+/** 从当前进度所在章起，往后拆 exCount 章 */
+function extractMore() {
+  const cur = source.value?.current ?? chSeq.value
+  if (cur === null || cur === undefined) {
+    msg.success('全书都已拆解')
+    return
+  }
+  const n = exCount.value
+  void runExtract(n ? { from: cur, count: n } : { from: cur, count: 2000 }, '已开始拆解')
+}
+
+async function extractStop() {
+  const id = pid.value
+  if (!id) return
+  try {
+    await stopSourceExtract(id)
+    if (id === pid.value) exKey = ''
+    await loadExtract(true)
+  } catch (e: any) {
+    msg.error(errText(e, '停止失败'))
+  }
+}
 
 // ---------- 导入原著 ----------
 //
@@ -1433,6 +1552,7 @@ watch(
                     <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
                     <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
                     <span v-if="ppCurrentId" class="dp-chv-tag">PlotPilot</span>
+                    <span v-if="ex.status?.model" class="dp-chv-book" title="模型配置里「原著拆解」一项生效的模型">拆解模型 {{ ex.status.model }}</span>
                   </div>
                   <!-- 原文 / 拆解：同一章的两份文本，默认看原文 -->
                   <div class="dp-chv-tabs" role="tablist">
@@ -1473,10 +1593,62 @@ watch(
                   >
                     {{ impBusy === ppCurrentId ? '同步中…' : '同步最新章节' }}
                   </button>
-                  <button class="dp-back" :class="{ on: chToc }" title="展开 / 收起章节目录" @click="chToc = !chToc">目录</button>
-                  <button class="dp-back x" :disabled="!!impBusy" title="换一本原著，或重新导入" @click="openImport('plotpilot')">更换原著</button>
+                  <button class="dp-back" title="展开 / 收起章节目录" @click="chToc = !chToc">目录</button>
+                  <!--
+                    逐章拆解：拆解在服务端后台一章一章做，关掉页面也会继续。
+                    「拆解本章」只拆正在看的这一章；「继续拆解」从当前进度往后拆一批。
+                  -->
+                  <button
+                    v-if="exRunning"
+                    class="dp-back stop"
+                    :disabled="ex.busy"
+                    title="停止后正在生成的那一章不落盘，已拆完的章保留"
+                    @click="extractStop"
+                  >
+                    停止拆解
+                  </button>
+                  <template v-else>
+                    <button
+                      class="dp-back go"
+                      :disabled="ex.busy || chIndex < 0 || !!ex.error"
+                      :title="chMeta?.done ? '这一章已有拆解，再点会重拆并覆盖' : '按官方逐章提取格式拆解这一章'"
+                      @click="extractThis"
+                    >
+                      {{ ex.busy ? '提交中…' : chMeta?.done ? '重拆本章' : '拆解本章' }}
+                    </button>
+                    <button
+                      class="dp-back go"
+                      :disabled="ex.busy || !!ex.error || source?.remaining === 0"
+                      title="从当前进度所在章起往后拆一批；拆完的章自动跳过"
+                      @click="extractMore"
+                    >
+                      继续拆解
+                    </button>
+                    <select v-model.number="exCount" class="dp-select ex" :disabled="exRunning" title="「继续拆解」一次拆多少章">
+                      <option v-for="c in EX_COUNTS" :key="c.value" :value="c.value">{{ c.label }}</option>
+                    </select>
+                  </template>
+                  <button class="dp-back x" :disabled="!!impBusy || exRunning" :title="exRunning ? '拆解进行中，先停止再更换原著' : '换一本原著，或重新导入'" @click="openImport('plotpilot')">更换原著</button>
                   <button class="dp-back x" title="回到单集视图" @click="view = 'ep'">返回</button>
                 </div>
+              </div>
+              <!-- 拆解进度条：在跑时显示拆到哪了；一轮结束后把结论摆出来，等人看 -->
+              <div v-if="ex.status && !ex.error" class="dp-ex-bar" :class="ex.status.status">
+                <template v-if="exRunning">
+                  <i class="dp-ex-spin" aria-hidden="true" />
+                  <span>
+                    正在拆解{{ ex.status.current ? ` ${chLabel(ex.status.current)} ${ex.status.current.title}` : '…' }}
+                    <template v-if="ex.status.current?.chars">（已生成 {{ ex.status.current.chars }} 字）</template>
+                    · 本轮 {{ exProcessed }} / {{ ex.status.total }} 章
+                  </span>
+                  <span class="dp-ex-pct">{{ exPct }}%</span>
+                  <div class="dp-ex-track"><div class="dp-ex-fill" :style="{ width: exPct + '%' }" /></div>
+                </template>
+                <template v-else-if="ex.status.status !== 'idle'">
+                  <span class="dp-ex-msg">{{ ex.status.message }}</span>
+                  <span v-if="ex.status.started_at" class="dp-ex-at">{{ ex.status.started_at }}</span>
+                </template>
+                <span v-else class="dp-ex-hint">全书已拆 {{ source?.done ?? 0 }} / {{ chapters.length }} 章，还没在这里拆过</span>
               </div>
               <div class="dp-chv-body">
                 <template v-if="chTab === 'original'">
@@ -1494,15 +1666,32 @@ watch(
                 <template v-else>
                   <div v-if="chDoc.loading" class="dp-doc-loading">读取中…</div>
                   <div v-else-if="chDoc.error" class="dp-err">{{ chDoc.error }}</div>
+                  <!-- 这一章拆过但没通过格式自检：把原因摆出来，草稿位置也告诉用户 -->
+                  <div v-else-if="!chMeta?.done && exFailedOf(chSeq)" class="dp-err">
+                    <b>{{ chTitle }}的拆解没通过格式自检。</b>
+                    <ul class="dp-ex-problems">
+                      <li v-for="(p, i) in exFailedOf(chSeq)?.problems || []" :key="i">{{ p }}</li>
+                    </ul>
+                    <template v-if="exFailedOf(chSeq)?.draft">
+                      模型的草稿留在 <code>项目开发/source-analysis/{{ exFailedOf(chSeq)?.draft }}</code>，可以手动改好后改名为
+                      <code>ch-{{ chSeq }}-extract.md</code>；也可以点「拆解本章」重拆。
+                    </template>
+                    <template v-else>多半是模型没调通，点「拆解本章」可以重试。</template>
+                  </div>
                   <div v-else-if="!chMeta?.done" class="dp-empty big">
                     <b>{{ chTitle }}还没有拆解。</b>
                     <br />原文约 {{ fmtCharsCn(chMeta?.chars) }}。
                     <template v-if="chMeta?.seq === source?.current">
-                      这就是当前进度所在的一章——AI 正在拆这里，拆完后这个页面会自动更新。
+                      这就是当前进度所在的一章。
                     </template>
                     <template v-else>
                       提取文件：<code>{{ source && chMeta ? `项目开发/source-analysis/chapters/ch-${chMeta.seq}-extract.md` : '' }}</code>
                     </template>
+                    <div class="dp-empty-act">
+                      <button class="dp-imp-btn sm" :disabled="ex.busy || !!ex.error || exRunning" @click="extractThis">
+                        {{ exRunning ? '拆解进行中…' : '拆解本章' }}
+                      </button>
+                    </div>
                   </div>
                   <div v-else class="dp-md chapter" v-html="renderMarkdown(chDoc.text)" />
                 </template>
@@ -2304,6 +2493,24 @@ watch(
 .dp-chv-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--dp-t3); }
 .dp-chv-book { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-chv-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.dp-chv-nav .dp-select.ex { padding: 2px 6px; font-size: 11.5px; }
+/* 拆解入口：主操作用强调色；在跑时「停止」用警示色，和其余中性按钮区分开 */
+.dp-back.go { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dr-accent-soft); font-weight: 600; }
+.dp-back.stop { color: var(--dr-warn-text); border-color: var(--dr-warn-text); font-weight: 600; }
+/* 拆解进度条：在跑时是进度条，一轮结束后是结论条 */
+.dp-ex-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 22px; font-size: 12px; color: var(--dp-t2); border-top: 1px solid var(--dp-line); background: var(--dr-surface-2); }
+.dp-ex-bar.error { color: var(--dr-bad-text); background: var(--dr-bad-bg); }
+.dp-ex-bar.done { color: var(--dp-t2); }
+.dp-ex-bar.interrupted, .dp-ex-bar.stopped { color: var(--dr-warn-text); background: var(--dr-warn-bg-soft); }
+.dp-ex-msg { flex: 1 1 auto; min-width: 200px; }
+.dp-ex-at { font-size: 11px; color: var(--dp-t3); }
+.dp-ex-hint { color: var(--dp-t3); }
+.dp-ex-pct { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--dp-t1); }
+.dp-ex-track { flex: 1 1 100%; height: 4px; border-radius: 2px; background: var(--dr-surface-3); overflow: hidden; }
+.dp-ex-fill { height: 100%; border-radius: 2px; background: var(--dp-accent); transition: width 0.4s ease; }
+.dp-ex-spin { width: 10px; height: 10px; border: 2px solid var(--dp-line-2); border-top-color: var(--dp-accent); border-radius: 50%; animation: dp-ex-rot 0.9s linear infinite; }
+@keyframes dp-ex-rot { to { transform: rotate(360deg); } }
+.dp-ex-problems { margin: 6px 0 6px; padding-left: 18px; line-height: 1.7; }
 .dp-chv-body { padding: 16px 22px 28px; max-height: calc(100vh - 300px); min-height: 200px; overflow: auto; }
 /* 章节正文是拿来读的（一屏几千字），比折叠面板里的文档预览放大一档 */
 .dp-md.chapter { max-width: 880px; font-size: 13.5px; line-height: 1.85; }

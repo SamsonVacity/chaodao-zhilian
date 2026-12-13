@@ -372,7 +372,7 @@ class Config:
     def stage_table(self) -> dict:
         """每个阶段生效的模型与上限（含来源），供 /api/llm/config 与流水线快照复用。"""
         try:
-            from .stages import STAGES  # 延迟导入，避免 config ↔ stages 循环
+            from .stages import EXTRACT_STAGE, STAGES  # 延迟导入，避免 config ↔ stages 循环
         except Exception:  # noqa: BLE001
             return {}
         return {
@@ -382,7 +382,7 @@ class Config:
                 "max_tokens": self.max_tokens_for(s),
                 "source": self.source_for(s),
             }
-            for s in STAGES
+            for s in [*STAGES, EXTRACT_STAGE]
         }
 
 

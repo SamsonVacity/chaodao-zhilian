@@ -64,6 +64,9 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | GET | `/api/plotpilot/novels` | PlotPilot 里写好的小说清单（`?force=1` 跳过 30 秒缓存） |
 | POST | `/api/projects/{id}/source/import-plotpilot` | 从 PlotPilot 导入一本小说（`{novel_id, confirm?}`） |
 | POST | `/api/projects/{id}/source/upload` | 导入外部小说（分片上传，见下） |
+| POST | `/api/projects/{id}/source/extract` | 开始一轮逐章拆解（`{from?, to?, count?, overwrite?}`；后台跑，立即返回） |
+| GET | `/api/scan/{id}/source/extract` | 逐章拆解的进度（最近一轮 + 全书还剩多少） |
+| POST | `/api/projects/{id}/source/extract/stop` | 停止拆解（正在生成的那一章不落盘） |
 | GET | `/api/llm/config` | 回显当前模型接入配置（**不含密钥明文**） |
 | GET | `/api/llm/probe` | 对当前配置的连通性探活 |
 | PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |
@@ -95,8 +98,29 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 
 NestJS 侧需要同步登记白名单路由（`drama.controller.ts`）：
 `GET drama/plotpilot/novels`、`POST drama/projects/:id/source/import-plotpilot`、
-`POST drama/projects/:id/source/upload`、`GET drama/scan/:id/original/:seq`。
+`POST drama/projects/:id/source/upload`、`GET drama/scan/:id/original/:seq`、
+`POST drama/projects/:id/source/extract`、`GET drama/scan/:id/source/extract`、
+`POST drama/projects/:id/source/extract/stop`。
 上传路由跳过限流（一本长篇要传一百多片，而限流是每分钟 100 次），审计只记最后一片。
+
+### ★ 逐章拆解（工坊里的 S2）
+
+导入原著之后，「原著」页可以一章一章地拆：产出就是官方 short-drama-novel-analyze 的
+`项目开发/source-analysis/chapters/ch-N-extract.md`（N = 索引的 `sequence`），格式与自检规则
+照搬官方 `references/chapter-extraction.md`，不另立一套 —— 所以官方技能、看板的
+「原著拆解进度」和这里的产出互相认得。
+
+- **后台跑，页面只轮询**：`POST source/extract` 立即返回，拆解在 sidecar 的后台线程里做，
+  浏览器关掉也会继续。进度落在项目里的 `.cdzl-extract.json`；文件里写「在跑」而内存里没有时，
+  如实报 `interrupted`（服务重启过），下次从断点续。
+- **范围**：不传 `from` 时从推进沿之后的第一个未拆章起；`count` 是这一轮最多拆多少章
+  （默认 20，`to` 与 `count` 二选一），已拆的章默认跳过，`overwrite=true` 才重拆。
+- **格式自检**：首行 `# ch-N <标题>`、情节点四段（类型限七项、第三段含「涉及」、第四段含「功能：」）、
+  `## 载体记录` 至少 1 条数据行、五段齐全、篇幅达标。不过就带着问题清单重试 1 次；
+  仍不过不落正式文件，草稿存到 `chapters/_failed/`，并记进官方约定的 `_progress.md`。
+- **熔断**：连续 3 章调不通模型、或连续 5 章格式不过，整轮停下，不再白烧额度。
+- **模型**：按阶段 id `extract` 取（`llm_stage_models["extract"]` / `llm_stage_max_tokens["extract"]`，
+  建议上限 4096）。逐章拆解是长活，建议在模型配置里单独给它配一个便宜、长上下文的模型。
 
 ## 部署
 
@@ -162,6 +186,7 @@ qwen3 等模型默认开"思考模式"：`content` 返回**空字符串**，正�
 | 阶段 | 建议上限 |
 |---|---|
 | 原著分析 / 对标拆解 / 故事开发 / 视觉设定 / 图片提示词 / 分镜 / 视频提示词 | 4096 |
+| 原著拆解 `extract`（见「逐章拆解」） | 4096 |
 | 分集剧本 `write` | 8192 |
 
 取值优先级（`config.max_tokens_for()` / `model_for()`）：

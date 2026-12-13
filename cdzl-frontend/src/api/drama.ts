@@ -265,6 +265,57 @@ export interface SourceUploadChunk {
   confirm?: boolean
 }
 
+/** 一轮逐章拆解的范围；不传 from 时从当前进度所在章起，默认一次 20 章 */
+export interface SourceExtractRequest {
+  from?: number | null
+  to?: number | null
+  count?: number
+  overwrite?: boolean
+}
+
+/** 单章的拆解结果 */
+export interface SourceExtractChapter {
+  seq: number
+  number: number | null
+  title: string
+  status: 'ok' | 'failed' | ''
+  chars: number
+  attempts: number
+  problems: string[]
+  draft?: string | null
+  duration_ms?: number
+}
+
+/** 逐章拆解的状态（最近一轮 + 全书口径） */
+export interface SourceExtractStatus {
+  running: boolean
+  status: 'idle' | 'running' | 'done' | 'stopped' | 'error' | 'interrupted'
+  message: string
+  from: number | null
+  to: number | null
+  overwrite: boolean
+  model: string
+  max_tokens: number
+  started_at: string | null
+  finished_at: string | null
+  current: { seq: number; number: number | null; title: string; chars: number } | null
+  total: number
+  done: number[]
+  skipped: number[]
+  failed: SourceExtractChapter[]
+  chapters: SourceExtractChapter[]
+  prompt_chars: number
+  output_chars: number
+  progress: number
+  source: {
+    state: string
+    chapter_count: number
+    done: number
+    remaining: number
+    current: number | null
+  } | null
+}
+
 export interface ScanProject {
   id: string
   title: string
@@ -431,6 +482,24 @@ export const uploadSourceChunk = (id: string, body: SourceUploadChunk) =>
 /** 项目内文件的直链（图片/缩略图/文本）。走 <img> 的 src，不经过 axios。 */
 export const dramaFileUrl = (id: string, rel: string) =>
   `/api/v1/drama/scan/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel)}`
+
+/** 逐章拆解的进度。拆解在服务端后台跑，页面轮询这里。 */
+export const getSourceExtract = (id: string) =>
+  http
+    .get<SourceExtractStatus>(`/drama/scan/${encodeURIComponent(id)}/source/extract`)
+    .then((r) => unwrap<SourceExtractStatus>(r.data))
+
+/** 开始一轮逐章拆解。立即返回，不等拆完。 */
+export const startSourceExtract = (id: string, body: SourceExtractRequest = {}) =>
+  http
+    .post<SourceExtractStatus>(`/drama/projects/${encodeURIComponent(id)}/source/extract`, body)
+    .then((r) => unwrap<SourceExtractStatus>(r.data))
+
+/** 停止逐章拆解。正在生成的那一章不落盘。 */
+export const stopSourceExtract = (id: string) =>
+  http
+    .post<{ ok: boolean; running: boolean }>(`/drama/projects/${encodeURIComponent(id)}/source/extract/stop`)
+    .then((r) => unwrap<{ ok: boolean; running: boolean }>(r.data))
 
 /** .188 上 ComfyUI 产物的代理地址（成片在远端，.88 上只有清单）。 */
 export const dramaVideoUrl = (ep: string, name: string) =>
