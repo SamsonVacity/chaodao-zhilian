@@ -4,6 +4,20 @@
 -->
 <template>
   <div class="tokens-view">
+    <!-- 从短剧工坊「高级设置」跳进来：说明为什么在这里，并给一条回去的路 -->
+    <div v-if="grantCtx" class="grant-banner">
+      <el-icon><Connection /></el-icon>
+      <span class="grant-banner-text">
+        <template v-if="grantDoneTokenName">
+          已把「{{ grantDoneTokenName }}」授权给短剧工坊。回到工坊会自动探活。
+        </template>
+        <template v-else>
+          正在为「短剧工坊」切换外部 API：确认令牌后点「授权并生效」，目标已为你选好。
+        </template>
+      </span>
+      <el-button type="primary" size="small" @click="leaveGrantCtx">返回短剧工坊</el-button>
+    </div>
+
     <!-- 统计卡片 -->
     <div class="stats-grid">
       <div class="stat-card">
@@ -757,7 +771,14 @@
             </div>
           </el-form-item>
 
-          <el-form-item label="输出上限">
+          <!-- 短剧工坊按阶段各用各的输出上限（剧本 8192，其余 4096），
+               这里填的全局值对它不起作用，所以不展示输入框，只说明原因 -->
+          <el-form-item v-if="currentTarget && currentTarget.key === 'drama-workshop'" label="输出上限">
+            <div class="form-hint-inline form-hint-block">
+              短剧工坊的每个阶段有各自的输出上限（剧本 8192，其余 4096），不需要在这里设置。
+            </div>
+          </el-form-item>
+          <el-form-item v-else label="输出上限">
             <el-input-number v-model="grantForm.max_tokens" :min="256" :max="32768" :step="512" style="width: 200px;" />
             <span class="form-hint-inline">tokens，防止外部 API 无限生成</span>
           </el-form-item>
@@ -792,7 +813,8 @@
       </div>
       <template #footer>
         <el-button @click="grantVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleGrantSubmit" :loading="granting">
+        <!-- 目标清单加载完之前不许提交：这时表单里还没有目标，点了只会提示「请选择要授权的应用」 -->
+        <el-button type="primary" @click="handleGrantSubmit" :loading="granting" :disabled="targetsLoading">
           授权并生效
         </el-button>
       </template>
@@ -802,7 +824,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { Plus, Search, Edit, Delete, CopyDocument, User, Refresh, View, Key, CircleCheckFilled, Timer, Coin, Connection, Check, CloseBold } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -812,6 +834,7 @@ import { logAudit } from '@/utils/audit-log'
 import { formatQuota, formatTime } from '@/utils/format'
 
 const router = useRouter()
+const route = useRoute()
 const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
 
 /** 令牌数据类型 */
@@ -1545,8 +1568,10 @@ const fetchTokenGrants = async (tokenId: number) => {
   }
 }
 
-/** 打开授权对话框 */
-const handleGrant = async (row: Token) => {
+/**
+ * 打开授权对话框。presetTarget 用于工坊跳转：落地就把目标选好。
+ */
+const handleGrant = async (row: Token, presetTarget?: string) => {
   grantToken.value = row
   grantForm.target = ''
   grantForm.model = row.modelName || ''
@@ -1554,6 +1579,9 @@ const handleGrant = async (row: Token) => {
   grantForm.max_tokens = 2048
   grantVisible.value = true
   await Promise.all([fetchGrantTargets(), fetchTokenGrants(row.id)])
+  if (presetTarget && grantTargets.value.some(t => t.key === presetTarget)) {
+    grantForm.target = presetTarget
+  }
 }
 
 /** 切换目标时预填模型名 */
@@ -1567,6 +1595,11 @@ const handleTargetChange = (key: string) => {
 /** 提交授权 */
 const handleGrantSubmit = async () => {
   if (!grantToken.value) return
+  // 从工坊跳进来时目标可能还在加载：提交这一刻没选上，就用跳转带来的那个
+  const ctx = grantCtx.value
+  if (!grantForm.target && ctx && grantTargets.value.some(t => t.key === ctx.target)) {
+    grantForm.target = ctx.target
+  }
   if (!grantForm.target) {
     ElMessage.warning('请选择要授权的应用')
     return
@@ -1579,7 +1612,17 @@ const handleGrantSubmit = async () => {
       base_url: grantForm.base_url || undefined,
       max_tokens: grantForm.max_tokens,
     })
-    ElMessage.success('授权成功，目标应用已生效')
+    const grantedTarget = grantForm.target
+    ElMessage.success(
+      grantCtx.value && grantedTarget === grantCtx.value.target
+        ? '授权成功，短剧工坊已生效'
+        : '授权成功，目标应用已生效',
+    )
+    // 从工坊跳进来的：授权完直接收起弹窗，下一步自然是点「返回短剧工坊」
+    if (grantCtx.value && grantedTarget === grantCtx.value.target) {
+      grantDoneTokenName.value = grantToken.value.name
+      grantVisible.value = false
+    }
     logAudit({
       module: 'tokens',
       action: 'grant',
@@ -1618,12 +1661,48 @@ const handleRevokeGrant = async (g: TokenGrant) => {
   }
 }
 
+// ── 工坊跳转上下文 ──
+// 地址形如 /admin/models?tab=tokens&grant=drama-workshop&tokenId=12&back=/drama/xxx
+// grant：要授权的目标；tokenId：建议使用哪个令牌；back：授权完回去的路。
+
+/** 只认站内的工坊地址，防止把返回链接指到外站 */
+const safeBackPath = (raw: unknown): string => {
+  const p = typeof raw === 'string' ? raw : ''
+  return /^\/drama(\/|$)/.test(p) && !p.startsWith('//') ? p : '/drama'
+}
+
+const grantCtx = computed(() => {
+  const g = route.query.grant
+  if (typeof g !== 'string' || !g) return null
+  const tid = parseInt(String(route.query.tokenId || ''), 10)
+  return {
+    target: g,
+    tokenId: Number.isFinite(tid) ? tid : null,
+    back: safeBackPath(route.query.back),
+  }
+})
+const grantDoneTokenName = ref('')
+
+const leaveGrantCtx = () => {
+  if (grantCtx.value) router.push(grantCtx.value.back)
+}
+
+/** 落地即打开授权弹窗并预选目标；建议的令牌不在当前页时只留提示条，由用户自己点「授权应用」 */
+const openGrantFromQuery = async () => {
+  const ctx = grantCtx.value
+  if (!ctx) return
+  await fetchTokens()
+  const row = ctx.tokenId === null ? undefined : tokens.value.find(t => t.id === ctx.tokenId)
+  if (row) await handleGrant(row, ctx.target)
+}
+
 // 初始化
 onMounted(() => {
   fetchAvailableModels()
   fetchTokens()
   fetchUsers()
   document.addEventListener('keydown', handleKeydown)
+  void openGrantFromQuery()
 })
 
 onUnmounted(() => {
@@ -2264,5 +2343,37 @@ const handleKeydown = (e: KeyboardEvent) => {
 .granted-item-meta {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.4);
+}
+
+/* ── 工坊跳转提示条 ── */
+.grant-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+
+  .el-icon {
+    flex: none;
+    font-size: 18px;
+    color: #818cf8;
+  }
+}
+
+.grant-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.6;
+}
+
+/* 说明性文字独占一行时不要再带左边距 */
+.form-hint-block {
+  margin-left: 0;
+  line-height: 1.7;
 }
 </style>

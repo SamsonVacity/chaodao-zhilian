@@ -188,13 +188,17 @@ class Config:
         return max(val, 256)
 
     def source_for(self, stage=None) -> str:
-        """这一阶段的配置来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段默认」。"""
+        """这一阶段用的**模型**来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段指定」。
+
+        只看模型，不看输出上限：8 个阶段都带输出上限的建议值，但不带模型。
+        以前只要阶段带建议上限就标成 stage，于是「模型明明来自环境变量或网关授权」
+        也显示成「阶段默认」，授权成功了也看不出来。"""
         sid = _stage_id(stage)
-        if sid and (sid in self.llm_stage_models or sid in self.llm_stage_max_tokens):
+        if sid and sid in self.llm_stage_models:
             return "runtime" if self.llm_source == "runtime" else "env-stage"
-        if getattr(stage, "model", None) or getattr(stage, "max_tokens", None):
+        if getattr(stage, "model", None):
             return "stage"
-        return "global"
+        return "runtime" if self.llm_source == "runtime" else "global"
 
     # ---------- 运行时覆盖 ----------
 

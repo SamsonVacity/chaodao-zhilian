@@ -31,6 +31,7 @@ import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
+import request from '@/api/request'
 import {
   createDramaEpisode,
   deleteDramaEpisode,
@@ -246,7 +247,10 @@ onMounted(() => {
   void loadPipeline()
   void loadLlmConfig()
 })
-onBeforeUnmount(() => pipeAbort?.abort())
+onBeforeUnmount(() => {
+  pipeAbort?.abort()
+  closeSwitch()
+})
 
 // 站内从一个项目跳到另一个项目（下拉切换 / 从「全部项目」矩阵点回来）时，
 // 路由组件实例会被复用，pid 是初始化那一刻读的，不会自己跟着变，必须手动跟。
@@ -348,8 +352,8 @@ const stageLlmOf = (sid: string): StageLlmInfo | null => pipe.value?.llm?.stages
 const LLM_SOURCE_TEXT: Record<string, string> = {
   runtime: '网关授权',
   'env-stage': '环境变量（阶段）',
-  stage: '阶段默认',
-  global: '全局默认',
+  stage: '阶段指定',
+  global: '环境变量',
 }
 
 const llmSourceText = computed(
@@ -358,10 +362,23 @@ const llmSourceText = computed(
 
 const isAdmin = computed(() => auth.user?.role === 'admin')
 
-/** 换模型 / 换授权：跳后台模型管理的「令牌管理」标签 */
+/** 短剧工坊在模型管理「授权应用」里的目标标识（与 cdzl-grant 登记册一致） */
+const GRANT_TARGET = 'drama-workshop'
+
+/**
+ * 「高级设置」：跳后台令牌管理的授权弹窗。
+ * 带上目标、推荐令牌和返回地址，落地就预选好「短剧工坊」，页顶有「返回短剧工坊」。
+ */
 const openModelAdmin = () => {
   if (!isAdmin.value) return
-  router.push({ path: '/admin/models', query: { tab: 'tokens' } })
+  switchOpen.value = false
+  const query: Record<string, string> = { tab: 'tokens', grant: GRANT_TARGET }
+  const prefer = switchItems.value.find(
+    (x) => x.id === (activeGrant.value?.tokenId ?? switchItems.value[0]?.id),
+  )
+  if (prefer) query.tokenId = String(prefer.id)
+  query.back = route.fullPath
+  router.push({ path: '/admin/models', query })
 }
 
 /** 阶段卡片的悬浮说明：技能提示 + 这一阶段实际用的模型与上限 */
@@ -376,7 +393,19 @@ function stageTitle(s: DramaStageState): string {
 
 const llmCfg = ref<DramaLlmConfig | null>(null)
 const probeBusy = ref(false)
-const probeResult = ref<{ ok: boolean; models?: string[]; error?: string } | null>(null)
+/** 探活结果带时间：按「端点 + 模型」记在本地，下次进来先显示上一次的结果，不重复探 */
+type ProbeRecord = { ok: boolean; models?: string[]; error?: string; at?: number }
+const probeResult = ref<ProbeRecord | null>(null)
+
+const fmtProbeAt = (at?: number) => {
+  if (!at) return ''
+  const d = new Date(at)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+const probeStoreKey = () =>
+  `drama-probe:${llmCfg.value?.llm_base_url || ''}|${llmCfg.value?.llm_model || ''}`
 
 /** 端点只显示「协议 + 主机 + 端口」，路径太长会把右侧栏撑破 */
 const endpointShort = computed(() => {
@@ -397,17 +426,173 @@ const loadLlmConfig = async () => {
     // 拿不到就退回流水线快照里的那份（信息少一点，但不至于空着）
     llmCfg.value = null
   }
+  // 同一个端点 + 模型探过就直接显示上次结果；换了端点或模型才自动再探一次
+  let saved: ProbeRecord | null = null
+  try {
+    const raw = localStorage.getItem(probeStoreKey())
+    if (raw && typeof JSON.parse(raw)?.at === 'number') saved = JSON.parse(raw)
+  } catch {
+    saved = null
+  }
+  if (saved) {
+    probeResult.value = saved
+  } else {
+    probeResult.value = null
+    void runProbe()
+  }
 }
 
 const runProbe = async () => {
+  if (probeBusy.value) return
   probeBusy.value = true
-  probeResult.value = null
   try {
-    probeResult.value = await probeDramaLlm()
+    const r = await probeDramaLlm()
+    probeResult.value = { ...r, at: Date.now() }
   } catch (e: any) {
-    probeResult.value = { ok: false, error: e?.response?.data?.message || e?.message || '探活失败' }
+    probeResult.value = {
+      ok: false,
+      error: e?.response?.data?.message || e?.message || '探活失败',
+      at: Date.now(),
+    }
   } finally {
     probeBusy.value = false
+    try {
+      localStorage.setItem(probeStoreKey(), JSON.stringify(probeResult.value))
+    } catch {
+      // 本地存储不可用只是不缓存结果，不影响显示
+    }
+  }
+}
+
+// ---------- 直接切换令牌（管理员，不用离开工坊） ----------
+// 授权接口在模型服务里本来就有（/models/grants/*），这里直接调用，
+// 所以切换不需要经过短剧 sidecar，也不用给后端加透传。
+
+interface GrantTokenRow {
+  id: number
+  name: string
+  status: number
+  modelName?: string
+  models?: string | string[]
+  expiredTime?: number
+}
+interface GrantRow {
+  id: number
+  tokenId: number
+  tokenName: string
+  model: string
+  status: 'active' | 'revoked' | 'failed'
+}
+
+const switchOpen = ref(false)
+const switchLoading = ref(false)
+const switchItems = ref<GrantTokenRow[]>([])
+const activeGrant = ref<GrantRow | null>(null)
+const applyingId = ref<number | null>(null)
+
+/** 令牌对外可用的模型名：授权时下发给工坊的 model 参数 */
+const tokenModelName = (t: GrantTokenRow) => {
+  if (t.modelName) return t.modelName
+  const first = Array.isArray(t.models) ? t.models[0] : String(t.models || '').split(',')[0]
+  return (first || '').trim()
+}
+
+const closeSwitch = () => {
+  switchOpen.value = false
+  document.removeEventListener('click', onDocClick)
+}
+
+const onDocClick = (ev: MouseEvent) => {
+  const el = ev.target as HTMLElement | null
+  if (el && el.closest('.wb-switch-wrap')) return
+  closeSwitch()
+}
+
+const toggleSwitch = () => {
+  if (switchOpen.value) {
+    closeSwitch()
+    return
+  }
+  switchOpen.value = true
+  document.addEventListener('click', onDocClick)
+  void loadSwitcher()
+}
+
+const loadSwitcher = async () => {
+  switchLoading.value = true
+  try {
+    const [g, t] = await Promise.all([
+      request.get('/models/grants', { params: { targetKey: GRANT_TARGET, status: 'active' } }) as any,
+      request.get('/models/tokens', { params: { page: 1, pageSize: 100 } }) as any,
+    ])
+    activeGrant.value = Array.isArray(g?.data) && g.data[0] ? g.data[0] : null
+    const raw: GrantTokenRow[] = Array.isArray(t?.data) ? t.data : []
+    const now = Date.now()
+    // 只列出现在能用的：启用中、没过期（expiredTime 是秒，-1 / 0 表示永不过期）、有可下发的模型名
+    switchItems.value = raw.filter(
+      (x) =>
+        x.status === 1 &&
+        (!x.expiredTime || x.expiredTime <= 0 || x.expiredTime * 1000 > now) &&
+        tokenModelName(x),
+    )
+  } catch {
+    switchItems.value = []
+    activeGrant.value = null
+  } finally {
+    switchLoading.value = false
+  }
+}
+
+/** 切换 / 撤销之后：重读生效配置与阶段表，再自动探活一次 */
+const refreshAfterGrant = async () => {
+  await loadLlmConfig()
+  await loadPipeline()
+  void runProbe()
+}
+
+const guardGrantWhileRunning = () => {
+  if (!pipeBusy.value) return true
+  msg.warning('流水线正在跑，先停止再切换外部 API')
+  return false
+}
+
+const applyGrant = async (t: GrantTokenRow) => {
+  if (applyingId.value !== null || !guardGrantWhileRunning()) return
+  applyingId.value = t.id
+  try {
+    // 不带 max_tokens：工坊每个阶段有自己的输出上限建议，全局上限对它不起作用
+    await request.post(`/models/grants/token/${t.id}`, { target: GRANT_TARGET })
+    msg.success(`已切换为「${t.name}」，正在探活`)
+    activeGrant.value = {
+      id: 0,
+      tokenId: t.id,
+      tokenName: t.name,
+      model: tokenModelName(t),
+      status: 'active',
+    }
+    closeSwitch()
+    await refreshAfterGrant()
+  } catch (e: any) {
+    msg.error(e?.response?.data?.message || e?.message || '切换失败')
+  } finally {
+    applyingId.value = null
+  }
+}
+
+const revokeGrant = async () => {
+  const g = activeGrant.value
+  if (!g || applyingId.value !== null || !guardGrantWhileRunning()) return
+  applyingId.value = g.tokenId
+  try {
+    await request.delete(`/models/grants/${g.id}`)
+    msg.success('已撤销授权，恢复为本机模型')
+    activeGrant.value = null
+    closeSwitch()
+    await refreshAfterGrant()
+  } catch (e: any) {
+    msg.error(e?.response?.data?.message || e?.message || '撤销失败')
+  } finally {
+    applyingId.value = null
   }
 }
 
@@ -925,9 +1110,48 @@ const doDelete = async () => {
                 <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
                   可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
                 </p>
+                <p v-if="probeResult?.at" class="wb-probe-at">探活于 {{ fmtProbeAt(probeResult.at) }}</p>
                 <div class="wb-card-act">
                   <n-button size="tiny" quaternary :loading="probeBusy" @click="runProbe">探活</n-button>
-                  <n-button v-if="isAdmin" size="tiny" quaternary @click="openModelAdmin">切配置 ›</n-button>
+                  <div v-if="isAdmin" class="wb-switch-wrap">
+                    <n-button size="tiny" quaternary :type="switchOpen ? 'primary' : 'default'" @click="toggleSwitch">
+                      切换 API {{ switchOpen ? '▴' : '▾' }}
+                    </n-button>
+                    <div v-if="switchOpen" class="wb-switch">
+                      <div class="wb-switch-hd">
+                        <span>选择要使用的令牌</span>
+                        <n-button size="tiny" quaternary @click="openModelAdmin">高级设置 ›</n-button>
+                      </div>
+                      <div v-if="switchLoading" class="wb-card-empty">读取中…</div>
+                      <div v-else-if="!switchItems.length" class="wb-card-empty">
+                        还没有能用的令牌，先到「高级设置」里创建。
+                      </div>
+                      <button
+                        v-for="t in switchItems"
+                        :key="t.id"
+                        type="button"
+                        class="wb-switch-item"
+                        :class="{ on: activeGrant?.tokenId === t.id, busy: applyingId === t.id }"
+                        :disabled="applyingId !== null"
+                        @click="applyGrant(t)"
+                      >
+                        <span class="wb-switch-name">{{ t.name }}</span>
+                        <span class="wb-switch-model">{{ tokenModelName(t) }}</span>
+                        <span v-if="activeGrant?.tokenId === t.id" class="wb-card-tag ok">使用中</span>
+                      </button>
+                      <button
+                        v-if="activeGrant"
+                        type="button"
+                        class="wb-switch-reset"
+                        :disabled="applyingId !== null"
+                        @click="revokeGrant"
+                      >
+                        撤销授权，恢复本机模型
+                      </button>
+                      <p class="wb-card-note">选一个立即生效，并自动探活。</p>
+                    </div>
+                  </div>
+                  <span v-else class="wb-kv-s wb-switch-lock">仅管理员可切换</span>
                 </div>
               </div>
 
@@ -1478,6 +1702,88 @@ const doDelete = async () => {
 .wb-card-note { font-size: 10.5px; color: var(--wb-t3); margin: 8px 0 0; line-height: 1.6; }
 .wb-card-empty { font-size: 11.5px; color: var(--wb-t3); padding: 6px 0; }
 .wb-probe-ok { font-size: 10.5px; color: var(--wb-ok); margin: 8px 0 0; line-height: 1.6; }
+.wb-probe-at { font-size: 10.5px; color: var(--wb-t3); margin: 4px 0 0; line-height: 1.6; }
+
+/* ---------- 切换令牌的下拉面板 ---------- */
+/* 下拉面板以操作行为定位基准：右栏自身可滚动，会剪掉伸出它边界的部分，
+   所以面板不能比操作行更宽，也不能向左或向右探出卡片 */
+.wb-card-act { position: relative; }
+.wb-switch-lock { align-self: center; margin-left: auto; }
+.wb-switch {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  padding: 8px;
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--dr-surface-hi);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wb-switch-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 4px;
+  font-size: 11.5px;
+  color: var(--wb-t1);
+}
+.wb-switch-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wb-t1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.wb-switch-item:hover:not(:disabled) { background: var(--dr-surface-3); }
+.wb-switch-item.on { border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
+.wb-switch-item.busy { opacity: 0.6; cursor: progress; }
+.wb-switch-item:disabled { cursor: default; }
+.wb-switch-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-switch-model {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wb-t3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+}
+.wb-switch-reset {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px dashed var(--wb-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wb-t2);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.wb-switch-reset:hover:not(:disabled) { color: var(--wb-bad); border-color: var(--dr-bad-bd); }
+.wb-switch-reset:disabled { opacity: 0.6; cursor: default; }
 .wb-probe-err {
   font-size: 10.5px;
   color: var(--wb-bad);

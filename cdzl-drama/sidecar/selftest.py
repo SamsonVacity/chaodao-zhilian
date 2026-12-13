@@ -200,7 +200,14 @@ def test_stage_models():
         check("没有建议值的阶段回落到全局",
               config.max_tokens_for(replace(BY_ID["write"], max_tokens=None)) == 2048)
         check("没有指定模型时用全局模型", config.model_for(BY_ID["write"]) == "global-model")
-        check("阶段自带值的来源标成 stage", config.source_for(BY_ID["write"]) == "stage")
+        check("阶段没带模型时来源跟着全局走（env → global）",
+              config.source_for(BY_ID["write"]) == "global")
+        check("网关授权生效后来源标成 runtime",
+              (setattr(config, "llm_source", "runtime"),
+               config.source_for(BY_ID["write"]) == "runtime",
+               setattr(config, "llm_source", "env"))[1])
+        check("阶段自带模型的才标成 stage",
+              config.source_for(replace(BY_ID["write"], model="own-model")) == "stage")
 
         # ---------- 阶段级覆盖 ----------
         config.llm_stage_max_tokens = {"write": 6000}
