@@ -41,6 +41,11 @@
         <UsageLogsView />
       </el-tab-pane>
 
+      <!-- 用量归账：按来源标签（应用 / 项目 / 阶段）汇总 -->
+      <el-tab-pane label="用量归账" name="by-tag">
+        <UsageByTagView />
+      </el-tab-pane>
+
       <!-- 绘图日志 -->
       <el-tab-pane label="绘图日志" name="draw">
         <DrawLogsView />
@@ -96,6 +101,7 @@ const ChannelsView = defineAsyncComponent(() => import('./models/ChannelsView.vu
 const TokensView = defineAsyncComponent(() => import('./models/TokensView.vue'))
 const ModelsListView = defineAsyncComponent(() => import('./models/ModelsListView.vue'))
 const UsageLogsView = defineAsyncComponent(() => import('./models/UsageLogsView.vue'))
+const UsageByTagView = defineAsyncComponent(() => import('./models/UsageByTagView.vue'))
 const DrawLogsView = defineAsyncComponent(() => import('./models/DrawLogsView.vue'))
 const TaskLogsView = defineAsyncComponent(() => import('./models/TaskLogsView.vue'))
 const QuotaView = defineAsyncComponent(() => import('./models/QuotaView.vue'))
@@ -106,7 +112,7 @@ const RatesView = defineAsyncComponent(() => import('./models/RatesView.vue'))
 const WebhooksView = defineAsyncComponent(() => import('./models/WebhooksView.vue'))
 
 const route = useRoute()
-const TABS = ['dashboard', 'channels', 'tokens', 'models', 'usage', 'draw', 'task', 'quota', 'coupons', 'invites', 'apidocs', 'rates', 'webhooks']
+const TABS = ['dashboard', 'channels', 'tokens', 'models', 'usage', 'by-tag', 'draw', 'task', 'quota', 'coupons', 'invites', 'apidocs', 'rates', 'webhooks']
 
 /**
  * 标签能通过 ?tab= 直接指定。

@@ -9,7 +9,7 @@ import { MonitorService } from '../monitor/monitor.service';
 import { TokensService } from '../tokens/tokens.service';
 import { RatesService } from '../rates/rates.service';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
-import { LogsBufferService } from '../logs/logs-buffer.service';
+import { LogsBufferService, sanitizeTag, TAG_HEADER } from '../logs/logs-buffer.service';
 import { WebhooksService, WebhookEvent } from '../webhooks/webhooks.service';
 import { CryptoService } from '../common/crypto.service';
 import { RateLimiterService } from '../tokens/rate-limiter.service';
@@ -98,6 +98,8 @@ export class ProxyService {
   private async handleProxy(req: Request, res: Response, type: string) {
     const token = (req as any).token as Token;
     const body = req.body as ProxyRequest;
+    // 来源标签：调用方在 X-CDZL-Tag 里说明「哪个应用/项目/阶段」，用量日志据此归账
+    const tag = sanitizeTag(req.headers[TAG_HEADER]);
 
     if (!body.model) {
       throw new BadRequestException('请指定模型名称');
@@ -213,7 +215,7 @@ export class ProxyService {
 
         if (isStream) {
           this.rateLimiterService.recordRequest(token.id, estimatedTokens);
-          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel, type);
+          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel, type, tag);
         } else {
           const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
           const latency = Date.now() - startTime;
@@ -229,7 +231,7 @@ export class ProxyService {
             this.metricsService.recordTokens(channel.id, totalTokens);
           }
           this.rateLimiterService.recordRequest(token.id, totalTokens || estimatedTokens);
-          await this.recordLog(token, logModel, type, result, latency, true);
+          await this.recordLog(token, logModel, type, result, latency, true, undefined, tag);
           this.webhooksService.trigger(WebhookEvent.REQUEST_SUCCESS, {
             model: logModel, channel: channel.name, latency, tokens: totalTokens,
           });
@@ -277,7 +279,7 @@ export class ProxyService {
     }
 
     const latency = Date.now() - startTime;
-    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message);
+    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag);
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
       model: logModel, error: lastError?.message,
     });
@@ -437,6 +439,7 @@ export class ProxyService {
     token: Token,
     model: string,
     type: string = 'chat',
+    tag: string | null = null,
   ): Promise<void> {
     const streamStartTime = Date.now();
     let firstTokenLatency = 0;
@@ -604,6 +607,8 @@ export class ProxyService {
       },
       firstTokenLatency || Date.now() - streamStartTime,
       true,
+      undefined,
+      tag,
     );
   }
 
@@ -662,6 +667,7 @@ export class ProxyService {
     latencyMs: number,
     success: boolean,
     errorMessage?: string,
+    tag: string | null = null,
   ) {
     try {
       const promptTokens = result?.usage?.prompt_tokens || 0;
@@ -684,6 +690,7 @@ export class ProxyService {
         statusCode: success ? 200 : 500,
         success,
         errorMessage,
+        ...(tag ? { tag } : {}),
       });
 
       if (token && success && totalTokens > 0) {

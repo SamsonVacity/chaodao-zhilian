@@ -17,6 +17,30 @@ export interface CreateLogDto {
   success?: boolean;
   errorMessage?: string;
   userIp?: string;
+  tag?: string;
+}
+
+/**
+ * 来源标签（请求头 X-CDZL-Tag）：调用方说明这次调用是哪个应用、哪个项目、哪一步干的，
+ * 用量日志据此按项目归账。头是外部可控输入，这里只放行有限的字符并截断：
+ * 标签形如 drama:<项目>:<阶段>[:<分集>]，各段由调用方 percent-encoding 成 ASCII，
+ * 这里解回来再过滤（中文项目名保留，控制字符与空白一律去掉）。
+ */
+export const TAG_HEADER = 'x-cdzl-tag';
+export const TAG_MAX_LEN = 120;
+
+export function sanitizeTag(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  const value = Array.isArray(raw) ? String(raw[0] ?? '') : String(raw);
+  let text = value.trim();
+  if (!text) return null;
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // 不是合法的 percent-encoding：按原样处理，下面还有字符白名单兜底
+  }
+  text = text.replace(/[^\p{Script=Han}A-Za-z0-9._:\-]/gu, '').slice(0, TAG_MAX_LEN);
+  return text || null;
 }
 
 /**

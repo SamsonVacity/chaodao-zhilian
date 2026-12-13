@@ -58,6 +58,7 @@ import {
   type StageLlmInfo,
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
+import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
 
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
@@ -230,6 +231,10 @@ watch([pid, ep], () => {
   void loadPipeline()
   loadProject()
 })
+watch(tab, (t) => {
+  // 用量卡在流水线页右栏：进这一页时拉一次
+  if (t === 'pipeline') void loadUsage()
+})
 watch(stageId, () => {
   editing.value = false
   // 流水线正在跑时不要清实时正文：那是用户盯着的产出
@@ -246,6 +251,8 @@ onMounted(() => {
   void loadProjects()
   void loadPipeline()
   void loadLlmConfig()
+  // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
+  if (tab.value === 'pipeline') void loadUsage()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
@@ -602,6 +609,38 @@ const revokeGrant = async () => {
   }
 }
 
+// ---------- 本项目用量（右侧面板，按阶段归账） ----------
+
+// 用量不是 sidecar 记的：sidecar 调模型时在请求头 X-CDZL-Tag 里报「哪个项目、哪一步」，
+// 模型网关把它记进自己的用量日志，这里按项目 + 阶段向网关要汇总。
+// 前提是模型的接入地址指向网关；直连外部模型时网关不知道这些调用，这张卡会如实说「没有记录」。
+const usage = ref<UsageByTagResponse | null>(null)
+const usageLoading = ref(false)
+const usageNotice = ref('')
+
+const usageStages = computed(() => (usage.value?.items || []).filter((x) => x.stage))
+
+const loadUsage = async () => {
+  if (!pid.value) return
+  usageLoading.value = true
+  try {
+    usage.value = await getUsageByTag({ app: 'drama', group: 'stage', project: pid.value })
+    usageNotice.value = ''
+  } catch (e: any) {
+    const status = e?.response?.status
+    usageNotice.value = status === 401 || status === 403
+      ? '当前账号没有查看用量的权限'
+      : '用量暂时拿不到（模型网关没响应）'
+  } finally {
+    usageLoading.value = false
+  }
+}
+
+/** 跑完一步后晚一点再拉：网关的用量日志是攒 5 秒批量落库的，立刻拉会少这一步 */
+const loadUsageLater = () => {
+  window.setTimeout(() => void loadUsage(), 6000)
+}
+
 // ---------- 这一步注入（右侧面板） ----------
 
 const inject = ref<InjectStats | null>(null)
@@ -715,6 +754,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
     await loadDoc()
     await loadProject()
     await loadPipeline()
+    loadUsageLater()
   }
 }
 
@@ -1228,6 +1268,45 @@ const doDelete = async () => {
                   </p>
                 </template>
                 <div v-else class="wb-card-empty">这一阶段还没有注入信息</div>
+              </div>
+
+              <!-- 本项目用量：每个阶段调了多少次模型、花了多少 token（来自模型网关的用量日志） -->
+              <div class="wb-card">
+                <div class="wb-card-hd">
+                  <b>本项目用量</b>
+                  <span class="wb-card-tag">{{ usageStages.length ? usageStages.length + ' 个阶段' : '' }}</span>
+                  <button class="wb-card-act" type="button" :disabled="usageLoading" title="重新统计" @click="loadUsage">
+                    {{ usageLoading ? '统计中…' : '刷新' }}
+                  </button>
+                </div>
+                <div v-if="usageNotice" class="wb-card-empty">{{ usageNotice }}</div>
+                <div v-else-if="!usageLoading && !usageStages.length" class="wb-card-empty">
+                  还没有经模型网关的调用记录
+                  <span class="wb-kv-s">（模型接入地址指向网关时才有记录）</span>
+                </div>
+                <dl v-else class="wb-kv">
+                  <template v-for="u in usageStages" :key="u.stage">
+                    <dt>{{ stageLabel(u.stage) }}</dt>
+                    <dd>
+                      {{ u.requests }} 次 · {{ fmtLen(u.totalTokens || 0) }} token
+                      <span v-if="u.errorRequests" class="wb-kv-bad">· 失败 {{ u.errorRequests }} 次</span>
+                      <span v-if="u.cost" class="wb-kv-s">· ${{ u.cost.toFixed(4) }}</span>
+                    </dd>
+                  </template>
+                  <template v-if="usage">
+                    <dt>合计</dt>
+                    <dd>
+                      {{ usage.requests }} 次 · {{ fmtLen(usage.totalTokens || 0) }} token
+                      <span v-if="usage.cost" class="wb-kv-s">· ${{ usage.cost.toFixed(4) }}</span>
+                    </dd>
+                  </template>
+                </dl>
+                <p class="wb-card-note">
+                  按阶段汇总，全书各集合计。来源是模型网关的用量日志，跑完一步约 5 秒后更新。
+                  <button class="wb-card-link" type="button" @click="router.push('/admin/models?tab=by-tag')">
+                    查看全部项目的用量 →
+                  </button>
+                </p>
               </div>
             </aside>
           </div>
@@ -1743,6 +1822,28 @@ const doDelete = async () => {
 }
 .wb-card-act { display: flex; gap: 4px; margin-top: 8px; }
 .wb-card-note { font-size: 10.5px; color: var(--wb-t3); margin: 8px 0 0; line-height: 1.6; }
+.wb-card-act {
+  margin-left: auto;
+  padding: 0 8px;
+  height: 20px;
+  border: 1px solid var(--wb-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wb-t2);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.wb-card-act:disabled { cursor: default; opacity: 0.6; }
+.wb-card-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--wb-accent);
+  cursor: pointer;
+}
+.wb-card-link:hover { text-decoration: underline; }
+.wb-kv-bad { color: var(--wb-bad, #e5484d); font-size: 10.5px; }
 .wb-card-empty { font-size: 11.5px; color: var(--wb-t3); padding: 6px 0; }
 .wb-probe-ok { font-size: 10.5px; color: var(--wb-ok); margin: 8px 0 0; line-height: 1.6; }
 .wb-probe-at { font-size: 10.5px; color: var(--wb-t3); margin: 4px 0 0; line-height: 1.6; }

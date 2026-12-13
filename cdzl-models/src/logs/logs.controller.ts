@@ -40,6 +40,17 @@ export class LogsController {
     return this.logsService.getUsageLogs(query);
   }
 
+  @Get('usage/by-tag')
+  @ApiOperation({ summary: '按来源标签归账用量（如 drama 按项目/阶段汇总）' })
+  @ApiQuery({ name: 'app', required: true, description: '应用前缀，如 drama' })
+  @ApiQuery({ name: 'group', required: false, description: 'project（默认）/ stage / tag' })
+  @ApiQuery({ name: 'project', required: false, description: '只看某个项目' })
+  @ApiQuery({ name: 'startDate', required: false })
+  @ApiQuery({ name: 'endDate', required: false })
+  getUsageByTag(@Query() query: { app?: string; project?: string; group?: string; startDate?: string; endDate?: string }) {
+    return this.logsService.getUsageByTag(query);
+  }
+
   @Get('usage/stats')
   @ApiOperation({ summary: '使用日志统计' })
   getUsageStats() {

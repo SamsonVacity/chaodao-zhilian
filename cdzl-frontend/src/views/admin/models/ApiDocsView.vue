@@ -396,13 +396,27 @@ const apiGroups = ref<ApiGroup[]>([
           { name: 'startDate', type: 'string', required: false, desc: '开始日期 YYYY-MM-DD' },
           { name: 'endDate', type: 'string', required: false, desc: '结束日期 YYYY-MM-DD' },
           { name: 'model', type: 'string', required: false, desc: '模型名称' },
-          { name: 'status', type: 'string', required: false, desc: '状态: success/error' }
+          { name: 'status', type: 'string', required: false, desc: '状态: success/error' },
+          { name: 'tag', type: 'string', required: false, desc: '来源标签（精确匹配）' },
+          { name: 'tagPrefix', type: 'string', required: false, desc: '来源标签前缀，如 drama:' }
         ]
       },
       {
         method: 'GET',
         path: '/api/v1/models/logs/usage/stats',
         summary: '获取使用统计'
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/models/logs/usage/by-tag',
+        summary: '按来源标签归账用量（请求头 X-CDZL-Tag 里给的 应用:项目:阶段[:分集]）',
+        params: [
+          { name: 'app', type: 'string', required: true, desc: '应用前缀，短剧工坊传 drama' },
+          { name: 'group', type: 'string', required: false, desc: '汇总维度: project（默认）/ stage / tag' },
+          { name: 'project', type: 'string', required: false, desc: '只看某个项目' },
+          { name: 'startDate', type: 'string', required: false, desc: '开始日期 YYYY-MM-DD' },
+          { name: 'endDate', type: 'string', required: false, desc: '结束日期 YYYY-MM-DD' }
+        ]
       },
       {
         method: 'GET',

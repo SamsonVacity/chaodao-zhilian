@@ -18,12 +18,15 @@ export interface CreateLogDto {
   success?: boolean;
   errorMessage?: string;
   userIp?: string;
+  tag?: string;
 }
 
 export interface LogQuery {
   type?: string;
   tokenId?: number;
   model?: string;
+  tag?: string;   // 来源标签：精确匹配
+  tagPrefix?: string;   // 来源标签：前缀匹配（如 drama:）
   startDate?: string;
   endDate?: string;
   page?: number;
@@ -57,6 +60,8 @@ export class LogsService {
     if (query.type) qb.andWhere('log.type = :type', { type: query.type });
     if (query.tokenId) qb.andWhere('log.tokenId = :tokenId', { tokenId: query.tokenId });
     if (query.model) qb.andWhere('log.model = :model', { model: query.model });
+    if (query.tag) qb.andWhere('log.tag = :tag', { tag: query.tag });
+    if (query.tagPrefix) qb.andWhere('log.tag LIKE :tagPrefix', { tagPrefix: `${query.tagPrefix}%` });
     if (query.status === 'success') qb.andWhere('log.success = true');
     else if (query.status === 'error') qb.andWhere('log.success = false');
     if (query.query) {
@@ -157,6 +162,92 @@ export class LogsService {
       totalCost: parseFloat(totalResult?.totalCost) || 0,
       todayTokens: parseInt(todayResult?.todayTokens) || 0,
       monthTokens: parseInt(monthResult?.monthTokens) || 0,
+    };
+  }
+
+  /**
+   * 按来源标签归账：某个应用（如短剧工坊 drama）的用量，按项目或按阶段汇总。
+   *
+   * 标签形如 <应用>:<项目>:<阶段>[:<分集>]。先在库里按标签聚合（标签基数有限，
+   * 不会把明细日志拉到内存里），再按调用方要的维度合并：
+   *   group=project → 每个项目一行（阶段、分集合并）
+   *   group=stage   → 每个阶段一行（项目、分集合并）
+   *   group=tag     → 每个标签一行（最细）
+   * 没带标签的日志（调用方没给 X-CDZL-Tag）不在这里出现，它们仍留在明细里。
+   */
+  async getUsageByTag(query: { app?: string; project?: string; group?: string; startDate?: string; endDate?: string }) {
+    const app = (query.app || '').trim();
+    if (!app) return { group: query.group || 'project', total: 0, items: [] };
+    const group = ['project', 'stage', 'tag'].includes(query.group || '') ? query.group : 'project';
+
+    const qb = this.logRepo.createQueryBuilder('log')
+      .select('log.tag', 'tag')
+      .addSelect('COUNT(1)', 'requests')
+      .addSelect('SUM(CASE WHEN log.success = true THEN 1 ELSE 0 END)', 'okRequests')
+      .addSelect('SUM(log.promptTokens)', 'promptTokens')
+      .addSelect('SUM(log.completionTokens)', 'completionTokens')
+      .addSelect('SUM(log.totalTokens)', 'totalTokens')
+      .addSelect('SUM(log.cost)', 'cost')
+      .addSelect('MAX(log.createdAt)', 'lastUsed')
+      .where('log.tag LIKE :prefix', { prefix: `${app}:%` })
+      .groupBy('log.tag');
+    if (query.project) {
+      qb.andWhere('log.tag LIKE :project', { project: `${app}:${query.project}:%` });
+    }
+    if (query.startDate) qb.andWhere('log.createdAt >= :startDate', { startDate: new Date(query.startDate) });
+    if (query.endDate) qb.andWhere('log.createdAt <= :endDate', { endDate: new Date(query.endDate) });
+    const rows = await qb.getRawMany();
+
+    const merged = new Map<string, {
+      key: string; project: string; stage: string; episode: string;
+      requests: number; okRequests: number; promptTokens: number; completionTokens: number;
+      totalTokens: number; cost: number; lastUsed: Date | null;
+    }>();
+    for (const row of rows) {
+      const parts = String(row.tag || '').split(':');
+      const project = parts[1] || '';
+      const stage = parts[2] || '';
+      const episode = parts.slice(3).join(':');
+      const key = group === 'project' ? project : group === 'stage' ? stage : String(row.tag || '');
+      const item = merged.get(key) || {
+        key, project: group === 'stage' ? '' : project,
+        stage: group === 'project' ? '' : stage, episode: '',
+        requests: 0, okRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cost: 0, lastUsed: null,
+      };
+      if (group !== 'stage') item.project = project;
+      if (group !== 'project') item.stage = stage;
+      item.requests += parseInt(row.requests, 10) || 0;
+      item.okRequests += parseInt(row.okRequests, 10) || 0;
+      item.promptTokens += parseInt(row.promptTokens, 10) || 0;
+      item.completionTokens += parseInt(row.completionTokens, 10) || 0;
+      item.totalTokens += parseInt(row.totalTokens, 10) || 0;
+      item.cost += parseFloat(row.cost) || 0;
+      const used = row.lastUsed ? new Date(row.lastUsed) : null;
+      if (used && (!item.lastUsed || used > item.lastUsed)) item.lastUsed = used;
+      merged.set(key, item);
+    }
+
+    const items = [...merged.values()]
+      .map((item) => ({
+        project: item.project,
+        stage: item.stage,
+        requests: item.requests,
+        okRequests: item.okRequests,
+        errorRequests: item.requests - item.okRequests,
+        promptTokens: item.promptTokens,
+        completionTokens: item.completionTokens,
+        totalTokens: item.totalTokens,
+        cost: Math.round(item.cost * 10000) / 10000,
+        lastUsed: item.lastUsed ? item.lastUsed.toISOString() : null,
+      }))
+      .sort((a, b) => b.totalTokens - a.totalTokens || b.requests - a.requests);
+    return {
+      group,
+      total: items.length,
+      requests: items.reduce((n, x) => n + x.requests, 0),
+      totalTokens: items.reduce((n, x) => n + x.totalTokens, 0),
+      cost: Math.round(items.reduce((n, x) => n + x.cost, 0) * 10000) / 10000,
+      items,
     };
   }
 

@@ -2,6 +2,7 @@
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Iterator, List
 
@@ -26,7 +27,21 @@ def _anthropic_messages(messages: List[dict]) -> List[dict]:
     return out
 
 
-def _post(messages: List[dict], stream: bool, stage=None):
+def usage_tag(project: str, stage, episode: str = "") -> str:
+    """这次调模型是「哪个项目、哪一步」干的，给模型网关记账用。
+
+    形如 drama:<项目>:<阶段>[:<分集>]，只含 ASCII：项目名里有中文，
+    走 percent-encoding（HTTP 头放不下非 ASCII 字符），网关那边再解回来。
+    直连外部模型时这个头没人看，不影响调用。
+    """
+    stage_id = stage.id if hasattr(stage, "id") else str(stage or "")
+    parts = ["drama", urllib.parse.quote(str(project or ""), safe=""), stage_id]
+    if episode:
+        parts.append(urllib.parse.quote(str(episode), safe=""))
+    return ":".join(parts)[:120]
+
+
+def _post(messages: List[dict], stream: bool, stage=None, tag: str = ""):
     # 每个阶段可以用不同的模型和输出上限：剧本要长，提示词要省。
     # stage 传 Stage 对象或阶段 id 都行，不传就走全局默认。
     model = config.model_for(stage)
@@ -60,6 +75,10 @@ def _post(messages: List[dict], stream: bool, stage=None):
             "Authorization": f"Bearer {config.llm_api_key or 'none'}",
         }
         url = config.llm_base_url.rstrip("/") + "/chat/completions"
+
+    # 记账标签：模型网关读到后记进用量日志，按项目/阶段归账
+    if tag:
+        headers["X-CDZL-Tag"] = tag
 
     req = urllib.request.Request(
         url,
@@ -142,14 +161,14 @@ def _iter_sse(resp) -> Iterator[str]:
         yield "".join(pending_reasoning)
 
 
-def stream(messages: List[dict], stage=None) -> Iterator[str]:
+def stream(messages: List[dict], stage=None, tag: str = "") -> Iterator[str]:
     """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
-    resp = _post(messages, stream=True, stage=stage)
+    resp = _post(messages, stream=True, stage=stage, tag=tag)
     yield from _iter_sse(resp)
 
 
-def complete(messages: List[dict], stage=None) -> str:
-    return "".join(stream(messages, stage=stage))
+def complete(messages: List[dict], stage=None, tag: str = "") -> str:
+    return "".join(stream(messages, stage=stage, tag=tag))
 
 
 def probe() -> dict:

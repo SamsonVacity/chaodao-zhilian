@@ -456,7 +456,8 @@ def run(
             t0 = time.monotonic()
             aborted = False
             try:
-                for delta in llm.stream(messages, stage=stage):
+                for delta in llm.stream(messages, stage=stage,
+                                        tag=llm.usage_tag(pid, stage, ep)):
                     if stop_ev.is_set():
                         aborted = True
                         break

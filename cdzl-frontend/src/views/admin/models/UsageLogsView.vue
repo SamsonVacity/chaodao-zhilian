@@ -85,6 +85,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="tokenName" label="令牌名称" width="120" />
+        <!-- 来源标签：调用方在 X-CDZL-Tag 里给的「哪个应用/项目/阶段」，没有就留空 -->
+        <el-table-column prop="tag" label="来源" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.tag">{{ row.tag }}</span>
+            <span v-else class="tag-empty">—</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="model" label="模型" width="150" />
         <el-table-column prop="inputTokens" label="输入 Token" width="100">
           <template #default="{ row }">
@@ -148,6 +155,7 @@
         <el-descriptions-item label="时间">{{ formatTime(currentLog.createdAt) }}</el-descriptions-item>
         <el-descriptions-item label="令牌名称">{{ currentLog.tokenName }}</el-descriptions-item>
         <el-descriptions-item label="模型">{{ currentLog.model }}</el-descriptions-item>
+        <el-descriptions-item label="来源标签" v-if="currentLog.tag">{{ currentLog.tag }}</el-descriptions-item>
         <el-descriptions-item label="输入 Token">{{ formatNumber(currentLog.inputTokens) }}</el-descriptions-item>
         <el-descriptions-item label="输出 Token">{{ formatNumber(currentLog.outputTokens) }}</el-descriptions-item>
         <el-descriptions-item label="成本">${{ (currentLog.cost || 0).toFixed(4) }}</el-descriptions-item>
@@ -252,7 +260,7 @@ const fetchLogs = async () => {
     })
     // cdzl-models 返回 { data: Log[], total, page, pageSize }
     const data = res
-    logs.value = Array.isArray(data) ? data : (data?.list || [])
+    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
     ElMessage.error('获取日志失败')
@@ -425,6 +433,10 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(12px);
+}
+
+.tag-empty {
+  color: rgba(255, 255, 255, 0.3);
 }
 
 // 表格样式

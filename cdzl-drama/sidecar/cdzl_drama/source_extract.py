@@ -460,7 +460,8 @@ def _run(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Event
             chunks: List[str] = []
             try:
                 last_save = time.monotonic()
-                for delta in llm.stream(messages, stage=EXTRACT_STAGE):
+                for delta in llm.stream(messages, stage=EXTRACT_STAGE,
+                                        tag=llm.usage_tag(pid, EXTRACT_STAGE, f"ch{seq}")):
                     if stop_ev.is_set():
                         aborted = True
                         break

@@ -5,6 +5,7 @@ import { ApiProperty } from '@nestjs/swagger';
 @Index(['type', 'createdAt'])
 @Index(['model', 'createdAt'])
 @Index(['tokenId', 'createdAt'])
+@Index(['tag', 'createdAt'])
 export class Log {
   @ApiProperty({ description: '日志 ID' })
   @PrimaryGeneratedColumn()
@@ -61,6 +62,13 @@ export class Log {
   @ApiProperty({ description: '用户 IP', required: false })
   @Column({ type: 'varchar', length: 50, nullable: true })
   userIp: string;
+
+  @ApiProperty({
+    description: '来源标签（调用方在请求头 X-CDZL-Tag 里给的「哪个应用/项目/阶段」），用于按项目归账',
+    required: false,
+  })
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  tag: string;
 
   @CreateDateColumn()
   createdAt: Date;

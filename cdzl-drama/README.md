@@ -151,6 +151,20 @@ NestJS 侧需要同步登记白名单路由（`drama.controller.ts`）：
 - **看得见注入了什么**：`GET /api/projects/{id}/inject/analyze` 与流水线的 `step_start.inject` 带
   `extract_done / extract_total / extract_count / extract_chars / extract_sampled`，工坊「这一步注入」卡片原样显示。
 
+### ★ 用量按项目 / 阶段归账
+
+sidecar 每次调模型都会在请求头里带上 `X-CDZL-Tag: drama:<项目>:<阶段>[:<分集>]`
+（项目名与分集名做 percent-encoding，保证请求头里只有 ASCII；逐章拆解记为 `drama:<项目>:extract:ch<N>`）。
+模型网关（cdzl-models）读到后清洗并存进用量日志的 `tag` 列，于是「这笔 token 花在哪个项目的哪一步」可以查出来：
+
+- 工坊流水线页右栏「本项目用量」：按阶段列出调用次数、token、失败次数与费用，并有合计；
+  跑完一步约 5 秒后自动更新（网关的日志是攒 5 秒批量落库的）。
+- 模型管理页「用量归账」页签：按项目 / 按阶段 / 按标签汇总全部工坊项目，可按日期筛选。
+- 接口：`GET /api/v1/models/logs/usage/by-tag?app=drama&group=project|stage|tag&project=<项目>&startDate=&endDate=`
+  （管理端 JWT 鉴权）；使用日志明细多了 `tag` 字段，并支持 `tag`（精确）/ `tagPrefix`（前缀）筛选。
+- **前提是模型的接入地址指向网关**：直连外部模型时网关不知道这些调用，用量页会如实显示「没有记录」。
+  没带标签的调用（脚本、外部工具直接调接口）不进归账，但仍记录在使用日志明细里。
+
 ## 部署
 
 ```bash

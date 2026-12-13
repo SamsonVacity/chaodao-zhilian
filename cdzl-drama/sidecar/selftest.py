@@ -672,7 +672,7 @@ def test_pipeline():
         def digest(self):
             return "deadbeef1234"
 
-    def fake_stream(messages, stage=None):
+    def fake_stream(messages, stage=None, tag=""):
         calls["n"] += 1
         text = calls["text"] or "## 分集地图\n\n第 1 集：主角被裁员。\n第 2 集：发现旧合同。\n"
         # 分块吐，模拟真实流式，顺带覆盖"多 chunk 拼接"
@@ -765,7 +765,7 @@ def test_pipeline():
         (proj_dir / "剧集" / "EP002").mkdir()
         calls["n"] = 0
 
-        def stop_after_two(messages, stage=None):
+        def stop_after_two(messages, stage=None, tag=""):
             calls["n"] += 1
             yield "## 分集地图\n\n写了一半"
             pipeline.stop("外卖员的反击", "EP002")
@@ -1098,7 +1098,7 @@ def test_source_extract():
         def digest(self):
             return "deadbeef1234"
 
-    def fake_stream(messages, stage=None):
+    def fake_stream(messages, stage=None, tag=""):
         user = messages[-1]["content"]
         n = int(re.search(r"# ch-(\d+)", user).group(1))
         slow = "慢书.md" in user
@@ -1331,6 +1331,61 @@ def test_source_extract():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_usage_tag():
+    """用量归账标签：sidecar 调模型时在 X-CDZL-Tag 里报「哪个项目、哪一步」。
+
+    要钉住的语义：
+      · 项目名里有中文也不能让请求头变成非 ASCII（HTTP 头放不下），走 percent-encoding
+      · 不传 tag 时不带这个头；传了就原样放进 X-CDZL-Tag
+      · 三条调用路径（流水线、单步、逐章拆解）都带标签
+    """
+    print("\n[13] 用量归账标签")
+    from cdzl_drama import llm, source_extract
+
+    t = llm.usage_tag("原著导入测试", "analyze", "EP001")
+    check("标签形如 drama:<项目>:<阶段>:<分集>",
+          t == "drama:%E5%8E%9F%E8%91%97%E5%AF%BC%E5%85%A5%E6%B5%8B%E8%AF%95:analyze:EP001", t)
+    check("标签只含 ASCII（HTTP 头放不下中文）", t.isascii(), t)
+    check("不带分集时只有三段", llm.usage_tag("p", "write") == "drama:p:write", llm.usage_tag("p", "write"))
+    check("阶段可以传 id 或 Stage 对象", llm.usage_tag("p", "extract") == llm.usage_tag("p", source_extract.EXTRACT_STAGE))
+    check("标签最长 120 字符", len(llm.usage_tag("x" * 300, "analyze")) == 120)
+
+    seen = []
+    saved_open = llm.urllib.request.urlopen
+
+    def _capture(req, timeout=None):
+        seen.append(req.get_header("X-cdzl-tag"))
+        raise llm.LLMError("自测：不真的调模型")
+
+    llm.urllib.request.urlopen = _capture
+    try:
+        for _ in llm.stream([{"role": "user", "content": "x"}], stage="analyze", tag="drama:p:analyze"):
+            pass
+    except llm.LLMError:
+        pass
+    check("带 tag 时请求头里有 X-CDZL-Tag", seen == ["drama:p:analyze"], str(seen))
+    seen.clear()
+    try:
+        for _ in llm.stream([{"role": "user", "content": "x"}], stage="analyze"):
+            pass
+    except llm.LLMError:
+        pass
+    check("不带 tag 时不带这个头", seen == [None], str(seen))
+    llm.urllib.request.urlopen = saved_open
+
+    # 三条调用路径的标签：读源码核对调用处（不真的调模型）
+    import inspect
+    from cdzl_drama import pipeline, server
+    src_pipe = inspect.getsource(pipeline.run)
+    src_one = inspect.getsource(server.Handler._run_stage)
+    src_ex = inspect.getsource(source_extract._run)
+    check("流水线每一步带「项目:阶段:分集」标签", "llm.usage_tag(pid, stage, ep)" in src_pipe)
+    check("单步重写带「项目:阶段:分集」标签",
+          "llm.usage_tag(proj.meta.get(\"id\", \"\"), stage, episode)" in src_one)
+    check("逐章拆解带「项目:extract:章号」标签",
+          "llm.usage_tag(pid, EXTRACT_STAGE, f\"ch{seq}\")" in src_ex)
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -1346,6 +1401,7 @@ def main():
     test_stage_models()
     test_source_import()
     test_source_extract()
+    test_usage_tag()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:
