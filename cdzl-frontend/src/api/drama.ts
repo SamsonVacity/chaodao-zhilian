@@ -544,6 +544,8 @@ export interface DramaStageState {
   hint: string
   status: 'ready' | 'draft' | 'passed' | 'locked' | string
   can_run: boolean
+  /** 依赖之外拦住这一阶段的原因（例如原著分析要求先拆解）；能跑时为空 */
+  block_reason?: string | null
   chars: number
   gate: any
 }
@@ -842,6 +844,7 @@ export interface InjectStats {
   model?: string
   max_tokens?: number
   can_run?: boolean
+  block_reason?: string | null
   deps?: { id: string; name: string; passed: boolean }[]
   /** SKILL.md 正文字数 */
   skill_chars: number
@@ -853,6 +856,12 @@ export interface InjectStats {
   upstream_count: number
   upstream_chars: number
   upstream_budget?: number
+  /** 原著分析专用：逐章提取。已拆几章 / 全书几章 / 本次注入几章几字 / 是否沿全书取样 */
+  extract_done?: number
+  extract_total?: number
+  extract_count?: number
+  extract_chars?: number
+  extract_sampled?: boolean
   /** system + user 合计字数 */
   prompt_chars: number
 }

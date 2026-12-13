@@ -122,6 +122,21 @@ NestJS 侧需要同步登记白名单路由（`drama.controller.ts`）：
 - **模型**：按阶段 id `extract` 取（`llm_stage_models["extract"]` / `llm_stage_max_tokens["extract"]`，
   建议上限 4096）。逐章拆解是长活，建议在模型配置里单独给它配一个便宜、长上下文的模型。
 
+### ★ 原著分析读的是逐章提取
+
+「原著分析」（`analyze`）的素材不是原文（一本几百万字塞不进上下文），而是上面拆出来的
+`chapters/ch-N-extract.md`：`Project.extract_context()` 把已拆章节的提取拼进提示词，
+并在开头向模型交代覆盖范围（全书几章、已拆几章、这次注入哪几章）。
+
+- **零拆解时拦截**：项目里导入了原著却一章没拆时，`can_run(analyze)` 为假，
+  点名跑它回 `409` 并说明「先到原著页拆解」。没有导入原著的纯原创项目不受影响。
+  依赖之外这类拦截统一走 `Project.block_reason()`，`/api/projects/{id}` 的每个阶段都带 `block_reason`。
+- **预算与取样**：提取总量超过 `DRAMA_EXTRACT_BUDGET`（默认 60000 字）时**沿全书均匀取样**、首尾必取，
+  而不是只取开头 —— 否则「分集候选」只会覆盖前几十章。
+  取样后会在提示词里明确告诉模型「哪些章没有带进来」，不让它把没读到的剧情当成不存在。
+- **看得见注入了什么**：`GET /api/projects/{id}/inject/analyze` 与流水线的 `step_start.inject` 带
+  `extract_done / extract_total / extract_count / extract_chars / extract_sampled`，工坊「这一步注入」卡片原样显示。
+
 ## 部署
 
 ```bash

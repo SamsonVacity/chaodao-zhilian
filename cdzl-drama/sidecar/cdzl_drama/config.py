@@ -119,6 +119,8 @@ class Config:
         self.port = int(os.getenv("DRAMA_PORT", "8790"))
         # 上游文档注入预算（字符），超出后头尾截断
         self.context_budget = int(os.getenv("DRAMA_CONTEXT_BUDGET", "60000"))
+        # 原著分析读逐章提取的预算（字符）。超出后沿全书均匀取样，首尾必取
+        self.extract_budget = int(os.getenv("DRAMA_EXTRACT_BUDGET", "60000"))
         # 可选：外部门禁脚本（例如 drama-skills 的 creator_markdown_check.py）
         self.gate_command = os.getenv("DRAMA_GATE_CMD", "").strip()
 

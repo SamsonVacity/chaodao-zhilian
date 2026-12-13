@@ -166,6 +166,7 @@ def preview(proj: Project, ep: str, stage_id: str) -> dict:
         "model": config.model_for(stage),
         "max_tokens": config.max_tokens_for(stage),
         "can_run": proj.can_run(stage, ep),
+        "block_reason": proj.block_reason(stage, ep),
         "deps": [
             {"id": d, "name": BY_ID[d].name, "passed": d in proj.passed(ep)}
             for d in stage.deps
@@ -399,8 +400,12 @@ def run(
 
             # 点名跑某一步时也要过依赖检查：否则用户能在没大纲的情况下直接让模型写剧本
             if only and not proj.can_run(stage, ep):
-                need = [BY_ID[d].name for d in stage.deps if d not in proj.passed(ep)]
-                msg = f"{stage.name} 需要先通过：{'、'.join(need)}"
+                # 依赖之外还有别的拦截原因时（比如原著分析要求先拆解），先把那个说清楚
+                reason = proj.block_reason(stage, ep)
+                msg = reason or (
+                    f"{stage.name} 需要先通过："
+                    f"{'、'.join(BY_ID[d].name for d in stage.deps if d not in proj.passed(ep))}"
+                )
                 yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
                 yield ("pipeline_done", _finish(proj, data, ep, "blocked", msg))
                 return

@@ -43,7 +43,8 @@ STAGES: List[Stage] = [
         optional=True,
         min_chars=600,
         required_sections=["分集"],
-        hint="有原著时先做抽样快评，再决定要不要整本拆。没有原著可跳过。",
+        hint="读「原著」页已拆章节的逐章提取，给出改编价值判定与分集候选；"
+             "导入过原著的项目要先拆解至少开头几章。没有原著可跳过。",
         max_tokens=4096,
     ),
     Stage(

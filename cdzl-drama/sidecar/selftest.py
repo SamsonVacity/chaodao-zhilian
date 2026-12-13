@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from cdzl_drama import export  # noqa: E402
 from cdzl_drama.config import config  # noqa: E402
-from cdzl_drama.project import Project  # noqa: E402
+from cdzl_drama.project import Project, build_prompt  # noqa: E402
 from cdzl_drama.stages import BY_ID, STAGES, deps_satisfied, stage_states  # noqa: E402
 
 PASSED, FAILED = [], []
@@ -1153,6 +1153,13 @@ def test_source_extract():
         proj2 = tmp / pid2
         (proj2 / "输入").mkdir(parents=True)
         (proj2 / "项目开发" / "source-analysis").mkdir(parents=True)
+        (proj2 / ".cdzl-drama.json").write_text(
+            json.dumps({"id": pid2, "title": "停拆测试", "episodes": {}}, ensure_ascii=False),
+            encoding="utf-8")
+        # 走 HTTP 点名跑阶段时，Project.load 认的是 short-drama.json + 剧集目录
+        (proj2 / "short-drama.json").write_text(
+            json.dumps({"title": "停拆测试"}, ensure_ascii=False), encoding="utf-8")
+        (proj2 / "剧集" / "EP001").mkdir(parents=True)
         (proj2 / "输入" / "慢书.md").write_text("## 第1章 慢\n\n正文" * 80, encoding="utf-8")
         (proj2 / "项目开发" / "source-analysis" / "_index.json").write_text(json.dumps(
             {"source": {"artifact": "慢书.md"}, "chapters": [
@@ -1176,6 +1183,53 @@ def test_source_extract():
         source_extract._save(proj2, state)
         st = source_extract.status(pid2, proj2)
         check("服务重启后如实报「已中断」", st["status"] == "interrupted" and not st["running"], st)
+
+        # ---------- 原著分析读逐章提取；零拆解时拦截 ----------
+        proj = Project(proj_dir, {"id": pid, "title": "拆解测试", "episodes": {}})
+        p2 = Project(proj2, {"id": pid2, "title": "停拆测试", "episodes": {}})
+        reason = p2.block_reason(BY_ID["analyze"], "EP001")
+        check("导入了原著却零拆解 → 拦住原著分析并说明原因",
+              bool(reason) and "拆解" in reason and not p2.can_run(BY_ID["analyze"], "EP001"), reason)
+        check("拦截只针对原著分析，其它阶段不受影响", p2.block_reason(BY_ID["develop"], "EP001") is None)
+        check("已拆解的项目不拦原著分析",
+              proj.block_reason(BY_ID["analyze"], "EP001") is None and proj.can_run(BY_ID["analyze"], "EP001"))
+        ctx, xs = proj.extract_context()
+        check("原著分析能读到逐章提取",
+              "### 原著拆解：ch-1" in ctx and "### 原著拆解：ch-2" in ctx and "## 情节点" in ctx
+              and xs["extract_count"] == 2 and xs["extract_done"] == 2 and xs["extract_total"] == 5, xs)
+        check("没拆完时如实告诉模型还有章没拆", "还没拆解" in ctx, ctx[:200])
+        check("逐章提取全量注入时不抽样", xs["extract_sampled"] is False)
+        # 预算不够时沿全书均匀取样：首尾必取，而不是只取开头。
+        # 先把索引和提取文件一起扩到 30 章（看板只认索引里的章）。
+        ch_dir2 = proj.path / "项目开发" / "source-analysis" / "chapters"
+        idx_path = proj.path / "项目开发" / "source-analysis" / "_index.json"
+        old_index = idx_path.read_text(encoding="utf-8")
+        idx = json.loads(old_index)
+        idx["chapters"] = [dict(rows[0], sequence=n, source_number=n, title=f"第{n}回") for n in range(1, 31)]
+        idx_path.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+        src_text = source_extract.extract_path(proj_dir, 1).read_text(encoding="utf-8")
+        for n in range(3, 31):
+            (ch_dir2 / f"ch-{n}-extract.md").write_text(src_text.replace("# ch-1 ", f"# ch-{n} "),
+                                                        encoding="utf-8")
+        old_budget = config.extract_budget
+        config.extract_budget = 4000
+        try:
+            ctx, xs = proj.extract_context()
+            import re as _re
+            seqs = [int(x) for x in _re.findall(r"### 原著拆解：ch-(\d+) ", ctx)]
+            check("预算不够时首尾两章必取、总量不超预算",
+                  xs["extract_sampled"] is True and seqs[0] == 1 and seqs[-1] == 30
+                  and xs["extract_chars"] <= 4000 and len(seqs) > 2, (seqs, xs))
+            check("抽样后向模型说明取样范围", "均匀取样" in ctx, ctx[:300])
+        finally:
+            config.extract_budget = old_budget
+            for n in range(3, 31):
+                (ch_dir2 / f"ch-{n}-extract.md").unlink()
+            idx_path.write_text(old_index, encoding="utf-8")
+        msgs, inject = build_prompt(BY_ID["analyze"], StubSkill(), proj, "EP001", "")
+        check("提示词预览如实报出注入了几章提取",
+              inject.get("extract_count") == 2 and inject.get("extract_chars", 0) > 0
+              and "### 原著拆解：ch-1" in msgs[-1]["content"], inject)
 
         # ---------- HTTP ----------
         import http.client
@@ -1218,6 +1272,12 @@ def test_source_extract():
             check("to 小于 from → 400", code == 400, (code, body))
             code, body = do_http("POST", f"/api/projects/{q}/source/extract", {"from": "x"})
             check("章号不是整数 → 400", code == 400, (code, body))
+            # 零拆解的项目点名跑「原著分析」：409，并把「先去拆解」说清楚
+            import urllib.parse as _up
+            q2 = _up.quote(pid2)
+            code, body = do_http("POST", f"/api/projects/{q2}/run/analyze?ep=EP001", {})
+            check("零拆解时跑原著分析 → 409 且提示先拆解",
+                  code == 409 and "拆解" in str(body.get("error") or body), (code, body))
         finally:
             srv.shutdown()
             srv.server_close()

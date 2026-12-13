@@ -956,7 +956,7 @@ const doDelete = async () => {
                 <n-button
                   size="tiny"
                   :disabled="pipeBusy || !curStage?.can_run"
-                  :title="curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : '这一阶段还锁着'"
+                  :title="curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着'"
                   @click="runPipeline({ mode: 'step', stage: curStage?.id })"
                 >
                   跑这一步
@@ -984,6 +984,14 @@ const doDelete = async () => {
                   placeholder="额外指令（可留空）"
                   title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
                 />
+              </div>
+
+              <!-- 依赖之外被拦住（原著分析要求先拆解）：光把按钮变灰不够，要把原因和去处摆出来 -->
+              <div v-if="!pipeBusy && curStage?.block_reason" class="wb-steps">
+                <span class="wb-pstep note warn">
+                  {{ curStage.block_reason }}
+                  <a class="wb-pstep-link" @click="setTab('source')">去「原著」页拆解 →</a>
+                </span>
               </div>
 
               <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 覆盖确认 -->
@@ -1188,6 +1196,17 @@ const doDelete = async () => {
                     <dd>
                       {{ inject.upstream_count }} 份 · {{ fmtLen(inject.upstream_chars) }}
                     </dd>
+                    <!-- 原著分析读的是逐章提取（不是上游文档），单独一行：读了几章、有没有取样 -->
+                    <template v-if="inject.extract_total">
+                      <dt>原著拆解</dt>
+                      <dd>
+                        已拆 {{ inject.extract_done }} / {{ inject.extract_total }} 章
+                        <span class="wb-kv-s">
+                          · 注入 {{ inject.extract_count }} 章 · {{ fmtLen(inject.extract_chars || 0) }}
+                          <template v-if="inject.extract_sampled">（沿全书均匀取样）</template>
+                        </span>
+                      </dd>
+                    </template>
                     <dt>合计</dt>
                     <dd>
                       {{ fmtLen(inject.prompt_chars) }}
@@ -1605,6 +1624,7 @@ const doDelete = async () => {
   background: var(--dr-warn-bg);
 }
 .wb-pstep.ask:hover { border-color: var(--wb-warn); }
+.wb-pstep-link { margin-left: 6px; color: var(--wb-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------- 阶段轨道 ---------- */
 /* 左栏竖排阶段（草图的「本集阶段」）：细行 + 左侧色条，一眼看完八步 */

@@ -589,6 +589,8 @@ class Handler(BaseHTTPRequestHandler):
                     "optional": s.optional, "hint": s.hint,
                     "status": states.get(s.id),
                     "can_run": proj.can_run(s, episode),
+                    # 依赖之外拦截的原因（例如原著分析要求先拆解），给前端解释按钮为什么点不了
+                    "block_reason": proj.block_reason(s, episode),
                     "chars": len(proj.read_doc(s, episode)),
                     "gate": proj.meta.get("episodes", {}).get(episode, {}).get(s.id, {}).get("gate"),
                 }
@@ -604,6 +606,9 @@ class Handler(BaseHTTPRequestHandler):
         if not stage:
             return self._err(404, "阶段不存在")
         if not proj.can_run(stage, episode):
+            reason = proj.block_reason(stage, episode)
+            if reason:
+                return self._err(409, reason)
             need = [BY_ID[d].name for d in stage.deps if d not in proj.passed(episode)]
             return self._err(409, f"{stage.name} 需要先通过：{'、'.join(need)}")
 

@@ -351,12 +351,123 @@ class Project:
         return stage_states(self.passed(episode), self.docs_present(episode))
 
     def can_run(self, stage: Stage, episode: str) -> bool:
-        """能不能生成本阶段：只看依赖是否通过，不看文档在不在。
-
-        脚手架会给每集预建五份空文档，所以「文档存在」不能当作可生成的依据，
-        否则用户能在没大纲的情况下直接让模型写剧本，等于绕过门禁。
-        """
+        if self.block_reason(stage, episode):
+            return False
         return deps_satisfied(stage, self.passed(episode))
+
+    def source_summary(self) -> Optional[dict]:
+        """项目里原著的拆解汇总（没导入可用的原著返回 None）。
+
+        scan 依赖本模块，这里只能延迟导入，否则两边循环引用。
+        """
+        try:
+            from . import scan
+
+            src = scan.scan_source(self.path, with_chapters=False)
+        except Exception:  # noqa: BLE001
+            return None
+        return src if src.get("state") == "ready" else None
+
+    def block_reason(self, stage: Stage, episode: str) -> Optional[str]:
+        """依赖之外，这一阶段还因为什么不能跑。能跑返回 None。
+
+        目前只有一条：导入了原著、却一章都没拆时，不让跑「原著分析」。
+        原著分析的唯一素材就是逐章提取（见 extract_context），零拆解时跑它，
+        模型只能凭几行书名编一份「改编价值」，产出看着像那么回事，其实和书无关。
+        没导入原著的纯原创项目不受影响（这一阶段本来就是可选的）。
+        """
+        if stage.id != "analyze":
+            return None
+        src = self.source_summary()
+        if not src or src.get("done"):
+            return None
+        name = src.get("source_name") or "未命名"
+        return (
+            f"项目里导入了原著《{name}》（{src.get('chapter_count', 0)} 章），但还没有拆解任何一章。"
+            "先到「原著」页拆解（至少拆开头的几章），再跑原著分析。"
+        )
+
+    def extract_context(self) -> Tuple[str, dict]:
+        """「原著分析」要读的逐章提取，以及这次注入了哪些章。
+
+        原著分析读的不是原文（一本几百万字塞不进上下文），而是逐章提取
+        `chapters/ch-N-extract.md` —— 概要、情节点、载体记录都在里面。
+        提取总量超过预算时**沿全书均匀取样**（首尾必取），而不是只取开头：
+        只看开头会让「分集候选」全是前几十章的内容，后面的剧情被当成不存在。
+
+        返回 (注入文本, 统计)。统计给提示词预览用，让用户看得见这一步读了多少章。
+        """
+        stats = {
+            "extract_done": 0, "extract_total": 0, "extract_count": 0,
+            "extract_chars": 0, "extract_sampled": False,
+        }
+        try:
+            from . import scan
+
+            src = scan.scan_source(self.path, with_chapters=True)
+        except Exception:  # noqa: BLE001
+            return "", stats
+        if src.get("state") != "ready":
+            return "", stats
+        done = [c for c in src.get("chapters") or [] if c.get("done")]
+        stats["extract_done"] = len(done)
+        stats["extract_total"] = src.get("chapter_count", 0)
+        if not done:
+            return "", stats
+
+        budget = max(4000, int(config.extract_budget))
+        texts: List[Tuple[dict, str]] = []
+        for c in sorted(done, key=lambda x: x["seq"]):
+            path = self.path / scan.SOURCE_DIR / scan.SOURCE_CHAPTERS_DIR / f"ch-{c['seq']}-extract.md"
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if text:
+                texts.append((c, text))
+        if not texts:
+            return "", stats
+
+        total = sum(len(t) for _, t in texts)
+        chosen = texts
+        if total > budget:
+            # 均匀取样：在「首尾必取」的前提下找最多的章数，使总长不超过预算。
+            # 至少保留第一章；首尾两章合起来都超预算时，也只留第一章。
+            best = texts[:1]
+            for k in range(2, len(texts) + 1):
+                picked = [texts[round(i * (len(texts) - 1) / (k - 1))] for i in range(k)]
+                if sum(len(t) for _, t in picked) <= budget:
+                    best = picked
+                else:
+                    break
+            chosen = best
+            stats["extract_sampled"] = True
+
+        seqs = [c["seq"] for c, _ in chosen]
+        chars = sum(len(t) for _, t in chosen)
+        stats["extract_count"] = len(chosen)
+        stats["extract_chars"] = chars
+        head = (
+            f"## 原著拆解（逐章提取）\n"
+            f"全书共 {stats['extract_total']} 章，已拆 {stats['extract_done']} 章；"
+            f"下面是其中 {len(chosen)} 章的提取（章号：{'、'.join(str(s) for s in seqs[:12])}"
+            f"{'…' if len(seqs) > 12 else ''}），共 {chars} 字。"
+        )
+        if len(chosen) < len(texts):
+            head += (
+                "这些章沿全书均匀取样，没有注入的章同样已拆解，只是受长度预算所限没有带进来；"
+                "结论只依据这里的章节，没读到的地方不要当作剧情不存在。"
+            )
+        if stats["extract_done"] < stats["extract_total"]:
+            head += (
+                f"另有 {stats['extract_total'] - stats['extract_done']} 章还没拆解，"
+                "涉及它们的判断要注明「待补拆后确认」。"
+            )
+        parts = [head] + [
+            f"### 原著拆解：ch-{c['seq']} {c.get('title') or ''}".rstrip() + f"\n{text}"
+            for c, text in chosen
+        ]
+        return "\n\n".join(parts), stats
 
     def progress(self) -> dict:
         eps = self.episodes()
@@ -573,12 +684,17 @@ def build_prompt(
             refs_injected += 1
 
     upstream = project.context_for(stage, episode)
+    # 原著分析读逐章提取（不是上游文档）：单独一块，统计也分开记
+    extract, extract_stats = ("", {})
+    if stage.id == "analyze":
+        extract, extract_stats = project.extract_context()
 
     parts = [
         "## 项目简报",
         project.brief_text(episode),
         "",
         upstream,
+        extract,
         "",
         "## 本次任务",
         f"阶段：{stage.name}",
@@ -600,6 +716,7 @@ def build_prompt(
         "upstream_count": upstream.count("### 上游文档："),
         "upstream_chars": len(upstream),
         "upstream_budget": config.context_budget,
+        **extract_stats,
         "prompt_chars": len(system) + len(user),
     }
     return [
