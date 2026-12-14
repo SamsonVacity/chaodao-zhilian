@@ -16,9 +16,6 @@
     <!-- 首页内容层 -->
     <HomeContent />
 
-    <!-- 公告通知 -->
-    <AnnouncementBell />
-
     <!-- 顶部导航栏 -->
     <header class="app-header">
       <div class="header-left">
@@ -76,7 +73,6 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import StarfieldUniverse from '@/components/starfield/StarfieldUniverse.vue'
 import HomeContent from '@/views/home/HomeContent.vue'
-import AnnouncementBell from '@/components/AnnouncementBell.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -97,7 +93,7 @@ const exitListView = () => {
 
 const handleGlobalClick = (e: MouseEvent) => {
   const target = e.target as HTMLElement
-  if (target.closest('.view-toggle') || target.closest('.app-header') || target.closest('.announcement-bell')) {
+  if (target.closest('.view-toggle') || target.closest('.app-header') || target.closest('.notification-bell')) {
     return
   }
   exitListView()

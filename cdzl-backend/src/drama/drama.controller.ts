@@ -320,7 +320,7 @@ export class DramaController {
 
   @Post('projects/:id/source/extract')
   @ApiOperation({ summary: '开始逐章拆解（from/to/count 选范围；overwrite=true 重拆已有的章）' })
-  async startSourceExtract(@Param('id') id: string, @Body() body: any): Promise<any> {
+  async startSourceExtract(@Param('id') id: string, @Body() body: any, @Req() req: Request): Promise<any> {
     const result = await this.json(`/api/projects/${encodeURIComponent(id)}/source/extract`, {
       method: 'POST',
       body: {
@@ -328,6 +328,8 @@ export class DramaController {
         to: body?.to,
         count: body?.count,
         overwrite: body?.overwrite === true,
+        // 拆解是后台长任务：把发起人带给 sidecar，任务到终态时它据此给发起人发通知
+        user_id: (req as any).user?.id || null,
       },
       timeoutMs: 60000,
     });

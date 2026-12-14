@@ -31,7 +31,7 @@ import time
 import traceback
 from typing import Dict, List, Optional
 
-from . import llm, scan, skills
+from . import llm, notify, scan, skills
 from .config import config
 from .scan import SOURCE_CHAPTERS_DIR, SOURCE_DIR
 from .source_import import _atomic_write
@@ -96,6 +96,10 @@ def _default_state() -> dict:
         "chapters": [],
         "prompt_chars": 0,
         "output_chars": 0,
+        # 发起拆解的用户（UUID）：任务到终态时据此给他发通知；服务重启后仍在
+        "user_id": None,
+        # 「服务重启导致中断」只通知一次，防止每次轮询都推
+        "interrupt_notified": False,
     }
 
 
@@ -119,6 +123,34 @@ def load_state(proj_dir: pathlib.Path) -> dict:
 def _save(proj_dir: pathlib.Path, state: dict) -> None:
     _atomic_write(
         _state_path(proj_dir), json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+    )
+
+
+def _notify(pid: str, state: dict, type_: str, title: str, message: str, level: str) -> None:
+    """任务到终态时通知发起人（点开始拆解的那个人）。
+
+    尽力而为：拿不到发起人、或后端没配令牌，就安静跳过；推送本身是异步的，
+    不阻塞拆解线程。dedupeKey 带 started_at，同一轮不会重复推。
+    """
+    user_id = state.get("user_id")
+    if not user_id:
+        return
+    started = state.get("started_at") or "na"
+    notify.push(
+        user_id,
+        type=type_,
+        title=title,
+        body=message or "",
+        link=f"/drama/{pid}?tab=source",
+        level=level,
+        meta={
+            "from": state.get("from"),
+            "to": state.get("to"),
+            "total": state.get("total"),
+            "done": len(state.get("done") or []),
+            "failed": len(state.get("failed") or []),
+        },
+        dedupe_key=f"{type_}:{pid}:{started}",
     )
 
 
@@ -377,6 +409,8 @@ def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
         "max_tokens": config.max_tokens_for(EXTRACT_STAGE),
         "started_at": _now(),
         "total": len(planned["queue"]),
+        # 发起人（后端从 JWT 里取出来带过来的）：拆完/拆砸了要通知他
+        "user_id": body.get("user_id") or None,
     })
     _save(proj_dir, state)
     threading.Thread(
@@ -398,6 +432,7 @@ def _worker(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Ev
             _save(proj_dir, state)
         except OSError:
             pass
+        _notify(pid, state, "extract_failed", "原著拆解中断", state.get("message", ""), "error")
     finally:
         with _runs_lock:
             _runs.pop(pid, None)
@@ -529,6 +564,8 @@ def _run(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Event
                 "finished_at": _now(),
             })
             _save(proj_dir, state)
+            _notify(pid, state, "extract_failed", "原著拆解已停下：模型调不通",
+                    state["message"], "error")
             return
         if format_errors >= MAX_CONSECUTIVE_FORMAT_ERRORS:
             state.update({
@@ -538,6 +575,8 @@ def _run(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Event
                 "finished_at": _now(),
             })
             _save(proj_dir, state)
+            _notify(pid, state, "extract_failed", "原著拆解已停下：格式自检连续不过",
+                    state["message"], "error")
             return
 
     if state["status"] == "running":
@@ -549,6 +588,8 @@ def _run(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Event
         )
         state["finished_at"] = _now()
         _save(proj_dir, state)
+        _notify(pid, state, "extract_done", "原著逐章拆解完成",
+                state["message"], "success")
 
 
 def _note_progress(proj_dir: pathlib.Path, line: str) -> None:
@@ -572,10 +613,16 @@ def status(pid: str, proj_dir: pathlib.Path) -> dict:
         state["message"] = "服务重启过，上一轮拆解中断了；点「继续拆解」从断点接着拆"
         state["current"] = None
         state["finished_at"] = state["finished_at"] or _now()
+        first_time = not state.get("interrupt_notified")
+        state["interrupt_notified"] = True
         try:
             _save(proj_dir, state)
         except OSError:
             pass
+        # 中断发生在服务重启前后，发起人此刻多半不在页面上 —— 给他留一条通知
+        if first_time:
+            _notify(pid, state, "extract_interrupted", "拆解被中断",
+                    state["message"], "warning")
     try:
         src = scan.scan_source(proj_dir, with_chapters=False)
     except Exception:  # noqa: BLE001

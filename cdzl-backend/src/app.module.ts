@@ -24,6 +24,7 @@ import { TerminalModule } from './terminal/terminal.module';
 import { InviteCodeModule } from './invites/invite-code.module';
 import { AnnouncementModule } from './announcements/announcement.module';
 import { DramaModule } from './drama/drama.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { HealthController } from './health.controller';
 
@@ -106,6 +107,7 @@ import { HealthController } from './health.controller';
     InviteCodeModule,   // 邀请码模块
     AnnouncementModule, // 公告模块
     DramaModule,        // 短剧进度看板（只读透传 sidecar）
+    NotificationsModule, // 个人通知（任务中心）
   ],
   controllers: [HealthController],
   providers: [

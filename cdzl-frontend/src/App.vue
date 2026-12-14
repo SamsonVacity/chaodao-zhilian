@@ -1,4 +1,4 @@
-﻿﻿<!--
+<!--
   App 根组件
   超导智联主站 — 路由出口 + 全局初始化 + 页面过渡动画
 -->
@@ -9,6 +9,8 @@
       <component :is="Component" />
     </Transition>
   </router-view>
+  <!-- 全局通知铃铛：任务动态，任何页面可见 -->
+  <NotificationBell />
 </template>
 
 <script setup lang="ts">
@@ -16,6 +18,7 @@ import { onMounted } from 'vue'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import GlobalStarfieldBg from './components/GlobalStarfieldBg.vue'
+import NotificationBell from './components/NotificationBell.vue'
 import { applyPerformanceDowngrade } from './utils/performance'
 
 const appStore = useAppStore()

@@ -38,6 +38,9 @@ services:
     - JWT_REFRESH_EXPIRES_IN=30d
     - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY}
     - MFA_ENFORCE=${MFA_ENFORCE:-true}
+    # 个人通知内部回调令牌：与 cdzl-drama sidecar 的 CDZL_INTERNAL_TOKEN 一致。
+    # 不配则 /notifications/internal 直接 503（失败关闭），铃铛收不到任务通知。
+    - INTERNAL_NOTIFY_TOKEN=${INTERNAL_NOTIFY_TOKEN:-}
     - COOKIE_SECURE=${COOKIE_SECURE:-true}
     - LOG_LEVEL=info
     - CORS_ORIGINS=${CORS_ORIGINS:-https://cdzl.cloud,http://YOUR_HOST_IP:18000,http://localhost:18000}
