@@ -31,6 +31,10 @@ export class CreateTokenDto {
   @IsString() @IsOptional()
   subnet?: string;
 
+  @ApiProperty({ description: '备注（用途说明）', required: false })
+  @IsString() @IsOptional()
+  remark?: string;
+
   @ApiProperty({ description: '每日配额 (0=不限制)', default: 0, required: false })
   @IsInt() @Min(0) @IsOptional()
   dailyQuota?: number;
@@ -92,6 +96,10 @@ export class UpdateTokenDto {
   @ApiProperty({ description: 'IP 白名单', required: false })
   @IsString() @IsOptional()
   subnet?: string;
+
+  @ApiProperty({ description: '备注（用途说明）', required: false })
+  @IsString() @IsOptional()
+  remark?: string;
 
   @ApiProperty({ description: '每日配额', required: false })
   @IsInt() @Min(0) @IsOptional()

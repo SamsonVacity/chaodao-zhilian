@@ -57,6 +57,7 @@ export class TokensService {
       models: dto.models || null,
       modelName: dto.modelName || null,
       subnet: dto.subnet || null,
+      remark: dto.remark || null,
       rpmLimit: dto.rpmLimit ?? 0,
       tpmLimit: dto.tpmLimit ?? 0,
       routingStrategy: dto.routingStrategy ?? 'weighted-random' as any,
@@ -77,6 +78,7 @@ export class TokensService {
     if (dto.models !== undefined) token.models = dto.models;
     if (dto.modelName !== undefined) token.modelName = dto.modelName;
     if (dto.subnet !== undefined) token.subnet = dto.subnet;
+    if (dto.remark !== undefined) token.remark = dto.remark;
     if (dto.dailyQuota !== undefined) token.dailyQuota = dto.dailyQuota;
     if (dto.monthlyQuota !== undefined) token.monthlyQuota = dto.monthlyQuota;
     if (dto.rpmLimit !== undefined) token.rpmLimit = dto.rpmLimit;

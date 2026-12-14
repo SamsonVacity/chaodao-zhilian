@@ -245,173 +245,189 @@
       </div>
     </el-card>
 
-    <!-- 添加/编辑对话框 -->
+    <!-- 添加/编辑对话框：两列布局，低频项收进「高级设置」 -->
     <el-dialog
       v-model="dialogVisible"
       :title="dialogType === 'add' ? '创建令牌' : '编辑令牌'"
-      width="600px"
+      width="780px"
+      class="token-dialog"
     >
       <el-form
         ref="formRef"
         :model="formData"
         :rules="formRules"
-        label-width="100px"
+        label-width="96px"
+        class="token-form"
       >
-        <el-form-item label="令牌名称" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入令牌名称" />
-        </el-form-item>
-        <el-form-item label="模型名称" prop="modelName">
-          <el-input v-model="formData.modelName" placeholder="API 调用时使用的 model 参数，如 cdzl-v1">
-            <template #prepend>model=</template>
-          </el-input>
-          <div class="form-hint">外部调用时填入的 model 值，留空则自动使用令牌名称</div>
-          <el-alert v-if="modelNameWarning" :title="modelNameWarning" type="warning" :closable="false" show-icon style="margin-top:8px;" />
-        </el-form-item>
-        <el-form-item label="关联用户">
-          <el-select
-            v-model="formData.userId"
-            filterable
-            clearable
-            placeholder="选择关联用户（可选）"
-            :loading="usersLoading"
-          >
-            <el-option
-              v-for="user in usersList"
-              :key="user.id"
-              :label="`${user.username} (${user.role})`"
-              :value="user.id"
+        <div class="form-grid">
+          <el-form-item label="令牌名称" prop="name">
+            <el-input v-model="formData.name" placeholder="如：短剧工坊" />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-switch
+              v-model="formData.status"
+              :active-value="1"
+              :inactive-value="0"
+              active-text="启用"
+              inactive-text="禁用"
             />
-          </el-select>
-          <div class="form-hint">关联后该令牌归属此用户</div>
-        </el-form-item>
-        <el-form-item label="可用模型">
-          <div class="model-selector">
+          </el-form-item>
+
+          <el-form-item label="模型名称" prop="modelName">
+            <el-input v-model="formData.modelName" placeholder="留空则用令牌名称">
+              <template #prepend>model=</template>
+            </el-input>
+            <el-alert
+              v-if="modelNameWarning"
+              :title="modelNameWarning"
+              type="warning"
+              :closable="false"
+              show-icon
+              class="inline-alert"
+            />
+          </el-form-item>
+          <el-form-item label="关联用户">
             <el-select
-              v-model="selectedChannelName"
+              v-model="formData.userId"
+              filterable
               clearable
-              placeholder="选择渠道（自动预选模型）"
-              class="channel-type-select"
-              @change="handleChannelPreselect"
+              placeholder="可选"
+              :loading="usersLoading"
+              style="width: 100%"
             >
               <el-option
-                v-for="name in channelNames"
-                :key="name"
-                :label="name"
-                :value="name"
+                v-for="user in usersList"
+                :key="user.id"
+                :label="`${user.username} (${user.role})`"
+                :value="user.id"
               />
             </el-select>
-            <el-select
-              v-model="formData.models"
-              multiple
-              filterable
-              allow-create
-              default-first-option
-              placeholder="留空表示全部模型"
-              class="model-select"
-            >
-              <el-option-group
-                v-for="group in filteredGroups"
-                :key="group.channelName"
-                :label="`${group.channelName} (${channelTypeNames[group.channelType] || group.channelType})`"
+          </el-form-item>
+
+          <el-form-item label="可用模型" class="span-2">
+            <div class="model-selector">
+              <el-select
+                v-model="selectedChannelName"
+                clearable
+                placeholder="按渠道预选"
+                class="channel-type-select"
+                @change="handleChannelPreselect"
               >
                 <el-option
-                  v-for="model in group.models"
-                  :key="model"
-                  :label="model"
-                  :value="model"
+                  v-for="name in channelNames"
+                  :key="name"
+                  :label="name"
+                  :value="name"
                 />
-              </el-option-group>
-            </el-select>
-          </div>
-          <!-- 模型覆盖状态提示 -->
-          <div v-if="formData.models.length > 0" class="model-coverage-hint">
-            <span :class="uncoveredModels.length === 0 ? 'coverage-ok' : 'coverage-warn'">
-              {{ uncoveredModels.length === 0 ? `✓ 全部 ${formData.models.length} 个模型有活跃渠道` : `${uncoveredModels.length} 个模型缺少活跃渠道: ${uncoveredModels.join(', ')}` }}
-            </span>
-          </div>
-          <div class="form-hint">选择渠道后自动预选该渠道模型，支持多选或手动输入模型名称</div>
-        </el-form-item>
-        <el-form-item label="额度">
-          <el-input-number
-            v-model="formData.quota"
-            :min="-1"
-            :max="1000000"
-            :step="1000"
-          />
-          <span class="quota-hint">-1 表示无限额度</span>
-        </el-form-item>
-        <el-form-item label="速率限制">
-          <div class="rate-limit-row">
-            <div class="rate-limit-item">
-              <span class="rate-label">RPM</span>
-              <el-input-number
-                v-model="formData.rpmLimit"
-                :min="0"
-                :max="10000"
-                :step="100"
-                size="small"
-              />
-              <span class="rate-hint">次/分钟</span>
+              </el-select>
+              <el-select
+                v-model="formData.models"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                placeholder="留空 = 全部模型"
+                class="model-select"
+              >
+                <el-option-group
+                  v-for="group in filteredGroups"
+                  :key="group.channelName"
+                  :label="`${group.channelName} (${channelTypeNames[group.channelType] || group.channelType})`"
+                >
+                  <el-option
+                    v-for="model in group.models"
+                    :key="model"
+                    :label="model"
+                    :value="model"
+                  />
+                </el-option-group>
+              </el-select>
             </div>
-            <div class="rate-limit-item">
-              <span class="rate-label">TPM</span>
-              <el-input-number
-                v-model="formData.tpmLimit"
-                :min="0"
-                :max="10000000"
-                :step="10000"
-                size="small"
-              />
-              <span class="rate-hint">Token/分钟</span>
+            <div v-if="formData.models.length > 0" class="model-coverage-hint">
+              <span :class="uncoveredModels.length === 0 ? 'coverage-ok' : 'coverage-warn'">
+                {{ uncoveredModels.length === 0 ? `✓ ${formData.models.length} 个模型均有活跃渠道` : `${uncoveredModels.length} 个缺少活跃渠道: ${uncoveredModels.join(', ')}` }}
+              </span>
             </div>
-          </div>
-          <div class="form-hint">0 表示不限制</div>
-        </el-form-item>
-        <el-form-item label="路由策略">
-          <el-select v-model="formData.routingStrategy" style="width: 220px;">
-            <el-option label="智能 Auto（推荐）" value="auto">
-              <span style="display:flex;align-items:center;gap:6px;">
-                <span style="font-weight:500;color:#10B981;">智能 Auto</span>
-                <el-tag size="small" type="success" effect="plain" style="font-size:10px;">推荐</el-tag>
-              </span>
-            </el-option>
-            <el-option label="加权随机" value="weighted-random">
-              <span style="display:flex;align-items:center;gap:6px;">
-                <span style="color:rgba(255,255,255,0.6);">加权随机</span>
-                <el-tag size="small" type="info" effect="plain" style="font-size:10px;">旧版</el-tag>
-              </span>
-            </el-option>
-            <el-option label="最低延迟" value="latency-based" />
-            <el-option label="最少并发" value="least-busy" />
-            <el-option label="最低成本" value="cost-based" />
-          </el-select>
-          <div class="form-hint">决定该令牌请求时如何从候选渠道中选择。Auto = 综合延迟、成本、并发智能选择</div>
-        </el-form-item>
-        <el-form-item label="过期时间">
-          <el-date-picker
-            v-model="formData.expiresAt"
-            type="datetime"
-            placeholder="留空表示永不过期"
-            format="YYYY-MM-DD HH:mm:ss"
-            value-format="YYYY-MM-DD HH:mm:ss"
-          />
-        </el-form-item>
-        <el-form-item label="IP 白名单">
-          <el-input v-model="formData.subnet" placeholder="留空表示不限制，如 192.168.1.0/24" />
-          <div class="form-hint">限制只有指定 IP 可以使用此令牌</div>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-switch
-            v-model="formData.status"
-            :active-value="1"
-            :inactive-value="0"
-            active-text="启用"
-            inactive-text="禁用"
-          />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="formData.remark" type="textarea" :rows="3" />
-        </el-form-item>
+          </el-form-item>
+
+          <el-form-item label="额度">
+            <el-input-number
+              v-model="formData.quota"
+              :min="-1"
+              :max="1000000"
+              :step="1000"
+              style="width: 100%"
+            />
+            <div class="form-hint">-1 表示无限额度</div>
+          </el-form-item>
+          <el-form-item label="过期时间">
+            <el-date-picker
+              v-model="formData.expiresAt"
+              type="datetime"
+              placeholder="留空 = 永不过期"
+              format="YYYY-MM-DD HH:mm:ss"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </div>
+
+        <el-collapse v-model="advancedOpen" class="token-advanced">
+          <el-collapse-item name="adv">
+            <template #title>
+              <span class="adv-title">高级设置</span>
+              <span class="adv-sub">速率限制 · 路由策略 · IP 白名单 · 备注</span>
+            </template>
+            <div class="form-grid">
+              <el-form-item label="限速 RPM">
+                <el-input-number
+                  v-model="formData.rpmLimit"
+                  :min="0"
+                  :max="10000"
+                  :step="100"
+                  style="width: 100%"
+                />
+                <div class="form-hint">次/分钟，0 = 不限</div>
+              </el-form-item>
+              <el-form-item label="限速 TPM">
+                <el-input-number
+                  v-model="formData.tpmLimit"
+                  :min="0"
+                  :max="10000000"
+                  :step="10000"
+                  style="width: 100%"
+                />
+                <div class="form-hint">Token/分钟，0 = 不限</div>
+              </el-form-item>
+              <el-form-item label="路由策略" class="span-2">
+                <el-select v-model="formData.routingStrategy" style="width: 100%">
+                  <el-option label="智能 Auto（推荐）" value="auto">
+                    <span class="strategy-option">
+                      <span class="strategy-name is-primary">智能 Auto</span>
+                      <el-tag size="small" type="success" effect="plain" class="strategy-tag">推荐</el-tag>
+                    </span>
+                  </el-option>
+                  <el-option label="加权随机" value="weighted-random">
+                    <span class="strategy-option">
+                      <span class="strategy-name">加权随机</span>
+                      <el-tag size="small" type="info" effect="plain" class="strategy-tag">旧版</el-tag>
+                    </span>
+                  </el-option>
+                  <el-option label="最低延迟" value="latency-based" />
+                  <el-option label="最少并发" value="least-busy" />
+                  <el-option label="最低成本" value="cost-based" />
+                </el-select>
+                <div class="form-hint">Auto 会综合延迟、成本、并发从候选渠道中选择</div>
+              </el-form-item>
+              <el-form-item label="IP 白名单" class="span-2">
+                <el-input v-model="formData.subnet" placeholder="留空 = 不限制，如 192.168.1.0/24" />
+              </el-form-item>
+              <el-form-item label="备注" class="span-2">
+                <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="选填" />
+              </el-form-item>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -455,6 +471,9 @@
           </el-descriptions-item>
           <el-descriptions-item label="IP 白名单">
             {{ currentToken.subnet || '不限制' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="备注" :span="2">
+            {{ currentToken.remark || '—' }}
           </el-descriptions-item>
         </el-descriptions>
 
@@ -860,6 +879,7 @@ interface Token {
   models?: string | string[]
   modelName?: string
   subnet?: string
+  remark?: string
   expiresAt?: string
   createdAt: string
   updatedAt: string
@@ -1087,6 +1107,8 @@ const getQuotaColor = (row: Token) => {
 
 // 对话框
 const dialogVisible = ref(false)
+// 「高级设置」折叠面板：默认收起，编辑已有令牌时若有非默认值则自动展开
+const advancedOpen = ref<string[]>([])
 const dialogType = ref<'add' | 'edit'>('add')
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
@@ -1274,6 +1296,7 @@ const handleAdd = () => {
   formData.status = 1
   formData.remark = ''
   selectedChannelName.value = ''
+  advancedOpen.value = []
   dialogVisible.value = true
 }
 
@@ -1306,8 +1329,18 @@ const handleEdit = (row: any) => {
     formData.expiresAt = ''
   }
   formData.subnet = row.subnet || ''
+  formData.remark = row.remark || ''
   formData.status = row.status
   originalStatus.value = row.status
+  // 只在这些字段确实配了东西时才展开高级区，否则保持收起（避免又变回长表单）
+  advancedOpen.value =
+    formData.rpmLimit > 0 ||
+    formData.tpmLimit > 0 ||
+    formData.routingStrategy !== 'auto' ||
+    !!formData.subnet ||
+    !!formData.remark
+      ? ['adv']
+      : []
   dialogVisible.value = true
 }
 
@@ -1330,6 +1363,7 @@ const handleSubmit = async () => {
           linkedUserRole: selectedUser?.role || undefined,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
           subnet: formData.subnet || undefined,
+          remark: formData.remark || undefined,
           rpmLimit: formData.rpmLimit || 0,
           tpmLimit: formData.tpmLimit || 0,
           routingStrategy: formData.routingStrategy || 'auto',
@@ -1400,6 +1434,7 @@ const handleSubmit = async () => {
           linkedUserRole: selectedUser?.role || null,
           models: formData.models.length > 0 ? formData.models.join(',') : undefined,
           subnet: formData.subnet || undefined,
+          remark: formData.remark || null,
           rpmLimit: formData.rpmLimit || 0,
           tpmLimit: formData.tpmLimit || 0,
           routingStrategy: formData.routingStrategy || 'auto',
@@ -2184,6 +2219,81 @@ defineExpose({ refresh: fetchTokens })
   }
 }
 
+// ===== 令牌弹窗：两列布局 + 高级设置折叠 =====
+.token-form {
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 18px;
+  }
+
+  .span-2 {
+    grid-column: 1 / -1;
+  }
+
+  :deep(.el-form-item) {
+    margin-bottom: 14px;
+  }
+
+  .inline-alert {
+    margin-top: 6px;
+    padding: 4px 8px;
+  }
+}
+
+.token-advanced {
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: none;
+
+  :deep(.el-collapse-item__header) {
+    height: 40px;
+    line-height: 40px;
+    background: transparent;
+    border-bottom: none;
+    font-size: 13px;
+  }
+
+  :deep(.el-collapse-item__wrap) {
+    background: transparent;
+    border-bottom: none;
+  }
+
+  :deep(.el-collapse-item__content) {
+    padding-bottom: 4px;
+  }
+
+  .adv-title {
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.75);
+  }
+
+  .adv-sub {
+    margin-left: 10px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.35);
+  }
+}
+
+.strategy-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  .strategy-name {
+    color: rgba(255, 255, 255, 0.6);
+
+    &.is-primary {
+      font-weight: 500;
+      color: #10B981;
+    }
+  }
+
+  .strategy-tag {
+    font-size: 10px;
+  }
+}
+
 // ===== 响应式适配 =====
 @media (max-width: 767px) {
   .stats-grid {
@@ -2206,6 +2316,10 @@ defineExpose({ refresh: fetchTokens })
     .channel-type-select {
       width: 100%;
     }
+  }
+
+  .token-form .form-grid {
+    grid-template-columns: 1fr;
   }
 }
 

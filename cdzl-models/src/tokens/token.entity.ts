@@ -99,6 +99,12 @@ export class Token {
   @Column({ type: 'varchar', length: 500, nullable: true })
   subnet: string;
 
+  // 【2026-12-14】前端弹窗一直有「备注」输入框，但实体/DTO 都没这个字段，
+  // 加上 whitelist:true，提交后会被静默剔除 —— 填了等于没填。这里补上真实存储。
+  @ApiProperty({ description: '备注（用途说明，选填）', required: false })
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  remark: string;
+
   @ApiProperty({ description: '过期时间 (时间戳，-1=永不过期)', required: false })
   @Column({ type: 'bigint', default: -1 })
   expiredTime: number;
