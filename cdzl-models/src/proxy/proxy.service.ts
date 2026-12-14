@@ -134,7 +134,7 @@ export class ProxyService {
     }
 
     // 速率限制预检
-    const estimatedTokens = Math.ceil((JSON.stringify(body.messages || []).length) / 3);
+    const estimatedTokens = this.estimatePromptTokens(body.messages as any[]);
     const rateCheck = this.rateLimiterService.checkRateLimit(
       token.id,
       token.rpmLimit || 0,
@@ -601,11 +601,12 @@ export class ProxyService {
     }
 
     // 【计费修复】上游没回 usage 时用估算兜底，否则额度不扣、日志 token 为 0。
-    // 估算口径：prompt 用请求体长度折算，completion 用实际输出字符数折算（约 4 字符/token）。
+    // 估算口径：prompt 按文本字符折算，多模态图片/音频按固定值计
+    //（不能把 base64 长度当字符，否则一张图 >30 万 token，直接把额度扣穿）。
     let billedPrompt = promptTokens;
     let billedCompletion = completionTokens;
     if (!totalTokens) {
-      billedPrompt = billedPrompt || Math.ceil(JSON.stringify(body.messages || []).length / 3);
+      billedPrompt = billedPrompt || this.estimatePromptTokens(body.messages as any[]);
       billedCompletion = billedCompletion || Math.ceil(outputChars / 4);
       totalTokens = billedPrompt + billedCompletion;
     }
@@ -892,6 +893,48 @@ export class ProxyService {
     } catch (error) {
       this.logger.error(`Failed to record log: ${error}`);
     }
+  }
+
+  /**
+   * 估算 prompt token（上游不回 usage 时用于速率限制与计费兜底）。
+   *
+   * 【多模态】messages[].content 可以是数组：
+   *   [{type:'text',text:'…'}, {type:'image_url',image_url:{url:'data:image/png;base64,…'}}]
+   * 以前直接 JSON.stringify(messages).length / 3，等于把 base64 当文本算 ——
+   * 一张 300KB 的图会估出 10 万+ token，轻则 429，重则把令牌额度扣穿。
+   * 这里只按文本字符折算，媒体按 OpenAI 的量级给固定值（image low=85，其余≈340，音频≈1000）。
+   */
+  private estimatePromptTokens(messages: any[]): number {
+    if (!Array.isArray(messages)) return 0;
+    let chars = 0;
+    let media = 0;
+    for (const msg of messages) {
+      if (!msg || typeof msg !== 'object') continue;
+      const content = (msg as any).content;
+      if (typeof content === 'string') {
+        chars += content.length;
+        continue;
+      }
+      if (!Array.isArray(content)) {
+        // tool_calls / function_call / 纯文本之外的结构，保守按 JSON 长度折算
+        chars += JSON.stringify(msg).length;
+        continue;
+      }
+      for (const part of content) {
+        const t = String(part?.type || '').toLowerCase();
+        if (t === 'text') {
+          chars += String(part?.text ?? '').length;
+        } else if (t.includes('image')) {
+          const detail = part?.image_url?.detail ?? part?.detail;
+          media += detail === 'low' ? 85 : 340;
+        } else if (t.includes('audio') || t.includes('video')) {
+          media += 1000;
+        } else {
+          chars += JSON.stringify(part).length;
+        }
+      }
+    }
+    return Math.ceil(chars / 3) + media;
   }
 
   /** 图片张数：优先取响应里的 data 长度，其次请求里的 n，兜底 1 张 */

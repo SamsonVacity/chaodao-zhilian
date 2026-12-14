@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { StructuredLogger } from './common/structured-logger';
 import { setupOutboundProxy } from './common/outbound-proxy';
@@ -12,10 +13,19 @@ async function bootstrap() {
   setupOutboundProxy();
 
   const app = await NestFactory.create(AppModule, {
+    // 【2026-12-14】关掉 Nest 默认 body-parser 再手动注册：
+    // 默认 json limit 只有 100kb，而多模态对话会把图片以
+    // data:image/png;base64,… 放进 messages[].content[]，一张普通图就几百 KB，
+    // 请求在进控制器前就被 413 掐掉（表现为「插一张图就调不通」）。
+    // 这里放宽到 64MB，与图片编辑/音频上传的上限保持一致。
+    bodyParser: false,
     logger: (process.env.LOG_FORMAT || 'pretty') === 'json' 
       ? new StructuredLogger() 
       : ['error', 'warn', 'log', 'debug'],
   });
+
+  app.use(json({ limit: '64mb' }));
+  app.use(urlencoded({ extended: true, limit: '64mb' }));
 
   app.useGlobalPipes(
     new ValidationPipe({

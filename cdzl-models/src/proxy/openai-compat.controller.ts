@@ -1,4 +1,4 @@
-import { Controller, Post, Get, All, Req, Res } from '@nestjs/common';
+import { Controller, Post, Get, All, Req, Res, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { ProxyService } from './proxy.service';
 import { Request, Response } from 'express';
@@ -30,6 +30,9 @@ export class OpenAiCompatController {
   constructor(private readonly proxyService: ProxyService) {}
 
   @Post('chat/completions')
+  // Nest 的 @Post 默认 201，但 OpenAI 兼容客户端按 200 判成功，
+  // 部分 SDK（含严格校验 state 的封装）会把 201 当异常，这里强制 200。
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '聊天补全（OpenAI 标准路径）' })
   async chatCompletions(@Req() req: Request, @Res() res: Response) {
     return this.proxyService.chatCompletions(req, res);
