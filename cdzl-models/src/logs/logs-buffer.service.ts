@@ -11,6 +11,7 @@ export interface CreateLogDto {
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  imageCount?: number;
   cost?: number;
   latencyMs?: number;
   statusCode?: number;

@@ -18,22 +18,22 @@
     <el-tabs v-model="activeTab" class="models-tabs">
       <!-- 数据看板 -->
       <el-tab-pane label="数据看板" name="dashboard">
-        <DashboardView />
+        <DashboardView ref="dashboardRef" />
       </el-tab-pane>
 
       <!-- 模型列表 -->
       <el-tab-pane label="模型列表" name="models">
-        <ModelsListView />
+        <ModelsListView ref="modelsRef" />
       </el-tab-pane>
 
       <!-- 渠道管理 -->
       <el-tab-pane label="渠道管理" name="channels">
-        <ChannelsView />
+        <ChannelsView ref="channelsRef" />
       </el-tab-pane>
 
       <!-- 令牌管理 -->
       <el-tab-pane label="令牌管理" name="tokens">
-        <TokensView />
+        <TokensView ref="tokensRef" />
       </el-tab-pane>
 
       <!-- 使用日志 -->
@@ -126,6 +126,21 @@ const tabFromQuery = () => {
   return TABS.includes(q) ? q : 'dashboard'
 }
 const activeTab = ref(tabFromQuery())
+
+// 页签切回时重新取数（各视图 defineExpose refresh，保留各自的筛选/分页）
+const dashboardRef = ref<any>(null)
+const modelsRef = ref<any>(null)
+const channelsRef = ref<any>(null)
+const tokensRef = ref<any>(null)
+watch(activeTab, (tab) => {
+  const refs: Record<string, any> = {
+    dashboard: dashboardRef,
+    models: modelsRef,
+    channels: channelsRef,
+    tokens: tokensRef,
+  }
+  refs[tab]?.value?.refresh?.()
+})
 watch(
   () => route.query.tab,
   () => {

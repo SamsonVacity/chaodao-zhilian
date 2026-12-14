@@ -34,6 +34,18 @@ export class ProxyController {
     return this.proxyService.imagesGenerations(req, res);
   }
 
+  @All('images/edits')
+  @ApiOperation({ summary: '图片编辑（multipart，OpenAI 兼容）' })
+  async imagesEdits(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.imagesEdits(req, res);
+  }
+
+  @All('images/variations')
+  @ApiOperation({ summary: '图片变体（multipart，OpenAI 兼容）' })
+  async imagesVariations(@Req() req: Request, @Res() res: Response) {
+    return this.proxyService.imagesVariations(req, res);
+  }
+
   @All('audio/transcriptions')
   @ApiOperation({ summary: '音频转录' })
   async audioTranscriptions(@Req() req: Request, @Res() res: Response) {

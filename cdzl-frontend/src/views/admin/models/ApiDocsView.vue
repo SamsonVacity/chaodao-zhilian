@@ -103,7 +103,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Search, ArrowDown, ArrowUp, Key, Ticket, User, Setting, DataLine, Operation } from '@element-plus/icons-vue'
+import { Search, ArrowDown, ArrowUp, Key, Ticket, User, Setting, DataLine, Operation, Connection } from '@element-plus/icons-vue'
 
 const searchQuery = ref('')
 const expandedApi = ref('')
@@ -304,6 +304,103 @@ const apiGroups = ref<ApiGroup[]>([
         method: 'DELETE',
         path: '/api/v1/models/invites/:id',
         summary: '删除邀请码'
+      }
+    ]
+  },
+  {
+    name: '模型调用（网关转发）',
+    icon: Connection,
+    apis: [
+      {
+        method: 'POST',
+        path: '/api/v1/models/chat/completions',
+        summary: '对话补全（流式/非流式）',
+        description:
+          '网关统一入口，按令牌白名单路由到具体渠道。等价别名 /v1/chat/completions，OpenAI SDK 直接把 base_url 指向站点即可。',
+        body: `{
+  "model": "gpt-4o",
+  "messages": [{ "role": "user", "content": "你好" }],
+  "stream": false
+}`,
+        response: `{ "id": "chatcmpl-xxx", "choices": [{ "message": { "role": "assistant", "content": "你好！" } }], "usage": { "prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18 } }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/embeddings',
+        summary: '向量嵌入',
+        description: '等价别名 /v1/embeddings。消耗按输入 token 计费。',
+        body: `{ "model": "text-embedding-3-small", "input": ["第一段文本", "第二段文本"] }`,
+        response: `{ "data": [{ "embedding": [0.0123, -0.0456], "index": 0 }], "usage": { "prompt_tokens": 12, "total_tokens": 12 } }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/images/generations',
+        summary: '图片生成（按张计费）',
+        description:
+          '等价别名 /v1/images/generations。计费为「单价 × 返回张数」，令牌额度同样按张扣减；图片请求不自动重试，避免重复生成与重复扣费。',
+        body: `{
+  "model": "sensenova-u1.6-lite",
+  "prompt": "一只在雨中的橘猫，电影感光线",
+  "n": 2,
+  "size": "1024x1024",
+  "response_format": "url"
+}`,
+        response: `{ "created": 1765432100, "data": [{ "url": "https://.../1.png" }, { "url": "https://.../2.png" }] }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/images/edits',
+        summary: '图片编辑（multipart）',
+        description:
+          '等价别名 /v1/images/edits。请求体为 multipart/form-data，原样转发给上游，保留文件字节与 Content-Type。',
+        body: `# multipart/form-data
+model=sensenova-u1.6-lite
+image=@masked.png
+prompt=把背景换成海滩
+n=1`,
+        response: `{ "created": 1765432100, "data": [{ "url": "https://.../edited.png" }] }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/images/variations',
+        summary: '图片变体（multipart）',
+        description: '等价别名 /v1/images/variations。同样按张计费。',
+        body: `# multipart/form-data
+model=sensenova-u1.6-lite
+image=@source.png
+n=2`,
+        response: `{ "created": 1765432100, "data": [{ "url": "https://.../v1.png" }, { "url": "https://.../v2.png" }] }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/audio/transcriptions',
+        summary: '音频转录（multipart）',
+        description: '等价别名 /v1/audio/transcriptions。',
+        body: `# multipart/form-data
+model=whisper-1
+file=@audio.mp3
+response_format=json`,
+        response: `{ "text": "转录出来的文字" }`
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/audio/translations',
+        summary: '音频翻译（multipart）',
+        description: '等价别名 /v1/audio/translations。'
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/models/audio/speech',
+        summary: '语音合成',
+        description: '等价别名 /v1/audio/speech，返回音频二进制流。',
+        body: `{ "model": "tts-1", "input": "要朗读的文字", "voice": "alloy" }`
+      },
+      {
+        method: 'GET',
+        path: '/v1/models',
+        summary: '可用模型列表（OpenAI 标准）',
+        description: 'Bearer 令牌可访问，返回该令牌白名单内的模型，供客户端自动发现。',
+        response: `{ "object": "list", "data": [{ "id": "gpt-4o", "object": "model", "owned_by": "openai" }] }`
       }
     ]
   },

@@ -383,8 +383,36 @@
             共 {{ upstreamResult.models.length }} 个模型（{{ upstreamResult.latencyMs }}ms），已勾选 {{ upstreamSelected.length }} 个
           </div>
           <el-checkbox-group v-model="upstreamSelected" class="upstream-list">
-            <el-checkbox v-for="m in upstreamResult.models" :key="m" :value="m">{{ m }}</el-checkbox>
+            <el-checkbox v-for="m in upstreamItems" :key="m.id" :value="m.id" class="upstream-item">
+              <div class="upstream-model">
+                <div class="upstream-model-head">
+                  <span class="upstream-model-id">{{ m.id }}</span>
+                  <el-tag size="small" effect="plain" :type="getModelTypeTag(m.type)">
+                    {{ getModelTypeName(m.type) }}
+                  </el-tag>
+                  <span v-if="m.contextWindow" class="upstream-meta">
+                    上下文 {{ formatContext(m.contextWindow) }}
+                  </span>
+                  <span
+                    v-if="m.type === 'image' && m.imagePrice !== undefined"
+                    class="upstream-meta"
+                  >
+                    单价 ${{ m.imagePrice }}/张
+                  </span>
+                  <span
+                    v-else-if="m.cacheMissPrice !== undefined || m.outputPrice !== undefined"
+                    class="upstream-meta"
+                  >
+                    价格 ${{ m.cacheMissPrice ?? 0 }} / ${{ m.outputPrice ?? 0 }}
+                  </span>
+                </div>
+                <div v-if="m.description" class="upstream-desc">{{ m.description }}</div>
+              </div>
+            </el-checkbox>
           </el-checkbox-group>
+          <div class="upstream-tip">
+            类型、上下文与价格取自上游返回；没有描述时由内置厂商元数据补全，勾选“一并登记”后会写进模型列表，之后仍可修改。
+          </div>
         </template>
       </template>
       <template #footer>
@@ -665,6 +693,49 @@ const upstreamLoading = ref(false)
 const upstreamResult = ref<any>(null)
 const upstreamSelected = ref<string[]>([])
 
+// 上游模型明细（老接口只有 models 字符串数组时降级）
+const upstreamItems = computed<any[]>(() => {
+  const r = upstreamResult.value
+  if (!r || r.error) return []
+  if (Array.isArray(r.items) && r.items.length > 0) return r.items
+  return (r.models || []).map((id: string) => ({ id, type: 'chat' }))
+})
+
+const getModelTypeName = (type?: string) => {
+  const map: Record<string, string> = {
+    chat: '对话',
+    image: '图像',
+    audio: '音频',
+    video: '视频',
+    embedding: '嵌入',
+    multimodal: '多模态',
+  }
+  return map[type || ''] || type || '对话'
+}
+
+const getModelTypeTag = (type?: string) => {
+  const map: Record<string, string> = {
+    chat: 'primary',
+    image: 'success',
+    audio: 'warning',
+    video: 'danger',
+    embedding: 'info',
+    multimodal: 'danger',
+  }
+  return map[type || ''] || 'info'
+}
+
+const formatContext = (n?: number) => {
+  if (!n) return ''
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}K`
+  return String(n)
+}
+
+/** 模型库里的 Base URL 只留到 /v1，避免把 /chat/completions 也存进去 */
+const cleanModelBaseUrl = (u?: string) =>
+  (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+
 const openUpstreamDialog = async () => {
   if (!formData.baseUrl || !formData.baseUrl.trim()) {
     ElMessage.warning('请先填写 API 地址')
@@ -721,13 +792,23 @@ const mergeUpstreamModels = async () => {
     return // 用户选择暂不
   }
   let ok = 0
+  const metaById = new Map(upstreamItems.value.map((m: any) => [m.id, m]))
+  const modelBaseUrl = cleanModelBaseUrl(formData.baseUrl)
   for (const name of unregistered) {
     try {
+      const info: any = metaById.get(name) || {}
       await request.post('/models/custom', {
         name,
-        baseUrl: formData.baseUrl,
-        type: 'chat',
+        baseUrl: modelBaseUrl,
+        type: info.type || 'chat',
         channelType: formData.type || 'openai',
+        description: info.description || undefined,
+        contextWindow: info.contextWindow || 0,
+        maxOutput: info.maxOutput || 0,
+        cacheMissPrice: info.cacheMissPrice ?? 0,
+        outputPrice: info.outputPrice ?? 0,
+        imagePrice: info.imagePrice ?? 0,
+        imageQuota: 0,
         supportedModels: [],
       })
       ok++
@@ -1364,6 +1445,9 @@ const handleKeydown = (e: KeyboardEvent) => {
     searchInput?.focus()
   }
 }
+
+// 供「渠道管理」页签切回时重新取数（已登记模型名单也一起刷新）
+defineExpose({ refresh: () => { fetchChannels(); fetchRegisteredModels() } })
 </script>
 
 <style lang="scss" scoped>
@@ -2146,5 +2230,55 @@ const handleKeydown = (e: KeyboardEvent) => {
   max-height: 320px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.upstream-item {
+  height: auto;
+  align-items: flex-start;
+  padding: 6px 0;
+
+  :deep(.el-checkbox__label) {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.upstream-model {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+.upstream-model-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.upstream-model-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.upstream-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.upstream-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.upstream-tip {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.35);
 }
 </style>

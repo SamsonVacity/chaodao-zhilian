@@ -1,6 +1,7 @@
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Channel } from '../channels/channel.entity';
+import { CustomModel } from '../models/custom-model.entity';
 import { Token } from '../tokens/token.entity';
 import { Log } from '../logs/log.entity';
 import { Webhook } from '../webhooks/webhook.entity';
@@ -17,7 +18,7 @@ import { CryptoService } from '../common/crypto.service';
 import { RateLimiterService } from '../tokens/rate-limiter.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Channel, Token, Log, Webhook]), TokensModule, RatesModule],
+  imports: [TypeOrmModule.forFeature([Channel, CustomModel, Token, Log, Webhook]), TokensModule, RatesModule],
   controllers: [ProxyController, OpenAiCompatController],
   providers: [
     ProxyService,

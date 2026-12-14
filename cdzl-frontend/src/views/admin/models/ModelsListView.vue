@@ -68,13 +68,13 @@
         <el-select v-model="filterProvider" placeholder="全部提供商" clearable class="dark-select provider-filter" @clear="filterProvider = undefined">
           <el-option
             v-for="p in providerList"
-            :key="p.name"
-            :label="p.name"
-            :value="p.name"
+            :key="p.baseUrl || p.name"
+            :label="p.label || p.name"
+            :value="p.baseUrl || p.name"
           >
             <span style="display:flex;align-items:center;gap:6px;">
-              <span class="provider-dot-sm" :style="{ background: getProviderColor(p.name) }"></span>
-              {{ p.name }}
+              <span class="provider-dot-sm" :style="{ background: getProviderColor(p.label || p.name) }"></span>
+              {{ p.label || p.name }}
               <span style="margin-left:auto;font-size:11px;color:rgba(255,255,255,0.35);">{{ p.count }}</span>
             </span>
           </el-option>
@@ -127,7 +127,7 @@
       <span class="filter-label">筛选：</span>
       <el-tag v-if="filterProvider" closable size="small" type="primary" effect="dark" @close="filterProvider = undefined">
         <span class="provider-dot-sm" :style="{ background: getProviderColor(filterProvider), marginRight: '4px' }"></span>
-        {{ filterProvider }}
+        {{ filterProviderLabel }}
       </el-tag>
       <el-tag v-if="filterType" closable size="small" effect="dark" @close="filterType = undefined">
         {{ getTypeName(filterType) }}
@@ -162,13 +162,15 @@
           </div>
           <div
             v-for="p in providerList"
-            :key="p.name"
+            :key="p.baseUrl || p.name"
             class="sidebar-item"
-            :class="{ active: filterProvider === p.name }"
-            @click="filterProvider = p.name"
+            :class="{ active: filterProvider === (p.baseUrl || p.name) }"
+            @click="filterProvider = p.baseUrl || p.name"
           >
-            <span class="provider-dot" :style="{ background: getProviderColor(p.name) }"></span>
-            <span class="provider-name">{{ p.name }}</span>
+            <span class="provider-dot" :style="{ background: getProviderColor(p.label || p.name) }"></span>
+            <el-tooltip :content="p.baseUrl || p.name" placement="top">
+              <span class="provider-name">{{ p.label || p.name }}</span>
+            </el-tooltip>
             <span class="provider-count">{{ p.count }}</span>
           </div>
         </div>
@@ -205,14 +207,26 @@
               </div>
             </div>
             <div class="card-name" :title="model.name">{{ model.name }}</div>
+            <div v-if="model.description" class="card-desc" :title="model.description">
+              {{ model.description }}
+            </div>
             <div class="card-meta">
               <span class="meta-item">
                 <el-icon><Monitor /></el-icon>
                 {{ getTypeName(model.type) }}
               </span>
-              <span v-if="model.cacheMissPrice || model.outputPrice" class="meta-item">
+              <span class="meta-item">
+                <el-tag
+                  size="small"
+                  :type="model.channelType === 'local' ? 'warning' : 'primary'"
+                  effect="plain"
+                >
+                  {{ getChannelTypeName(model.channelType) }}
+                </el-tag>
+              </span>
+              <span v-if="model.cacheMissPrice || model.outputPrice || model.imagePrice" class="meta-item">
                 <el-icon><Coin /></el-icon>
-                ${{ model.cacheMissPrice || 0 }} / ${{ model.outputPrice || 0 }}
+                {{ formatPrice(model) }}
               </span>
             </div>
             <div class="card-bottom">
@@ -255,41 +269,65 @@
             <el-button size="small" @click="handleBatchEnable">批量启用</el-button>
             <el-button link size="small" @click="selectedModels = []">取消选择</el-button>
           </div>
+        <!-- 表格视图（列多，容器窄时横向滚动，不压缩每列） -->
+        <div class="table-scroll">
           <el-table
             :data="models"
             stripe
+            :fit="false"
+            style="min-width: 900px;"
             v-loading="loading"
             empty-text="暂无模型数据"
             @selection-change="handleSelectionChange"
           >
             <el-table-column type="selection" width="40" />
-            <el-table-column prop="name" label="模型名称" min-width="180" />
-            <el-table-column prop="provider" label="Base URL" width="140">
+            <el-table-column prop="name" label="模型名称" min-width="170">
+              <template #default="{ row }">
+                <div class="model-name-cell">
+                  <span class="model-name-text" :title="row.name">{{ row.name }}</span>
+                  <el-tooltip v-if="row.description" :content="row.description" placement="top">
+                    <span class="model-desc-text">{{ row.description }}</span>
+                  </el-tooltip>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="provider" label="Base URL" width="120">
               <template #default="{ row }">
                 <el-tooltip :content="row.baseUrl" placement="top">
-                  <div style="display:flex;align-items:center;gap:6px;">
+                  <div style="display:flex;align-items:center;gap:6px;overflow:hidden;">
                     <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
-                    {{ getShortUrl(row.baseUrl) }}
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ getShortUrl(row.baseUrl) }}</span>
                   </div>
                 </el-tooltip>
               </template>
             </el-table-column>
-            <el-table-column prop="type" label="类型" width="100">
+            <el-table-column prop="type" label="模型类型" width="90">
               <template #default="{ row }">
                 <el-tag :type="getTypeTag(row.type)" size="small">{{ getTypeName(row.type) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="价格 (输入/输出)" width="160">
+            <el-table-column prop="channelType" label="渠道类型" width="105">
               <template #default="{ row }">
-                <span class="price-text">${{ row.cacheMissPrice || 0 }} / ${{ row.outputPrice || 0 }}</span>
+                <el-tag
+                  :type="row.channelType === 'local' ? 'warning' : 'primary'"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ getChannelTypeName(row.channelType) }}
+                </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="contextWindow" label="上下文" width="100">
+            <el-table-column label="价格" width="135">
+              <template #default="{ row }">
+                <span class="price-text">{{ formatPrice(row) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="contextWindow" label="上下文" width="80">
               <template #default="{ row }">
                 {{ formatNumber(row.contextWindow) }}
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100">
+            <el-table-column prop="status" label="状态" width="70">
               <template #default="{ row }">
                 <el-switch
                   :model-value="row.status === 1"
@@ -312,6 +350,7 @@
               </template>
             </el-table-column>
           </el-table>
+        </div>
         </el-card>
 
         <!-- 分页 -->
@@ -343,6 +382,13 @@
             <span class="detail-provider-dot" :style="{ background: getProviderColor(currentModel.baseUrl) }"></span>
             <span class="detail-provider">{{ currentModel.baseUrl }}</span>
             <el-tag :type="getTypeTag(currentModel.type)" size="small">{{ getTypeName(currentModel.type) }}</el-tag>
+            <el-tag
+              :type="currentModel.channelType === 'local' ? 'warning' : 'primary'"
+              size="small"
+              effect="plain"
+            >
+              {{ getChannelTypeName(currentModel.channelType) }}
+            </el-tag>
             <el-tag :type="currentModel.status === 1 ? 'success' : 'danger'" size="small" effect="dark">
               {{ currentModel.status === 1 ? '启用' : '禁用' }}
             </el-tag>
@@ -351,14 +397,26 @@
 
         <!-- 数据网格 -->
         <div class="detail-grid">
-          <div class="detail-item">
-            <div class="detail-item-label">输入价格</div>
-            <div class="detail-item-value price">${{ currentModel.cacheMissPrice || 0 }}<span class="unit">/1M tokens</span></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-item-label">输出价格</div>
-            <div class="detail-item-value price">${{ currentModel.outputPrice || 0 }}<span class="unit">/1M tokens</span></div>
-          </div>
+          <template v-if="currentModel.type === 'image'">
+            <div class="detail-item">
+              <div class="detail-item-label">图片单价</div>
+              <div class="detail-item-value price">{{ currentModel.currency === 'CNY' ? '¥' : '$' }}{{ currentModel.imagePrice || 0 }}<span class="unit">/张</span></div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-item-label">每张额度</div>
+              <div class="detail-item-value">{{ currentModel.imageQuota || 0 }}</div>
+            </div>
+          </template>
+          <template v-else>
+            <div class="detail-item">
+              <div class="detail-item-label">输入价格</div>
+              <div class="detail-item-value price">${{ currentModel.cacheMissPrice || 0 }}<span class="unit">/1M tokens</span></div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-item-label">输出价格</div>
+              <div class="detail-item-value price">${{ currentModel.outputPrice || 0 }}<span class="unit">/1M tokens</span></div>
+            </div>
+          </template>
           <div class="detail-item">
             <div class="detail-item-label">上下文窗口</div>
             <div class="detail-item-value">{{ formatNumber(currentModel.contextWindow) }} tokens</div>
@@ -433,6 +491,16 @@
             <el-form-item label="Base URL" required>
               <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
             </el-form-item>
+            <el-form-item label="描述">
+              <el-input
+                v-model="editForm.description"
+                type="textarea"
+                :rows="3"
+                maxlength="500"
+                show-word-limit
+                placeholder="选填，例如厂商文档里的模型简介（从上游拉取时能拿到的会自动填入）"
+              />
+            </el-form-item>
             <el-form-item label="支持模型">
               <el-select
                 v-model="editForm.supportedModels"
@@ -474,6 +542,31 @@
                 <el-radio-button value="USD">美元 $</el-radio-button>
                 <el-radio-button value="CNY">人民币 ¥</el-radio-button>
               </el-radio-group>
+            </div>
+            <!-- 图像模型：按张计费 -->
+            <div v-if="editForm.type === 'image'" class="image-pricing-box">
+              <div class="model-col-title">图像计费（按张）</div>
+              <el-form-item :label="'单价 (/' + editForm.currency + '/张)'">
+                <el-input-number
+                  v-model="editForm.imagePrice"
+                  :min="0"
+                  :precision="4"
+                  size="small"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item label="每张额度">
+                <el-input-number
+                  v-model="editForm.imageQuota"
+                  :min="0"
+                  :precision="0"
+                  size="small"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <div class="field-hint">
+                一次请求实际扣费 = 单价 × 返回图片张数，令牌额度同样按张扣减（填 0 表示只记录日志、不扣额度）。图片请求不会自动重试，避免重复生成与重复计费。
+              </div>
             </div>
             <!-- 为每个支持模型显示独立配置 -->
             <div v-if="editForm.supportedModels.length === 0" class="empty-models-hint">
@@ -708,6 +801,9 @@ const editForm = reactive({
   cacheHitPrice: 0,
   cacheMissPrice: 0,
   outputPrice: 0,
+  // 图像模型专用：每张单价 / 每张扣多少额度
+  imagePrice: 0,
+  imageQuota: 0,
   currency: 'USD',
   contextWindow: 0,
   maxOutput: 0,
@@ -725,9 +821,16 @@ const editForm = reactive({
   status: 1,
 })
 
-// 提供商列表（从当前数据提取）
-const providerList = ref<{ name: string; count: number }[]>([])
+// 提供商列表：label 用于展示（品牌名/主机名），baseUrl 用于筛选（后端按 Base URL 精确匹配）
+const providerList = ref<{ name: string; label: string; baseUrl: string; count: number }[]>([])
 const providerCount = computed(() => providerList.value.length)
+
+// 当前筛选值存的是 baseUrl，展示时换成提供商名
+const filterProviderLabel = computed(() => {
+  if (!filterProvider.value) return ''
+  const hit = providerList.value.find((p) => p.baseUrl === filterProvider.value)
+  return hit?.label || hit?.name || getShortUrl(filterProvider.value)
+})
 
 // 提供商颜色映射
 const providerColorMap: Record<string, string> = {
@@ -749,17 +852,24 @@ const providerColorMap: Record<string, string> = {
   cohere: '#06B6D4',
   stability: '#A855F7',
   amazon: '#FF9900',
+  sensenova: '#FF5A1F',
+  商汤: '#FF5A1F',
+  本地: '#0EA5E9',
 }
 
 const getProviderColor = (input: string) => {
   if (!input) return '#6366F1'
-  // 如果是 URL，提取提供商名称
+  // 如果是 URL，先提取提供商名称
   let name = input
   if (input.includes('://')) {
     name = extractProvider(input)
   }
   const key = name.toLowerCase()
-  return providerColorMap[key] || '#6366F1'
+  // 品牌名可能是「SenseNova 商汤」这类组合文案，用包含匹配兜底
+  for (const [k, color] of Object.entries(providerColorMap)) {
+    if (key.includes(k)) return color
+  }
+  return '#6366F1'
 }
 
 // 获取类型标签
@@ -788,6 +898,26 @@ const getTypeName = (type: string) => {
     text: '文本',
   }
   return map[type] || type
+}
+
+// 获取渠道类型名称（网关转发协议）
+const getChannelTypeName = (channelType?: string) => {
+  const map: Record<string, string> = {
+    openai: 'OpenAI 兼容',
+    anthropic: 'Anthropic',
+    local: '本地推理',
+  }
+  return map[channelType || ''] || 'OpenAI 兼容'
+}
+
+// 价格展示：图像按张，其余按输入/输出每百万 token
+const formatPrice = (m: any) => {
+  if (!m) return '-'
+  const cur = m.currency === 'CNY' ? '¥' : '$'
+  if (m.type === 'image') {
+    return `${cur}${Number(m.imagePrice || 0)}/张`
+  }
+  return `${cur}${m.cacheMissPrice || 0} / ${cur}${m.outputPrice || 0}`
 }
 
 // 格式化数字
@@ -837,18 +967,30 @@ const buildProviderList = async () => {
   try {
     const res: any = await request.get('/models/custom/provider-stats')
     const stats = Array.isArray(res) ? res : (res?.data || [])
-    providerList.value = stats.slice(0, 30).map((s: any) => ({
-      name: s.name || s.baseUrl || '未知',
-      count: s.count ?? 0,
-    }))
+    providerList.value = stats.slice(0, 30).map((s: any) => {
+      const baseUrl = s.baseUrl || s.name || ''
+      // 后端已给出品牌名（label）；旧接口只回 Base URL 时退回主机名，绝不整条 URL 当名称
+      const label = s.label || getShortUrl(baseUrl)
+      return {
+        name: label,
+        label,
+        baseUrl,
+        count: Number(s.count ?? 0),
+      }
+    })
   } catch {
-    // fallback: 从当前页数据提取
+    // fallback: 从当前页数据按 Base URL 归组，展示主机名
     const map = new Map<string, number>()
     models.value.forEach((m: any) => {
-      const provider = extractProvider(m.baseUrl)
-      if (provider) map.set(provider, (map.get(provider) || 0) + 1)
+      const baseUrl = m.baseUrl || '未知'
+      map.set(baseUrl, (map.get(baseUrl) || 0) + 1)
     })
-    providerList.value = Array.from(map.entries()).map(([name, count]) => ({ name, count }))
+    providerList.value = Array.from(map.entries()).map(([baseUrl, count]) => ({
+      name: getShortUrl(baseUrl),
+      label: getShortUrl(baseUrl),
+      baseUrl,
+      count,
+    }))
   }
 }
 
@@ -856,6 +998,7 @@ const buildProviderList = async () => {
 const extractProvider = (baseUrl?: string): string => {
   if (!baseUrl) return '未知'
   const url = baseUrl.toLowerCase()
+  if (url.includes('sensenova')) return 'SenseNova'
   if (url.includes('openai')) return 'OpenAI'
   if (url.includes('anthropic')) return 'Anthropic'
   if (url.includes('deepseek')) return 'DeepSeek'
@@ -868,6 +1011,8 @@ const extractProvider = (baseUrl?: string): string => {
   if (url.includes('minimax')) return 'MiniMax'
   if (url.includes('yi')) return '零一万物'
   if (url.includes('baichuan')) return '百川'
+  // 内网 IP / localhost 视为本地推理
+  if (/^https?:\/\/(\d{1,3}\.){3}\d{1,3}/.test(url) || url.includes('localhost')) return '本地'
   return '其他'
 }
 
@@ -914,6 +1059,8 @@ const handleAddModel = () => {
   editForm.cacheHitPrice = 0
   editForm.cacheMissPrice = 0
   editForm.outputPrice = 0
+  editForm.imagePrice = 0
+  editForm.imageQuota = 0
   editForm.currency = 'USD'
   editForm.contextWindow = 0
   editForm.maxOutput = 0
@@ -936,6 +1083,8 @@ const handleEditModel = (row: any) => {
   editForm.cacheHitPrice = row.cacheHitPrice || 0
   editForm.cacheMissPrice = row.cacheMissPrice || 0
   editForm.outputPrice = row.outputPrice || 0
+  editForm.imagePrice = Number(row.imagePrice || 0)
+  editForm.imageQuota = Number(row.imageQuota || 0)
   editForm.currency = row.currency || 'USD'
   editForm.contextWindow = row.contextWindow || 0
   editForm.maxOutput = row.maxOutput || 0
@@ -1183,6 +1332,9 @@ const handleKeydown = (e: KeyboardEvent) => {
     searchInput?.focus()
   }
 }
+
+// 供「模型管理」页签切回时重新取数（保留筛选与分页）
+defineExpose({ refresh: fetchModels })
 </script>
 
 <style lang="scss" scoped>
@@ -1529,6 +1681,17 @@ const handleKeydown = (e: KeyboardEvent) => {
     white-space: nowrap;
   }
 
+  .card-desc {
+    font-size: 11px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.38);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
   .card-meta {
     display: flex;
     flex-direction: column;
@@ -1610,6 +1773,27 @@ const handleKeydown = (e: KeyboardEvent) => {
     padding-bottom: 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     margin-bottom: 4px;
+  }
+}
+
+// 图像计费区块
+.image-pricing-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  .model-col-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.6);
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    margin-bottom: 8px;
   }
 }
 
@@ -1696,6 +1880,36 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.75);
+}
+
+// ===== 表格横向滚动容器（列多时保持每列宽度，容器内左右滚动） =====
+.table-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+// 模型名称单元格：名称 + 描述两行
+.model-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.model-name-text {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-desc-text {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 // ===== 表格深色主题 =====

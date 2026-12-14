@@ -1716,6 +1716,9 @@ const handleKeydown = (e: KeyboardEvent) => {
     searchInput?.focus()
   }
 }
+
+// 供「令牌管理」页签切回时重新取数（保留筛选与分页）
+defineExpose({ refresh: fetchTokens })
 </script>
 
 <style lang="scss" scoped>

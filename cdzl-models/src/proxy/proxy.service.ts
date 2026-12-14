@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException, ServiceUnavailableException, F
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
+import { CustomModel } from '../models/custom-model.entity';
 import { Log } from '../logs/log.entity';
 import { Token, TokenStatus, RoutingStrategy } from '../tokens/token.entity';
 import { AbilitiesService, RoutingContext } from '../abilities/abilities.service';
@@ -34,6 +35,8 @@ export class ProxyService {
   constructor(
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(CustomModel)
+    private readonly customModelRepo: Repository<CustomModel>,
     @InjectRepository(Log)
     private readonly logRepo: Repository<Log>,
     private readonly abilitiesService: AbilitiesService,
@@ -57,6 +60,16 @@ export class ProxyService {
 
   async imagesGenerations(req: Request, res: Response) {
     return this.handleProxy(req, res, 'image');
+  }
+
+  /** 图片编辑（multipart：image + prompt，OpenAI /images/edits） */
+  async imagesEdits(req: Request, res: Response) {
+    return this.handleMultipartImage(req, res, 'edits');
+  }
+
+  /** 图片变体（multipart：image，OpenAI /images/variations） */
+  async imagesVariations(req: Request, res: Response) {
+    return this.handleMultipartImage(req, res, 'variations');
   }
 
   async audioHandler(req: Request, res: Response, type: 'transcriptions' | 'translations' | 'speech') {
@@ -143,8 +156,10 @@ export class ProxyService {
 
     // 多层重试（含策略降级）
     // 降级链：auto → least-busy → weighted-random
+    // 图片生成不重试：一次请求可能已经生成了图，换渠道重试会重复生成并重复计费
+    const maxAttempts = type === 'image' ? 1 : MAX_RETRIES;
     let strategyOverride: RoutingStrategy | null = null;
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // 策略降级：首次用原策略，第1次失败降级到 least-busy，第2次失败降级到 weighted-random
       let effectiveStrategy: RoutingStrategy;
       if (strategyOverride) {
@@ -231,7 +246,7 @@ export class ProxyService {
             this.metricsService.recordTokens(channel.id, totalTokens);
           }
           this.rateLimiterService.recordRequest(token.id, totalTokens || estimatedTokens);
-          await this.recordLog(token, logModel, type, result, latency, true, undefined, tag);
+          await this.recordLog(token, logModel, type, result, latency, true, undefined, tag, proxyBody);
           this.webhooksService.trigger(WebhookEvent.REQUEST_SUCCESS, {
             model: logModel, channel: channel.name, latency, tokens: totalTokens,
           });
@@ -279,7 +294,7 @@ export class ProxyService {
     }
 
     const latency = Date.now() - startTime;
-    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag);
+    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag, body);
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
       model: logModel, error: lastError?.message,
     });
@@ -612,6 +627,144 @@ export class ProxyService {
     );
   }
 
+  /**
+   * multipart 图片接口（edits / variations）
+   *
+   * Express 的 JSON body parser 不会消费 multipart，所以这里直接读原始字节，
+   * 只从表单里取 model / n，再把整段 body 原样转给上游（不改任何二进制内容）。
+   */
+  private async handleMultipartImage(req: Request, res: Response, kind: 'edits' | 'variations') {
+    const token = (req as any).token as Token;
+    const tag = sanitizeTag(req.headers[TAG_HEADER]);
+    const startedAt = Date.now();
+
+    const raw = await this.readRequestBody(req);
+    if (raw.length === 0) {
+      throw new BadRequestException('请求体为空，请使用 multipart/form-data 上传');
+    }
+
+    const model = this.extractMultipartField(raw, 'model');
+    if (!model) {
+      throw new BadRequestException('multipart 表单缺少 model 字段');
+    }
+
+    const allowedModels = this.parseModelList(token.models);
+    if (allowedModels.length > 0 && !allowedModels.includes(model)) {
+      throw new ForbiddenException(
+        `此令牌无权访问模型 ${model}，允许的模型: ${allowedModels.join(', ')}`,
+      );
+    }
+
+    const group = (req as any).group || 'default';
+    const strategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
+    const channel = await this.abilitiesService.getRandomSatisfiedChannel(
+      group,
+      model,
+      strategy,
+      false,
+    );
+    if (!channel) {
+      throw new ServiceUnavailableException(`模型 ${model} 没有可用渠道`);
+    }
+
+    const url = this.buildProxyUrl(channel, kind === 'edits' ? 'image-edit' : 'image-variation');
+    const headers = this.buildProxyHeaders(channel, {});
+    const contentType = String(req.headers['content-type'] || '');
+    if (contentType) headers['Content-Type'] = contentType;
+
+    this.metricsService.incrementConcurrency(channel.id);
+    this.metricsService.recordRequest(channel.id);
+
+    try {
+      const upstream = await fetchProxy(url, {
+        method: 'POST',
+        headers,
+        body: raw as any,
+        signal: AbortSignal.timeout(300000),
+      });
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      const upstreamContentType = upstream.headers.get('content-type') || '';
+      let json: any = null;
+      if (upstreamContentType.includes('json')) {
+        try {
+          json = JSON.parse(buf.toString('utf8'));
+        } catch {
+          // 上游回的不是合法 JSON：按原文返回
+        }
+      }
+
+      const latency = Date.now() - startedAt;
+      await this.recordLog(
+        token,
+        model,
+        'image',
+        json,
+        latency,
+        upstream.ok,
+        upstream.ok ? undefined : buf.toString('utf8').slice(0, 300),
+        tag,
+        { n: this.extractMultipartField(raw, 'n') },
+      );
+      this.metricsService.recordOutcome(channel.id, upstream.ok, latency);
+
+      if (upstream.ok) {
+        await this.channelRepo.update(channel.id, {
+          responseTime: latency,
+          testTime: Math.floor(Date.now() / 1000),
+        });
+      }
+
+      res.status(upstream.status);
+      if (upstreamContentType) res.setHeader('content-type', upstreamContentType);
+      res.end(buf);
+    } catch (error: any) {
+      await this.recordLog(
+        token,
+        model,
+        'image',
+        null,
+        Date.now() - startedAt,
+        false,
+        error?.message,
+        tag,
+        {},
+      );
+      throw new ServiceUnavailableException(
+        `图片${kind === 'edits' ? '编辑' : '变体'}请求失败：${error?.message || '上游不可达'}`,
+      );
+    } finally {
+      this.metricsService.decrementConcurrency(channel.id);
+    }
+  }
+
+  /** 读取原始请求体（multipart 用），上限 64MB */
+  private readRequestBody(req: Request, maxBytes = 64 * 1024 * 1024): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > maxBytes) {
+          reject(new BadRequestException('上传内容过大（上限 64MB）'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', (err) => reject(err));
+    });
+  }
+
+  /** 从 multipart 原文里取普通字段（model / n），不解析文件部分 */
+  private extractMultipartField(body: Buffer, field: string): string | undefined {
+    const text = body.toString('utf8');
+    // 字段名只来自内部固定调用（model / n），无需转义
+    const re = new RegExp(`name="${field}"\\r\\n(?:[^\\r\\n]*\\r\\n)*\\r\\n([^\\r\\n]*)`, 'i');
+    const hit = text.match(re);
+    return hit?.[1]?.trim() || undefined;
+  }
+
   private buildProxyUrl(channel: Channel, type: string): string {
     const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
     const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
@@ -619,6 +772,8 @@ export class ProxyService {
       case 'chat': return `${baseUrl}/chat/completions`;
       case 'embedding': return `${baseUrl}/embeddings`;
       case 'image': return `${baseUrl}/images/generations`;
+      case 'image-edit': return `${baseUrl}/images/edits`;
+      case 'image-variation': return `${baseUrl}/images/variations`;
       default: return `${baseUrl}/chat/completions`;
     }
   }
@@ -669,14 +824,36 @@ export class ProxyService {
     success: boolean,
     errorMessage?: string,
     tag: string | null = null,
+    requestBody?: any,
   ) {
     try {
       const promptTokens = result?.usage?.prompt_tokens || 0;
       const completionTokens = result?.usage?.completion_tokens || 0;
       const totalTokens = result?.usage?.total_tokens || (promptTokens + completionTokens);
 
-      const rate = await this.ratesService.findRate(model);
-      const cost = this.ratesService.calculateCost(model, promptTokens, completionTokens, rate);
+      let cost = 0;
+      let imageCount = 0;
+      let quotaCost = 0;
+
+      if (type === 'image') {
+        // 图片接口没有 token usage：按「张数 × 模型单价」计费，
+        // 并按「张数 × 每张额度」扣令牌额度（imageQuota=0 则不扣）。
+        imageCount = success ? this.countImages(requestBody, result) : 0;
+        if (imageCount > 0) {
+          try {
+            const modelRow = await this.customModelRepo.findOne({ where: { name: model } });
+            const unitPrice = Number(modelRow?.imagePrice) || 0;
+            const quotaPerImage = Number(modelRow?.imageQuota) || 0;
+            cost = unitPrice * imageCount;
+            quotaCost = quotaPerImage * imageCount;
+          } catch {
+            // 模型没登记或查不到价格：记 0，不影响日志落库
+          }
+        }
+      } else {
+        const rate = await this.ratesService.findRate(model);
+        cost = this.ratesService.calculateCost(model, promptTokens, completionTokens, rate);
+      }
 
       this.logsBufferService.add({
         tokenId: token?.id,
@@ -686,6 +863,7 @@ export class ProxyService {
         promptTokens,
         completionTokens,
         totalTokens,
+        imageCount,
         cost: Math.round(cost * 10000) / 10000,
         latencyMs,
         statusCode: success ? 200 : 500,
@@ -694,11 +872,21 @@ export class ProxyService {
         ...(tag ? { tag } : {}),
       });
 
-      if (token && success && totalTokens > 0) {
-        await this.tokensService.incrementUsage(token.id, totalTokens);
+      if (token && success) {
+        if (totalTokens > 0) await this.tokensService.incrementUsage(token.id, totalTokens);
+        if (quotaCost > 0) await this.tokensService.incrementUsage(token.id, quotaCost);
       }
     } catch (error) {
       this.logger.error(`Failed to record log: ${error}`);
     }
+  }
+
+  /** 图片张数：优先取响应里的 data 长度，其次请求里的 n，兜底 1 张 */
+  private countImages(requestBody: any, result: any): number {
+    const fromResult = Array.isArray(result?.data) ? result.data.length : 0;
+    const n = Number(requestBody?.n);
+    const fromRequest = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    const count = Math.max(fromResult, fromRequest);
+    return count > 0 ? count : 1;
   }
 }

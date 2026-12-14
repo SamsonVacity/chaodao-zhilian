@@ -574,6 +574,17 @@ onUnmounted(() => {
     trendChart = null
   }
 })
+
+// 供「数据看板」页签切回时重新取数
+defineExpose({
+  refresh: () => {
+    fetchStats()
+    fetchRanking()
+    fetchAdminStats()
+    fetchRouteHealth()
+    fetchTrend()
+  },
+})
 </script>
 
 <style lang="scss" scoped>

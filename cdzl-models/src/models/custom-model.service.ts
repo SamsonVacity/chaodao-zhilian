@@ -150,16 +150,89 @@ export class CustomModelService {
     return saved;
   }
 
-  async getProviderStats(): Promise<{ name: string; count: number }[]> {
-    const result = await this.modelRepo
+  /**
+   * 提供商统计：按 Base URL 分组。
+   * 返回 name/label 用于展示（品牌名或主机名），baseUrl 用于筛选（前端把它作为 provider 参数回传，
+   * 与 findAll 的 baseUrl 精确匹配保持一致），不再把整条 Base URL 当提供商名直接展示。
+   */
+  async getProviderStats(): Promise<
+    { name: string; label: string; baseUrl: string; count: number }[]
+  > {
+    const rows = await this.modelRepo
       .createQueryBuilder('model')
-      .select('model."baseUrl"', 'name')
+      .select('model."baseUrl"', 'baseUrl')
       .addSelect('COUNT(1)', 'count')
       .where('model.status = :status', { status: 1 })
       .groupBy('model."baseUrl"')
       .orderBy('count', 'DESC')
-      .getRawMany();
-    return result;
+      .getRawMany<{ baseUrl: string; count: string }>();
+
+    return rows.map((row) => {
+      const label = this.providerLabel(row.baseUrl);
+      return {
+        name: label,
+        label,
+        baseUrl: row.baseUrl,
+        count: Number(row.count) || 0,
+      };
+    });
+  }
+
+  /** 由 Base URL 推导提供商展示名：已知厂商用品牌名，内网地址标「本地」，其余退回主机名 */
+  private providerLabel(baseUrl: string): string {
+    const raw = (baseUrl || '').trim();
+    if (!raw) return '未知';
+
+    let host = '';
+    try {
+      host = new URL(raw).hostname.toLowerCase();
+    } catch {
+      host = raw.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+    }
+    if (!host) return raw;
+
+    const knownHosts: Record<string, string> = {
+      'token.sensenova.cn': 'SenseNova 商汤',
+      'api.openai.com': 'OpenAI',
+      'api.anthropic.com': 'Anthropic',
+      'api.deepseek.com': 'DeepSeek',
+      'api.moonshot.cn': '月之暗面',
+      'open.bigmodel.cn': '智谱 GLM',
+      'dashscope.aliyuncs.com': '阿里通义',
+      'ark.cn-beijing.volces.com': '火山方舟',
+      'api.minimax.chat': 'MiniMax',
+      'api.mistral.ai': 'Mistral',
+      'openrouter.ai': 'OpenRouter',
+      'api.groq.com': 'Groq',
+      'api.x.ai': 'xAI',
+      'generativelanguage.googleapis.com': 'Google Gemini',
+    };
+    if (knownHosts[host]) return knownHosts[host];
+
+    const knownKeywords: Array<[string, string]> = [
+      ['sensenova', 'SenseNova 商汤'],
+      ['openai', 'OpenAI'],
+      ['anthropic', 'Anthropic'],
+      ['deepseek', 'DeepSeek'],
+      ['moonshot', '月之暗面'],
+      ['bigmodel', '智谱 GLM'],
+      ['aliyuncs', '阿里通义'],
+      ['volces', '火山方舟'],
+      ['minimax', 'MiniMax'],
+      ['mistral', 'Mistral'],
+      ['openrouter', 'OpenRouter'],
+      ['googleapis', 'Google'],
+      ['groq', 'Groq'],
+    ];
+    for (const [keyword, label] of knownKeywords) {
+      if (host.includes(keyword)) return label;
+    }
+
+    const hostNoPort = host.split(':')[0];
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostNoPort) || hostNoPort === 'localhost') {
+      return `本地 · ${hostNoPort}`;
+    }
+    return host;
   }
 
   // ============ 内部工具 ============

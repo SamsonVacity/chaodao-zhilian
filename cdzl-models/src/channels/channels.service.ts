@@ -8,6 +8,26 @@ import { AbilitiesService } from '../abilities/abilities.service';
 import { CryptoService } from '../common/crypto.service';
 import { ChannelHealthService } from './channel-health.service';
 import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
+import { lookupProviderModelMeta, providerKeyFromBaseUrl } from './provider-model-meta';
+
+/** 上游 /v1/models 解析出的单个模型（元数据尽量补全，缺失不影响使用） */
+export interface UpstreamModelInfo {
+  id: string;
+  name?: string;
+  /** chat | image | audio | video | embedding | multimodal */
+  type: string;
+  description?: string;
+  contextWindow?: number;
+  maxOutput?: number;
+  /** 输入价格（$/1M tokens） */
+  cacheMissPrice?: number;
+  /** 输出价格（$/1M tokens） */
+  outputPrice?: number;
+  /** 图片单价（每张，计费货币） */
+  imagePrice?: number;
+  inputModalities?: string[];
+  outputModalities?: string[];
+}
 
 /** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
 function maskKey(key: string | null): string {
@@ -238,6 +258,7 @@ export class ChannelsService {
   }): Promise<{
     ok: boolean;
     models: string[];
+    items: UpstreamModelInfo[];
     count: number;
     latencyMs: number;
     error?: { code: string; message: string; hint: string };
@@ -246,6 +267,7 @@ export class ChannelsService {
     const fail = (code: string, message: string, hint: string) => ({
       ok: false,
       models: [] as string[],
+      items: [] as UpstreamModelInfo[],
       count: 0,
       latencyMs: Date.now() - startTime,
       error: { code, message, hint },
@@ -299,11 +321,17 @@ export class ChannelsService {
       }
 
       const payload: any = await res.json().catch(() => null);
-      const models = this.extractModelIds(payload);
-      if (models.length === 0) {
+      const items = this.buildUpstreamModels(payload, providerKeyFromBaseUrl(normalized));
+      if (items.length === 0) {
         return fail('empty', '接口返回成功但没有解析到模型名', '返回格式可能不兼容，请手动填写');
       }
-      return { ok: true, models, count: models.length, latencyMs };
+      return {
+        ok: true,
+        models: items.map((m) => m.id),
+        items,
+        count: items.length,
+        latencyMs,
+      };
     } catch (err: any) {
       const name = err?.name || '';
       const msg = err?.message || '';
@@ -314,25 +342,164 @@ export class ChannelsService {
     }
   }
 
-  /** 兼容 OpenAI(data[].id) / Anthropic(data[].id) / Gemini(models[].name) / 裸数组 */
-  private extractModelIds(payload: any): string[] {
-    const out = new Set<string>();
-    const push = (v: any) => {
-      if (typeof v !== 'string') return;
-      const s = v.trim().replace(/^models\//, '');
-      if (s) out.add(s);
-    };
-    const takeItem = (it: any) => {
-      if (typeof it === 'string') return push(it);
-      if (it && typeof it === 'object') push(it.id ?? it.name ?? it.model);
-    };
-    if (Array.isArray(payload)) {
-      payload.forEach(takeItem);
-    } else if (payload && typeof payload === 'object') {
-      const arr = payload.data ?? payload.models ?? payload.result ?? payload.list;
-      if (Array.isArray(arr)) arr.forEach(takeItem);
+  /**
+   * 兼容 OpenAI(data[].id) / Anthropic(data[].id) / Gemini(models[].name) / 裸数组，
+   * 并尽可能带出每个模型的类型、上下文、价格与描述。
+   */
+  private buildUpstreamModels(payload: any, providerKey: string): UpstreamModelInfo[] {
+    const arr = Array.isArray(payload)
+      ? payload
+      : (payload?.data ?? payload?.models ?? payload?.result ?? payload?.list);
+    if (!Array.isArray(arr)) return [];
+
+    const byId = new Map<string, UpstreamModelInfo>();
+    for (const raw of arr) {
+      let id = '';
+      let item: any = null;
+      if (typeof raw === 'string') {
+        id = raw;
+      } else if (raw && typeof raw === 'object') {
+        id = String(raw.id ?? raw.name ?? raw.model ?? '');
+        item = raw;
+      }
+      id = id.trim().replace(/^models\//, '');
+      if (!id) continue;
+
+      const inputMods = this.pickModalities(
+        item?.input_modalities ?? item?.architecture?.input_modalities,
+      );
+      const outputMods = this.pickModalities(
+        item?.output_modalities ?? item?.architecture?.output_modalities,
+      );
+      const meta = lookupProviderModelMeta(providerKey, id);
+      const type = meta?.type || this.inferUpstreamType(item, inputMods, outputMods, id);
+
+      const info: UpstreamModelInfo = {
+        id,
+        name: typeof item?.name === 'string' && item.name.trim() ? item.name.trim() : undefined,
+        type,
+        description:
+          this.clampText(item?.description) ||
+          this.clampText(item?.desc) ||
+          meta?.description,
+        contextWindow: this.toPositiveInt(
+          item?.context_length ?? item?.context_window ?? item?.max_context_length,
+        ),
+        maxOutput: this.toPositiveInt(
+          item?.max_output_length ?? item?.max_output_tokens ?? item?.max_completion_tokens,
+        ),
+        inputModalities: inputMods.length ? inputMods : undefined,
+        outputModalities: outputMods.length ? outputMods : undefined,
+      };
+
+      const pricing = item?.pricing || {};
+      const inputPrice = this.pricePerMillion(
+        pricing.prompt ?? pricing.input ?? pricing.cache_miss ?? pricing.input_price,
+      );
+      const outputPrice = this.pricePerMillion(
+        pricing.completion ?? pricing.output ?? pricing.output_price,
+      );
+      if (inputPrice !== undefined) info.cacheMissPrice = inputPrice;
+      if (outputPrice !== undefined) info.outputPrice = outputPrice;
+
+      const imagePrice = this.pricePerImage(pricing.image ?? pricing.image_price);
+      if (imagePrice !== undefined) info.imagePrice = imagePrice;
+
+      byId.set(id, info);
     }
-    return Array.from(out).sort();
+    return Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  private pickModalities(v: any): string[] {
+    if (Array.isArray(v)) {
+      return v.map((m) => String(m).trim().toLowerCase()).filter(Boolean);
+    }
+    if (typeof v === 'string') {
+      return v.split(/[,|]/).map((m) => m.trim().toLowerCase()).filter(Boolean);
+    }
+    return [];
+  }
+
+  /** 由 output/input modalities 推断模型类型；缺字段时退回按模型 ID 关键词猜 */
+  private inferUpstreamType(
+    item: any,
+    inputMods: string[],
+    outputMods: string[],
+    id: string,
+  ): string {
+    // 少数网关会直接给能力字段
+    const declared = String(item?.capability ?? item?.category ?? '').toLowerCase();
+    if (declared.includes('embedding')) return 'embedding';
+
+    if (outputMods.some((m) => m.includes('image'))) return 'image';
+    if (outputMods.some((m) => m.includes('video'))) return 'video';
+    if (outputMods.some((m) => m.includes('audio') || m.includes('speech'))) return 'audio';
+    if (
+      outputMods.some((m) => m.includes('embed')) ||
+      inputMods.some((m) => m.includes('embed'))
+    ) {
+      return 'embedding';
+    }
+
+    const multiInput = inputMods.some((m) =>
+      ['image', 'audio', 'video'].some((k) => m.includes(k)),
+    );
+    // 网关只转发 chat/completions：能看图/听音的对话模型仍按「对话」登记，
+    // 只有输出不是文本（图像/视频/音频）才改类型；多模态留给 ID 关键词兜底。
+    if (!multiInput && outputMods.length === 0) {
+      return this.inferTypeFromId(id);
+    }
+
+    if (outputMods.length > 0) {
+      return 'chat';
+    }
+
+    return this.inferTypeFromId(id);
+  }
+
+  private inferTypeFromId(id: string): string {
+    const s = (id || '').toLowerCase();
+    if (/(embed|bge-|gte-|text-embedding|e5-)/.test(s)) return 'embedding';
+    if (
+      /(dall-?e|flux|stable-diffusion|seedream|cogview|imagen|kolors|(^|[-_])u1(\.|[-_]|$))/.test(s)
+    ) {
+      return 'image';
+    }
+    if (/(sora|kling|veo|video|wan2|hunyuan-video)/.test(s)) return 'video';
+    if (/(tts|asr|whisper|speech|audio)/.test(s)) return 'audio';
+    if (/(vl|vision|omni|multimodal)/.test(s)) return 'multimodal';
+    return 'chat';
+  }
+
+  /** 价格统一成 $/1M tokens：小于 0.01 的视为按 token 计价（OpenRouter 风格） */
+  private pricePerMillion(v: any): number | undefined {
+    if (v === null || v === undefined || v === '') return undefined;
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    if (!Number.isFinite(n) || n < 0) return undefined;
+    if (n === 0) return 0;
+    return n < 0.01 ? Number((n * 1_000_000).toFixed(6)) : Number(n.toFixed(6));
+  }
+
+  /** 图片单价：按张计，不再做 token 折算 */
+  private pricePerImage(v: any): number | undefined {
+    if (v === null || v === undefined || v === '') return undefined;
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    if (!Number.isFinite(n) || n < 0) return undefined;
+    return Number(n.toFixed(6));
+  }
+
+  private toPositiveInt(v: any): number | undefined {
+    if (v === null || v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    return Math.round(n);
+  }
+
+  private clampText(v: any): string | undefined {
+    if (typeof v !== 'string') return undefined;
+    const s = v.trim();
+    if (!s) return undefined;
+    return s.length > 500 ? `${s.slice(0, 500)}…` : s;
   }
 
   async testAll(): Promise<any> {

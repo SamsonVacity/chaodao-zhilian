@@ -77,7 +77,8 @@ export class LogsService {
   }
 
   async getUsageLogs(query: LogQuery) {
-    return this.findAll({ ...query, type: query.type || 'chat' });
+    // type 不传 = 全部类型（chat/image/embedding/audio…），图片调用也能在用量日志里看到
+    return this.findAll({ ...query });
   }
 
   async getUsageStats() {

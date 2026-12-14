@@ -52,6 +52,14 @@ export class CustomModel {
   @Column({ type: 'varchar', length: 10, default: 'USD' })
   currency: string;
 
+  @ApiProperty({ description: '图片单价（每张，计费货币）', required: false })
+  @Column({ type: 'decimal', precision: 10, scale: 4, default: 0 })
+  imagePrice: number;
+
+  @ApiProperty({ description: '每张图片消耗的令牌额度（0=不扣）', required: false })
+  @Column({ type: 'int', default: 0 })
+  imageQuota: number;
+
   @ApiProperty({ description: '上下文窗口 (tokens)', required: false })
   @Column({ type: 'int', default: 0 })
   contextWindow: number;

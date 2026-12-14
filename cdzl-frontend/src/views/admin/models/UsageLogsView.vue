@@ -93,14 +93,28 @@
           </template>
         </el-table-column>
         <el-table-column prop="model" label="模型" width="150" />
+        <!-- 调用类型：图片按张计费，token 列显示张数 -->
+        <el-table-column prop="type" label="类型" width="90">
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              effect="plain"
+              :type="row.type === 'image' ? 'warning' : 'info'"
+            >
+              {{ logTypeName(row.type) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="inputTokens" label="输入 Token" width="100">
           <template #default="{ row }">
-            {{ formatNumber(row.inputTokens) }}
+            <span v-if="row.type === 'image'">{{ row.imageCount || 1 }} 张</span>
+            <span v-else>{{ formatNumber(row.inputTokens) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="outputTokens" label="输出 Token" width="100">
           <template #default="{ row }">
-            {{ formatNumber(row.outputTokens) }}
+            <span v-if="row.type === 'image'" class="tag-empty">—</span>
+            <span v-else>{{ formatNumber(row.outputTokens) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="cost" label="成本" width="100">
@@ -155,9 +169,16 @@
         <el-descriptions-item label="时间">{{ formatTime(currentLog.createdAt) }}</el-descriptions-item>
         <el-descriptions-item label="令牌名称">{{ currentLog.tokenName }}</el-descriptions-item>
         <el-descriptions-item label="模型">{{ currentLog.model }}</el-descriptions-item>
+        <el-descriptions-item label="类型">{{ logTypeName(currentLog.type) }}</el-descriptions-item>
         <el-descriptions-item label="来源标签" v-if="currentLog.tag">{{ currentLog.tag }}</el-descriptions-item>
-        <el-descriptions-item label="输入 Token">{{ formatNumber(currentLog.inputTokens) }}</el-descriptions-item>
-        <el-descriptions-item label="输出 Token">{{ formatNumber(currentLog.outputTokens) }}</el-descriptions-item>
+        <el-descriptions-item label="输入 Token">
+          <span v-if="currentLog.type === 'image'">{{ currentLog.imageCount || 1 }} 张</span>
+          <span v-else>{{ formatNumber(currentLog.inputTokens) }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="输出 Token">
+          <span v-if="currentLog.type === 'image'" class="tag-empty">—</span>
+          <span v-else>{{ formatNumber(currentLog.outputTokens) }}</span>
+        </el-descriptions-item>
         <el-descriptions-item label="成本">${{ (currentLog.cost || 0).toFixed(4) }}</el-descriptions-item>
         <el-descriptions-item label="延迟">{{ currentLog.latencyMs ? currentLog.latencyMs + 'ms' : '-' }}</el-descriptions-item>
         <el-descriptions-item label="状态">
@@ -230,7 +251,19 @@ const formatNumber = (num: number, decimals = 0) => {
   return num?.toFixed(decimals) || '0'
 }
 
-// 格式化时间
+// 日志类型名称
+const logTypeName = (type?: string) => {
+  const map: Record<string, string> = {
+    chat: '对话',
+    image: '图像',
+    audio: '音频',
+    video: '视频',
+    embedding: '嵌入',
+    multimodal: '多模态',
+  }
+  return map[type || 'chat'] || '对话'
+}
+
 const formatTime = (dateStr: string) => {
   if (!dateStr) return ''
   return new Date(dateStr).toLocaleString('zh-CN', {
@@ -316,12 +349,13 @@ const handleExport = async () => {
     }
     
     // 生成 CSV
-    const headers = ['时间', '用户', '模型', '输入Token', '输出Token', '成本', '延迟(ms)', '状态']
+    const headers = ['时间', '用户', '模型', '类型', '输入Token/张数', '输出Token', '成本', '延迟(ms)', '状态']
     const rows = logsData.map((row: any) => [
       formatTime(row.timestamp),
       row.user || '',
       row.model || '',
-      row.inputTokens || 0,
+      logTypeName(row.type),
+      row.type === 'image' ? `${row.imageCount || 1} 张` : (row.inputTokens || 0),
       row.outputTokens || 0,
       row.cost?.toFixed(4) || '0',
       row.latency || 0,

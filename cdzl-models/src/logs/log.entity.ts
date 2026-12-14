@@ -39,6 +39,10 @@ export class Log {
   @Column({ type: 'int', default: 0 })
   totalTokens: number;
 
+  @ApiProperty({ description: '图片张数（type=image 时有效）', required: false })
+  @Column({ type: 'int', default: 0 })
+  imageCount: number;
+
   @ApiProperty({ description: '费用 (USD)' })
   @Column({ type: 'real', default: 0 })
   cost: number;
