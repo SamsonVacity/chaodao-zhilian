@@ -13,7 +13,7 @@ import { LogsBufferService, sanitizeTag, TAG_HEADER } from '../logs/logs-buffer.
 import { WebhooksService, WebhookEvent } from '../webhooks/webhooks.service';
 import { CryptoService } from '../common/crypto.service';
 import { RateLimiterService } from '../tokens/rate-limiter.service';
-import { getDefaultBaseUrl } from '../common/providers';
+import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 import { fetchProxy } from '../common/outbound-proxy';
 import { Request, Response } from 'express';
 
@@ -310,7 +310,7 @@ export class ProxyService {
       throw new ServiceUnavailableException(`音频模型 ${model} 暂无可用渠道`);
     }
 
-    const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    const baseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
     const endpoint = audioType === 'speech'
       ? '/v1/audio/speech'
       : `/v1/audio/${audioType}`;
@@ -613,7 +613,7 @@ export class ProxyService {
   }
 
   private buildProxyUrl(channel: Channel, type: string): string {
-    const rawBaseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+    const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
     const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
     switch (type) {
       case 'chat': return `${baseUrl}/chat/completions`;

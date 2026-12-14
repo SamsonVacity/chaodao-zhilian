@@ -77,3 +77,20 @@ export function getDefaultBaseUrl(type: string): string {
   const key = (type || '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
   return PROVIDER_BASE_URLS[key] || '';
 }
+
+
+/**
+ * 把渠道的「接口地址」规整成基础地址。
+ *
+ * 很多人会把文档里的完整接口（…/v1/chat/completions）直接填进「接口地址」，
+ * 而后面拼路径的代码会再接一次 /chat/completions，请求就打到不存在的路径上，
+ * 商家只回一句「404 page not found」，看不出是哪里填错。
+ * 这里把结尾的 /chat/completions 去掉（/v1 留着），两种填法都能用。
+ * 末尾多余的斜杠也一并去掉，避免出现 //chat/completions。
+ */
+export function normalizeBaseUrl(raw: string): string {
+  let url = (raw || '').trim();
+  url = url.replace(/\/+$/, '');
+  url = url.replace(/\/chat\/completions$/i, '');
+  return url;
+}

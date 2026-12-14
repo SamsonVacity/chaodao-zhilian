@@ -6,7 +6,7 @@ import { Cron } from '@nestjs/schedule';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { WebhooksService, WebhookEvent } from '../webhooks/webhooks.service';
-import { getDefaultBaseUrl } from '../common/providers';
+import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
 
 /**
@@ -214,7 +214,7 @@ export class MonitorService {
       }
 
       try {
-        const baseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+        const baseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
         const models = (channel.models || '')
           .split(',')
           .map((m) => m.trim())

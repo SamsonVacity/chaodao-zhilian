@@ -7,7 +7,7 @@ import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { CryptoService } from '../common/crypto.service';
 import { ChannelHealthService } from './channel-health.service';
-import { getDefaultBaseUrl } from '../common/providers';
+import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 
 /** 掩码 API Key：保留前4位和后4位，中间用 **** 替换 */
 function maskKey(key: string | null): string {
@@ -113,7 +113,7 @@ export class ChannelsService {
     const startTime = Date.now();
 
     try {
-      const rawBaseUrl = channel.baseUrl || getDefaultBaseUrl(channel.type);
+      const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
       const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
       const testUrl = `${baseUrl}/chat/completions`;
 
@@ -173,6 +173,10 @@ export class ChannelsService {
           errorMessage = errorText.substring(0, 200);
         }
         
+        // 商家只回一句「404 page not found」时，十有八九是接口地址填错，把排查方向直接告诉用户
+        if (response.status === 404) {
+          errorMessage = `${errorMessage}（找不到这个接口路径，请检查渠道的接口地址：填到域名或到 /v1 即可）`;
+        }
         channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
         await this.channelRepo.save(channel);
 
