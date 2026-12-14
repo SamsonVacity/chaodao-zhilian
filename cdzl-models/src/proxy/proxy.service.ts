@@ -758,11 +758,20 @@ export class ProxyService {
 
   /** 从 multipart 原文里取普通字段（model / n），不解析文件部分 */
   private extractMultipartField(body: Buffer, field: string): string | undefined {
-    const text = body.toString('utf8');
-    // 字段名只来自内部固定调用（model / n），无需转义
-    const re = new RegExp(`name="${field}"\\r\\n(?:[^\\r\\n]*\\r\\n)*\\r\\n([^\\r\\n]*)`, 'i');
+    // 【踩坑】用 utf8 解码二进制会丢字节、且旧正则会贪婪跨行：
+    //   name="model"\r\n(?:[^\r\n]*\r\n)*\r\n([^\r\n]*)
+    // 里的 (?:...)* 会把 value 行、boundary 行一路吃下去，最后取到图片二进制里的片段
+    // （实测 model 被解析成 "�PNG"，触发「令牌无权访问模型」误报）。
+    // 改用 latin1 做字节无损映射，value 非贪婪匹配到下一个 boundary 为止，取完再按 utf8 还原。
+    const text = body.toString('latin1');
+    const re = new RegExp(
+      `name="${field}"[^\\r\\n]*\\r\\n(?:[^\\r\\n]+\\r\\n)*\\r\\n([\\s\\S]*?)\\r\\n--`,
+      'i',
+    );
     const hit = text.match(re);
-    return hit?.[1]?.trim() || undefined;
+    if (!hit?.[1]) return undefined;
+    const value = Buffer.from(hit[1], 'latin1').toString('utf8').trim();
+    return value || undefined;
   }
 
   private buildProxyUrl(channel: Channel, type: string): string {
@@ -873,7 +882,11 @@ export class ProxyService {
       });
 
       if (token && success) {
-        if (totalTokens > 0) await this.tokensService.incrementUsage(token.id, totalTokens);
+        // 图片接口的 usage 是上游附带信息（不代表计费单位），
+        // 额度只按「张数 × 每张额度」扣，避免和 token 重复计费。
+        if (type !== 'image' && totalTokens > 0) {
+          await this.tokensService.incrementUsage(token.id, totalTokens);
+        }
         if (quotaCost > 0) await this.tokensService.incrementUsage(token.id, quotaCost);
       }
     } catch (error) {
