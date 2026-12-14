@@ -191,8 +191,11 @@ export class CustomModelService {
     );
   }
 
-  /** 模型库变动后：失效白名单缓存，并重建受影响渠道的 Ability */
-  private async refreshAffectedChannels(names: string[]): Promise<void> {
+  /**
+   * 模型库变动后：失效白名单缓存，并重建受影响渠道的 Ability
+   * （目录导入 CatalogService.importModels 也会调用）
+   */
+  async refreshAffectedChannels(names: string[]): Promise<void> {
     await this.abilitiesService.invalidateWhitelist();
     const channels = await this.findChannelsUsing(names);
     for (const ch of channels) {

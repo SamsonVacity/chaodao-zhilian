@@ -98,6 +98,9 @@
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item command="import">
+                <el-icon><Upload /></el-icon> 导入模型
+              </el-dropdown-item>
               <el-dropdown-item command="export">
                 <el-icon><Download /></el-icon> 导出模型
               </el-dropdown-item>
@@ -544,16 +547,20 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 从公共模型目录导入 -->
+    <ModelCatalogDialog v-model="catalogDialogVisible" @imported="handleCatalogImported" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
-import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download } from '@element-plus/icons-vue'
+import { Search, View, Box, CircleCheckFilled, CircleCloseFilled, Grid, List, DArrowLeft, DArrowRight, Monitor, Coin, Document, Plus, Edit, Delete, MoreFilled, Download, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
 import { handleApiError } from '@/utils/api-error'
 import { logAudit } from '@/utils/audit-log'
+import ModelCatalogDialog from './ModelCatalogDialog.vue'
 
 const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
 
@@ -576,8 +583,15 @@ const disabledCount = ref(0)
 const viewMode = ref<'card' | 'table'>('card')
 
 // 导入导出
+const catalogDialogVisible = ref(false)
 const handleModelAction = (command: string) => {
   if (command === 'export') handleExport()
+  if (command === 'import') catalogDialogVisible.value = true
+}
+
+// 目录导入完成后刷新列表
+const handleCatalogImported = () => {
+  fetchModels()
 }
 
 const handleExport = () => {

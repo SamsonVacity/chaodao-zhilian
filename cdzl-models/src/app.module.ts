@@ -23,6 +23,7 @@ import { CacheModule } from './cache/cache.module';
 import { HealthModule } from './health/health.module';
 import { PrometheusModule } from './metrics/prometheus.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { CatalogModule } from './catalog/catalog.module';
 import { CryptoService } from './common/crypto.service';
 import { MigrationService } from './common/migration.service';
 
@@ -78,6 +79,7 @@ import { Webhook } from './webhooks/webhook.entity';
     GrantsModule,
     ModelsModule,
     CustomModelModule,
+    CatalogModule,
     LogsModule,
     DashboardModule,
     ProxyModule,
