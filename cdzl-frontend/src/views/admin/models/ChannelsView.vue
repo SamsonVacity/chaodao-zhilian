@@ -92,12 +92,11 @@
         <div class="channel-status-bar" :class="getHealthStatus(ch)"></div>
 
         <div class="channel-card-body">
-          <!-- 头部 -->
+          <!-- 头部：渠道名称（主） -->
           <div class="channel-header">
             <div class="channel-title-row">
               <div class="health-dot" :class="getHealthStatus(ch)"></div>
               <span class="channel-name">{{ ch.name }}</span>
-              <span class="channel-remark" v-if="ch.remark">{{ ch.remark }}</span>
             </div>
             <el-switch
               v-model="ch.status"
@@ -108,8 +107,14 @@
             />
           </div>
 
-          <!-- 类型 -->
-          <div class="channel-tags">
+          <!-- 模型名称（小字） + 类型 -->
+          <div class="channel-sub-line">
+            <el-tooltip
+              :content="(ch.models || []).length ? (ch.models || []).join('、') : '未配置模型'"
+              placement="top"
+            >
+              <span class="channel-model-name">{{ getModelLine(ch) }}</span>
+            </el-tooltip>
             <el-tag size="small" effect="plain">{{ getChannelType(ch.type) }}</el-tag>
             <el-tooltip
               v-if="unregisteredMap.get(ch.id)?.length"
@@ -154,23 +159,6 @@
               <span class="metric-label">优先级</span>
               <span class="metric-value mono">{{ ch.priority || 0 }}</span>
             </div>
-          </div>
-
-          <!-- 模型标签 -->
-          <div class="channel-models">
-            <el-tag
-              v-for="model in (ch.models || []).slice(0, 3)"
-              :key="model"
-              size="small"
-              type="info"
-              effect="plain"
-              class="model-chip"
-            >
-              {{ model }}
-            </el-tag>
-            <el-tag v-if="(ch.models || []).length > 3" size="small" type="info" effect="plain" class="model-chip">
-              +{{ ch.models.length - 3 }}
-            </el-tag>
           </div>
 
           <!-- Base URL -->
@@ -263,68 +251,37 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="渠道类型" required>
-                <el-select v-model="formData.type" placeholder="选择类型" style="width:100%;" @change="handleTypeChange">
+              <el-form-item label="模型名称">
+                <el-select
+                  v-model="formData.selectedModelName"
+                  filterable
+                  remote
+                  reserve-keyword
+                  clearable
+                  placeholder="输入模型名实时搜索"
+                  :remote-method="searchModelsForChannel"
+                  :loading="modelSearchLoading"
+                  style="width: 100%;"
+                  @change="handleModelSelectForChannel"
+                >
                   <el-option
-                    v-for="t in typeOptions"
-                    :key="t.value"
-                    :label="t.label"
-                    :value="t.value"
-                  />
+                    v-for="model in channelModelOptions"
+                    :key="model.name"
+                    :label="model.name"
+                    :value="model.name"
+                  >
+                    <div class="model-option">
+                      <span class="model-option-name">{{ model.name }}</span>
+                      <span class="model-option-provider">{{ model.provider || model.baseUrl }}</span>
+                    </div>
+                  </el-option>
                 </el-select>
               </el-form-item>
             </el-col>
           </el-row>
-        </div>
-
-        <div class="form-section">
-          <div class="form-section-title">模型配置</div>
-          <el-form-item label="模型名称">
-            <el-select
-              v-model="formData.selectedModelName"
-              filterable
-              remote
-              reserve-keyword
-              placeholder="搜索模型自动填充配置"
-              :remote-method="searchModelsForChannel"
-              :loading="modelSearchLoading"
-              style="width: 100%;"
-              @change="handleModelSelectForChannel"
-            >
-              <el-option
-                v-for="model in channelModelOptions"
-                :key="model.name"
-                :label="model.name"
-                :value="model.name"
-              >
-                <div class="model-option">
-                  <span class="model-option-name">{{ model.name }}</span>
-                  <span class="model-option-provider">{{ model.provider || model.baseUrl }}</span>
-                </div>
-              </el-option>
-            </el-select>
-            <div class="form-hint">选择模型后自动填充 Base URL 和支持模型列表</div>
-          </el-form-item>
-          <el-form-item label="支持模型" required>
-            <el-select
-              v-model="formData.models"
-              multiple
-              filterable
-              allow-create
-              default-first-option
-              placeholder="支持的模型列表"
-              style="width: 100%;"
-            >
-              <el-option
-                v-for="model in formData.models"
-                :key="model"
-                :label="model"
-                :value="model"
-              />
-            </el-select>
-            <div class="form-hint">选择模型名称后自动填充，可手动修改</div>
-          </el-form-item>
-
+          <div class="form-hint section-hint">
+            渠道类型自动跟随所选模型：<b>{{ getChannelType(formData.type || 'openai') }}</b>；选模型后会自动带出 API 地址与支持模型。
+          </div>
         </div>
 
         <div class="form-section">
@@ -336,35 +293,58 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item :label="dialogType === 'edit' ? 'API Key' : 'API Key'" :required="dialogType === 'add'">
+              <el-form-item label="API Key" :required="dialogType === 'add'">
                 <el-input
                   v-model="formData.apiKey"
                   type="password"
                   show-password
-                  :placeholder="dialogType === 'edit' ? '留空表示不修改' : '请输入 API Key'"
+                  :placeholder="dialogType === 'edit' ? '留空表示不修改' : '必填，也是连通性测试用的密钥'"
                 />
               </el-form-item>
             </el-col>
           </el-row>
+          <el-form-item label="支持模型" required>
+            <div class="support-models-row">
+              <el-select
+                v-model="formData.models"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                placeholder="从模型列表选，或手动输入后回车"
+                style="flex: 1;"
+              >
+                <el-option
+                  v-for="model in supportModelOptions"
+                  :key="model"
+                  :label="model"
+                  :value="model"
+                />
+              </el-select>
+              <el-button @click="openUpstreamDialog">
+                <el-icon><Refresh /></el-icon> 从上游拉取
+              </el-button>
+            </div>
+            <div class="form-hint">可从模型列表选、从上游 /v1/models 拉取，或手动输入回车添加。拉取失败时仍可手填，不影响保存。</div>
+          </el-form-item>
         </div>
 
         <div class="form-section">
           <div class="form-section-title">高级选项</div>
           <el-row :gutter="16">
-            <el-col :xs="24" :sm="8">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="优先级">
                 <el-input-number v-model="formData.priority" :min="0" :max="100" style="width:100%;" />
+                <div class="form-hint">同模型多渠道时，数值大的优先使用；只有优先级相同才会互相分流。</div>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :sm="8">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="权重">
                 <el-input-number v-model="formData.weight" :min="0" :max="100" style="width:100%;" />
+                <div class="form-hint">同优先级渠道间的分流比例（0–100），按权重随机分配请求。</div>
               </el-form-item>
             </el-col>
           </el-row>
-          <el-form-item label="备注">
-            <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="可选" />
-          </el-form-item>
         </div>
       </el-form>
 
@@ -380,6 +360,43 @@
             {{ dialogType === 'add' ? '添加渠道' : '保存修改' }}
           </el-button>
         </div>
+      </template>
+    </el-dialog>
+
+    <!-- 从上游拉取模型列表 -->
+    <el-dialog v-model="upstreamDialogVisible" title="从上游拉取模型" width="560px" append-to-body>
+      <div v-if="upstreamLoading" class="upstream-loading">
+        <el-icon class="is-loading"><Refresh /></el-icon>
+        <span>正在请求 {{ formData.baseUrl }}/v1/models ...</span>
+      </div>
+      <template v-else-if="upstreamResult">
+        <el-alert
+          v-if="upstreamResult.error"
+          :title="upstreamResult.error.message"
+          :description="upstreamResult.error.hint"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <template v-else>
+          <div class="upstream-summary">
+            共 {{ upstreamResult.models.length }} 个模型（{{ upstreamResult.latencyMs }}ms），已勾选 {{ upstreamSelected.length }} 个
+          </div>
+          <el-checkbox-group v-model="upstreamSelected" class="upstream-list">
+            <el-checkbox v-for="m in upstreamResult.models" :key="m" :value="m">{{ m }}</el-checkbox>
+          </el-checkbox-group>
+        </template>
+      </template>
+      <template #footer>
+        <el-button @click="upstreamDialogVisible = false">关闭</el-button>
+        <el-button
+          v-if="upstreamResult && !upstreamResult.error"
+          type="primary"
+          :disabled="upstreamSelected.length === 0"
+          @click="mergeUpstreamModels"
+        >
+          加入支持模型（{{ upstreamSelected.length }}）
+        </el-button>
       </template>
     </el-dialog>
 
@@ -596,41 +613,130 @@ const fetchModelsByType = async (type: string) => {
   }
 }
 
-// 搜索模型（用于渠道配置）
-const searchModelsForChannel = async (query: string) => {
-  if (!query) {
-    channelModelOptions.value = filteredModels.value
-    return
+// 搜索模型（用于渠道配置）：实时请求模型列表接口做模糊搜索
+let modelSearchTimer: ReturnType<typeof setTimeout> | null = null
+const searchModelsForChannel = (query: string) => {
+  if (modelSearchTimer) clearTimeout(modelSearchTimer)
+  modelSearchTimer = setTimeout(async () => {
+    modelSearchLoading.value = true
+    try {
+      const res: any = await request.get('/models/custom', {
+        params: { query: query || undefined, pageSize: 50 },
+      })
+      const list = Array.isArray(res) ? res : (res?.data || [])
+      const usable = list.filter((m: any) => m.name && m.status !== 0)
+      channelModelOptions.value = usable
+      if (!query) allModelsCache.value = usable
+    } catch {
+      channelModelOptions.value = []
+    } finally {
+      modelSearchLoading.value = false
+    }
+  }, 220)
+}
+
+// 选择模型后自动填充：Base URL / 渠道类型 / 支持模型
+const handleModelSelectForChannel = (modelName: string) => {
+  if (!modelName) return
+  const model = allModelsCache.value.find(m => m.name === modelName)
+    || channelModelOptions.value.find(m => m.name === modelName)
+  if (!model) return
+  // 自动填充 Base URL
+  if (model.baseUrl) {
+    formData.baseUrl = model.baseUrl
   }
-  modelSearchLoading.value = true
-  try {
-    const lowerQuery = query.toLowerCase()
-    channelModelOptions.value = filteredModels.value.filter(m => 
-      m.name.toLowerCase().includes(lowerQuery) || 
-      (m.provider && m.provider.toLowerCase().includes(lowerQuery)) ||
-      (m.baseUrl && m.baseUrl.toLowerCase().includes(lowerQuery)) ||
-      (m.channelType && m.channelType.toLowerCase().includes(lowerQuery))
-    )
-  } finally {
-    modelSearchLoading.value = false
+  // 渠道类型自动跟随模型（模型列表里的 channelType）
+  if (model.channelType) {
+    formData.type = model.channelType
+  } else if (!formData.type) {
+    formData.type = 'openai'
+  }
+  // 自动填充支持模型
+  if (model.supportedModels?.length) {
+    formData.models = Array.from(new Set([...model.supportedModels]))
+  } else {
+    formData.models = [modelName]
   }
 }
 
-// 选择模型后自动填充
-const handleModelSelectForChannel = (modelName: string) => {
-  const model = allModelsCache.value.find(m => m.name === modelName)
-  if (model) {
-    // 自动填充 Base URL
-    if (model.baseUrl) {
-      formData.baseUrl = model.baseUrl
+// ============ 从上游拉取模型 ============
+const upstreamDialogVisible = ref(false)
+const upstreamLoading = ref(false)
+const upstreamResult = ref<any>(null)
+const upstreamSelected = ref<string[]>([])
+
+const openUpstreamDialog = async () => {
+  if (!formData.baseUrl || !formData.baseUrl.trim()) {
+    ElMessage.warning('请先填写 API 地址')
+    return
+  }
+  upstreamDialogVisible.value = true
+  upstreamSelected.value = []
+  upstreamResult.value = null
+  upstreamLoading.value = true
+  try {
+    const payload: any = {
+      baseUrl: formData.baseUrl.trim(),
+      type: formData.type || 'openai',
     }
-    // 自动填充支持模型
-    if (model.supportedModels?.length) {
-      formData.models = [...model.supportedModels]
-    } else {
-      formData.models = [modelName]
+    if (dialogType.value === 'edit' && formData.id) {
+      // 编辑已保存渠道：后端直接用库里的密钥，不用前端回传
+      payload.channelId = formData.id
+    } else if (formData.apiKey && formData.apiKey.trim()) {
+      payload.key = formData.apiKey.trim()
+    }
+    const res: any = await request.post('/models/channels/fetch-models', payload)
+    upstreamResult.value = res
+    if (res?.ok) {
+      const existing = new Set(formData.models || [])
+      upstreamSelected.value = (res.models || []).filter((m: string) => existing.has(m))
+    }
+  } catch {
+    upstreamResult.value = {
+      ok: false,
+      error: { code: 'request_failed', message: '请求失败', hint: '请稍后重试，或手动填写模型名' },
+    }
+  } finally {
+    upstreamLoading.value = false
+  }
+}
+
+const mergeUpstreamModels = async () => {
+  const picked = upstreamSelected.value.filter(Boolean)
+  if (picked.length === 0) return
+  formData.models = Array.from(new Set([...(formData.models || []), ...picked]))
+  upstreamDialogVisible.value = false
+  ElMessage.success(`已加入 ${picked.length} 个模型`)
+
+  // 白名单联动：未登记的模型提示一并登记到模型列表
+  const unregistered = picked.filter((m) => !registeredModelNames.value.has(m))
+  if (unregistered.length === 0) return
+  try {
+    await ElMessageBox.confirm(
+      `这 ${unregistered.length} 个模型还没在「模型列表」中登记，切到白名单严格模式后会失效。现在一并登记吗？`,
+      '一并登记到模型列表？',
+      { confirmButtonText: '一并登记', cancelButtonText: '暂不', type: 'info' },
+    )
+  } catch {
+    return // 用户选择暂不
+  }
+  let ok = 0
+  for (const name of unregistered) {
+    try {
+      await request.post('/models/custom', {
+        name,
+        baseUrl: formData.baseUrl,
+        type: 'chat',
+        channelType: formData.type || 'openai',
+        supportedModels: [],
+      })
+      ok++
+    } catch {
+      // 单条失败（如已存在）不影响其它
     }
   }
+  ElMessage.success(`已登记 ${ok}/${unregistered.length} 个模型`)
+  fetchRegisteredModels()
 }
 
 // 权重颜色
@@ -746,6 +852,25 @@ const channelTypeMap: Record<string, string> = {
   local: '本地推理',
 }
 const getChannelType = (type: string) => channelTypeMap[type] || type
+
+// 「支持模型」下拉候选：已选值 + 模型列表里同渠道类型的模型（也可手动输入回车新增）
+const supportModelOptions = computed(() => {
+  const set = new Set<string>(formData.models || [])
+  for (const m of allModelsCache.value) {
+    if (!m?.name) continue
+    if (formData.type && m.channelType && m.channelType !== formData.type) continue
+    set.add(m.name)
+  }
+  return Array.from(set)
+})
+
+// 卡片上「模型名称（小字）」的文案
+const getModelLine = (ch: any) => {
+  const list: string[] = Array.isArray(ch.models) ? ch.models : []
+  if (list.length === 0) return '未配置模型'
+  if (list.length === 1) return list[0]
+  return `${list[0]} 等 ${list.length} 个`
+}
 
 // 截断 URL 显示
 const getShortUrl = (url: string) => {
@@ -912,9 +1037,9 @@ const handleSubmit = async () => {
     ElMessage.warning('请填写渠道名称')
     return
   }
+  // 渠道类型不再由用户选择，缺省按 OpenAI 兼容（模型列表会带出 channelType）
   if (!formData.type) {
-    ElMessage.warning('请选择渠道类型')
-    return
+    formData.type = 'openai'
   }
   if (!formData.baseUrl.trim()) {
     ElMessage.warning('请填写 API 地址')
@@ -1514,6 +1639,24 @@ const handleKeydown = (e: KeyboardEvent) => {
   flex-wrap: wrap;
 }
 
+/* 卡片第二行：模型名称（小字）+ 类型标签 */
+.channel-sub-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+
+  .channel-model-name {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 .channel-metrics {
   display: flex;
   flex-direction: column;
@@ -1969,5 +2112,39 @@ const handleKeydown = (e: KeyboardEvent) => {
     font-size: 14px;
     flex-shrink: 0;
   }
+}
+
+/* 渠道弹窗：支持模型 + 从上游拉取 */
+.support-models-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+.section-hint {
+  margin-top: -6px;
+  margin-bottom: 3px;
+  padding-left: 100px;
+}
+.upstream-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 0;
+  justify-content: center;
+  color: var(--el-text-color-secondary, #909399);
+}
+.upstream-summary {
+  font-size: 13px;
+  margin-bottom: 10px;
+  color: var(--el-text-color-secondary, #909399);
+}
+.upstream-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 </style>

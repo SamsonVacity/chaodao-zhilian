@@ -226,6 +226,115 @@ export class ChannelsService {
     }
   }
 
+  /**
+   * 从上游 GET /v1/models 拉取模型清单（不落库、不记 key）
+   * 失败不抛异常，统一返回 { ok:false, error:{code,message,hint} } 供前端降级手填
+   */
+  async fetchUpstreamModels(params: {
+    channelId?: number;
+    baseUrl?: string;
+    type?: string;
+    key?: string;
+  }): Promise<{
+    ok: boolean;
+    models: string[];
+    count: number;
+    latencyMs: number;
+    error?: { code: string; message: string; hint: string };
+  }> {
+    const startTime = Date.now();
+    const fail = (code: string, message: string, hint: string) => ({
+      ok: false,
+      models: [] as string[],
+      count: 0,
+      latencyMs: Date.now() - startTime,
+      error: { code, message, hint },
+    });
+
+    let baseUrl = (params.baseUrl || '').trim();
+    let type = (params.type || 'openai').trim();
+    let apiKey = (params.key || '').trim();
+
+    // 已保存的渠道：优先用库里的地址与密钥，避免前端回传明文 key
+    if (params.channelId) {
+      const ch = await this.findOne(Number(params.channelId), true);
+      baseUrl = baseUrl || ch.baseUrl || '';
+      type = ch.type || type;
+      apiKey = ch.key || apiKey;
+    }
+
+    const normalized = normalizeBaseUrl(baseUrl || getDefaultBaseUrl(type));
+    if (!normalized) {
+      return fail('no_base_url', '未填写接口地址', '请先填写 API 地址，如 https://api.deepseek.com/v1');
+    }
+    const modelsUrl = normalized.endsWith('/v1') ? `${normalized}/models` : `${normalized}/v1/models`;
+
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (apiKey) {
+      if (type === 'anthropic') {
+        headers['x-api-key'] = apiKey;
+        headers['anthropic-version'] = '2023-06-01';
+      } else {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+      }
+    }
+
+    try {
+      const res = await fetchProxy(modelsUrl, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      const latencyMs = Date.now() - startTime;
+
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.text()).substring(0, 160); } catch { /* ignore */ }
+        if (res.status === 401) return fail('bad_key', '接口返回 401', '密钥无效，请核对 API Key');
+        if (res.status === 403) return fail('forbidden', '接口返回 403', '密钥无权访问，或被网络策略拦截');
+        if (res.status === 404 || res.status === 405) {
+          return fail('no_endpoint', `该地址没有 /v1/models 接口（HTTP ${res.status}）`, '这个服务不提供模型列表接口，请手动填写模型名');
+        }
+        return fail('http_error', `HTTP ${res.status}${detail ? `: ${detail}` : ''}`, '请检查接口地址是否填到域名或 /v1');
+      }
+
+      const payload: any = await res.json().catch(() => null);
+      const models = this.extractModelIds(payload);
+      if (models.length === 0) {
+        return fail('empty', '接口返回成功但没有解析到模型名', '返回格式可能不兼容，请手动填写');
+      }
+      return { ok: true, models, count: models.length, latencyMs };
+    } catch (err: any) {
+      const name = err?.name || '';
+      const msg = err?.message || '';
+      if (name === 'TimeoutError' || name === 'AbortError' || /timeout/i.test(msg)) {
+        return fail('timeout', '请求超时（8s）', '8 秒内没有响应，请检查地址或网络（服务器上访问外网需走代理）');
+      }
+      return fail('network_error', msg || '未知错误', '网络不可达，请检查地址或网络');
+    }
+  }
+
+  /** 兼容 OpenAI(data[].id) / Anthropic(data[].id) / Gemini(models[].name) / 裸数组 */
+  private extractModelIds(payload: any): string[] {
+    const out = new Set<string>();
+    const push = (v: any) => {
+      if (typeof v !== 'string') return;
+      const s = v.trim().replace(/^models\//, '');
+      if (s) out.add(s);
+    };
+    const takeItem = (it: any) => {
+      if (typeof it === 'string') return push(it);
+      if (it && typeof it === 'object') push(it.id ?? it.name ?? it.model);
+    };
+    if (Array.isArray(payload)) {
+      payload.forEach(takeItem);
+    } else if (payload && typeof payload === 'object') {
+      const arr = payload.data ?? payload.models ?? payload.result ?? payload.list;
+      if (Array.isArray(arr)) arr.forEach(takeItem);
+    }
+    return Array.from(out).sort();
+  }
+
   async testAll(): Promise<any> {
     const { data: channels } = await this.findAll();
     const CONCURRENCY = 5; // 并发数

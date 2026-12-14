@@ -631,11 +631,12 @@ export class ProxyService {
     if (channel.key) {
       const apiKey = this.cryptoService.decrypt(channel.key);
       if (channel.type === 'anthropic') {
+        // 未启用：网关只做 OpenAI 兼容转发，没有 /v1/messages 协议适配，选它必然 404。
+        // 渠道类型已改为从模型列表自动推导，UI 不再提供该选项；此处仅留作历史数据兼容。
         headers['x-api-key'] = apiKey;
         headers['anthropic-version'] = '2023-06-01';
-      } else if (channel.type === 'google' || channel.type === 'gemini' || channel.type === 'palm') {
-        headers['Authorization'] = `Bearer ${apiKey}`;
       } else {
+        // OpenAI 兼容（含 Gemini 的 OpenAI 兼容端点、各类中转）
         headers['Authorization'] = `Bearer ${apiKey}`;
       }
     }

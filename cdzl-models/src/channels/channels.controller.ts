@@ -51,6 +51,14 @@ export class ChannelsController {
     return this.channelsService.testConnection(id);
   }
 
+  @Post('fetch-models')
+  @ApiOperation({ summary: '从上游 GET /v1/models 拉取模型清单（不落库）' })
+  fetchModels(
+    @Body() body: { channelId?: number; baseUrl?: string; type?: string; key?: string },
+  ) {
+    return this.channelsService.fetchUpstreamModels(body || {});
+  }
+
   @Post('test-all')
   @ApiOperation({ summary: '批量测试所有渠道' })
   testAll() {

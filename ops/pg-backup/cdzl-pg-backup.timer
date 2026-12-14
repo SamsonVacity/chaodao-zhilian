@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily CDZL PostgreSQL backup at 04:00 (keep 30 days)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=cdzl-pg-backup.service
+
+[Install]
+WantedBy=timers.target
