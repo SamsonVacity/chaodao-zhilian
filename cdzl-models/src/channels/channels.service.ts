@@ -372,7 +372,9 @@ export class ChannelsService {
         item?.output_modalities ?? item?.architecture?.output_modalities,
       );
       const meta = lookupProviderModelMeta(providerKey, id);
-      const type = meta?.type || this.inferUpstreamType(item, inputMods, outputMods, id);
+      // 以上游真实 modalities 为准；内置元数据只在「上游没给模态信息」时兜底。
+      // 否则内置表里写死的 chat 会把多模态模型压回对话。
+      const type = this.inferUpstreamType(item, inputMods, outputMods, id, meta?.type);
 
       const info: UpstreamModelInfo = {
         id,
@@ -426,6 +428,7 @@ export class ChannelsService {
     inputMods: string[],
     outputMods: string[],
     id: string,
+    metaType?: string,
   ): string {
     // 少数网关会直接给能力字段
     const declared = String(item?.capability ?? item?.category ?? '').toLowerCase();
@@ -444,17 +447,18 @@ export class ChannelsService {
     const multiInput = inputMods.some((m) =>
       ['image', 'audio', 'video'].some((k) => m.includes(k)),
     );
-    // 网关只转发 chat/completions：能看图/听音的对话模型仍按「对话」登记，
-    // 只有输出不是文本（图像/视频/音频）才改类型；多模态留给 ID 关键词兜底。
-    if (!multiInput && outputMods.length === 0) {
-      return this.inferTypeFromId(id);
-    }
-
+    // 【2026-12-14】网关只转发 chat/completions，所以「能看图/听音、输出文本」的模型
+    // 依然可路由；但类型必须如实标成「多模态」，不能再一律记成「对话」——
+    // 否则模型列表里全是 chat，看不出谁支持传图/传音频。
+    // 类型只用于展示、筛选与计费归类，不参与路由（路由按模型名 + 渠道白名单）。
+    if (multiInput) return 'multimodal';
+    // 纯文本输出：chat
     if (outputMods.length > 0) {
       return 'chat';
     }
 
-    return this.inferTypeFromId(id);
+    // 上游没给任何模态信息：内置厂商元数据 > ID 关键词 > 兜底对话
+    return metaType || this.inferTypeFromId(id);
   }
 
   private inferTypeFromId(id: string): string {

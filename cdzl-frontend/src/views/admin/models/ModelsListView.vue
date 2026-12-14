@@ -570,7 +570,12 @@
             </div>
             <!-- 为每个支持模型显示独立配置 -->
             <div v-if="editForm.supportedModels.length === 0" class="empty-models-hint">
-              请先在左侧添加支持的模型
+              <p><strong>可以直接保存，不必填「支持模型」。</strong></p>
+              <p>路由、白名单、计费都只认上面的「模型名称」，价格取本页主字段（如「图片单价/每张额度」）。</p>
+              <p>只有当这个登记项要按多个模型名分别定价时，才需要在左侧添加。</p>
+              <el-button size="small" @click="addModelNameAsSupported" :disabled="!editForm.name">
+                用「{{ editForm.name || '模型名称' }}」生成一份配置
+              </el-button>
             </div>
             <div v-else class="model-configs">
               <div v-for="(modelName, idx) in editForm.supportedModels" :key="modelName" class="model-config-item">
@@ -1129,6 +1134,29 @@ const handleSupportedModelsChange = () => {
   buildModelConfigs()
 }
 
+// 用「模型名称」一键生成一份逐模型配置（继承当前主字段价格）
+const addModelNameAsSupported = () => {
+  const name = (editForm.name || '').trim()
+  if (!name) {
+    ElMessage.warning('请先填写模型名称')
+    return
+  }
+  if (!editForm.supportedModels.includes(name)) {
+    editForm.supportedModels.push(name)
+  }
+  buildModelConfigs()
+  const idx = editForm.supportedModels.indexOf(name)
+  if (idx >= 0) {
+    editForm.modelConfigs[idx] = {
+      cacheHitPrice: editForm.cacheHitPrice || 0,
+      cacheMissPrice: editForm.cacheMissPrice || 0,
+      outputPrice: editForm.outputPrice || 0,
+      contextWindowK: Math.round((editForm.contextWindow || 0) / 1000),
+      maxOutputK: Math.round((editForm.maxOutput || 0) / 1000),
+    }
+  }
+}
+
 // 保存模型 — 增强验证
 const handleSaveModel = async () => {
   if (!editForm.name) {
@@ -1146,10 +1174,9 @@ const handleSaveModel = async () => {
     ElMessage.warning('Base URL 格式不正确，需以 http:// 或 https:// 开头')
     return
   }
-  if (!editForm.supportedModels || editForm.supportedModels.length === 0) {
-    ElMessage.warning('请至少添加一个支持的模型名称')
-    return
-  }
+  // 「支持模型」只是渠道表单的自动填充来源，不再是必填项：
+  // 路由与白名单只认上面的「模型名称」（见表单里的 field-hint）。
+  // 之前强制必填，图像/嵌入这类单模型登记被无谓拦住。
   // 模型名重复检测
   if (!editForm.id) {
     const duplicate = models.value.find((m: any) => m.name === editForm.name)
@@ -1162,14 +1189,21 @@ const handleSaveModel = async () => {
   saving.value = true
   try {
     // 构建保存数据
+    // 【踩坑】此前无条件用 modelConfigs[0] 覆盖主字段：supportedModels 为空时会把
+    //   cacheMissPrice/outputPrice/contextWindow/maxOutput 全部写成 0，
+    //   表现为「只是改个描述，价格就没了」。现在只有确实配了逐模型价格才覆盖。
+    const firstConfig = editForm.modelConfigs[0]
     const saveData = {
       ...editForm,
-      // 将 modelConfigs 中的配置同步到主字段（使用第一个模型的配置作为默认值）
-      cacheHitPrice: editForm.modelConfigs[0]?.cacheHitPrice || 0,
-      cacheMissPrice: editForm.modelConfigs[0]?.cacheMissPrice || 0,
-      outputPrice: editForm.modelConfigs[0]?.outputPrice || 0,
-      contextWindow: (editForm.modelConfigs[0]?.contextWindowK || 0) * 1000,
-      maxOutput: (editForm.modelConfigs[0]?.maxOutputK || 0) * 1000,
+      ...(firstConfig
+        ? {
+            cacheHitPrice: firstConfig.cacheHitPrice || 0,
+            cacheMissPrice: firstConfig.cacheMissPrice || 0,
+            outputPrice: firstConfig.outputPrice || 0,
+            contextWindow: (firstConfig.contextWindowK || 0) * 1000,
+            maxOutput: (firstConfig.maxOutputK || 0) * 1000,
+          }
+        : {}),
       // 将 modelConfigs 存储到 supportedModels 的扩展字段中
       modelConfigs: editForm.modelConfigs,
     }
