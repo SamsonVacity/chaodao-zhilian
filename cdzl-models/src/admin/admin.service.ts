@@ -68,6 +68,10 @@ export class AdminService {
     return {
       channels: { total: totalChannels, active: activeChannels },
       tokens: { total: totalTokens, active: activeTokens },
+      // 语义澄清：这个数是「费率(rate)条数」，前端卡片标注的也是「模型费率」。
+      // 以前字段名叫 models，容易被误读成模型数量（custom_models 计数在
+      // /models/dashboard/stats 的 totalModels 里）。保留 models 兼容旧前端。
+      modelRates: totalModels,
       models: totalModels,
       coupons: totalCoupons,
       invites: totalInvites,

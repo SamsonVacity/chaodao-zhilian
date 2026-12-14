@@ -281,7 +281,8 @@ const fetchAdminStats = async () => {
       adminStats.channelsActive = data.channels?.active || 0
       adminStats.tokensTotal = data.tokens?.total || 0
       adminStats.tokensActive = data.tokens?.active || 0
-      adminStats.modelsTotal = data.models || 0
+      // modelRates = 费率条数（卡片「模型费率」）；models 为旧字段名，保留兼容
+      adminStats.modelsTotal = data.modelRates ?? data.models ?? 0
       adminStats.webhooksTotal = data.webhooks?.total || 0
       adminStats.webhooksActive = data.webhooks?.active || 0
       adminStats.todayRequests = data.today?.requests || 0

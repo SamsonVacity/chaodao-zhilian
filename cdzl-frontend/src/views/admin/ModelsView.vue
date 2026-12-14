@@ -1,6 +1,6 @@
 <!--
   模型管理
-  包含：数据看板、渠道管理、令牌管理、模型列表、使用日志、绘图日志、任务日志
+  包含：数据看板、模型列表、渠道管理、令牌管理、使用日志、绘图日志、任务日志、邀请管理
   使用懒加载优化首屏性能
 -->
 <template>
@@ -41,11 +41,6 @@
         <UsageLogsView />
       </el-tab-pane>
 
-      <!-- 用量归账：按来源标签（应用 / 项目 / 阶段）汇总 -->
-      <el-tab-pane label="用量归账" name="by-tag">
-        <UsageByTagView />
-      </el-tab-pane>
-
       <!-- 绘图日志 -->
       <el-tab-pane label="绘图日志" name="draw">
         <DrawLogsView />
@@ -56,34 +51,9 @@
         <TaskLogsView />
       </el-tab-pane>
 
-      <!-- 额度中心 -->
-      <el-tab-pane label="额度中心" name="quota">
-        <QuotaView />
-      </el-tab-pane>
-
-      <!-- 优惠券管理 -->
-      <el-tab-pane label="优惠券" name="coupons">
-        <CouponsView />
-      </el-tab-pane>
-
       <!-- 邀请管理 -->
       <el-tab-pane label="邀请管理" name="invites">
         <InvitesView />
-      </el-tab-pane>
-
-      <!-- API 文档 -->
-      <el-tab-pane label="API 文档" name="apidocs">
-        <ApiDocsView />
-      </el-tab-pane>
-
-      <!-- 费率管理 -->
-      <el-tab-pane label="费率管理" name="rates">
-        <RatesView />
-      </el-tab-pane>
-
-      <!-- Webhook 管理 -->
-      <el-tab-pane label="Webhook" name="webhooks">
-        <WebhooksView />
       </el-tab-pane>
 
     </el-tabs>
@@ -101,18 +71,12 @@ const ChannelsView = defineAsyncComponent(() => import('./models/ChannelsView.vu
 const TokensView = defineAsyncComponent(() => import('./models/TokensView.vue'))
 const ModelsListView = defineAsyncComponent(() => import('./models/ModelsListView.vue'))
 const UsageLogsView = defineAsyncComponent(() => import('./models/UsageLogsView.vue'))
-const UsageByTagView = defineAsyncComponent(() => import('./models/UsageByTagView.vue'))
 const DrawLogsView = defineAsyncComponent(() => import('./models/DrawLogsView.vue'))
 const TaskLogsView = defineAsyncComponent(() => import('./models/TaskLogsView.vue'))
-const QuotaView = defineAsyncComponent(() => import('./models/QuotaView.vue'))
-const CouponsView = defineAsyncComponent(() => import('./models/CouponsView.vue'))
 const InvitesView = defineAsyncComponent(() => import('./models/InvitesView.vue'))
-const ApiDocsView = defineAsyncComponent(() => import('./models/ApiDocsView.vue'))
-const RatesView = defineAsyncComponent(() => import('./models/RatesView.vue'))
-const WebhooksView = defineAsyncComponent(() => import('./models/WebhooksView.vue'))
 
 const route = useRoute()
-const TABS = ['dashboard', 'channels', 'tokens', 'models', 'usage', 'by-tag', 'draw', 'task', 'quota', 'coupons', 'invites', 'apidocs', 'rates', 'webhooks']
+const TABS = ['dashboard', 'models', 'channels', 'tokens', 'usage', 'draw', 'task', 'invites']
 
 /**
  * 标签能通过 ?tab= 直接指定。

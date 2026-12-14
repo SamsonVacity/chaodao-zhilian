@@ -1303,8 +1303,8 @@ const doDelete = async () => {
                 </dl>
                 <p class="wb-card-note">
                   按阶段汇总，全书各集合计。来源是模型网关的用量日志，跑完一步约 5 秒后更新。
-                  <button class="wb-card-link" type="button" @click="router.push('/admin/models?tab=by-tag')">
-                    查看全部项目的用量 →
+                  <button class="wb-card-link" type="button" @click="router.push('/admin/models?tab=usage')">
+                    查看网关用量明细 →
                   </button>
                 </p>
               </div>
