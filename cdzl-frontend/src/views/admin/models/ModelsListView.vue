@@ -423,14 +423,14 @@
             <el-form-item label="渠道类型" required>
               <el-select v-model="editForm.channelType" style="width: 100%;">
                 <el-option label="OpenAI 兼容" value="openai" />
-                <el-option label="Anthropic 兼容" value="anthropic" />
                 <el-option label="本地推理" value="local" />
               </el-select>
+              <div class="field-hint">网关只做 OpenAI 兼容转发，Anthropic 官方协议/原生 Gemini 暂不支持，这类服务请填其中转地址并按 OpenAI 兼容接入。</div>
             </el-form-item>
             <el-form-item label="Base URL" required>
               <el-input v-model="editForm.baseUrl" placeholder="例如: https://api.openai.com/v1" />
             </el-form-item>
-            <el-form-item label="支持模型" required>
+            <el-form-item label="支持模型">
               <el-select
                 v-model="editForm.supportedModels"
                 multiple
@@ -448,12 +448,15 @@
                   :value="model"
                 />
               </el-select>
+              <div class="field-hint">可留空。该项只作为渠道表单的自动填充来源；参与路由与白名单判断的是上面的「模型名称」。</div>
             </el-form-item>
             <el-form-item label="函数调用">
               <el-switch v-model="editForm.supportFunction" active-text="支持" inactive-text="不支持" />
+              <div class="field-hint">模型是否支持 tools / function calling。关闭后，带 tools 参数的请求会被上游拒绝。</div>
             </el-form-item>
             <el-form-item label="流式输出">
               <el-switch v-model="editForm.supportStream" active-text="支持" inactive-text="不支持" />
+              <div class="field-hint">模型是否支持 stream:true 逐字返回。关闭后只能一次性返回完整结果。</div>
             </el-form-item>
             <el-form-item label="状态">
               <el-switch v-model="editForm.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
@@ -1173,6 +1176,14 @@ const handleKeydown = (e: KeyboardEvent) => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* 表单字段下方的解释说明 */
+.field-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary, #909399);
 }
 
 // ===== 统计卡片 =====

@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
 export enum CustomModelStatus {
@@ -9,8 +9,12 @@ export enum CustomModelStatus {
 /**
  * 自定义模型实体
  * 用于手动添加/编辑模型，优先级高于自动同步的模型
+ *
+ * 路由白名单：rebuildAbilities 只会为「本表中 status=1 的 name」生成 ability，
+ * 因此这里的 name 是全平台模型名的唯一权威来源（见 MODEL_WHITELIST_MODE）。
  */
 @Entity('custom_models')
+@Index('idx_custom_models_name', ['name'], { unique: true })
 export class CustomModel {
   @ApiProperty({ description: '模型 ID' })
   @PrimaryGeneratedColumn()
@@ -91,6 +95,17 @@ export class CustomModel {
   @ApiProperty({ description: '备注', required: false })
   @Column({ type: 'text', nullable: true })
   remark: string;
+
+  /**
+   * 数据来源：manual(手动/内部模型，同步永不覆盖) | openrouter | litellm
+   */
+  @ApiProperty({ description: '数据来源: manual/openrouter/litellm', required: false })
+  @Column({ type: 'varchar', length: 20, default: 'manual' })
+  source: string;
+
+  @ApiProperty({ description: '最近一次外部目录同步时间', required: false })
+  @Column({ type: 'timestamp', nullable: true })
+  syncedAt: Date;
 
   @CreateDateColumn()
   createdAt: Date;

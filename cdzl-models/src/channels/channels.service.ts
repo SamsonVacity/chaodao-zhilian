@@ -77,10 +77,10 @@ export class ChannelsService {
     const saved = (await this.channelRepo.save(channel)) as unknown as Channel;
     this.logger.log(`创建渠道: ${saved.name} (ID: ${saved.id})`);
 
-    // 自动重建 Ability
-    await this.abilitiesService.rebuildAbilities(saved);
+    // 自动重建 Ability；unregistered 为未在模型列表登记的模型名（白名单 warn 模式下仅提示）
+    const unregistered = await this.abilitiesService.rebuildAbilities(saved);
 
-    return maskChannelKey(saved, this.cryptoService);
+    return { ...maskChannelKey(saved, this.cryptoService), unregistered };
   }
 
   async update(id: number, dto: UpdateChannelDto): Promise<any> {
@@ -93,10 +93,10 @@ export class ChannelsService {
     const saved = await this.channelRepo.save(channel);
     this.logger.log(`更新渠道: ${saved.name} (ID: ${saved.id})`);
 
-    // 自动重建 Ability
-    await this.abilitiesService.rebuildAbilities(saved);
+    // 自动重建 Ability；unregistered 为未在模型列表登记的模型名
+    const unregistered = await this.abilitiesService.rebuildAbilities(saved);
 
-    return maskChannelKey(saved, this.cryptoService);
+    return { ...maskChannelKey(saved, this.cryptoService), unregistered };
   }
 
   async remove(id: number): Promise<void> {

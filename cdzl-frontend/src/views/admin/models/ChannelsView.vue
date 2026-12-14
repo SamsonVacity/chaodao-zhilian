@@ -111,6 +111,15 @@
           <!-- 类型 -->
           <div class="channel-tags">
             <el-tag size="small" effect="plain">{{ getChannelType(ch.type) }}</el-tag>
+            <el-tooltip
+              v-if="unregisteredMap.get(ch.id)?.length"
+              :content="`未在模型列表登记：${unregisteredMap.get(ch.id)?.join('、')}（严格白名单模式下将无法路由）`"
+              placement="top"
+            >
+              <el-tag size="small" type="warning" effect="plain">
+                {{ unregisteredMap.get(ch.id)?.length }} 个未登记
+              </el-tag>
+            </el-tooltip>
           </div>
 
           <!-- 健康指标 -->
@@ -528,6 +537,32 @@ const filteredModels = ref<any[]>([])
 const modelSearchLoading = ref(false)
 const channelModelOptions = ref<any[]>([])
 
+// 已登记模型名（模型列表 status=1），用于在渠道卡片上提示未登记的模型
+const registeredModelNames = ref<Set<string>>(new Set())
+const fetchRegisteredModels = async () => {
+  try {
+    const res: any = await request.get('/models/custom', { params: { pageSize: 500 } })
+    const list = Array.isArray(res) ? res : (res?.data || [])
+    registeredModelNames.value = new Set(
+      list.filter((m: any) => m.name && m.status === 1).map((m: any) => m.name),
+    )
+  } catch {
+    // 静默：拿不到就不提示，避免误报
+  }
+}
+
+// 每个渠道里未登记的模型（模型库为空时不提示，避免整页飘红；白名单铺满后自然生效）
+const unregisteredMap = computed(() => {
+  const map = new Map<number, string[]>()
+  if (registeredModelNames.value.size === 0) return map
+  for (const ch of channels.value) {
+    const models: string[] = Array.isArray(ch.models) ? ch.models : []
+    const miss = models.filter((m) => !registeredModelNames.value.has(m))
+    if (miss.length > 0) map.set(ch.id, miss)
+  }
+  return map
+})
+
 const handleTypeChange = async (type: string) => {
   // 渠道类型不再自动填充 API 地址，仅用于筛选模型
   await fetchModelsByType(type)
@@ -911,10 +946,12 @@ const handleSubmit = async () => {
     }
     const modelMappingStr = Object.keys(mappingObj).length > 0 ? JSON.stringify(mappingObj) : ''
 
+    let unregistered: string[] = []
     if (dialogType.value === 'add') {
       const { apiKey, id, modelMappingList, ...rest } = formData as any
       const payload = { ...rest, key: apiKey, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
-      await request.post('/models/channels', payload)
+      const created: any = await request.post('/models/channels', payload)
+      unregistered = created?.unregistered || []
       ElMessage.success('渠道添加成功')
       logAudit({ module: 'channels', action: 'create', targetName: formData.name })
     } else {
@@ -924,12 +961,22 @@ const handleSubmit = async () => {
       if (apiKey) {
         payload.key = apiKey
       }
-      await request.put(`/models/channels/${formData.id}`, payload)
+      const updated: any = await request.put(`/models/channels/${formData.id}`, payload)
+      unregistered = updated?.unregistered || []
       ElMessage.success('渠道更新成功')
       logAudit({ module: 'channels', action: 'update', targetName: formData.name, targetId: formData.id || undefined })
     }
     dialogVisible.value = false
     fetchChannels()
+
+    // 白名单（warn 模式）提示：这些模型还没在「模型列表」登记，strict 模式下将无法路由
+    if (unregistered.length > 0) {
+      ElMessageBox.alert(
+        `以下 ${unregistered.length} 个模型还没有在「模型列表」中登记：\n\n${unregistered.join('\n')}\n\n它们现在仍可路由，但切换到白名单严格模式后会失效。建议先到「模型列表」补登记。`,
+        '有未登记的模型',
+        { confirmButtonText: '知道了', type: 'warning', customStyle: { whiteSpace: 'pre-wrap' } },
+      ).catch(() => { /* 忽略关闭 */ })
+    }
     // 新建渠道后自动触发连通性测试
     if (dialogType.value === 'add') {
       try {
@@ -1172,6 +1219,7 @@ const fetchHealthStats = async () => {
 // 初始化
 onMounted(async () => {
   fetchChannels()
+  fetchRegisteredModels()
   // 同步获取令牌列表用于关联计数
   try {
     const tokenRes = await request.get('/models/tokens', { params: { pageSize: 500 } })

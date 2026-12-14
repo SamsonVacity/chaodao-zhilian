@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ability } from './ability.entity';
 import { Channel } from '../channels/channel.entity';
+import { CustomModel, CustomModelStatus } from '../models/custom-model.entity';
 import { RoutingStrategy } from '../tokens/token.entity';
 import { CacheService } from '../cache/cache.service';
 import { ChannelMetricsService } from '../common/channel-metrics.service';
@@ -40,6 +41,8 @@ export class AbilitiesService {
     private readonly abilityRepo: Repository<Ability>,
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(CustomModel)
+    private readonly customModelRepo: Repository<CustomModel>,
     private readonly cacheService: CacheService,
     private readonly metricsService: ChannelMetricsService,
     @Inject(forwardRef(() => MonitorService))
@@ -496,17 +499,97 @@ export class AbilitiesService {
     return models;
   }
 
-  async rebuildAbilities(channel: Channel): Promise<void> {
+  /**
+   * 模型白名单模式（环境变量 MODEL_WHITELIST_MODE）
+   *
+   * - off   ：不检查，任何写在渠道里的模型名都能路由（历史行为）
+   * - warn  ：照常生成 ability，但把未登记的模型名返回给调用方，由前端提示（默认）
+   * - strict：未登记或已禁用的模型直接从 ability 中剔除，等于路由白名单
+   */
+  getWhitelistMode(): 'off' | 'warn' | 'strict' {
+    const raw = (process.env.MODEL_WHITELIST_MODE || 'warn').trim().toLowerCase();
+    if (raw === 'off' || raw === 'strict') return raw;
+    return 'warn';
+  }
+
+  /**
+   * 已登记且启用的模型名集合（custom_models.status=1）
+   * 缓存 60 秒；custom_models 有任何增删改时用 invalidateWhitelist() 主动失效。
+   */
+  async getWhitelist(force = false): Promise<Set<string>> {
+    const cacheKey = 'models:whitelist';
+    if (!force) {
+      const cached = await this.cacheService.get<string[]>(cacheKey);
+      if (Array.isArray(cached)) return new Set(cached);
+    }
+
+    const rows = await this.customModelRepo.find({
+      where: { status: CustomModelStatus.ENABLED },
+      select: ['name'],
+    });
+    const names = rows.map((r) => r.name).filter(Boolean);
+
+    await this.cacheService.set(cacheKey, names, 60);
+    return new Set(names);
+  }
+
+  /** 模型列表变更后主动失效白名单缓存 */
+  async invalidateWhitelist(): Promise<void> {
+    await this.cacheService.del('models:whitelist');
+  }
+
+  /**
+   * 按白名单切分模型名
+   * @returns allowed 可用模型；blocked 未登记/已禁用的模型
+   */
+  async splitByWhitelist(models: string[]): Promise<{ allowed: string[]; blocked: string[] }> {
+    const mode = this.getWhitelistMode();
+    if (mode === 'off') return { allowed: models, blocked: [] };
+
+    const whitelist = await this.getWhitelist();
+    const allowed: string[] = [];
+    const blocked: string[] = [];
+    for (const m of models) {
+      if (whitelist.has(m)) allowed.push(m);
+      else blocked.push(m);
+    }
+    return { allowed, blocked };
+  }
+
+  /**
+   * 重建某渠道的 ability
+   * @returns 被白名单拦下的模型名（未登记/已禁用）；mode=off 时恒为空数组
+   */
+  async rebuildAbilities(channel: Channel): Promise<string[]> {
     await this.abilityRepo.delete({ channelId: channel.id });
-    if (channel.status !== 1) return;
+    if (channel.status !== 1) return [];
 
     // channel.models 可能为 JSON 数组 (["a","b"]) 或逗号分隔字符串 (a,b)
-    const models = this.parseModelList(channel.models || '');
+    let models = this.parseModelList(channel.models || '');
     const groups = (channel.group || 'default')
       .split(',')
       .map((g) => g.trim())
       .filter(Boolean);
-    if (models.length === 0) return;
+    if (models.length === 0) return [];
+
+    // 白名单：只有 custom_models 里登记且启用的模型才允许参与路由
+    const mode = this.getWhitelistMode();
+    const { allowed, blocked } = await this.splitByWhitelist(models);
+    if (blocked.length > 0) {
+      this.logger.warn(
+        `[白名单/${mode}] channel #${channel.id} (${channel.name}) 有 ${blocked.length} 个模型未登记或已禁用: ${blocked.join(', ')}`,
+      );
+    }
+    if (mode === 'strict') {
+      models = allowed;
+      if (models.length === 0) {
+        this.logger.warn(`[白名单/strict] channel #${channel.id} 全部模型被拦截，未生成 ability`);
+        for (const group of groups) {
+          await this.cacheService.del(`models:${group}`);
+        }
+        return blocked;
+      }
+    }
 
     const abilities = models.flatMap((model) =>
       groups.map((group) => ({
@@ -527,6 +610,8 @@ export class AbilitiesService {
     for (const group of groups) {
       await this.cacheService.del(`models:${group}`);
     }
+
+    return blocked;
   }
 
   async removeAbilities(channelId: number): Promise<void> {

@@ -73,6 +73,12 @@ services:
       - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
       - REDIS_PORT=${REDIS_PORT:-6379}
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      # ---- 模型路由白名单（custom_models 为唯一模型名来源）----
+      # off    不检查（历史行为）
+      # warn   只提示不拦截：渠道保存/列表会标出「未登记」的模型（默认）
+      # strict 未登记或已禁用的模型不生成 ability，直接不可路由
+      # 切换只需改 .env 后 `docker compose ... up -d models`，无需重新 build
+      - MODEL_WHITELIST_MODE=${MODEL_WHITELIST_MODE:-warn}
       # ---- 出网代理 ----
       # 外部 AI API（OpenAI / DeepSeek / 火山方舟…）直连会被掐断，
       # 必须走 .88 本机的 sing-box 7890。Node 的 fetch 不读 HTTP_PROXY，
