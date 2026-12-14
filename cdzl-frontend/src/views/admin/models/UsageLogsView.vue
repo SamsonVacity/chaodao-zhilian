@@ -79,9 +79,10 @@
         v-loading="loading"
         empty-text="暂无日志数据"
       >
-        <el-table-column prop="timestamp" label="时间" width="180">
+        <!-- 后端返回的字段是 createdAt（以前这里写 timestamp，时间列一直空白） -->
+        <el-table-column prop="createdAt" label="时间" width="180">
           <template #default="{ row }">
-            {{ formatTime(row.timestamp) }}
+            {{ formatTime(row.createdAt || row.timestamp) }}
           </template>
         </el-table-column>
         <el-table-column prop="tokenName" label="令牌名称" width="120" />
@@ -99,7 +100,7 @@
             <el-tag
               size="small"
               effect="plain"
-              :type="row.type === 'image' ? 'warning' : 'info'"
+              :type="row.type === 'image' ? 'warning' : row.type === 'test' ? 'success' : 'info'"
             >
               {{ logTypeName(row.type) }}
             </el-tag>
@@ -134,7 +135,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="90">
           <template #default="{ row }">
             <el-button type="primary" link size="small" @click="handleDetail(row)">
               <el-icon><View /></el-icon>
@@ -260,6 +261,7 @@ const logTypeName = (type?: string) => {
     video: '视频',
     embedding: '嵌入',
     multimodal: '多模态',
+    test: '渠道测试',
   }
   return map[type || 'chat'] || '对话'
 }
@@ -351,7 +353,7 @@ const handleExport = async () => {
     // 生成 CSV
     const headers = ['时间', '用户', '模型', '类型', '输入Token/张数', '输出Token', '成本', '延迟(ms)', '状态']
     const rows = logsData.map((row: any) => [
-      formatTime(row.timestamp),
+      formatTime(row.createdAt || row.timestamp),
       row.user || '',
       row.model || '',
       logTypeName(row.type),

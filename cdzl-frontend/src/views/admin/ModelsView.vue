@@ -1,6 +1,6 @@
 <!--
   模型管理
-  包含：数据看板、模型列表、渠道管理、令牌管理、使用日志、绘图日志、任务日志、邀请管理
+  包含：数据看板、模型列表、渠道管理、令牌管理、使用日志、绘图日志
   使用懒加载优化首屏性能
 -->
 <template>
@@ -46,16 +46,6 @@
         <DrawLogsView />
       </el-tab-pane>
 
-      <!-- 任务日志 -->
-      <el-tab-pane label="任务日志" name="task">
-        <TaskLogsView />
-      </el-tab-pane>
-
-      <!-- 邀请管理 -->
-      <el-tab-pane label="邀请管理" name="invites">
-        <InvitesView />
-      </el-tab-pane>
-
     </el-tabs>
   </div>
 </template>
@@ -72,11 +62,9 @@ const TokensView = defineAsyncComponent(() => import('./models/TokensView.vue'))
 const ModelsListView = defineAsyncComponent(() => import('./models/ModelsListView.vue'))
 const UsageLogsView = defineAsyncComponent(() => import('./models/UsageLogsView.vue'))
 const DrawLogsView = defineAsyncComponent(() => import('./models/DrawLogsView.vue'))
-const TaskLogsView = defineAsyncComponent(() => import('./models/TaskLogsView.vue'))
-const InvitesView = defineAsyncComponent(() => import('./models/InvitesView.vue'))
 
 const route = useRoute()
-const TABS = ['dashboard', 'models', 'channels', 'tokens', 'usage', 'draw', 'task', 'invites']
+const TABS = ['dashboard', 'models', 'channels', 'tokens', 'usage', 'draw']
 
 /**
  * 标签能通过 ?tab= 直接指定。

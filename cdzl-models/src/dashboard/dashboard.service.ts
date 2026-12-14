@@ -123,11 +123,29 @@ export class DashboardService {
       .orderBy("DATE(log.createdAt)", "ASC")
       .getRawMany();
 
-    return rows.map((r: any) => ({
-      date: r.date,
-      requests: Number(r.requests) || 0,
-      tokens: Number(r.tokens) || 0,
-      cost: Math.round((Number(r.cost) || 0) * 10000) / 10000,
-    }));
+    // 没有调用的日期也要补 0，否则图表的 X 轴会缺天、看着像「没数据」
+    const byDate = new Map<string, any>();
+    for (const r of rows as any[]) {
+      const key = typeof r.date === 'string' ? r.date.slice(0, 10) : new Date(r.date).toISOString().slice(0, 10);
+      byDate.set(key, r);
+    }
+
+    const result: Array<{ date: string; requests: number; tokens: number; cost: number }> = [];
+    const cursor = new Date(startDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    while (cursor <= today) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
+      const hit = byDate.get(key);
+      result.push({
+        date: key,
+        requests: Number(hit?.requests) || 0,
+        tokens: Number(hit?.tokens) || 0,
+        cost: Math.round((Number(hit?.cost) || 0) * 10000) / 10000,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return result;
   }
 }

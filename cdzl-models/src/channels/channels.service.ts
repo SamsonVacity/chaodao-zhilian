@@ -3,6 +3,7 @@ import { fetchProxy } from '../common/outbound-proxy';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
+import { Log } from '../logs/log.entity';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { CryptoService } from '../common/crypto.service';
@@ -54,10 +55,51 @@ export class ChannelsService {
   constructor(
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(Log)
+    private readonly logRepo: Repository<Log>,
     private readonly abilitiesService: AbilitiesService,
     private readonly cryptoService: CryptoService,
     private readonly channelHealthService: ChannelHealthService,
   ) {}
+
+  /**
+   * 手动「测试连接」写一条使用日志（type='test'）
+   * 渠道测试本身是一次真实的上游调用，以前只写 channel_health_logs，
+   * 使用日志页看不到，容易被误认为「测试没跑」。这里补一条可追溯的记录，
+   * 失败不影响测试结果（写日志出错只告警）。
+   */
+  private async recordTestLog(params: {
+    channel: Channel;
+    model: string;
+    latencyMs: number;
+    statusCode?: number;
+    success: boolean;
+    errorMessage?: string;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  }): Promise<void> {
+    try {
+      const promptTokens = Number(params.usage?.prompt_tokens) || 0;
+      const completionTokens = Number(params.usage?.completion_tokens) || 0;
+      await this.logRepo.save(
+        this.logRepo.create({
+          type: 'test',
+          tokenName: `渠道测试：${params.channel.name}`.slice(0, 100),
+          model: params.model,
+          promptTokens,
+          completionTokens,
+          totalTokens: Number(params.usage?.total_tokens) || promptTokens + completionTokens,
+          cost: 0,
+          latencyMs: params.latencyMs,
+          statusCode: params.statusCode,
+          success: params.success,
+          errorMessage: params.errorMessage ? String(params.errorMessage).slice(0, 500) : undefined,
+          tag: 'channel:test',
+        }),
+      );
+    } catch (err) {
+      this.logger.warn(`写入渠道测试日志失败: ${(err as Error)?.message}`);
+    }
+  }
 
   async findAll(params?: { page?: number; pageSize?: number; query?: string }): Promise<{ data: any[]; total: number }> {
     const page = params?.page || 1;
@@ -131,15 +173,15 @@ export class ChannelsService {
   async testConnection(id: number): Promise<{ success: boolean; message: string; latency?: number }> {
     const channel = await this.findOne(id);
     const startTime = Date.now();
+    // 提到 try 外，catch 分支写日志也要用
+    let models: string[] = [];
+    try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
+    const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
 
     try {
       const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
       const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
       const testUrl = `${baseUrl}/chat/completions`;
-
-      let models: string[] = [];
-      try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
-      const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
 
       const response = await fetchProxy(testUrl, {
         method: 'POST',
@@ -158,6 +200,14 @@ export class ChannelsService {
       const latency = Date.now() - startTime;
 
       if (response.ok) {
+        // 上游成功响应带 usage，顺手记进使用日志，让测试也看得到真实 token
+        let usage: any = null;
+        try {
+          const payload: any = await response.json();
+          usage = payload?.usage || null;
+        } catch {
+          // 非 JSON 或空响应，忽略
+        }
         channel.testResult = JSON.stringify({ success: true, latency, testedAt: new Date().toISOString() });
         channel.testTime = Math.floor(Date.now() / 1000);
         channel.responseTime = latency;
@@ -172,6 +222,15 @@ export class ChannelsService {
           responseTime: latency,
           success: true,
           checkType: 'manual',
+        });
+
+        await this.recordTestLog({
+          channel,
+          model: testModel,
+          latencyMs: latency,
+          statusCode: response.status,
+          success: true,
+          usage,
         });
 
         return { success: true, message: `连接成功 (${latency}ms)`, latency };
@@ -211,6 +270,15 @@ export class ChannelsService {
           checkType: 'manual',
         });
 
+        await this.recordTestLog({
+          channel,
+          model: testModel,
+          latencyMs: latency,
+          statusCode: response.status,
+          success: false,
+          errorMessage,
+        });
+
         return { success: false, message: errorMessage };
       }
     } catch (error) {
@@ -240,6 +308,14 @@ export class ChannelsService {
         success: false,
         errorMessage: errMsg,
         checkType: 'manual',
+      });
+
+      await this.recordTestLog({
+        channel,
+        model: testModel,
+        latencyMs: latency,
+        success: false,
+        errorMessage: errMsg,
       });
 
       return { success: false, message: errMsg };

@@ -227,6 +227,23 @@ $easing-spring: cubic-bezier(0.68, -0.55, 0.265, 1.55);
     }
   }
 
+  // link / text 变体不该继承主按钮的渐变底色，
+  // 否则表格里的「详情」这类文字按钮会被涂成紫色实心块、文字看不见
+  &.el-button--primary.is-link,
+  &.el-button--primary.is-text,
+  &.is-link,
+  &.is-text {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+
+    &:hover {
+      background: rgba(124, 58, 237, 0.14) !important;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+  }
+
   &.el-button--default {
     --el-button-bg-color: rgba(255, 255, 255, 0.05);
     --el-button-border-color: rgba(255, 255, 255, 0.1);
@@ -236,8 +253,7 @@ $easing-spring: cubic-bezier(0.68, -0.55, 0.265, 1.55);
     --el-button-hover-text-color: #fff;
   }
 
-  &.el-button--success {
-    --el-button-bg-color: #059669;
+  &.el-button--success {    --el-button-bg-color: #059669;
     --el-button-border-color: #059669;
     --el-button-hover-bg-color: #10B981;
   }
