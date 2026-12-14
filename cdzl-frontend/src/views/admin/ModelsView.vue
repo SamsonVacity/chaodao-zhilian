@@ -21,6 +21,11 @@
         <DashboardView />
       </el-tab-pane>
 
+      <!-- 模型列表 -->
+      <el-tab-pane label="模型列表" name="models">
+        <ModelsListView />
+      </el-tab-pane>
+
       <!-- 渠道管理 -->
       <el-tab-pane label="渠道管理" name="channels">
         <ChannelsView />
@@ -29,11 +34,6 @@
       <!-- 令牌管理 -->
       <el-tab-pane label="令牌管理" name="tokens">
         <TokensView />
-      </el-tab-pane>
-
-      <!-- 模型列表 -->
-      <el-tab-pane label="模型列表" name="models">
-        <ModelsListView />
       </el-tab-pane>
 
       <!-- 使用日志 -->
