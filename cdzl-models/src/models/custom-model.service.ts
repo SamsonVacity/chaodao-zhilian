@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomModel, CustomModelStatus } from './custom-model.entity';
+import { ProviderLabel } from './provider-label.entity';
 import { Channel } from '../channels/channel.entity';
 import { Token } from '../tokens/token.entity';
 import { AbilitiesService } from '../abilities/abilities.service';
@@ -13,6 +14,8 @@ export class CustomModelService {
   constructor(
     @InjectRepository(CustomModel)
     private readonly modelRepo: Repository<CustomModel>,
+    @InjectRepository(ProviderLabel)
+    private readonly providerLabelRepo: Repository<ProviderLabel>,
     @InjectRepository(Channel)
     private readonly channelRepo: Repository<Channel>,
     @InjectRepository(Token)
@@ -167,8 +170,11 @@ export class CustomModelService {
       .orderBy('count', 'DESC')
       .getRawMany<{ baseUrl: string; count: string }>();
 
+    const overrides = await this.providerLabelRepo.find();
+    const overrideMap = new Map(overrides.map((o) => [o.baseUrl, o.label]));
+
     return rows.map((row) => {
-      const label = this.providerLabel(row.baseUrl);
+      const label = overrideMap.get(row.baseUrl) || this.providerLabel(row.baseUrl);
       return {
         name: label,
         label,
@@ -176,6 +182,40 @@ export class CustomModelService {
         count: Number(row.count) || 0,
       };
     });
+  }
+
+  /**
+   * 修改提供商的显示名称（按 Base URL 生效，影响该 Base URL 下全部模型）。
+   * label 留空/空白时删除覆盖，恢复默认推导名。
+   */
+  async setProviderLabel(
+    baseUrl: string | undefined,
+    label: string | undefined,
+  ): Promise<{ baseUrl: string; label: string }> {
+    const rawBaseUrl = (baseUrl || '').trim();
+    if (!rawBaseUrl) {
+      throw new BadRequestException('baseUrl 不能为空');
+    }
+    const exists = await this.modelRepo.count({ where: { baseUrl: rawBaseUrl } });
+    if (!exists) {
+      throw new NotFoundException(`未找到 Base URL 为 ${rawBaseUrl} 的模型`);
+    }
+
+    const trimmed = (label || '').trim();
+    if (!trimmed) {
+      await this.providerLabelRepo.delete({ baseUrl: rawBaseUrl });
+      return { baseUrl: rawBaseUrl, label: this.providerLabel(rawBaseUrl) };
+    }
+    if (trimmed.length > 60) {
+      throw new BadRequestException('提供商名称最长 60 个字符');
+    }
+
+    await this.providerLabelRepo.upsert(
+      { baseUrl: rawBaseUrl, label: trimmed },
+      ['baseUrl'],
+    );
+    this.logger.log(`提供商显示名: ${rawBaseUrl} -> ${trimmed}`);
+    return { baseUrl: rawBaseUrl, label: trimmed };
   }
 
   /** 由 Base URL 推导提供商展示名：已知厂商用品牌名，内网地址标「本地」，其余退回主机名 */

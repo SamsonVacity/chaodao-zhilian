@@ -33,6 +33,12 @@ export class CustomModelController {
     return this.customModelService.getProviderStats();
   }
 
+  @Put('provider-label')
+  @ApiOperation({ summary: '修改提供商显示名称（按 Base URL）' })
+  setProviderLabel(@Body() body: { baseUrl?: string; label?: string }) {
+    return this.customModelService.setProviderLabel(body?.baseUrl, body?.label);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '获取自定义模型详情' })
   findOne(@Param('id') id: number) {

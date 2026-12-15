@@ -171,6 +171,16 @@
             <el-tooltip :content="p.baseUrl || p.name" placement="top">
               <span class="provider-name">{{ p.label || p.name }}</span>
             </el-tooltip>
+            <el-button
+              class="provider-edit-btn sidebar-edit-btn"
+              type="primary"
+              link
+              size="small"
+              title="修改提供商名称"
+              @click.stop="openRenameProvider(p.baseUrl || p.name)"
+            >
+              <el-icon><Edit /></el-icon>
+            </el-button>
             <span class="provider-count">{{ p.count }}</span>
           </div>
         </div>
@@ -189,7 +199,17 @@
             <div class="card-top">
               <div class="card-provider">
                 <span class="provider-dot-sm" :style="{ background: getProviderColor(model.baseUrl) }"></span>
-                {{ model.baseUrl }}
+                <span class="provider-label-text" :title="model.baseUrl">{{ getProviderLabel(model.baseUrl) }}</span>
+                <el-button
+                  class="provider-edit-btn"
+                  type="primary"
+                  link
+                  size="small"
+                  title="修改提供商名称"
+                  @click.stop="openRenameProvider(model.baseUrl)"
+                >
+                  <el-icon><Edit /></el-icon>
+                </el-button>
               </div>
               <div class="card-actions">
                 <el-switch
@@ -291,14 +311,24 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="provider" label="Base URL" width="120">
+            <el-table-column prop="provider" label="提供商" width="150">
               <template #default="{ row }">
-                <el-tooltip :content="row.baseUrl" placement="top">
-                  <div style="display:flex;align-items:center;gap:6px;overflow:hidden;">
-                    <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ getShortUrl(row.baseUrl) }}</span>
-                  </div>
-                </el-tooltip>
+                <div class="provider-cell">
+                  <span class="provider-dot-sm" :style="{ background: getProviderColor(row.baseUrl) }"></span>
+                  <el-tooltip :content="row.baseUrl || '未填写 Base URL'" placement="top">
+                    <span class="provider-cell-name">{{ getProviderLabel(row.baseUrl) }}</span>
+                  </el-tooltip>
+                  <el-button
+                    class="provider-edit-btn"
+                    type="primary"
+                    link
+                    size="small"
+                    title="修改提供商名称"
+                    @click.stop="openRenameProvider(row.baseUrl)"
+                  >
+                    <el-icon><Edit /></el-icon>
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
             <el-table-column prop="type" label="模型类型" width="90">
@@ -380,7 +410,17 @@
         <div class="detail-header">
           <div class="detail-title-row">
             <span class="detail-provider-dot" :style="{ background: getProviderColor(currentModel.baseUrl) }"></span>
-            <span class="detail-provider">{{ currentModel.baseUrl }}</span>
+            <span class="detail-provider" :title="currentModel.baseUrl">{{ getProviderLabel(currentModel.baseUrl) }}</span>
+            <el-button
+              class="provider-edit-btn"
+              type="primary"
+              link
+              size="small"
+              title="修改提供商名称"
+              @click="openRenameProvider(currentModel.baseUrl)"
+            >
+              <el-icon><Edit /></el-icon>
+            </el-button>
             <el-tag :type="getTypeTag(currentModel.type)" size="small">{{ getTypeName(currentModel.type) }}</el-tag>
             <el-tag
               :type="currentModel.channelType === 'local' ? 'warning' : 'primary'"
@@ -646,6 +686,39 @@
       </template>
     </el-dialog>
 
+    <!-- 修改提供商显示名称 -->
+    <el-dialog
+      v-model="renameProviderVisible"
+      title="修改提供商名称"
+      width="440px"
+      append-to-body
+      class="rename-provider-dialog"
+    >
+      <div class="rename-provider-body">
+        <div class="rename-provider-url">
+          <span class="rename-label">Base URL</span>
+          <code :title="renameProvider.baseUrl">{{ renameProvider.baseUrl }}</code>
+        </div>
+        <el-input
+          v-model="renameProvider.label"
+          maxlength="60"
+          show-word-limit
+          clearable
+          placeholder="留空恢复默认名称"
+          @keyup.enter="submitRenameProvider"
+        />
+        <div class="rename-provider-tip">
+          显示名称按 Base URL 生效：该地址下的所有模型、侧栏筛选项与详情都会同步使用这个名称；留空保存可恢复默认推导的名称。
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="renameProviderVisible = false">取消</el-button>
+        <el-button type="primary" :loading="renameProvider.saving" @click="submitRenameProvider">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 从公共模型目录导入 -->
     <ModelCatalogDialog v-model="catalogDialogVisible" @imported="handleCatalogImported" />
   </div>
@@ -784,6 +857,54 @@ const getShortUrl = (url: string) => {
     return u.hostname
   } catch {
     return url.length > 20 ? url.substring(0, 20) + '...' : url
+  }
+}
+
+// 提供商展示名：优先使用后端返回的自定义名称/厂商名，兜底显示主机名
+const getProviderLabel = (baseUrl?: string) => {
+  if (!baseUrl) return '未知'
+  const hit = providerList.value.find((p) => p.baseUrl === baseUrl)
+  return hit?.label || hit?.name || getShortUrl(baseUrl) || '未知'
+}
+
+// 修改提供商显示名称（按 Base URL 生效）
+const renameProviderVisible = ref(false)
+const renameProvider = reactive({
+  baseUrl: '',
+  label: '',
+  saving: false,
+})
+
+const openRenameProvider = (baseUrl?: string) => {
+  if (!baseUrl) {
+    ElMessage.warning('该模型未填写 Base URL，无法设置提供商名称')
+    return
+  }
+  renameProvider.baseUrl = baseUrl
+  renameProvider.label = getProviderLabel(baseUrl)
+  renameProviderVisible.value = true
+}
+
+const submitRenameProvider = async () => {
+  if (renameProvider.saving) return
+  const label = renameProvider.label.trim()
+  if (label.length > 60) {
+    ElMessage.warning('提供商名称最长 60 个字符')
+    return
+  }
+  renameProvider.saving = true
+  try {
+    await request.put('/models/custom/provider-label', {
+      baseUrl: renameProvider.baseUrl,
+      label,
+    })
+    ElMessage.success(label ? '提供商名称已更新' : '已恢复默认提供商名称')
+    renameProviderVisible.value = false
+    await buildProviderList()
+  } catch (error) {
+    handleApiError(error, '修改提供商名称失败')
+  } finally {
+    renameProvider.saving = false
   }
 }
 
@@ -1684,6 +1805,7 @@ defineExpose({ refresh: fetchModels })
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
 
     .card-provider {
       display: flex;
@@ -1691,6 +1813,7 @@ defineExpose({ refresh: fetchModels })
       gap: 6px;
       font-size: 12px;
       color: rgba(255, 255, 255, 0.5);
+      min-width: 0;
     }
 
     .card-actions {
@@ -1699,6 +1822,7 @@ defineExpose({ refresh: fetchModels })
       gap: 6px;
       opacity: 0;
       transition: opacity 0.2s ease;
+      flex-shrink: 0;
     }
 
     .status-badge {
@@ -2202,5 +2326,78 @@ defineExpose({ refresh: fetchModels })
       font-size: 18px;
     }
   }
+}
+
+// ===== 修改提供商名称 =====
+.provider-edit-btn {
+  padding: 0 2px;
+  height: 18px;
+  color: rgba(255, 255, 255, 0.45) !important;
+  opacity: 0.6;
+  transition: opacity 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    color: #A78BFA !important;
+    opacity: 1;
+  }
+}
+
+.sidebar-item:hover .provider-edit-btn,
+.sidebar-edit-btn {
+  opacity: 0.85;
+}
+
+.provider-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.provider-cell-name,
+.provider-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-provider .provider-label-text {
+  min-width: 0;
+}
+
+.rename-provider-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rename-provider-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+
+  code {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.78);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.rename-label {
+  flex-shrink: 0;
+}
+
+.rename-provider-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.4);
 }
 </style>

@@ -33,6 +33,7 @@ import { Token } from './tokens/token.entity';
 import { TokenGrant } from './grants/grant.entity';
 import { Model } from './models/model.entity';
 import { CustomModel } from './models/custom-model.entity';
+import { ProviderLabel } from './models/provider-label.entity';
 import { Log } from './logs/log.entity';
 import { Ability } from './abilities/ability.entity';
 import { Rate } from './rates/rate.entity';
@@ -57,7 +58,7 @@ import { Webhook } from './webhooks/webhook.entity';
             username: config.get<string>('DB_USERNAME', 'superlink'),
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
-            entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
+            entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, ProviderLabel, Log, Ability, Rate, Coupon, Invite, Webhook],
             synchronize: true,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           };
@@ -66,7 +67,7 @@ import { Webhook } from './webhooks/webhook.entity';
         return {
           type: 'better-sqlite3',
           database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
-          entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, Log, Ability, Rate, Coupon, Invite, Webhook],
+          entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, ProviderLabel, Log, Ability, Rate, Coupon, Invite, Webhook],
           synchronize: true,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
         };
