@@ -218,6 +218,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowLeft, User, Message, Clock, Timer, Edit, View, DataLine, TrendCharts, Coin, Wallet } from '@element-plus/icons-vue'
 import adminRequest, { getAdminUser, updateAdminUser, type AdminUser } from '@/api/admin'
 import request from '@/api/request'
+import { fetchAllCustomModels } from '@/api/models'
 
 const route = useRoute()
 const router = useRouter()
@@ -260,9 +261,7 @@ const userLoading = ref(false)
 const modelNameMap = ref<Record<string, string>>({})
 const fetchAllModels = async () => {
   try {
-    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const data = res
-    const list = Array.isArray(data) ? data : (data?.data || data?.items || [])
+    const list = await fetchAllCustomModels()
     const map: Record<string, string> = {}
     for (const m of list) {
       if (m.name) map[m.name] = m.name

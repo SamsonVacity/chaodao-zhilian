@@ -16,13 +16,13 @@
         value-format="YYYY-MM-DD"
         @change="handleSearch"
       />
-      <el-select v-model="filterType" placeholder="任务类型" clearable @change="handleSearch">
+      <el-select v-model="filterType" class="f-type" placeholder="任务类型" clearable @change="handleSearch">
         <el-option label="文本生成" value="text" />
         <el-option label="图像生成" value="image" />
         <el-option label="音频处理" value="audio" />
         <el-option label="视频处理" value="video" />
       </el-select>
-      <el-select v-model="filterStatus" placeholder="状态" clearable @change="handleSearch">
+      <el-select v-model="filterStatus" class="f-status" placeholder="状态" clearable @change="handleSearch">
         <el-option label="等待中" value="pending" />
         <el-option label="处理中" value="processing" />
         <el-option label="已完成" value="completed" />
@@ -343,12 +343,34 @@ onMounted(() => {
 .filter-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+
+  // Element Plus 的日期区间/下拉默认 width:100%，在 flex 里会各自霸占一整行
+  :deep(.el-date-editor--daterange) {
+    width: 280px;
+    flex: 0 0 280px;
+  }
+
+  :deep(.el-select.f-type) {
+    width: 140px;
+    flex: 0 0 140px;
+  }
+
+  :deep(.el-select.f-status) {
+    width: 120px;
+    flex: 0 0 120px;
+  }
 
   .search-box {
     margin-left: auto;
-    width: 300px;
+    width: 240px;
+    flex: 0 1 240px;
+    min-width: 150px;
+  }
+
+  :deep(.el-button) {
+    flex: 0 0 auto;
   }
 }
 
@@ -454,11 +476,29 @@ onMounted(() => {
 }
 
 // 移动端适配
+@media (max-width: 1100px) {
+  .filter-bar {
+    flex-wrap: wrap;
+
+    .search-box {
+      margin-left: 0;
+      width: 100%;
+      flex: 1 1 100%;
+    }
+  }
+}
+
 @media (max-width: 767px) {
   .filter-bar {
-    .search-box {
+    :deep(.el-date-editor--daterange) {
       width: 100%;
-      margin-left: 0;
+      flex: 1 1 100%;
+    }
+
+    :deep(.el-select.f-type),
+    :deep(.el-select.f-status) {
+      width: calc(50% - 5px);
+      flex: 1 1 calc(50% - 5px);
     }
   }
 

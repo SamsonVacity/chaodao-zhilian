@@ -545,6 +545,7 @@ import { Plus, Connection, Search, Edit, Delete, Operation, CircleCheckFilled, W
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import request from '@/api/request'
+import { fetchAllCustomModels } from '@/api/models'
 import { translateBackendMessage, handleApiError } from '@/utils/api-error'
 import { logAudit } from '@/utils/audit-log'
 
@@ -586,8 +587,7 @@ const channelModelOptions = ref<any[]>([])
 const registeredModelNames = ref<Set<string>>(new Set())
 const fetchRegisteredModels = async () => {
   try {
-    const res: any = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const list = Array.isArray(res) ? res : (res?.data || [])
+    const list = await fetchAllCustomModels()
     registeredModelNames.value = new Set(
       list.filter((m: any) => m.name && m.status === 1).map((m: any) => m.name),
     )
@@ -618,9 +618,8 @@ const handleTypeChange = async (type: string) => {
 const fetchModelsByType = async (type: string) => {
   modelSearchLoading.value = true
   try {
-    // ModelsController 已废弃，统一走 /models/custom
-    const customRes = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const customList = Array.isArray(customRes) ? customRes : (customRes?.data || [])
+    // ModelsController 已废弃，统一走 /models/custom（循环翻页拿全量）
+    const customList = await fetchAllCustomModels()
     allModelsCache.value = customList.filter((m: any) => m.name)
     // 按渠道类型过滤：匹配模型的 channelType 或 provider
     if (type) {

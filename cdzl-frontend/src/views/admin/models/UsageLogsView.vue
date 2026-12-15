@@ -16,7 +16,7 @@
         value-format="YYYY-MM-DD"
         @change="handleSearch"
       />
-      <el-select v-model="filterModel" placeholder="模型" clearable filterable @change="handleSearch">
+      <el-select v-model="filterModel" class="f-model" placeholder="模型" clearable filterable @change="handleSearch">
         <el-option
           v-for="model in models"
           :key="model"
@@ -24,7 +24,7 @@
           :value="model"
         />
       </el-select>
-      <el-select v-model="filterStatus" placeholder="状态" clearable @change="handleSearch">
+      <el-select v-model="filterStatus" class="f-status" placeholder="状态" clearable @change="handleSearch">
         <el-option label="成功" value="success" />
         <el-option label="失败" value="error" />
       </el-select>
@@ -201,16 +201,15 @@ import { ref, reactive, onMounted } from 'vue'
 import { Search, View, Refresh, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { fetchAllCustomModels } from '@/api/models'
 
 // 模型列表（从 API 动态获取）
 const models = ref<string[]>([])
 
 const fetchModels = async () => {
   try {
-    const res = await request.get('/models/custom', { params: { pageSize: 500 } })
-    const data = res
-    const list = Array.isArray(data) ? data : (data?.items || [])
-    models.value = list.map((m: any) => m.name)
+    const list = await fetchAllCustomModels()
+    models.value = list.map((m: any) => m.name).filter(Boolean)
   } catch (error) {
     ElMessage.error('获取模型列表失败')
   }
@@ -428,12 +427,34 @@ onMounted(() => {
 .filter-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+
+  // Element Plus 的日期区间/下拉默认 width:100%，在 flex 里会各自霸占一整行
+  :deep(.el-date-editor--daterange) {
+    width: 280px;
+    flex: 0 0 280px;
+  }
+
+  :deep(.el-select.f-model) {
+    width: 180px;
+    flex: 0 0 180px;
+  }
+
+  :deep(.el-select.f-status) {
+    width: 120px;
+    flex: 0 0 120px;
+  }
 
   .search-box {
     margin-left: auto;
-    width: 300px;
+    width: 240px;
+    flex: 0 1 240px;
+    min-width: 150px;
+  }
+
+  :deep(.el-button) {
+    flex: 0 0 auto;
   }
 }
 
@@ -539,11 +560,29 @@ onMounted(() => {
 }
 
 // 移动端适配
+@media (max-width: 1100px) {
+  .filter-bar {
+    flex-wrap: wrap;
+
+    .search-box {
+      margin-left: 0;
+      width: 100%;
+      flex: 1 1 100%;
+    }
+  }
+}
+
 @media (max-width: 767px) {
   .filter-bar {
-    .search-box {
+    :deep(.el-date-editor--daterange) {
       width: 100%;
-      margin-left: 0;
+      flex: 1 1 100%;
+    }
+
+    :deep(.el-select.f-model),
+    :deep(.el-select.f-status) {
+      width: calc(50% - 5px);
+      flex: 1 1 calc(50% - 5px);
     }
   }
 

@@ -1,6 +1,6 @@
 <!--
   数据看板（紧凑版）
-  一屏内看完：核心指标条 → 调用趋势 + 模型排行并排 → 路由健康
+  一屏内看完：核心指标条 → 调用趋势 + 模型排行并排
 -->
 <template>
   <div class="dashboard-view">
@@ -70,15 +70,6 @@
         <div class="kpi-value">{{ adminStats.channelsTotal }}</div>
         <div class="kpi-sub">{{ adminStats.channelsActive }} 个启用</div>
       </div>
-
-      <div class="kpi">
-        <div class="kpi-top">
-          <el-icon :size="13" color="#94A3B8"><PriceTag /></el-icon>
-          <span>模型费率</span>
-        </div>
-        <div class="kpi-value">{{ adminStats.modelsTotal }}</div>
-        <div class="kpi-sub">条价格配置</div>
-      </div>
     </div>
 
     <!-- 趋势 + 排行并排，减少纵向滚动 -->
@@ -123,7 +114,7 @@
           :data="modelRanking"
           stripe
           border
-          height="240"
+          height="360"
           v-loading="rankingLoading"
           empty-text="还没有调用记录（渠道测试也会计入）"
         >
@@ -146,69 +137,14 @@
         </el-table>
       </el-card>
     </div>
-
-    <!-- 路由健康：一行胶囊，不再占大格子 -->
-    <el-card class="panel" shadow="hover">
-      <template #header>
-        <div class="card-header">
-          <div class="card-header-left">
-            <span>路由健康概览</span>
-            <el-tag size="small" type="info" effect="plain">令牌 → 活跃渠道覆盖情况</el-tag>
-          </div>
-          <div class="header-actions">
-            <el-button size="small" @click="navigateTo('tokens')">查看令牌</el-button>
-          </div>
-        </div>
-      </template>
-      <div class="health-row" v-loading="routeHealthLoading" element-loading-background="transparent">
-        <div class="health-pill route-ready" @click="navigateTo('tokens')">
-          <span class="health-num">{{ routeHealth.ready }}</span>
-          <span class="health-label">路由就绪</span>
-        </div>
-        <div class="health-pill route-partial" @click="navigateTo('tokens')">
-          <span class="health-num">{{ routeHealth.partial }}</span>
-          <span class="health-label">部分缺渠</span>
-        </div>
-        <div class="health-pill route-no-channel" @click="navigateTo('tokens')">
-          <span class="health-num">{{ routeHealth.noChannel }}</span>
-          <span class="health-label">完全缺渠</span>
-        </div>
-        <div class="health-pill route-disabled" @click="navigateTo('tokens')">
-          <span class="health-num">{{ routeHealth.disabled }}</span>
-          <span class="health-label">已禁用</span>
-        </div>
-        <div class="health-note">
-          <el-alert
-            v-if="routeHealth.noChannel > 0 || routeHealth.partial > 0"
-            :title="`${routeHealth.noChannel + routeHealth.partial} 个令牌路由异常`"
-            :description="
-              routeHealth.noChannel > 0
-                ? `${routeHealth.noChannel} 个令牌完全没法路由，需要给对应模型加渠道`
-                : `${routeHealth.partial} 个令牌部分模型缺渠道，可能影响稳定性`
-            "
-            type="warning"
-            :closable="false"
-            show-icon
-          />
-          <span v-else class="health-ok">
-            <el-icon :size="13" color="#10B981"><CircleCheck /></el-icon>
-            全部令牌路由正常
-          </span>
-        </div>
-      </div>
-    </el-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
-import { DataLine, Coin, Connection, Refresh, Timer, Histogram, CircleCheck, Key, PriceTag } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { DataLine, Coin, Connection, Refresh, Timer, Histogram, CircleCheck, Key } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
-
-// 跨 Tab 导航
-const switchTab = inject<(tabName: string) => void>('modelsSwitchTab', () => {})
-const navigateTo = (tab: string) => switchTab(tab)
 
 // 统计数据
 const stats = ref({
@@ -239,7 +175,6 @@ const adminStats = reactive({
   channelsActive: 0,
   tokensTotal: 0,
   tokensActive: 0,
-  modelsTotal: 0,
   todayRequests: 0,
   todaySuccess: 0,
   todayTokens: 0,
@@ -262,8 +197,6 @@ const fetchAdminStats = async () => {
       adminStats.channelsActive = data.channels?.active || 0
       adminStats.tokensTotal = data.tokens?.total || 0
       adminStats.tokensActive = data.tokens?.active || 0
-      // modelRates = 费率条数（卡片「模型费率」）；models 为旧字段名，保留兼容
-      adminStats.modelsTotal = data.modelRates ?? data.models ?? 0
       adminStats.todayRequests = data.today?.requests || 0
       adminStats.todaySuccess = data.today?.success || 0
       adminStats.todayTokens = data.today?.tokens || 0
@@ -274,57 +207,6 @@ const fetchAdminStats = async () => {
     // 静默处理
   } finally {
     adminStatsLoading.value = false
-  }
-}
-
-// 路由健康概览
-const routeHealth = reactive({ ready: 0, partial: 0, noChannel: 0, disabled: 0 })
-const routeHealthLoading = ref(false)
-
-const fetchRouteHealth = async () => {
-  routeHealthLoading.value = true
-  try {
-    const channelRes = await request.get('/models/channels', { params: { pageSize: 1000 } })
-    const channelList = channelRes?.data || []
-    const activeChannelModels = new Set<string>()
-    for (const ch of channelList) {
-      if (ch.status !== 1) continue
-      const models = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : ch.models || []
-      models.filter((m: string) => m).forEach((m: string) => activeChannelModels.add(m))
-    }
-
-    const tokenRes = await request.get('/models/tokens', { params: { pageSize: 1000 } })
-    const tokenList = tokenRes?.data || tokenRes || []
-
-    routeHealth.ready = 0
-    routeHealth.partial = 0
-    routeHealth.noChannel = 0
-    routeHealth.disabled = 0
-
-    for (const token of tokenList) {
-      if (token.status !== 1) {
-        routeHealth.disabled++
-        continue
-      }
-      const tokenModels = token.models
-        ? typeof token.models === 'string'
-          ? token.models.split(',').map((m: string) => m.trim()).filter(Boolean)
-          : token.models
-        : []
-      if (tokenModels.length === 0) {
-        if (activeChannelModels.size > 0) routeHealth.ready++
-        else routeHealth.noChannel++
-        continue
-      }
-      const covered = tokenModels.filter((m: string) => activeChannelModels.has(m))
-      if (covered.length === 0) routeHealth.noChannel++
-      else if (covered.length < tokenModels.length) routeHealth.partial++
-      else routeHealth.ready++
-    }
-  } catch {
-    // 静默处理
-  } finally {
-    routeHealthLoading.value = false
   }
 }
 
@@ -493,7 +375,6 @@ const refreshAll = () => {
   fetchRanking()
   fetchTrend()
   fetchAdminStats()
-  fetchRouteHealth()
 }
 
 let resizeHandler: (() => void) | null = null
@@ -502,7 +383,6 @@ onMounted(async () => {
   fetchStats()
   fetchRanking()
   fetchAdminStats()
-  fetchRouteHealth()
 
   if (trendChartRef.value) {
     const echarts = await import('echarts/core')
@@ -537,7 +417,6 @@ defineExpose({
     fetchStats()
     fetchRanking()
     fetchAdminStats()
-    fetchRouteHealth()
     fetchTrend()
   },
 })
@@ -654,7 +533,7 @@ defineExpose({
   position: relative;
 
   .chart-container {
-    height: 240px;
+    height: 360px;
     width: 100%;
   }
 
@@ -680,76 +559,6 @@ defineExpose({
   :deep(.el-progress) {
     flex: 1;
     min-width: 40px;
-  }
-}
-
-/* ===== 路由健康：一行胶囊 ===== */
-.health-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.health-pill {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: transform 0.15s;
-
-  &:hover {
-    transform: translateY(-1px);
-  }
-
-  .health-num {
-    font-size: 16px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .health-label {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.6);
-  }
-}
-
-.route-ready {
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.22);
-  .health-num { color: #10B981; }
-}
-
-.route-partial {
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.22);
-  .health-num { color: #F59E0B; }
-}
-
-.route-no-channel {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.22);
-  .health-num { color: #EF4444; }
-}
-
-.route-disabled {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  .health-num { color: rgba(255, 255, 255, 0.5); }
-}
-
-.health-note {
-  flex: 1;
-  min-width: 200px;
-
-  .health-ok {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    color: rgba(16, 185, 129, 0.85);
   }
 }
 
@@ -787,7 +596,7 @@ defineExpose({
   }
 
   .chart-wrap .chart-container {
-    height: 200px;
+    height: 240px;
   }
 }
 </style>

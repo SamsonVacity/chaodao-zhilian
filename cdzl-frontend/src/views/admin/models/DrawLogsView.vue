@@ -170,16 +170,15 @@ import { ref, reactive, onMounted } from 'vue'
 import { Search, View, Picture, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { fetchAllCustomModels } from '@/api/models'
 
 // 图像模型（从 API 动态获取）
 const imageModels = ref<string[]>([])
 
 const fetchImageModels = async () => {
   try {
-    const res = await request.get('/models/custom', { params: { type: 'image', pageSize: 200 } })
-    const data = res
-    const list = Array.isArray(data) ? data : (data?.items || [])
-    imageModels.value = list.map((m: any) => m.name)
+    const list = await fetchAllCustomModels({ type: 'image' })
+    imageModels.value = list.map((m: any) => m.name).filter(Boolean)
   } catch (error) {
     ElMessage.error('获取图像模型列表失败')
   }
