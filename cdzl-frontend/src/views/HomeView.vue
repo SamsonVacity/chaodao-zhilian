@@ -31,16 +31,19 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
+                <!-- 顺序：Hermes → 个人中心 → 管理后台。
+                     command 必须和文案对应：ai-assistant 打开 Hermes 面板，
+                     profile 进个人中心，settings 进管理后台 -->
+                <el-dropdown-item v-if="user?.role === 'admin'" command="ai-assistant">
+                  <el-icon><MagicStick /></el-icon>
+                  Hermes
+                </el-dropdown-item>
                 <el-dropdown-item command="profile">
                   <el-icon><User /></el-icon>
-                  Hermes
+                  个人中心
                 </el-dropdown-item>
                 <el-dropdown-item command="settings">
                   <el-icon><Setting /></el-icon>
-                  个人中心
-                </el-dropdown-item>
-                <el-dropdown-item v-if="user?.role === 'admin'" command="ai-assistant">
-                  <el-icon><MagicStick /></el-icon>
                   管理后台
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
