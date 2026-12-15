@@ -16,7 +16,7 @@
         value-format="YYYY-MM-DD"
         @change="handleSearch"
       />
-      <el-select v-model="filterModel" placeholder="模型" clearable filterable @change="handleSearch">
+      <el-select v-model="filterModel" class="f-model" placeholder="模型" clearable filterable @change="handleSearch">
         <el-option
           v-for="model in imageModels"
           :key="model"
@@ -314,12 +314,29 @@ onMounted(() => {
 .filter-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+
+  // Element Plus 的日期区间/下拉默认 width:100%，在 flex 里会各自霸占一整行
+  :deep(.el-date-editor--daterange) {
+    width: 280px;
+    flex: 0 0 280px;
+  }
+
+  :deep(.el-select.f-model) {
+    width: 180px;
+    flex: 0 0 180px;
+  }
 
   .search-box {
     margin-left: auto;
-    width: 300px;
+    width: 240px;
+    flex: 0 1 240px;
+    min-width: 150px;
+  }
+
+  :deep(.el-button) {
+    flex: 0 0 auto;
   }
 }
 
@@ -443,11 +460,28 @@ onMounted(() => {
 }
 
 // 移动端适配
+@media (max-width: 1100px) {
+  .filter-bar {
+    flex-wrap: wrap;
+
+    .search-box {
+      margin-left: 0;
+      width: 100%;
+      flex: 1 1 100%;
+    }
+  }
+}
+
 @media (max-width: 767px) {
   .filter-bar {
-    .search-box {
+    :deep(.el-date-editor--daterange) {
       width: 100%;
-      margin-left: 0;
+      flex: 1 1 100%;
+    }
+
+    :deep(.el-select.f-model) {
+      width: 100%;
+      flex: 1 1 100%;
     }
   }
 
