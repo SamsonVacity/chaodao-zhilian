@@ -133,7 +133,8 @@ function handleProductAction(product: Product) {
   if (product.id === 'cloudweave') {
     window.location.href = '/cloudweave/'
   } else if (product.id === 'webssh') {
-    window.open('https://cdzl.cloud/webssh/ssh/host/localhost', '_blank')
+    // 旧 WebSSH 已下线（/webssh/... 只会落到 SPA 兜底回首页），入口改为「终端管理」
+    window.open('/admin/terminal', '_blank')
   } else if (product.id === 'drama-workshop') {
     // 【2026-11-30】工坊能干活了（建项目 / 改文档 / AI 生产），入口指向创作列表；
     // 只读的进度矩阵在 /drama/all（原 /drama/progress 已并进项目页）。

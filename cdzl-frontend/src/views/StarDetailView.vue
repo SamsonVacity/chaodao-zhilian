@@ -119,7 +119,7 @@ interface StarInfo {
  */
 const ENTRY_MAP: Record<string, string> = {
   'cloud-forge': 'https://cdzl.cloud/cloudweave/',
-  'webssh': 'https://cdzl.cloud/webssh/ssh/host/localhost',
+  'webssh': '/admin/terminal',
   'drama-workshop': '/drama',
   'moshu': 'https://plotpilot.cdzl.cloud/',
   'plotpilot': 'https://plotpilot.cdzl.cloud/',
