@@ -541,7 +541,7 @@ export class ChannelsService {
     const s = (id || '').toLowerCase();
     if (/(embed|bge-|gte-|text-embedding|e5-)/.test(s)) return 'embedding';
     if (
-      /(dall-?e|flux|stable-diffusion|seedream|cogview|imagen|kolors|(^|[-_])u1(\.|[-_]|$))/.test(s)
+      /(dall-?e|flux|stable-diffusion|seedream|cogview|imagen|kolors|(^|[-_])u1(\.|[-_]|$)|(^|[-_/])image([-_]|$))/.test(s)
     ) {
       return 'image';
     }

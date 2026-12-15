@@ -380,7 +380,14 @@
         />
         <template v-else>
           <div class="upstream-summary">
-            共 {{ upstreamResult.models.length }} 个模型（{{ upstreamResult.latencyMs }}ms），已勾选 {{ upstreamSelected.length }} 个
+            <span>共 {{ upstreamResult.models.length }} 个模型（{{ upstreamResult.latencyMs }}ms），已勾选 {{ upstreamSelected.length }} 个</span>
+            <el-checkbox
+              class="upstream-select-all"
+              :model-value="upstreamAllSelected"
+              :indeterminate="upstreamIndeterminate"
+              :disabled="upstreamItems.length === 0"
+              @change="toggleUpstreamAll"
+            >全选</el-checkbox>
           </div>
           <el-checkbox-group v-model="upstreamSelected" class="upstream-list">
             <el-checkbox v-for="m in upstreamItems" :key="m.id" :value="m.id" class="upstream-item">
@@ -699,6 +706,17 @@ const upstreamItems = computed<any[]>(() => {
   if (Array.isArray(r.items) && r.items.length > 0) return r.items
   return (r.models || []).map((id: string) => ({ id, type: 'chat' }))
 })
+
+// 全选 / 反选：基于 upstreamItems 当前可见条目
+const upstreamAllSelected = computed(
+  () => upstreamItems.value.length > 0 && upstreamSelected.value.length === upstreamItems.value.length,
+)
+const upstreamIndeterminate = computed(
+  () => upstreamSelected.value.length > 0 && upstreamSelected.value.length < upstreamItems.value.length,
+)
+const toggleUpstreamAll = (checked: string | number | boolean) => {
+  upstreamSelected.value = checked ? upstreamItems.value.map((m: any) => m.id) : []
+}
 
 const getModelTypeName = (type?: string) => {
   const map: Record<string, string> = {
@@ -2218,9 +2236,23 @@ defineExpose({ refresh: () => { fetchChannels(); fetchRegisteredModels() } })
   color: var(--el-text-color-secondary, #909399);
 }
 .upstream-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 13px;
   margin-bottom: 10px;
   color: var(--el-text-color-secondary, #909399);
+}
+
+.upstream-select-all {
+  flex-shrink: 0;
+  height: 24px;
+
+  :deep(.el-checkbox__label) {
+    font-size: 13px;
+    color: var(--el-text-color-regular, #c0c4cc);
+  }
 }
 .upstream-list {
   display: flex;
