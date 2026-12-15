@@ -106,16 +106,16 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="inputTokens" label="输入 Token" width="100">
+        <el-table-column prop="promptTokens" label="输入 Token" width="100">
           <template #default="{ row }">
             <span v-if="row.type === 'image'">{{ row.imageCount || 1 }} 张</span>
-            <span v-else>{{ formatNumber(row.inputTokens) }}</span>
+            <span v-else>{{ formatNumber(row.promptTokens) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="outputTokens" label="输出 Token" width="100">
+        <el-table-column prop="completionTokens" label="输出 Token" width="100">
           <template #default="{ row }">
             <span v-if="row.type === 'image'" class="tag-empty">—</span>
-            <span v-else>{{ formatNumber(row.outputTokens) }}</span>
+            <span v-else>{{ formatNumber(row.completionTokens) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="cost" label="成本" width="100">
@@ -174,11 +174,11 @@
         <el-descriptions-item label="来源标签" v-if="currentLog.tag">{{ currentLog.tag }}</el-descriptions-item>
         <el-descriptions-item label="输入 Token">
           <span v-if="currentLog.type === 'image'">{{ currentLog.imageCount || 1 }} 张</span>
-          <span v-else>{{ formatNumber(currentLog.inputTokens) }}</span>
+          <span v-else>{{ formatNumber(currentLog.promptTokens) }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="输出 Token">
           <span v-if="currentLog.type === 'image'" class="tag-empty">—</span>
-          <span v-else>{{ formatNumber(currentLog.outputTokens) }}</span>
+          <span v-else>{{ formatNumber(currentLog.completionTokens) }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="成本">${{ (currentLog.cost || 0).toFixed(4) }}</el-descriptions-item>
         <el-descriptions-item label="延迟">{{ currentLog.latencyMs ? currentLog.latencyMs + 'ms' : '-' }}</el-descriptions-item>
@@ -342,7 +342,8 @@ const handleExport = async () => {
       }
     })
     const data = res
-    const logsData = Array.isArray(data) ? data : (data?.list || [])
+    // 后端返回 { data, total, page, pageSize }，与列表接口保持一致
+    const logsData = Array.isArray(data) ? data : (data?.data || data?.list || [])
     
     if (!logsData.length) {
       ElMessage.warning('没有可导出的数据')
@@ -350,17 +351,17 @@ const handleExport = async () => {
     }
     
     // 生成 CSV
-    const headers = ['时间', '用户', '模型', '类型', '输入Token/张数', '输出Token', '成本', '延迟(ms)', '状态']
+    const headers = ['时间', '令牌名称', '模型', '类型', '输入Token/张数', '输出Token', '成本', '延迟(ms)', '状态']
     const rows = logsData.map((row: any) => [
       formatTime(row.createdAt || row.timestamp),
-      row.user || '',
+      row.tokenName || '',
       row.model || '',
       logTypeName(row.type),
-      row.type === 'image' ? `${row.imageCount || 1} 张` : (row.inputTokens || 0),
-      row.outputTokens || 0,
+      row.type === 'image' ? `${row.imageCount || 1} 张` : (row.promptTokens || 0),
+      row.completionTokens || 0,
       row.cost?.toFixed(4) || '0',
-      row.latency || 0,
-      row.status === 'success' ? '成功' : '失败'
+      row.latencyMs || 0,
+      row.success ? '成功' : '失败'
     ])
     
     const csvContent = [headers, ...rows]

@@ -78,8 +78,8 @@
         </el-table-column>
         <el-table-column prop="tokenName" label="令牌名称" width="120" />
         <el-table-column prop="model" label="模型" width="150" />
-        <el-table-column prop="inputTokens" label="输入 Token" width="100" />
-        <el-table-column prop="outputTokens" label="输出 Token" width="100" />
+        <el-table-column prop="promptTokens" label="输入 Token" width="100" />
+        <el-table-column prop="completionTokens" label="输出 Token" width="100" />
         <el-table-column prop="cost" label="成本" width="100">
           <template #default="{ row }">
             ${{ (row.cost || 0).toFixed(4) }}

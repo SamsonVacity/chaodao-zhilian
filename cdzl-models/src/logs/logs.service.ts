@@ -54,7 +54,8 @@ export class LogsService {
 
   async findAll(query: LogQuery): Promise<{ data: Log[]; total: number; page: number; pageSize: number }> {
     const page = query.page || 1;
-    const pageSize = Math.min(query.pageSize || 20, 100);
+    // 列表分页默认 20，上限放宽到 10000 以支持使用日志导出全量（原上限 100 会静默截断导出）
+    const pageSize = Math.min(Math.max(query.pageSize || 20, 1), 10000);
     const qb = this.logRepo.createQueryBuilder('log');
 
     if (query.type) qb.andWhere('log.type = :type', { type: query.type });
