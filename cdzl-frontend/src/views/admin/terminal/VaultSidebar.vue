@@ -249,7 +249,7 @@ const handleCommand = async (cmd: string, host: SshHost) => {
       if (res.status === 'ok') {
         ElMessage.success('连接测试成功')
       } else {
-        ElMessage.error(`连接失败: ${translateBackendMessage(res.message)}`)
+        ElMessage.error(`连接失败: ${translateBackendMessage(res.message) || res.message || '未知错误'}`)
       }
     } catch {
       ElMessage.error('测试连接失败')

@@ -464,7 +464,7 @@ function connectWs() {
         }
       } else if (msg.type === 'error') {
         updateTabStatus?.(props.tab.id, 'error')
-        terminal?.write(`\r\n\x1b[31m连接错误: ${translateBackendMessage(msg.message)}\x1b[0m\r\n`)
+        terminal?.write(`\r\n\x1b[31m连接错误: ${translateBackendMessage(msg.message) || msg.message}\x1b[0m\r\n`)
       } else if (msg.type === 'disconnected') {
         updateTabStatus?.(props.tab.id, 'disconnected')
         terminal?.write('\r\n\x1b[33m连接已断开\x1b[0m\r\n')

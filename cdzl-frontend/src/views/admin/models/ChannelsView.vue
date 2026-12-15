@@ -1049,7 +1049,7 @@ const extractHttpError = (error: any): string => {
   // axios 请求配置错误（如网络中断）
   if (error?.code === 'ECONNABORTED') return '请求超时，请检查网络连接'
   if (error?.code === 'ERR_NETWORK') return '网络连接失败，请检查网络'
-  if (error?.message) return translateBackendMessage(error.message)
+  if (error?.message) return translateBackendMessage(error.message) || error.message
   return '连接测试请求失败'
 }
 
@@ -1063,8 +1063,9 @@ const extractErrorMessage = (msg: string): string => {
   } catch {}
   // 移除 key 敏感信息
   msg = msg.replace(/key[:\s]+\S+/gi, 'key: ****')
-  // 翻译英文消息
-  return translateBackendMessage(msg)
+  // 翻译已知英文消息；未命中的原始消息原样返回（translateBackendMessage 未命中时返回 null，
+  // 直接当提示用会导致 ElMessage.error(null) 什么都不显示）
+  return translateBackendMessage(msg) || msg
 }
 
 // 获取渠道列表
