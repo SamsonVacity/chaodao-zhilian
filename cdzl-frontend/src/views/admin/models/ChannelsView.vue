@@ -251,28 +251,25 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="模型名称">
+              <el-form-item label="提供商名称">
                 <el-select
-                  v-model="formData.selectedModelName"
+                  v-model="formData.selectedProviderBaseUrl"
                   filterable
-                  remote
-                  reserve-keyword
                   clearable
-                  placeholder="输入模型名实时搜索"
-                  :remote-method="searchModelsForChannel"
-                  :loading="modelSearchLoading"
+                  placeholder="选择模型列表中的提供商"
+                  :loading="providerOptionsLoading"
                   style="width: 100%;"
-                  @change="handleModelSelectForChannel"
+                  @change="handleProviderSelectForChannel"
                 >
                   <el-option
-                    v-for="model in channelModelOptions"
-                    :key="model.name"
-                    :label="model.name"
-                    :value="model.name"
+                    v-for="p in providerOptions"
+                    :key="p.baseUrl"
+                    :label="p.label || p.name"
+                    :value="p.baseUrl"
                   >
                     <div class="model-option">
-                      <span class="model-option-name">{{ model.name }}</span>
-                      <span class="model-option-provider">{{ model.provider || model.baseUrl }}</span>
+                      <span class="model-option-name">{{ p.label || p.name }}</span>
+                      <span class="model-option-provider">{{ getShortUrl(p.baseUrl) }} · {{ p.count }} 个模型</span>
                     </div>
                   </el-option>
                 </el-select>
@@ -280,7 +277,7 @@
             </el-col>
           </el-row>
           <div class="form-hint section-hint">
-            渠道类型自动跟随所选模型：<b>{{ getChannelType(formData.type || 'openai') }}</b>；选模型后会自动带出 API 地址与支持模型。
+            渠道类型自动跟随所选提供商：<b>{{ getChannelType(formData.type || 'openai') }}</b>；选提供商后会自动带出 API 地址，并在下方「模型名称」中只列出该提供商下的模型。
           </div>
         </div>
 
@@ -303,7 +300,7 @@
               </el-form-item>
             </el-col>
           </el-row>
-          <el-form-item label="支持模型" required>
+          <el-form-item label="模型名称" required>
             <div class="support-models-row">
               <el-select
                 v-model="formData.models"
@@ -311,7 +308,7 @@
                 filterable
                 allow-create
                 default-first-option
-                placeholder="从模型列表选，或手动输入后回车"
+                :placeholder="formData.selectedProviderBaseUrl ? '点击选择该提供商下的模型（可多选）' : '从模型列表选，或手动输入后回车'"
                 style="flex: 1;"
               >
                 <el-option
@@ -325,7 +322,13 @@
                 <el-icon><Refresh /></el-icon> 从上游拉取
               </el-button>
             </div>
-            <div class="form-hint">可从模型列表选、从上游 /v1/models 拉取，或手动输入回车添加。拉取失败时仍可手填，不影响保存。</div>
+            <div class="form-hint">
+              {{
+                formData.selectedProviderBaseUrl
+                  ? '点击输入框会列出所选提供商在模型列表中的全部模型，可多选；也可从上游 /v1/models 拉取或手动输入回车添加。'
+                  : '未选择提供商时列出全部模型；也可从上游 /v1/models 拉取，或手动输入回车添加。拉取失败时仍可手填，不影响保存。'
+              }}
+            </div>
           </el-form-item>
         </div>
 
@@ -367,7 +370,7 @@
     <el-dialog v-model="upstreamDialogVisible" title="从上游拉取模型" width="560px" append-to-body>
       <div v-if="upstreamLoading" class="upstream-loading">
         <el-icon class="is-loading"><Refresh /></el-icon>
-        <span>正在请求 {{ formData.baseUrl }}/v1/models ...</span>
+        <span>正在请求 {{ upstreamModelsUrl }} ...</span>
       </div>
       <template v-else-if="upstreamResult">
         <el-alert
@@ -647,50 +650,81 @@ const fetchModelsByType = async (type: string) => {
   }
 }
 
-// 搜索模型（用于渠道配置）：实时请求模型列表接口做模糊搜索
-let modelSearchTimer: ReturnType<typeof setTimeout> | null = null
-const searchModelsForChannel = (query: string) => {
-  if (modelSearchTimer) clearTimeout(modelSearchTimer)
-  modelSearchTimer = setTimeout(async () => {
-    modelSearchLoading.value = true
-    try {
-      const res: any = await request.get('/models/custom', {
-        params: { query: query || undefined, pageSize: 50 },
-      })
-      const list = Array.isArray(res) ? res : (res?.data || [])
-      const usable = list.filter((m: any) => m.name && m.status !== 0)
-      channelModelOptions.value = usable
-      if (!query) allModelsCache.value = usable
-    } catch {
-      channelModelOptions.value = []
-    } finally {
-      modelSearchLoading.value = false
-    }
-  }, 220)
+// ============ 提供商（来自模型列表） + 模型名称候选 ============
+interface ProviderOption {
+  baseUrl: string
+  name: string
+  label: string
+  count: number
+}
+const providerOptions = ref<ProviderOption[]>([])
+const providerOptionsLoading = ref(false)
+
+const fetchProviderOptions = async () => {
+  providerOptionsLoading.value = true
+  try {
+    const res: any = await request.get('/models/custom/provider-stats')
+    const stats: any[] = Array.isArray(res) ? res : (res?.data || [])
+    providerOptions.value = stats
+      .filter((s) => s?.baseUrl)
+      .map((s) => ({
+        baseUrl: s.baseUrl,
+        name: s.name || s.label || s.baseUrl,
+        label: s.label || s.name || s.baseUrl,
+        count: Number(s.count) || 0,
+      }))
+  } catch {
+    providerOptions.value = []
+  } finally {
+    providerOptionsLoading.value = false
+  }
 }
 
-// 选择模型后自动填充：Base URL / 渠道类型 / 支持模型
-const handleModelSelectForChannel = (modelName: string) => {
-  if (!modelName) return
-  const model = allModelsCache.value.find(m => m.name === modelName)
-    || channelModelOptions.value.find(m => m.name === modelName)
-  if (!model) return
-  // 自动填充 Base URL
-  if (model.baseUrl) {
-    formData.baseUrl = model.baseUrl
+// 是否属于同一提供商（按归一化后的 Base URL 比较）
+const isSameProvider = (a?: string, b?: string) => {
+  const ca = cleanModelBaseUrl(a).toLowerCase()
+  const cb = cleanModelBaseUrl(b).toLowerCase()
+  return !!ca && !!cb && ca === cb
+}
+
+// 根据渠道已有 Base URL 匹配模型列表中的提供商（编辑/复制时回显）
+const matchProviderBaseUrl = (baseUrl?: string) => {
+  const clean = cleanModelBaseUrl(baseUrl).toLowerCase()
+  if (!clean) return ''
+  const exact = providerOptions.value.find(
+    (p) => cleanModelBaseUrl(p.baseUrl).toLowerCase() === clean,
+  )
+  if (exact) return exact.baseUrl
+  try {
+    const host = new URL(clean).hostname.toLowerCase()
+    const byHost = providerOptions.value.find((p) => {
+      try {
+        return new URL(cleanModelBaseUrl(p.baseUrl)).hostname.toLowerCase() === host
+      } catch {
+        return false
+      }
+    })
+    return byHost?.baseUrl || ''
+  } catch {
+    return ''
   }
-  // 渠道类型自动跟随模型（模型列表里的 channelType）
-  if (model.channelType) {
-    formData.type = model.channelType
-  } else if (!formData.type) {
-    formData.type = 'openai'
+}
+
+// 选择提供商：自动填 API 地址、渠道类型；模型名称候选由 supportModelOptions 按提供商过滤
+const handleProviderSelectForChannel = async (baseUrl: string) => {
+  // 切换提供商后清空已选模型，避免残留其它提供商的模型
+  formData.models = []
+  if (!baseUrl) return
+  formData.baseUrl = cleanModelBaseUrl(baseUrl)
+  // 确保拿到全量模型后再推断渠道类型
+  if (allModelsCache.value.length === 0) {
+    await fetchModelsByType('')
   }
-  // 自动填充支持模型
-  if (model.supportedModels?.length) {
-    formData.models = Array.from(new Set([...model.supportedModels]))
-  } else {
-    formData.models = [modelName]
-  }
+  const underProvider = allModelsCache.value.filter((m: any) =>
+    isSameProvider(m.baseUrl, baseUrl),
+  )
+  const withType = underProvider.find((m: any) => m.channelType)
+  formData.type = withType?.channelType || formData.type || 'openai'
 }
 
 // ============ 从上游拉取模型 ============
@@ -698,6 +732,13 @@ const upstreamDialogVisible = ref(false)
 const upstreamLoading = ref(false)
 const upstreamResult = ref<any>(null)
 const upstreamSelected = ref<string[]>([])
+
+// 与后端 fetchUpstreamModels 拼接规则一致：base 已含 /v1 时只补 /models
+const upstreamModelsUrl = computed(() => {
+  const b = cleanModelBaseUrl(formData.baseUrl)
+  if (!b) return ''
+  return b.endsWith('/v1') ? `${b}/models` : `${b}/v1/models`
+})
 
 // 上游模型明细（老接口只有 models 字符串数组时降级）
 const upstreamItems = computed<any[]>(() => {
@@ -934,7 +975,7 @@ const formData = reactive({
   type: '',
   baseUrl: '',
   apiKey: '',
-  selectedModelName: '',
+  selectedProviderBaseUrl: '',
   models: [] as string[],
   modelMapping: '',
   modelMappingList: [] as Array<{ from: string; to: string }>,
@@ -951,12 +992,18 @@ const channelTypeMap: Record<string, string> = {
 }
 const getChannelType = (type: string) => channelTypeMap[type] || type
 
-// 「支持模型」下拉候选：已选值 + 模型列表里同渠道类型的模型（也可手动输入回车新增）
+// 「模型名称」下拉候选：已选值 + 所选提供商在模型列表中的全部模型
+// （未选提供商时退回按渠道类型筛选 + 全量兜底；仍可手动输入回车新增）
 const supportModelOptions = computed(() => {
   const set = new Set<string>(formData.models || [])
+  const provider = formData.selectedProviderBaseUrl
   for (const m of allModelsCache.value) {
     if (!m?.name) continue
-    if (formData.type && m.channelType && m.channelType !== formData.type) continue
+    if (provider) {
+      if (!isSameProvider(m.baseUrl, provider)) continue
+    } else if (formData.type && m.channelType && m.channelType !== formData.type) {
+      continue
+    }
     set.add(m.name)
   }
   return Array.from(set)
@@ -1087,7 +1134,7 @@ const handleAdd = async () => {
   formData.type = ''
   formData.baseUrl = ''
   formData.apiKey = ''
-  formData.selectedModelName = ''
+  formData.selectedProviderBaseUrl = ''
   formData.models = []
   formData.modelMapping = ''
   formData.modelMappingList = []
@@ -1097,8 +1144,9 @@ const handleAdd = async () => {
   filteredModels.value = []
   allModelsCache.value = []
   channelModelOptions.value = []
-  // 加载所有模型（不限制类型）
+  // 加载所有模型与提供商列表（来自模型列表）
   await fetchModelsByType('')
+  await fetchProviderOptions()
   channelModelOptions.value = allModelsCache.value
   dialogVisible.value = true
 }
@@ -1123,8 +1171,10 @@ const handleEdit = async (row: any) => {
   formData.weight = row.weight || 0
   formData.priority = row.priority
   formData.remark = row.remark
-  // 加载所有模型
+  // 加载所有模型与提供商列表，并按已有 API 地址回显提供商
   await fetchModelsByType(row.type || '')
+  await fetchProviderOptions()
+  formData.selectedProviderBaseUrl = matchProviderBaseUrl(row.baseUrl)
   dialogVisible.value = true
 }
 
@@ -1171,14 +1221,14 @@ const handleSubmit = async () => {
 
     let unregistered: string[] = []
     if (dialogType.value === 'add') {
-      const { apiKey, id, modelMappingList, ...rest } = formData as any
+      const { apiKey, id, modelMappingList, selectedProviderBaseUrl, ...rest } = formData as any
       const payload = { ...rest, key: apiKey, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
       const created: any = await request.post('/models/channels', payload)
       unregistered = created?.unregistered || []
       ElMessage.success('渠道添加成功')
       logAudit({ module: 'channels', action: 'create', targetName: formData.name })
     } else {
-      const { apiKey, id, modelMappingList, ...rest } = formData as any
+      const { apiKey, id, modelMappingList, selectedProviderBaseUrl, ...rest } = formData as any
       // 编辑时：只传 key（不为空表示要修改），不传则后端保留原值
       const payload: any = { ...rest, modelMapping: modelMappingStr, models: JSON.stringify(formData.models) }
       if (apiKey) {
@@ -1282,8 +1332,10 @@ const handleCopyChannel = async (row: any) => {
   formData.weight = row.weight || 0
   formData.priority = row.priority || 0
   formData.remark = row.remark || ''
-  // 加载所有模型
+  // 加载所有模型与提供商列表，并回显提供商
   await fetchModelsByType(row.type || '')
+  await fetchProviderOptions()
+  formData.selectedProviderBaseUrl = matchProviderBaseUrl(row.baseUrl)
   dialogVisible.value = true
 }
 
