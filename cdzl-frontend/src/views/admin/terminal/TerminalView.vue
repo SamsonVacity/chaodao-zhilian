@@ -29,22 +29,6 @@
       </el-button>
     </div>
 
-    <!-- 页面标题栏 -->
-    <div class="tv-header">
-      <div class="tv-header-left">
-        <h2 class="tv-title">
-          <el-icon><Monitor /></el-icon>
-          终端管理
-        </h2>
-      </div>
-      <div class="tv-header-right">
-        <el-button type="primary" @click="showHostDialog = true">
-          <el-icon><Plus /></el-icon>
-          新建主机
-        </el-button>
-      </div>
-    </div>
-
     <div class="tv-body">
       <!-- 左侧主机列表 -->
       <VaultSidebar
@@ -55,6 +39,7 @@
         @edit-host="editHost"
         @delete-host="handleDeleteHost"
         @refresh="fetchHosts"
+        @create-host="showHostDialog = true"
       />
 
       <!-- 右侧区域 -->
@@ -695,31 +680,6 @@ onUnmounted(() => {
 
   .el-input {
     max-width: 360px;
-  }
-}
-
-.tv-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  flex-shrink: 0;
-
-  .tv-header-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .tv-title {
-    font-size: 18px;
-    font-weight: 600;
-    color: #fff;
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
 }
 

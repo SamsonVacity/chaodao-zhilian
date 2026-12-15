@@ -34,6 +34,15 @@
         收藏
         <span class="vs-filter-count">{{ favoriteCount }}</span>
       </div>
+      <el-button
+        type="primary"
+        size="small"
+        class="vs-add-btn"
+        @click="$emit('createHost')"
+      >
+        <el-icon><Plus /></el-icon>
+        新建主机
+      </el-button>
       <div
         v-for="group in groups"
         :key="group"
@@ -130,7 +139,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Search, Monitor, Star, MoreFilled, Connection, Edit, Promotion, Delete, Refresh } from '@element-plus/icons-vue'
+import { Search, Monitor, Star, MoreFilled, Connection, Edit, Promotion, Delete, Refresh, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { translateBackendMessage } from '@/utils/api-error'
 import { testHost, type SshHost } from '@/api/terminal'
@@ -146,6 +155,7 @@ const emit = defineEmits<{
   editHost: [host: SshHost]
   deleteHost: [host: SshHost]
   refresh: []
+  createHost: []
 }>()
 
 const searchText = ref('')
@@ -326,6 +336,19 @@ onMounted(() => {
   .vs-filter-count {
     font-size: 11px;
     opacity: 0.6;
+  }
+}
+
+// 新建主机按钮：放在「全部 / 收藏」后面，尺寸与筛选 chip 对齐
+.vs-add-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 6px;
+
+  .el-icon {
+    font-size: 12px;
   }
 }
 

@@ -5,15 +5,6 @@
 -->
 <template>
   <div class="models-page">
-    <!-- 页面标题 -->
-    <div class="page-header">
-      <h2>
-        <el-icon><Monitor /></el-icon>
-        模型管理
-      </h2>
-      <p class="subtitle">管理模型渠道、令牌和使用日志</p>
-    </div>
-
     <!-- Tab 切换 -->
     <el-tabs v-model="activeTab" class="models-tabs">
       <!-- 数据看板 -->
@@ -53,7 +44,6 @@
 <script setup lang="ts">
 import { ref, defineAsyncComponent, provide, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Monitor } from '@element-plus/icons-vue'
 
 // 懒加载子页面组件（按需加载，减少首屏体积）
 const DashboardView = defineAsyncComponent(() => import('./models/DashboardView.vue'))
@@ -114,26 +104,6 @@ provide('modelsSwitchTab', switchTab)
   margin: 0 auto;
 }
 
-.page-header {
-  margin-bottom: 24px;
-
-  h2 {
-    font-size: 20px;
-    font-weight: 600;
-    color: #fff;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 8px;
-  }
-
-  .subtitle {
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.45);
-    margin: 0;
-  }
-}
-
 // Tab 样式
 .models-tabs {
   :deep(.el-tabs__header) {
@@ -171,10 +141,6 @@ provide('modelsSwitchTab', switchTab)
 
 // 移动端适配
 @media (max-width: 767px) {
-  .page-header h2 {
-    font-size: 18px;
-  }
-
   .models-tabs {
     :deep(.el-tabs__item) {
       font-size: 13px;
