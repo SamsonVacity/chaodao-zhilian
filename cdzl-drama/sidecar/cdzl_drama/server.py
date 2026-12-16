@@ -689,9 +689,10 @@ class Handler(BaseHTTPRequestHandler):
         """
         self._sse_open()
         stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        gen = None
         try:
             mode = (body.get("mode") or "step").lower()
-            for event, payload in pipeline.run(
+            gen = pipeline.run(
                 proj,
                 episode,
                 mode=mode,
@@ -699,10 +700,11 @@ class Handler(BaseHTTPRequestHandler):
                 stage_id=(body.get("stage") or None),
                 include_optional=bool(body.get("include_optional")),
                 overwrite=bool(body.get("overwrite")),
-            ):
+            )
+            for event, payload in gen:
                 self._sse(event, payload)
         except (BrokenPipeError, ConnectionResetError):
-            # 用户关页面：请求停止，别让模型继续白跑
+            # 用户关页面 / 网关断开：请求停止，别让模型继续白跑
             pipeline.stop(proj.meta.get("id", ""), episode)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -711,6 +713,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 pass
         finally:
+            # 主动关闭生成器，让 pipeline.run 的 finally 立即执行并收尾状态
+            if gen is not None:
+                try:
+                    gen.close()
+                except Exception:  # noqa: BLE001
+                    pass
             stop_beat.set()
 
     def _pack(self, proj: Project, episode: str) -> dict:

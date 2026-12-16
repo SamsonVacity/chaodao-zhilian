@@ -207,11 +207,31 @@ def _pick(proj: Project, ep: str, include_optional: bool) -> Optional[Stage]:
 
 def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
     """给前端的流水线快照：上次跑到哪 + 现在的计划 + 模型来源。"""
+    pid = proj.meta.get("id", "")
+    running = is_running(pid, ep)
+    state = episode_state(proj, ep)
+    # 自愈：连接异常断开后旧状态可能停在 running（busy 已释放），
+    # 读快照时顺手改成 stopped，避免界面显示「运行中」却永远点不了停止。
+    if state and state.get("status") == "running" and not running:
+        try:
+            data = load_state(proj)
+            st = data["episodes"].get(ep)
+            if st and st.get("status") == "running":
+                st.update({
+                    "status": "stopped",
+                    "reason": "上次连接已断开，生成已中止（未落盘）",
+                    "current": "",
+                    "finished_at": _now(),
+                })
+                save_state(proj, data)
+                state = episode_state(proj, ep)
+        except Exception:  # noqa: BLE001
+            pass
     return {
-        "id": proj.meta.get("id"),
+        "id": pid,
         "ep": ep,
-        "running": is_running(proj.meta.get("id", ""), ep),
-        "state": episode_state(proj, ep),
+        "running": running,
+        "state": state,
         "plan": plan(proj, ep, include_optional),
         "passed": sorted(proj.passed(ep)),
         "stages": [
@@ -550,3 +570,16 @@ def run(
                 return
     finally:
         _end(pid, ep)
+        # 客户端断开 / 生成器被提前关闭时也要把状态收尾，不能永远停在 running
+        try:
+            st = data["episodes"].get(ep)
+            if st and st.get("status") == "running":
+                st.update({
+                    "status": "stopped",
+                    "reason": "生成连接中断，未落盘",
+                    "current": "",
+                    "finished_at": _now(),
+                })
+                save_state(proj, data)
+        except Exception:  # noqa: BLE001
+            pass

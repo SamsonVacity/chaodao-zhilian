@@ -254,11 +254,17 @@ watch(stageId, () => {
   void loadInject()
 })
 
+let pipePollTimer: number | null = null
+
 onMounted(() => {
   void loadProject()
   void loadProjects()
   void loadPipeline()
   void loadLlmConfig()
+  // 页面刷新 / SSE 被网关切断时，定时刷新服务端流水线状态，保证「停止生成」按钮不会丢
+  pipePollTimer = window.setInterval(() => {
+    if (pipeRunning.value && !pipeBusy.value) void loadPipeline()
+  }, 4000)
   // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
   if (tab.value === 'pipeline') void loadUsage()
   if (tab.value === 'memory') void loadMemory()
@@ -266,6 +272,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
+  if (pipePollTimer) window.clearInterval(pipePollTimer)
   closeSwitch()
 })
 
@@ -773,10 +780,16 @@ const stopPipelineRun = async () => {
   if (!pid.value) return
   try {
     await stopDramaPipeline(pid.value, ep.value || '')
-  } catch {
-    // 停不下来也别卡住用户
+    msg.success('已请求停止，半截内容不会落盘')
+  } catch (e: any) {
+    msg.error('停止失败：' + (e?.response?.data?.message || e?.message || e))
   }
   pipeAbort?.abort()
+  // 等本地 SSE 收尾 + 服务端状态刷新；即使页面刷新过也能把「服务端在跑」停掉
+  await new Promise((r) => setTimeout(r, 250))
+  await loadPipeline()
+  await loadProject()
+  await loadDoc()
 }
 
 const runGate = async () => {
@@ -1044,6 +1057,16 @@ const goRunReview = () => {
   msg.info('已切到流水线「成片审查」，点「跑这一步」开始审查')
 }
 
+// 服务端流水线从「在跑」变为「已结束」（含别的页面停止/刷新后轮询发现）：刷新文档与阶段
+watch(pipeRunning, (now, before) => {
+  if (before && !now && !pipeBusy.value) {
+    void loadProject()
+    void loadDoc()
+    void loadPipeline()
+    loadUsageLater()
+  }
+})
+
 </script>
 
 <template>
@@ -1181,7 +1204,7 @@ const goRunReview = () => {
                 <select
                   v-model="pipeMode"
                   class="wb-proj wb-mode"
-                  :disabled="pipeBusy"
+                  :disabled="pipeBusy || pipeRunning"
                   title="逐步确认 = 跑完一步停下等人看；全自动 = 一直推到卡住"
                 >
                   <option value="step">逐步确认</option>
@@ -1191,7 +1214,7 @@ const goRunReview = () => {
                   size="tiny"
                   type="primary"
                   :loading="pipeBusy"
-                  :disabled="pipeBusy"
+                  :disabled="pipeBusy || pipeRunning"
                   title="按依赖顺序一路跑，只跑当前这一集"
                   @click="runPipeline({ mode: 'auto' })"
                 >
@@ -1199,32 +1222,31 @@ const goRunReview = () => {
                 </n-button>
                 <n-button
                   size="tiny"
-                  :disabled="pipeBusy || !curStage?.can_run"
+                  :disabled="pipeBusy || pipeRunning || !curStage?.can_run"
                   :title="curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着'"
                   @click="runPipeline({ mode: 'step', stage: curStage?.id })"
                 >
                   跑这一步
                 </n-button>
                 <n-button
-                  v-if="pipeBusy"
-                  size="tiny"
-                  quaternary
+                  v-if="pipeBusy || pipeRunning"
+                  size="small"
                   type="error"
                   @click="stopPipelineRun"
                 >
-                  停止
+                  停止生成
                 </n-button>
                 <span
                   v-if="pipeRunning && !pipeBusy"
                   class="wb-orch-busy"
-                  title="服务端还有一条流水线在跑（可能是别的页面开的）"
+                  title="服务端还有一条流水线在跑（可能是别的页面开的），可点右侧「停止生成」"
                 >
-                  服务端在跑
+                  服务端在跑 · 可停止
                 </span>
                 <input
                   v-model="instruction"
                   class="wb-instr"
-                  :disabled="pipeBusy"
+                  :disabled="pipeBusy || pipeRunning"
                   placeholder="额外指令（可留空）"
                   title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
                 />
@@ -1343,7 +1365,7 @@ const goRunReview = () => {
             <aside class="wb-side">
               <div class="wb-card">
                 <div class="wb-card-hd">
-                  <b>外部 API</b>
+                  <b>模型接入</b>
                   <span class="wb-card-tag" :class="{ ok: probeResult?.ok, bad: probeResult && !probeResult.ok }">
                     {{ probeResult ? (probeResult.ok ? '连通' : '不通') : '未探活' }}
                   </span>
@@ -1371,6 +1393,12 @@ const goRunReview = () => {
                     <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
                   </dd>
                 </dl>
+                <p v-if="llmCfg && (llmCfg.llm_defaults || []).includes('llm_model')" class="wb-formula-note">
+                  当前用的是服务端内置默认：本地 Ollama。切外部 API 请到 .88 的
+                  <code>~/cdzl-drama/drama-service.env</code> 配置
+                  <code>DRAMA_LLM_BASE_URL / DRAMA_LLM_MODEL / DRAMA_LLM_API_KEY / DRAMA_LLM_PROVIDER</code>
+                  ，再重启 <code>cdzl-drama</code>。
+                </p>
                 <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
                 <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
                   可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
@@ -2455,4 +2483,21 @@ const goRunReview = () => {
 .wb-btn:hover:not(:disabled) { color: var(--wb-t1); border-color: var(--dr-line-hover); }
 .wb-btn.primary { background: var(--wb-accent); border-color: var(--wb-accent); color: #fff; }
 .wb-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.wb-formula-note {
+  margin: 6px 0 0;
+  padding: 7px 9px;
+  border: 1px dashed var(--wb-line);
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--wb-t2);
+  background: var(--dr-surface);
+}
+.wb-formula-note code {
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+  color: var(--wb-t1);
+  word-break: break-all;
+}
 </style>
