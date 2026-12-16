@@ -306,7 +306,8 @@ onMounted(fetchRoles)
 </script>
 
 <style lang="scss" scoped>
-.role-management { max-width: 1400px; margin: 0 auto; }
+/* 与其它管理页一致：铺满内容区，不再限宽居中（宽屏两侧留白、左边线也对不齐） */
+.role-management { width: 100%; }
 
 .page-header {
   display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;

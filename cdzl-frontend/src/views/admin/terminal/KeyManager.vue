@@ -235,8 +235,13 @@ onMounted(() => fetchKeys())
 </script>
 
 <style lang="scss" scoped>
+/* 密钥管理在终端主区内展开：以前限宽 1200 且没有内边距，
+   内容贴着左侧标签栏、右侧留一大块空白。现在铺满并统一 24px 内边距。 */
 .key-manager {
-  max-width: 1200px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
 }
 
 .page-header {

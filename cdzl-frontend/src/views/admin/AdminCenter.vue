@@ -92,7 +92,10 @@ onMounted(() => {
 .admin-center {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  /* 贴满管理中心外壳的可用高度（顶栏 56px）。以前写 height:100% 是相对
+     .admin-content 的自动高度，长页面（如审计）会把外壳一起撑高、整页滚动、
+     标签栏被滚走；固定成视口高度后，滚动统一落在 .ac-content 内部。 */
+  height: calc(100vh - 56px);
   margin: -24px;
 }
 
@@ -102,7 +105,8 @@ onMounted(() => {
   background: rgba(0, 0, 0, 0.3);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
-  padding: 0 16px;
+  /* 与 .ac-content 的 24px 左右内边距对齐，标签文字不再比页面内容偏左 */
+  padding: 0 24px;
 }
 
 .ac-tab {
@@ -130,7 +134,9 @@ onMounted(() => {
 
 .ac-content {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 20px;
+  /* 统一成和模型管理/终端/用户详情一样的 24px 外边距 */
+  padding: 24px;
 }
 </style>
