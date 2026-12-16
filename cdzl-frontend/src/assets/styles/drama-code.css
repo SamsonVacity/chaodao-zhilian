@@ -1,95 +1,165 @@
 /* ============================================================
-   短剧工坊 · 语法配色层（VSCode Dark+ / Light+ 风格）
+   短剧工坊 · 语法配色层（高饱和彩色，亮/暗两套）
    ------------------------------------------------------------
    给文档正文、原著拆解、审查报告、原著正文、代码块上色：
-     · Markdown 结构（标题 / 引用 / 表格 / 强调 / 行内代码）
-     · 文档里的编号（SHOT-/IMG-/MOTION-/LOCK-/REV-/EP001-SC001/ch-1）
+     · Markdown 结构（标题分级四色 / 引用 / 表格 / 列表标记 / 强调 / 行内代码）
+     · 文档里的编号，按类型分色：
+         EP-/ch-  章节      SHOT-  镜头     IMG-   图片
+         MOTION-/MUSIC-/GROUP-  动效/音乐/分组
+         LOCK-    锁定项    REV-   修订
+     · 文件 / 路径（剧本.md …）
      · 占位标记（TODO / 待补充 / 待确认 …）
-     · fenced code block 用 highlight.js 分词（关键字/字符串/注释/数字…）
-   颜色变量挂在 .drama-root 上，亮/暗两套；代码块固定 VSCode Dark+ 深底。
+     · 数量（3s / 36集 / 100字 / 16mm …）
+     · 列表项的「字段：值」—— 字段染成属性名色
+     · 对白（「…」/“…”）
+     · fenced code block 用 highlight.js 分词（VSCode Dark+）
+   颜色变量挂在 .drama-root 上，亮/暗两套；代码块固定深底。
+   本文件是终端主题层，用 !important 压过各组件里的 :deep() 基础样式。
    ============================================================ */
 
+/* ---------- 亮色主题 ---------- */
 .drama-root {
-  --syn-h1: #0451a5;
-  --syn-h2: #0451a5;
-  --syn-h3: #267f99;
-  --syn-h4: #795e26;
-  --syn-strong: #111827;
-  --syn-str: #a31515;
+  --syn-h1: #7c3aed;   /* 紫 */
+  --syn-h2: #1d4ed8;   /* 蓝 */
+  --syn-h3: #0f766e;   /* 青 */
+  --syn-h4: #b45309;   /* 琥珀 */
+  --syn-strong: #0f172a;
+  --syn-str: #b91c1c;  /* 对白暖红 */
+  --syn-key: #1d4ed8;  /* 字段名 */
   --syn-id: #0e7490;
+  --syn-ep: #0891b2;
+  --syn-ch: #059669;
+  --syn-shot: #ea580c; /* 橙 */
+  --syn-img: #a21caf;  /* 品红 */
+  --syn-motion: #0d9488;
+  --syn-lock: #dc2626; /* 红 */
+  --syn-rev: #db2777;  /* 玫红 */
+  --syn-file: #0284c7;
+  --syn-num: #4d7c0f;  /* 橄榄绿 */
   --syn-warn: #b45309;
-  --syn-warn-bg: rgba(245, 158, 11, 0.14);
-  --syn-inline-bg: #f1f3f8;
-  --syn-inline-fg: #a31515;
-  --syn-quote: #4b5563;
-  --syn-quote-bd: #94a3b8;
-  --syn-th: #0451a5;
+  --syn-warn-bg: rgba(245, 158, 11, 0.18);
+  --syn-inline-bg: #eef2ff;
+  --syn-inline-fg: #4338ca;
+  --syn-quote: #3730a3;
+  --syn-quote-bd: #7c3aed;
+  --syn-quote-bg: rgba(124, 58, 237, 0.06);
+  --syn-th: #3730a3;
+  --syn-th-bg: #e0e7ff;
+  --syn-stripe: rgba(99, 102, 241, 0.05);
+  --syn-bullet: #7c3aed;
+  --syn-hr: rgba(124, 58, 237, 0.35);
 }
 
+/* ---------- 暗色主题 ---------- */
 .drama-root[data-drama-theme='dark'] {
-  --syn-h1: #569cd6;
-  --syn-h2: #569cd6;
-  --syn-h3: #9cdcfe;
-  --syn-h4: #dcdcaa;
-  --syn-strong: #f0f2f8;
-  --syn-str: #ce9178;
+  --syn-h1: #f472b6;   /* 粉 */
+  --syn-h2: #60a5fa;   /* 亮蓝 */
+  --syn-h3: #2dd4bf;   /* 青绿 */
+  --syn-h4: #fbbf24;   /* 金黄 */
+  --syn-strong: #f8fafc;
+  --syn-str: #f78c6c;  /* 对白暖橙 */
+  --syn-key: #82aaff;  /* 字段名 */
   --syn-id: #4ec9b0;
-  --syn-warn: #e5c07b;
-  --syn-warn-bg: rgba(229, 192, 123, 0.16);
-  --syn-inline-bg: rgba(255, 255, 255, 0.08);
-  --syn-inline-fg: #ce9178;
-  --syn-quote: #9aa2b6;
-  --syn-quote-bd: #4b5563;
-  --syn-th: #9cdcfe;
+  --syn-ep: #22d3ee;
+  --syn-ch: #34d399;
+  --syn-shot: #fb923c;
+  --syn-img: #c084fc;
+  --syn-motion: #2dd4bf;
+  --syn-lock: #f87171;
+  --syn-rev: #f472b6;
+  --syn-file: #7dd3fc;
+  --syn-num: #a3e635;
+  --syn-warn: #fbbf24;
+  --syn-warn-bg: rgba(251, 191, 36, 0.18);
+  --syn-inline-bg: rgba(130, 170, 255, 0.16);
+  --syn-inline-fg: #82aaff;
+  --syn-quote: #c4b5fd;
+  --syn-quote-bg: rgba(167, 139, 250, 0.1);
+  --syn-quote-bd: #a78bfa;
+  --syn-th: #c7d2fe;
+  --syn-th-bg: rgba(99, 102, 241, 0.22);
+  --syn-stripe: rgba(255, 255, 255, 0.035);
+  --syn-bullet: #f472b6;
+  --syn-hr: rgba(167, 139, 250, 0.4);
 }
 
-/* ---------- Markdown 结构：标题每级一个色 ---------- */
-.drama-root .wb-md h1,
-.drama-root .wb-doc-md h1,
-.drama-root .dp-md h1 {
-  color: var(--syn-h1);
+/* ---------- 标题：四级四色 + 彩色侧标 ---------- */
+.drama-root .wb-md h1.md-h,
+.drama-root .wb-doc-md h1.md-h,
+.drama-root .dp-md h1.md-h {
+  color: var(--syn-h1) !important;
+  border-bottom: 2px solid var(--syn-h1);
+  padding-bottom: 3px;
 }
-.drama-root .wb-md h2,
-.drama-root .wb-doc-md h2,
-.drama-root .dp-md h2 {
-  color: var(--syn-h2);
+.drama-root .wb-md h2.md-h,
+.drama-root .wb-doc-md h2.md-h,
+.drama-root .dp-md h2.md-h {
+  color: var(--syn-h2) !important;
+  border-bottom: 1px dashed var(--syn-h2);
+  padding-bottom: 2px;
 }
-.drama-root .wb-md h3,
-.drama-root .wb-doc-md h3,
-.drama-root .dp-md h3 {
-  color: var(--syn-h3);
+.drama-root .wb-md h3.md-h,
+.drama-root .wb-doc-md h3.md-h,
+.drama-root .dp-md h3.md-h {
+  color: var(--syn-h3) !important;
+  border-left: 3px solid var(--syn-h3);
+  padding-left: 8px;
 }
-.drama-root .wb-md h4,
-.drama-root .wb-doc-md h4,
-.drama-root .dp-md h4 {
-  color: var(--syn-h4);
+.drama-root .wb-md h4.md-h,
+.drama-root .wb-doc-md h4.md-h,
+.drama-root .dp-md h4.md-h {
+  color: var(--syn-h4) !important;
+  border-left: 3px solid var(--syn-h4);
+  padding-left: 8px;
 }
+
+/* ---------- 强调 / 引用 / 分隔线 ---------- */
 .drama-root .wb-md strong,
 .drama-root .wb-doc-md strong,
 .drama-root .dp-md strong {
-  color: var(--syn-strong);
+  color: var(--syn-strong) !important;
   font-weight: 650;
 }
 .drama-root .wb-md blockquote,
 .drama-root .wb-doc-md blockquote,
 .drama-root .dp-md blockquote {
-  color: var(--syn-quote);
-  border-left-color: var(--syn-quote-bd);
+  color: var(--syn-quote) !important;
+  border-left: 3px solid var(--syn-quote-bd) !important;
+  background: var(--syn-quote-bg) !important;
+  border-radius: 0 6px 6px 0;
+  padding: 4px 10px;
 }
 .drama-root .wb-md hr,
 .drama-root .wb-doc-md hr,
 .drama-root .dp-md hr {
   border: none;
-  border-top: 1px dashed var(--dr-line, rgba(128, 128, 128, 0.3));
+  border-top: 1px dashed var(--syn-hr);
   margin: 14px 0;
 }
-.drama-root .wb-md th,
-.drama-root .wb-doc-md th,
-.drama-root .dp-md th {
-  color: var(--syn-th);
+
+/* ---------- 表格：彩色表头 + 斑马纹 + 首列属性色 ---------- */
+.drama-root .dp-table-wrap th {
+  color: var(--syn-th) !important;
+  background: var(--syn-th-bg) !important;
+  font-weight: 650;
+}
+.drama-root .dp-table-wrap tbody tr:nth-child(even) td {
+  background: var(--syn-stripe);
+}
+.drama-root .dp-table-wrap td:first-child {
+  color: var(--syn-key) !important;
+  font-weight: 600;
 }
 
-/* 行内代码：暖色（像编辑器里的字符串） */
+/* ---------- 列表：彩色标记 ---------- */
+.drama-root .wb-md li::marker,
+.drama-root .wb-doc-md li::marker,
+.drama-root .dp-md li::marker {
+  color: var(--syn-bullet);
+  font-weight: 700;
+}
+
+/* ---------- 行内代码：靛蓝（像属性/类型名） ---------- */
 .drama-root .wb-md code,
 .drama-root .wb-doc-md code,
 .drama-root .dp-md code {
@@ -98,38 +168,87 @@
 .drama-root .wb-md code.tok-inline,
 .drama-root .wb-doc-md code.tok-inline,
 .drama-root .dp-md code.tok-inline {
-  background: var(--syn-inline-bg);
-  color: var(--syn-inline-fg);
+  background: var(--syn-inline-bg) !important;
+  color: var(--syn-inline-fg) !important;
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.92em;
+  font-weight: 600;
 }
 
-/* 编号 / 占位标记 */
+/* ---------- 编号：按类型分色 ---------- */
 .drama-root .tok-id {
   color: var(--syn-id);
-  font-weight: 600;
+  font-weight: 650;
   font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
   font-size: 0.95em;
-}
-.drama-root .tok-warn {
-  color: var(--syn-warn);
-  background: var(--syn-warn-bg);
+  padding: 0 1px;
   border-radius: 3px;
-  padding: 0 3px;
+}
+.drama-root .tok-id.tok-ep {
+  color: var(--syn-ep);
+  background: color-mix(in srgb, var(--syn-ep) 12%, transparent);
+}
+.drama-root .tok-id.tok-ch {
+  color: var(--syn-ch);
+}
+.drama-root .tok-id.tok-shot {
+  color: var(--syn-shot);
+  background: color-mix(in srgb, var(--syn-shot) 13%, transparent);
+}
+.drama-root .tok-id.tok-img {
+  color: var(--syn-img);
+  background: color-mix(in srgb, var(--syn-img) 12%, transparent);
+}
+.drama-root .tok-id.tok-motion {
+  color: var(--syn-motion);
+}
+.drama-root .tok-id.tok-lock {
+  color: var(--syn-lock);
+  background: color-mix(in srgb, var(--syn-lock) 12%, transparent);
+}
+.drama-root .tok-id.tok-rev {
+  color: var(--syn-rev);
+  background: color-mix(in srgb, var(--syn-rev) 12%, transparent);
+}
+
+/* 字段名 / 文件名 / 数量 / 对白 / 占位 */
+.drama-root .tok-key {
+  color: var(--syn-key) !important;
+  font-weight: 650;
+}
+.drama-root .tok-file {
+  color: var(--syn-file) !important;
+  font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: 0.95em;
+  border-bottom: 1px dashed color-mix(in srgb, var(--syn-file) 55%, transparent);
+}
+.drama-root .tok-num {
+  color: var(--syn-num) !important;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .drama-root .tok-str {
-  color: var(--syn-str);
+  color: var(--syn-str) !important;
+}
+.drama-root .tok-warn {
+  color: var(--syn-warn) !important;
+  background: var(--syn-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--syn-warn) 45%, transparent);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-weight: 600;
 }
 
 /* ---------- 代码块：固定 VSCode Dark+ 深底，亮暗主题都清晰 ---------- */
 .drama-root .wb-md pre.drama-code,
 .drama-root .wb-doc-md pre.drama-code,
 .drama-root .dp-md pre.drama-code {
-  background: #161b26;
-  color: #d4d4d4;
+  background: #161b26 !important;
+  color: #d4d4d4 !important;
   padding: 11px 12px;
   border-radius: 8px;
+  border: 1px solid #2a3242;
   overflow-x: auto;
   font-size: 12px;
   line-height: 1.7;
@@ -137,8 +256,8 @@
 .drama-root .wb-md pre.drama-code code,
 .drama-root .wb-doc-md pre.drama-code code,
 .drama-root .dp-md pre.drama-code code {
-  background: none;
-  color: inherit;
+  background: none !important;
+  color: inherit !important;
   padding: 0;
   white-space: pre;
   font-size: inherit;
@@ -209,7 +328,11 @@
   background: rgba(106, 153, 85, 0.14);
 }
 
-/* 原著正文：对白暖色，正文保持舒适行距 */
+/* ---------- 原著正文：对白暖色 + 章节行青色 ---------- */
 .drama-root .dp-plain .tok-str {
-  color: var(--syn-str);
+  color: var(--syn-str) !important;
+}
+.drama-root .dp-plain .tok-chapter {
+  color: var(--syn-ep) !important;
+  font-weight: 700;
 }
