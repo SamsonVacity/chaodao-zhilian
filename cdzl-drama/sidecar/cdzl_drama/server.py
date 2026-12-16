@@ -779,5 +779,8 @@ def serve():
     print(f"  官方工具  {'已就绪' if tools.is_dir() else '缺失 → 门禁降级'}")
     if not avail["skills"]:
         print("  ⚠ 未发现技能： npx skills add zenstory-ai/drama-skills -y -g")
-    print(f"  模型      {config.llm_base_url}  {config.llm_model}")
+    if config.llm_configured:
+        print(f"  模型      {config.llm_base_url}  {config.llm_model}")
+    else:
+        print("  模型      未接入模型")
     httpd.serve_forever()

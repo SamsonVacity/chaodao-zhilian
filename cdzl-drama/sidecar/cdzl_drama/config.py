@@ -86,9 +86,10 @@ class Config:
             _expand(os.getenv("DRAMA_SKILLS_HOME", "~/.claude/skills"))
         )
         # 兼容两种布局：<home>/skills/<name>/SKILL.md 与 <home>/<name>/SKILL.md
-        self.llm_base_url = os.getenv("DRAMA_LLM_BASE_URL", "http://127.0.0.1:11434/v1")
-        self.llm_api_key = os.getenv("DRAMA_LLM_API_KEY", "")
-        self.llm_model = os.getenv("DRAMA_LLM_MODEL", "qwen3:14b")
+        # 未配置时留空：不再假装存在本地 Ollama；llm_configured=False → 前端显示「未接入模型」。
+        self.llm_base_url = os.getenv("DRAMA_LLM_BASE_URL", "").strip()
+        self.llm_api_key = os.getenv("DRAMA_LLM_API_KEY", "").strip()
+        self.llm_model = os.getenv("DRAMA_LLM_MODEL", "").strip()
         self.llm_timeout = int(os.getenv("DRAMA_LLM_TIMEOUT", "600"))
         self.llm_temperature = float(os.getenv("DRAMA_LLM_TEMPERATURE", "0.7"))
         # 单次生成的输出上限。外部 API 不设上限会一直生成到自然结束，
@@ -110,7 +111,7 @@ class Config:
         #   openai   —— OpenAI 官方或任何 OpenAI 兼容的外部 API
         #   anthropic—— Anthropic Messages API（Claude）
         #   gateway  —— 超导智联模型网关（OpenAI 兼容 + Bearer 令牌）
-        self.llm_provider = os.getenv("DRAMA_LLM_PROVIDER", "local")
+        self.llm_provider = (os.getenv("DRAMA_LLM_PROVIDER", "openai").strip() or "openai")
         # 运行时覆盖文件（授权下发写入）
         self.runtime_file = pathlib.Path(
             _expand(os.getenv("DRAMA_LLM_RUNTIME_FILE", ""))
@@ -214,6 +215,11 @@ class Config:
             val = min(val, self.llm_max_tokens_cap)
         return max(val, 256)
 
+    @property
+    def llm_configured(self) -> bool:
+        """是否已接入模型（base_url 与 model 都有值）；未接入时不发请求、界面显示未接入。"""
+        return bool((self.llm_base_url or "").strip() and (self.llm_model or "").strip())
+
     def source_for(self, stage=None) -> str:
         """这一阶段用的**模型**来自哪一层，前端据此显示「网关授权 / 环境变量 / 阶段指定 / 默认配置」。
 
@@ -313,13 +319,13 @@ class Config:
     def reset_runtime(self) -> dict:
         """清除运行时覆盖，回到环境变量基线。"""
         with self._lock:
-            self.llm_base_url = os.getenv("DRAMA_LLM_BASE_URL", "http://127.0.0.1:11434/v1")
-            self.llm_api_key = os.getenv("DRAMA_LLM_API_KEY", "")
-            self.llm_model = os.getenv("DRAMA_LLM_MODEL", "qwen3:14b")
+            self.llm_base_url = os.getenv("DRAMA_LLM_BASE_URL", "").strip()
+            self.llm_api_key = os.getenv("DRAMA_LLM_API_KEY", "").strip()
+            self.llm_model = os.getenv("DRAMA_LLM_MODEL", "").strip()
             self.llm_timeout = int(os.getenv("DRAMA_LLM_TIMEOUT", "600"))
             self.llm_temperature = float(os.getenv("DRAMA_LLM_TEMPERATURE", "0.7"))
             self.llm_max_tokens = int(os.getenv("DRAMA_LLM_MAX_TOKENS", "2048"))
-            self.llm_provider = os.getenv("DRAMA_LLM_PROVIDER", "local")
+            self.llm_provider = (os.getenv("DRAMA_LLM_PROVIDER", "openai").strip() or "openai")
             # 阶段级覆盖回到环境变量那一层（环境变量里也可能写了覆盖）
             self.llm_stage_models = {}
             self.llm_stage_max_tokens = {}
@@ -346,6 +352,7 @@ class Config:
         return {
             "data_root": str(self.data_root),
             "skills_home": str(self.skills_home),
+            "llm_configured": self.llm_configured,
             "llm_base_url": self.llm_base_url,
             "llm_model": self.llm_model,
             "llm_provider": self.llm_provider,

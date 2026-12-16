@@ -908,6 +908,8 @@ export const getDramaInject = (id: string, stage: string, ep?: string) =>
 
 /** 当前生效的模型配置（不含密钥明文） */
 export interface DramaLlmConfig {
+  /** 是否已接入模型（base_url 与 model 非空）；未接入时界面显示「未接入模型」 */
+  llm_configured?: boolean
   llm_base_url: string
   llm_model: string
   llm_provider: string

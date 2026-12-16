@@ -42,6 +42,8 @@ def usage_tag(project: str, stage, episode: str = "") -> str:
 
 
 def _post(messages: List[dict], stream: bool, stage=None, tag: str = ""):
+    if not config.llm_configured:
+        raise LLMError("未接入模型：请先配置模型接口（base_url 与 model）")
     # 每个阶段可以用不同的模型和输出上限：剧本要长，提示词要省。
     # stage 传 Stage 对象或阶段 id 都行，不传就走全局默认。
     model = config.model_for(stage)
@@ -173,6 +175,8 @@ def complete(messages: List[dict], stage=None, tag: str = "") -> str:
 
 def probe() -> dict:
     """探活：/models 能通就说明地址和密钥对得上。"""
+    if not config.llm_configured:
+        return {"ok": False, "error": "未接入模型", "configured": False}
     if _is_anthropic():
         # Anthropic 没有模型列表接口，用一次最小请求代替（代价 1 token）
         url = config.llm_base_url.rstrip("/") + "/messages"
@@ -192,7 +196,7 @@ def probe() -> dict:
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 resp.read(256)
-            return {"ok": True, "models": [config.llm_model]}
+            return {"ok": True, "models": [config.llm_model], "configured": True}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:200]}
 
@@ -204,6 +208,6 @@ def probe() -> dict:
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
         names = [m.get("id") for m in data.get("data", [])][:20]
-        return {"ok": True, "models": names}
+        return {"ok": True, "models": names, "configured": True}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)[:200]}

@@ -248,6 +248,7 @@ def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
             for s in STAGES
         ],
         "llm": {
+            "configured": config.llm_configured,
             "model": config.llm_model,
             "provider": config.llm_provider,
             "source": config.llm_source,
@@ -370,6 +371,7 @@ def run(
         "plan": planned,
         "stage": (only and sorted(only)[0]) or None,
         "llm": {
+            "configured": config.llm_configured,
             "model": config.llm_model,
             "provider": config.llm_provider,
             "source": config.llm_source,

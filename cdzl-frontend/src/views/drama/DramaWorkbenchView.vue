@@ -267,8 +267,9 @@ onMounted(() => {
   }, 4000)
   // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
   if (tab.value === 'pipeline') void loadUsage()
-  if (tab.value === 'memory') void loadMemory()
-  if (tab.value === 'review') void loadReview()
+  // 右栏「记忆与审查」卡片需要摘要；深链到记忆/审查标签时同样直接展示
+  void loadMemory()
+  void loadReview()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
@@ -390,6 +391,22 @@ const llmSourceText = computed(
 /** 某个全局配置项是否还在用代码默认值（服务器没配置过它） */
 const isDefaultCfg = (key: string) => !!llmCfg.value?.llm_defaults?.includes(key)
 
+/** 是否已接入模型：未接入时卡片只显示「未接入模型」，不作为可立即生成的误导 */
+const llmConfigured = computed(() => {
+  const c = llmCfg.value
+  if (c) return c.llm_configured ?? (!!c.llm_model && !!c.llm_base_url)
+  const l = pipe.value?.llm as any
+  return !!l?.configured || (!!l?.model && !!l?.base_url)
+})
+
+/** 右栏「项目速览」/「记忆与审查」卡片数据 */
+const passedCount = computed(() => stages.value.filter((x) => x.status === 'passed').length)
+const totalChars = computed(() => stages.value.reduce((n, x) => n + (x.chars || 0), 0))
+const progressPct = computed(() =>
+  stages.value.length ? Math.round((passedCount.value / stages.value.length) * 100) : 0,
+)
+
+
 const isAdmin = computed(() => auth.user?.role === 'admin')
 
 /** 短剧工坊在模型管理「授权应用」里的目标标识（与 cdzl-grant 登记册一致） */
@@ -415,7 +432,7 @@ const openModelAdmin = () => {
 function stageTitle(s: DramaStageState): string {
   const llm = stageLlmOf(s.id)
   const parts = [s.hint || '']
-  if (llm) parts.push(`模型 ${llm.model} · 上限 ${llm.max_tokens} tokens`)
+  if (llm && llm.model) parts.push(`模型 ${llm.model} · 上限 ${llm.max_tokens} tokens`)
   return parts.filter(Boolean).join('\n')
 }
 
@@ -466,14 +483,16 @@ const loadLlmConfig = async () => {
   }
   if (saved) {
     probeResult.value = saved
-  } else {
+  } else if (llmConfigured.value) {
     probeResult.value = null
     void runProbe()
+  } else {
+    probeResult.value = null
   }
 }
 
 const runProbe = async () => {
-  if (probeBusy.value) return
+  if (probeBusy.value || !llmConfigured.value) return
   probeBusy.value = true
   try {
     const r = await probeDramaLlm()
@@ -889,6 +908,7 @@ const memLoading = ref(false)
 const memSaving = ref(false)
 const memSyncing = ref(false)
 const memFiles = ref<DramaMemoryFile[]>([])
+const memChars = computed(() => memFiles.value.reduce((n, f) => n + (f.chars || 0), 0))
 const memCheck = ref<DramaMemoryCheck | null>(null)
 const memActive = ref('characters')
 const memText = ref('')
@@ -1214,16 +1234,16 @@ watch(pipeRunning, (now, before) => {
                   size="tiny"
                   type="primary"
                   :loading="pipeBusy"
-                  :disabled="pipeBusy || pipeRunning"
-                  title="按依赖顺序一路跑，只跑当前这一集"
+                  :disabled="pipeBusy || pipeRunning || !llmConfigured"
+                  :title="llmConfigured ? '按依赖顺序一路跑，只跑当前这一集' : '未接入模型'"
                   @click="runPipeline({ mode: 'auto' })"
                 >
                   一键跑本集
                 </n-button>
                 <n-button
                   size="tiny"
-                  :disabled="pipeBusy || pipeRunning || !curStage?.can_run"
-                  :title="curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着'"
+                  :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
+                  :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
                   @click="runPipeline({ mode: 'step', stage: curStage?.id })"
                 >
                   跑这一步
@@ -1361,51 +1381,51 @@ watch(pipeRunning, (now, before) => {
               </section>
             </div>
 
-            <!-- ---------- 右栏：外部 API + 这一步注入 ---------- -->
+            <!-- ---------- 右栏：模型接入 + 项目速览 + 记忆与审查 ---------- -->
             <aside class="wb-side">
               <div class="wb-card">
                 <div class="wb-card-hd">
                   <b>模型接入</b>
-                  <span class="wb-card-tag" :class="{ ok: probeResult?.ok, bad: probeResult && !probeResult.ok }">
-                    {{ probeResult ? (probeResult.ok ? '连通' : '不通') : '未探活' }}
+                  <span
+                    class="wb-card-tag"
+                    :class="{ ok: llmConfigured && probeResult?.ok, bad: llmConfigured && probeResult && !probeResult.ok }"
+                  >
+                    {{ !llmConfigured ? '未接入模型' : probeResult ? (probeResult.ok ? '连通' : '不通') : '未探活' }}
                   </span>
                 </div>
-                <dl class="wb-kv">
-                  <dt>端点</dt>
-                  <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">
-                    {{ endpointShort }}
-                    <span v-if="isDefaultCfg('llm_base_url')" class="wb-kv-def">默认</span>
-                  </dd>
-                  <dt>协议</dt>
-                  <dd>
-                    {{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}
-                    <span v-if="isDefaultCfg('llm_provider')" class="wb-kv-def">默认</span>
-                  </dd>
-                  <dt>模型</dt>
-                  <dd>
-                    {{ stageLlm?.model || llmCfg?.llm_model || pipe?.llm.model || '—' }}
-                    <span class="wb-kv-s">（{{ llmSourceText }}）</span>
-                  </dd>
-                  <dt>本步上限</dt>
-                  <dd>
-                    {{ stageLlm?.max_tokens ?? llmCfg?.llm_max_tokens ?? pipe?.llm.max_tokens ?? '—' }} tokens
-                    <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
-                    <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
-                  </dd>
-                </dl>
-                <p v-if="llmCfg && (llmCfg.llm_defaults || []).includes('llm_model')" class="wb-formula-note">
-                  当前用的是服务端内置默认：本地 Ollama。切外部 API 请到 .88 的
-                  <code>~/cdzl-drama/drama-service.env</code> 配置
-                  <code>DRAMA_LLM_BASE_URL / DRAMA_LLM_MODEL / DRAMA_LLM_API_KEY / DRAMA_LLM_PROVIDER</code>
-                  ，再重启 <code>cdzl-drama</code>。
-                </p>
-                <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
-                <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
-                  可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
-                </p>
-                <p v-if="probeResult?.at" class="wb-probe-at">探活于 {{ fmtProbeAt(probeResult.at) }}</p>
+                <template v-if="llmConfigured">
+                  <dl class="wb-kv">
+                    <dt>端点</dt>
+                    <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">
+                      {{ endpointShort }}
+                      <span v-if="isDefaultCfg('llm_base_url')" class="wb-kv-def">默认</span>
+                    </dd>
+                    <dt>协议</dt>
+                    <dd>
+                      {{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}
+                      <span v-if="isDefaultCfg('llm_provider')" class="wb-kv-def">默认</span>
+                    </dd>
+                    <dt>模型</dt>
+                    <dd>
+                      {{ stageLlm?.model || llmCfg?.llm_model || pipe?.llm.model || '—' }}
+                      <span class="wb-kv-s">（{{ llmSourceText }}）</span>
+                    </dd>
+                    <dt>本步上限</dt>
+                    <dd>
+                      {{ stageLlm?.max_tokens ?? llmCfg?.llm_max_tokens ?? pipe?.llm.max_tokens ?? '—' }} tokens
+                      <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
+                      <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
+                    </dd>
+                  </dl>
+                  <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
+                  <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
+                    可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
+                  </p>
+                  <p v-if="probeResult?.at" class="wb-probe-at">探活于 {{ fmtProbeAt(probeResult.at) }}</p>
+                </template>
+                <div v-else class="wb-card-empty">未接入模型</div>
                 <div class="wb-card-act">
-                  <n-button size="tiny" quaternary :loading="probeBusy" @click="runProbe">探活</n-button>
+                  <n-button v-if="llmConfigured" size="tiny" quaternary :loading="probeBusy" @click="runProbe">探活</n-button>
                   <div v-if="isAdmin" class="wb-switch-wrap">
                     <n-button size="tiny" quaternary :type="switchOpen ? 'primary' : 'default'" @click="toggleSwitch">
                       切换 API {{ switchOpen ? '▴' : '▾' }}
@@ -1439,7 +1459,7 @@ watch(pipeRunning, (now, before) => {
                         :disabled="applyingId !== null"
                         @click="revokeGrant"
                       >
-                        撤销授权，恢复本机模型
+                        撤销授权
                       </button>
                       <p class="wb-card-note">选一个立即生效，并自动探活。</p>
                     </div>
@@ -1448,97 +1468,62 @@ watch(pipeRunning, (now, before) => {
                 </div>
               </div>
 
+              <!-- 项目速览：一眼看到风格、画幅、进度与产出 -->
               <div class="wb-card">
                 <div class="wb-card-hd">
-                  <b>这一步注入</b>
-                  <span v-if="inject?.skill_digest" class="wb-card-tag">{{ inject.skill_digest }}</span>
+                  <b>项目速览</b>
+                  <span class="wb-card-tag">{{ passedCount }}/{{ stages.length }} 阶段</span>
                 </div>
-                <div v-if="injectLoading" class="wb-card-empty">算着…</div>
-                <template v-else-if="inject">
-                  <dl class="wb-kv">
-                    <dt>SKILL.md</dt>
-                    <dd>{{ fmtLen(inject.skill_chars) }}</dd>
-                    <dt>参考资料</dt>
-                    <dd>
-                      {{ inject.refs_count }} 份
-                      <span v-if="inject.refs_injected" class="wb-kv-s">注入 {{ inject.refs_injected }} 份 · {{ fmtLen(inject.refs_chars) }}</span>
-                      <span v-else class="wb-kv-s">未附带</span>
-                    </dd>
-                    <dt>上游产物</dt>
-                    <dd>
-                      {{ inject.upstream_count }} 份 · {{ fmtLen(inject.upstream_chars) }}
-                    </dd>
-                    <!-- 原著分析读的是逐章提取（不是上游文档），单独一行：读了几章、有没有取样 -->
-                    <template v-if="inject.extract_total">
-                      <dt>原著拆解</dt>
-                      <dd>
-                        已拆 {{ inject.extract_done }} / {{ inject.extract_total }} 章
-                        <span class="wb-kv-s">
-                          · 注入 {{ inject.extract_count }} 章 · {{ fmtLen(inject.extract_chars || 0) }}
-                          <template v-if="inject.extract_sampled">（沿全书均匀取样）</template>
-                        </span>
-                      </dd>
-                    </template>
-                    <dt>合计</dt>
-                    <dd>
-                      {{ fmtLen(inject.prompt_chars) }}
-                      <span class="wb-kv-s">预算 {{ injectPct >= 1 ? injectPct + '%' : '＜1%' }}</span>
-                    </dd>
-                    <dt>依赖</dt>
-                    <dd>
-                      <span
-                        v-for="d in inject.deps || []"
-                        :key="d.id"
-                        class="wb-dep"
-                        :class="{ ok: d.passed }"
-                      >{{ d.name }}</span>
-                      <span v-if="!(inject.deps || []).length" class="wb-kv-s">无上游</span>
-                    </dd>
-                  </dl>
-                  <p class="wb-card-note">
-                    只统计不进模型：切换阶段就会重算。
-                  </p>
-                </template>
-                <div v-else class="wb-card-empty">这一阶段还没有注入信息</div>
+                <dl class="wb-kv">
+                  <dt>导演风格</dt>
+                  <dd>{{ proj.brief?.director_style || '按题材自动' }}</dd>
+                  <dt>画幅 / 时长</dt>
+                  <dd>{{ proj.brief?.aspect_ratio || '—' }} · {{ proj.brief?.target_seconds || '—' }} 秒/集</dd>
+                  <dt>集数</dt>
+                  <dd>
+                    计划 {{ proj.brief?.episode_count || '—' }} 集
+                    <span class="wb-kv-s">· 已建 {{ proj.episodes?.length || 0 }} 集</span>
+                  </dd>
+                  <dt>本集产出</dt>
+                  <dd>{{ fmtLen(totalChars) }} <span class="wb-kv-s">· 当前阶段 {{ curStage?.name || '—' }}</span></dd>
+                </dl>
+                <div class="wb-mini-bar"><i :style="{ width: progressPct + '%' }" /></div>
+                <p class="wb-card-note">
+                  {{ passedCount }}/{{ stages.length }} 阶段通过 · {{ progressPct }}%
+                  <template v-if="!llmConfigured"> · 未接入模型，暂不可生成</template>
+                </p>
               </div>
 
-              <!-- 本项目用量：每个阶段调了多少次模型、花了多少 token（来自模型网关的用量日志） -->
+              <!-- 记忆与审查：新能力的日常入口 -->
               <div class="wb-card">
                 <div class="wb-card-hd">
-                  <b>本项目用量</b>
-                  <span class="wb-card-tag">{{ usageStages.length ? usageStages.length + ' 个阶段' : '' }}</span>
-                  <button class="wb-card-act" type="button" :disabled="usageLoading" title="重新统计" @click="loadUsage">
-                    {{ usageLoading ? '统计中…' : '刷新' }}
-                  </button>
+                  <b>记忆与审查</b>
+                  <span class="wb-card-tag" :class="{ ok: memCheck?.ok, bad: memCheck && !memCheck.ok }">
+                    {{ memCheck ? `${memCheck.passed}/${memCheck.total}` : '—' }}
+                  </span>
                 </div>
-                <div v-if="usageNotice" class="wb-card-empty">{{ usageNotice }}</div>
-                <div v-else-if="!usageLoading && !usageStages.length" class="wb-card-empty">
-                  还没有经模型网关的调用记录
-                  <span class="wb-kv-s">（模型接入地址指向网关时才有记录）</span>
-                </div>
-                <dl v-else class="wb-kv">
-                  <template v-for="u in usageStages" :key="u.stage">
-                    <dt>{{ stageLabel(u.stage) }}</dt>
-                    <dd>
-                      {{ u.requests }} 次 · {{ fmtLen(u.totalTokens || 0) }} token
-                      <span v-if="u.errorRequests" class="wb-kv-bad">· 失败 {{ u.errorRequests }} 次</span>
-                      <span v-if="u.cost" class="wb-kv-s">· ${{ u.cost.toFixed(4) }}</span>
-                    </dd>
-                  </template>
-                  <template v-if="usage">
-                    <dt>合计</dt>
-                    <dd>
-                      {{ usage.requests }} 次 · {{ fmtLen(usage.totalTokens || 0) }} token
-                      <span v-if="usage.cost" class="wb-kv-s">· ${{ usage.cost.toFixed(4) }}</span>
-                    </dd>
-                  </template>
+                <dl class="wb-kv">
+                  <dt>连载记忆</dt>
+                  <dd>
+                    {{ memFiles.length }} 份 · {{ fmtLen(memChars) }}
+                    <span class="wb-kv-s">· 每步自动带入</span>
+                  </dd>
+                  <dt>一致性</dt>
+                  <dd v-if="memCheck">
+                    {{ memCheck.passed }}/{{ memCheck.total }} 通过
+                    <span v-if="!memCheck.ok" class="wb-kv-bad">· {{ memCheck.total - memCheck.passed }} 项待看</span>
+                  </dd>
+                  <dd v-else class="wb-kv-s">检查中…</dd>
+                  <dt>审查结论</dt>
+                  <dd>
+                    {{ reviewParsed.conclusion || '尚未审查' }}
+                    <span v-if="reviewParsed.items.length" class="wb-kv-s">· 问题单 {{ reviewParsed.items.length }} 条</span>
+                  </dd>
                 </dl>
-                <p class="wb-card-note">
-                  按阶段汇总，全书各集合计。来源是模型网关的用量日志，跑完一步约 5 秒后更新。
-                  <button class="wb-card-link" type="button" @click="router.push('/admin/models?tab=usage')">
-                    查看网关用量明细 →
-                  </button>
-                </p>
+                <div class="wb-card-act">
+                  <n-button size="tiny" quaternary @click="setTab('memory')">去记忆 →</n-button>
+                  <n-button size="tiny" quaternary @click="setTab('review')">去审查 →</n-button>
+                </div>
               </div>
             </aside>
           </div>
@@ -2484,20 +2469,18 @@ watch(pipeRunning, (now, before) => {
 .wb-btn.primary { background: var(--wb-accent); border-color: var(--wb-accent); color: #fff; }
 .wb-btn:disabled { opacity: .5; cursor: not-allowed; }
 
-.wb-formula-note {
-  margin: 6px 0 0;
-  padding: 7px 9px;
-  border: 1px dashed var(--wb-line);
-  border-radius: 7px;
-  font-size: 11px;
-  line-height: 1.65;
-  color: var(--wb-t2);
-  background: var(--dr-surface);
+.wb-mini-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wb-line-2);
+  overflow: hidden;
+  margin: 2px 0 8px;
 }
-.wb-formula-note code {
-  font-family: ui-monospace, monospace;
-  font-size: 10.5px;
-  color: var(--wb-t1);
-  word-break: break-all;
+.wb-mini-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--wb-accent);
+  transition: width 0.25s;
 }
 </style>
