@@ -19,6 +19,7 @@ _LLM_ENV_NAMES = {
     "llm_max_tokens": "DRAMA_LLM_MAX_TOKENS",
     "llm_timeout": "DRAMA_LLM_TIMEOUT",
     "llm_temperature": "DRAMA_LLM_TEMPERATURE",
+    "llm_reasoning_effort": "DRAMA_LLM_REASONING_EFFORT",
 }
 
 
@@ -112,6 +113,10 @@ class Config:
         #   anthropic—— Anthropic Messages API（Claude）
         #   gateway  —— 超导智联模型网关（OpenAI 兼容 + Bearer 令牌）
         self.llm_provider = (os.getenv("DRAMA_LLM_PROVIDER", "openai").strip() or "openai")
+        # 思考型模型的思考强度：none | low | high | xhigh；留空 = 不传，走上游默认。
+        # Qwen4 这类模型默认 high，思考会吃光 4096 的输出上限，正文还没开始写就
+        # finish_reason=length，拆解/分析的自检必挂 —— 所以允许显式压到 none/low。
+        self.llm_reasoning_effort = os.getenv("DRAMA_LLM_REASONING_EFFORT", "").strip().lower()
         # 运行时覆盖文件（授权下发写入）
         self.runtime_file = pathlib.Path(
             _expand(os.getenv("DRAMA_LLM_RUNTIME_FILE", ""))
@@ -259,6 +264,8 @@ class Config:
                 self.llm_timeout = int(data["llm_timeout"])
             if isinstance(data.get("llm_temperature"), (int, float)):
                 self.llm_temperature = float(data["llm_temperature"])
+            if isinstance(data.get("llm_reasoning_effort"), str):
+                self.llm_reasoning_effort = data["llm_reasoning_effort"].strip().lower()
             if isinstance(data.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(data["llm_max_tokens"])
             self._apply_stage_overrides(data)
@@ -275,6 +282,8 @@ class Config:
                 self.llm_timeout = int(payload["llm_timeout"])
             if isinstance(payload.get("llm_temperature"), (int, float)):
                 self.llm_temperature = float(payload["llm_temperature"])
+            if isinstance(payload.get("llm_reasoning_effort"), str):
+                self.llm_reasoning_effort = payload["llm_reasoning_effort"].strip().lower()
             if isinstance(payload.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(payload["llm_max_tokens"])
             if isinstance(payload.get("llm_max_tokens_cap"), (int, float)):
@@ -295,6 +304,7 @@ class Config:
                             "llm_provider": self.llm_provider,
                             "llm_timeout": self.llm_timeout,
                             "llm_temperature": self.llm_temperature,
+                            "llm_reasoning_effort": self.llm_reasoning_effort,
                             "llm_max_tokens": self.llm_max_tokens,
                             "llm_max_tokens_cap": self.llm_max_tokens_cap,
                             # 阶段级覆盖也落盘：授权下发改了某阶段的模型，
@@ -324,6 +334,7 @@ class Config:
             self.llm_model = os.getenv("DRAMA_LLM_MODEL", "").strip()
             self.llm_timeout = int(os.getenv("DRAMA_LLM_TIMEOUT", "600"))
             self.llm_temperature = float(os.getenv("DRAMA_LLM_TEMPERATURE", "0.7"))
+            self.llm_reasoning_effort = os.getenv("DRAMA_LLM_REASONING_EFFORT", "").strip().lower()
             self.llm_max_tokens = int(os.getenv("DRAMA_LLM_MAX_TOKENS", "2048"))
             self.llm_provider = (os.getenv("DRAMA_LLM_PROVIDER", "openai").strip() or "openai")
             # 阶段级覆盖回到环境变量那一层（环境变量里也可能写了覆盖）
@@ -367,6 +378,7 @@ class Config:
             else sorted(k for k in _LLM_ENV_NAMES if k not in self.llm_env_keys and k != "llm_api_key"),
             "llm_timeout": self.llm_timeout,
             "llm_temperature": self.llm_temperature,
+            "llm_reasoning_effort": self.llm_reasoning_effort,
             "llm_max_tokens": self.llm_max_tokens,
             "llm_max_tokens_cap": self.llm_max_tokens_cap,
             "llm_stage_models": dict(self.llm_stage_models),

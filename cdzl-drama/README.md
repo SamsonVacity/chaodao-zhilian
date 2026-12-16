@@ -196,7 +196,7 @@ Anthropic 的 Messages API 也直接支持（`DRAMA_LLM_PROVIDER=anthropic`）�
 |---|---|---|
 | 本地 ollama | `DRAMA_LLM_BASE_URL=http://127.0.0.1:11434/v1` | 默认。`.88` 纯 CPU，14B 约 59 tok/s、8B 约 99 tok/s |
 | 云端 API | 改 `DRAMA_LLM_BASE_URL` / `DRAMA_LLM_API_KEY` / `DRAMA_LLM_MODEL` | 更快，但要花钱且内容出本机 |
-| 超导智联网关 | `DRAMA_LLM_BASE_URL=http://127.0.0.1:18003/api/v1/models` + 网关令牌 | 统一在超导智联里管渠道与令牌（**推荐**） |
+| 超导智联网关 | `DRAMA_LLM_BASE_URL=http://127.0.0.1:18003/v1` + 网关令牌 | 统一在超导智联里管渠道与令牌（**推荐**） |
 | Anthropic | `DRAMA_LLM_PROVIDER=anthropic` + `DRAMA_LLM_BASE_URL=https://api.anthropic.com` | Messages API，`x-api-key` 头 |
 | GPU 机器 | 同上，指向 GPU 主机 | `.188`（RTX 3080 20G）上跑 ollama 最快，但该机常年离线 |
 
@@ -214,6 +214,12 @@ qwen3 等模型默认开"思考模式"：`content` 返回**空字符串**，正�
 
 另外 ollama 的 `/v1` 端点**不认** `chat_template_kwargs.enable_thinking=false`，
 想关思考模式只能换模型或走原生 `/api/chat`。
+
+**压思考强度**：`DRAMA_LLM_REASONING_EFFORT`（或运行时覆盖文件 / `/api/llm/config`
+里的 `llm_reasoning_effort`）可设 `none` / `low` / `high` / `xhigh`，留空则不传、走上游默认。
+Qwen4 等模型默认 `high`，思考过程会把 `max_tokens` 吃光，正文还没写就 `length` 截断，
+此时回退出来的是一段思考独白，拆解/分析的结构自检必挂 —— 对这类模型建议设 `none`。
+网关（`/v1`）会把该字段原样透传给上游。
 
 ### ★ 必须设 max_tokens
 
@@ -270,7 +276,7 @@ DRAMA_LLM_MAX_TOKENS_CAP=16000
 
 ```json
 {
-  "llm_base_url": "http://127.0.0.1:18003/api/v1/models",
+  "llm_base_url": "http://127.0.0.1:18003/v1",
   "llm_api_key": "sk-xxxx",
   "llm_model": "cdzl-local",
   "llm_provider": "gateway",

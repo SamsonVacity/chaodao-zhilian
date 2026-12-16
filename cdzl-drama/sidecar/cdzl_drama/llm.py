@@ -72,6 +72,10 @@ def _post(messages: List[dict], stream: bool, stage=None, tag: str = ""):
             # 费用也不可控，所以显式给上限。
             "max_tokens": max_tokens,
         }
+        # 思考强度：配置了才带（空 = 交给上游默认）。网关按原样透传给上游；
+        # 思考型模型若一直用默认 high，会把 max_tokens 全耗在 reasoning 上。
+        if getattr(config, "llm_reasoning_effort", ""):
+            payload["reasoning_effort"] = config.llm_reasoning_effort
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {config.llm_api_key or 'none'}",

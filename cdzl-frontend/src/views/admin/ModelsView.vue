@@ -100,8 +100,7 @@ provide('modelsSwitchTab', switchTab)
 
 <style lang="scss" scoped>
 .models-page {
-  max-width: 1400px;
-  margin: 0 auto;
+  width: 100%;
 }
 
 // Tab 样式

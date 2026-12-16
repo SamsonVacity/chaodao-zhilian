@@ -66,7 +66,7 @@ export class LogsService {
     if (query.status === 'success') qb.andWhere('log.success = true');
     else if (query.status === 'error') qb.andWhere('log.success = false');
     if (query.query) {
-      qb.andWhere('(log.model LIKE :q OR log.tokenName LIKE :q OR log.errorMessage LIKE :q)', { q: `%${query.query}%` });
+      qb.andWhere('(log.model LIKE :q OR log.tokenName LIKE :q OR log.tag LIKE :q OR log.errorMessage LIKE :q)', { q: `%${query.query}%` });
     }
     if (query.startDate && query.endDate) {
       qb.andWhere('log.createdAt BETWEEN :start AND :end', { start: new Date(query.startDate), end: new Date(query.endDate) });

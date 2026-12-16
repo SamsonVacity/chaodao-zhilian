@@ -288,6 +288,6 @@ export class GrantsService {
     const explicit = process.env.GRANT_TARGET_BASE_URL;
     if (explicit) return explicit;
     // 应用都在 .88 本机，走回环即可；对外访问用公网域名
-    return process.env.GRANT_PUBLIC_BASE_URL || 'http://127.0.0.1:18003/api/v1/models';
+    return process.env.GRANT_PUBLIC_BASE_URL || 'http://127.0.0.1:18003/v1';
   }
 }

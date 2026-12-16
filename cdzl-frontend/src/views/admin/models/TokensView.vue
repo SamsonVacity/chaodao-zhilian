@@ -1141,24 +1141,42 @@ const testingCreated = ref(false)
 const handleTestCreatedToken = async () => {
   if (!createdTokenKey.value) return
   testingCreated.value = true
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 180000)
   try {
-    const res = await request.post('/v1/chat/completions', {
-      model: createdTokenModelName.value || 'cdzl-v1',
-      messages: [{ role: 'user', content: 'Hello, test connectivity' }],
-      max_tokens: 10,
-    }, {
-      headers: { Authorization: `Bearer ${createdTokenKey.value}` },
-      timeout: 15000,
+    // 必须用裸 fetch 打同源 /v1：
+    // ① /v1 是网关的 OpenAI 兼容入口，不走 /api/v1 前缀（request 实例 baseURL 是 /api/v1，拼出来会变 /api/v1/v1/...）
+    // ② request 拦截器会覆盖 Authorization 为管理员登录态，导致测的不是新令牌
+    const resp = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${createdTokenKey.value}`,
+      },
+      body: JSON.stringify({
+        model: createdTokenModelName.value || 'cdzl-v1',
+        messages: [{ role: 'user', content: 'Hello, test connectivity' }],
+        max_tokens: 10,
+      }),
+      signal: controller.signal,
     })
-    if (res?.choices || res?.id) {
+    const text = await resp.text()
+    let data: any = null
+    try { data = JSON.parse(text) } catch { /* 非 JSON 响应 */ }
+    if (!resp.ok) {
+      const msg = data?.error?.message || data?.message || `HTTP ${resp.status}`
+      throw new Error(msg)
+    }
+    if (data?.choices || data?.id) {
       ElMessage.success('连通性测试成功！令牌可以正常代理请求')
     } else {
       ElMessage.warning('收到响应，但格式非标准，请检查渠道配置')
     }
   } catch (error: any) {
-    const msg = error?.response?.data?.error?.message || error?.response?.data?.message || '连通性测试失败'
+    const msg = error?.name === 'AbortError' ? '请求超时（180 秒）' : (error?.message || '连通性测试失败')
     ElMessage.error(`测试失败：${msg}。请检查渠道是否正常配置`)
   } finally {
+    clearTimeout(timer)
     testingCreated.value = false
   }
 }

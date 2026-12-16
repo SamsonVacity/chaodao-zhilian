@@ -77,10 +77,18 @@ export class ProxyService {
   }
 
   async modelsList(req: Request, res: Response) {
-    const token = (req as any).token as Token;
+    const token = (req as any).token as Token | undefined;
     const group = (req as any).group || 'default';
 
-    const models = await this.abilitiesService.getGroupModels(group);
+    let models = await this.abilitiesService.getGroupModels(group);
+
+    // 令牌限定了「可用模型」时，只返回它能调用的真实模型（不列对外虚拟名，
+    // 也不列其它渠道的模型），不然调用方 /v1/models 会看到本令牌调不了的模型。
+    const allowed = this.parseModelList(token?.models);
+    if (token && allowed.length > 0) {
+      models = allowed.filter((m) => models.includes(m));
+    }
+
     res.json({
       object: 'list',
       data: models.map((id) => ({ id, object: 'model', created: 0, owned_by: 'cdzl' })),
