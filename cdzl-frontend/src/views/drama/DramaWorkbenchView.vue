@@ -2084,10 +2084,30 @@ watch(pipeRunning, (now, before) => {
   flex-direction: column;
   overflow: hidden;
 }
-/* 面板根节点撑满这一格：height:100% 在弹性列里不如 flex 稳（父高由栅格给，但
-   Safari 上百分比高在 flex 项里时好时坏），两个都给上。 */
+/*
+  面板根节点撑满这一格。
+  ★ DramaBoardPanel 的根节点是 <n-config-provider>（渲染成一个块级 div），
+  不是 .dp 本身。以前只写了 `.wb-panel > .dp`，这个选择器匹配不到被包了一层的 .dp，
+  于是 .dp 的 height:100% 退化成 auto → 被内容撑到比 .wb-panel 还高，
+  多出来的底部被 .wb-panel 的 overflow:hidden 裁掉；而 .dp-main 因为自己也被撑高，
+  clientHeight === scrollHeight，根本滚不动 —— 表现为「原文/拆解拉不到最低端」。
+  这里让包装层也进入弹性布局，并把它拉满，里面的 .dp 才能拿到确定的高度。
+*/
+.wb-panel > :deep(*) {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-panel :deep(.n-config-provider) {
+  display: flex;
+  flex-direction: column;
+}
+.wb-panel :deep(.n-config-provider > .dp),
 .wb-panel > :deep(.dp),
-.wb-panel > :deep(.dm) { flex: 1 1 auto; min-height: 0; }
+.wb-panel > :deep(.dm) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 
 /* ---------- 流水线编排条 ---------- */
 .wb-orch {

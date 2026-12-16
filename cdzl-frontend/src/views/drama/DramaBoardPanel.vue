@@ -2227,7 +2227,16 @@ watch(
 .dp-src-more.all { border-style: solid; color: var(--dp-t2); }
 
 /* ---------- 主区 ---------- */
-.dp-main { min-width: 0; padding: 14px 16px 24px; overflow-y: auto; }
+/* 纵向弹性：原文/拆解这类阅读视图要让 .dp-chapter 吃掉剩余高度、只在正文里滚，
+   不然各层都按 100vh 硬算高度，嵌套滚动 + 外层被裁，很容易出现滚不到底。 */
+.dp-main {
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
 .dp-err {
   border: 1px solid var(--dr-bad-bd);
   background: var(--dr-bad-bg);
@@ -2536,14 +2545,28 @@ watch(
 /* 表格样式在共用的 drama-theme.css 里（.drama-root .dp-table-wrap），工作台与看板同一套 */
 
 /* ---------- 原著某一章（章节目录点进来的阅读视图） ---------- */
-.dp-chapter { background: var(--dr-surface); border: 1px solid var(--dp-line); border-radius: 11px; overflow: hidden; }
-/* 带目录栏时：左目录、右正文，两栏各自滚动 */
-.dp-chapter.toc { display: grid; grid-template-columns: 248px minmax(0, 1fr); align-items: stretch; }
+/* 占满 .dp-main 剩余高度：头部固定，只有 .dp-chv-body 内部滚动，底部留白永远滚得到 */
+.dp-chapter {
+  background: var(--dr-surface);
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* 带目录栏时：左目录、右正文，两栏各自滚动；行高钉死 1fr，不许被内容撑开 */
+.dp-chapter.toc {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
 .dp-chv-toc {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: calc(100vh - 170px);
   border-right: 1px solid var(--dp-line-2);
   background: var(--dr-surface-2);
 }
@@ -2558,7 +2581,7 @@ watch(
 }
 .dp-chv-toc-hd b { font-weight: 650; }
 .dp-chv-toc-hd span { color: var(--dp-t3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.dp-chv-main { display: flex; flex-direction: column; min-width: 0; }
+.dp-chv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; }
 /* 目录栏里复用左栏的章节行与工具条，去掉为左栏层级留出的缩进 */
 .dp-chv-toc .dp-src-tools { padding: 2px 6px 4px 8px; }
 .dp-chv-toc .dp-ch { padding-left: 10px; }
@@ -2570,6 +2593,7 @@ watch(
   align-items: flex-start;
   gap: 12px;
   flex-wrap: wrap;
+  flex: none;
   padding: 13px 16px 11px;
   border-bottom: 1px solid var(--dp-line-2);
   background: var(--dr-surface-2);
@@ -2589,7 +2613,7 @@ watch(
 .dp-back.go { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dr-accent-soft); font-weight: 600; }
 .dp-back.stop { color: var(--dr-warn-text); border-color: var(--dr-warn-text); font-weight: 600; }
 /* 拆解进度条：在跑时是进度条，一轮结束后是结论条 */
-.dp-ex-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 22px; font-size: 12px; color: var(--dp-t2); border-top: 1px solid var(--dp-line); background: var(--dr-surface-2); }
+.dp-ex-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; padding: 8px 22px; font-size: 12px; color: var(--dp-t2); border-top: 1px solid var(--dp-line); background: var(--dr-surface-2); }
 .dp-ex-bar.error { color: var(--dr-bad-text); background: var(--dr-bad-bg); }
 .dp-ex-bar.done { color: var(--dp-t2); }
 .dp-ex-bar.interrupted, .dp-ex-bar.stopped { color: var(--dr-warn-text); background: var(--dr-warn-bg-soft); }
@@ -2608,7 +2632,12 @@ watch(
 .dp-chv-new:hover { filter: brightness(1.05); }
 .dp-chv-new:disabled { opacity: 0.5; cursor: default; }
 .dp-chv-warn { color: var(--dr-warn-text); }
-.dp-chv-body { padding: 16px 22px 28px; max-height: calc(100vh - 300px); min-height: 200px; overflow: auto; }
+.dp-chv-body {
+  padding: 16px 22px 28px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 /* 章节正文是拿来读的（一屏几千字），比折叠面板里的文档预览放大一档 */
 .dp-md.chapter { max-width: 880px; font-size: 13.5px; line-height: 1.85; }
 .dp-md.chapter :deep(h1) { padding-bottom: 6px; border-bottom: 1px solid var(--dp-line-2); font-size: 17px; }
