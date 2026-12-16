@@ -136,9 +136,9 @@ function handleProductAction(product: Product) {
     // 旧 WebSSH 已下线（/webssh/... 只会落到 SPA 兜底回首页），入口改为「终端管理」
     window.open('/admin/terminal', '_blank')
   } else if (product.id === 'drama-workshop') {
-    // 【2026-11-30】工坊能干活了（建项目 / 改文档 / AI 生产），入口指向创作列表；
-    // 只读的进度矩阵在 /drama/all（原 /drama/progress 已并进项目页）。
-    window.open('/drama', '_blank')
+    // 2026-12-16 布局统一：工坊在主站同标签页打开，内部顶栏可返回主站；
+    // 跨项目总览并入 /drama?view=overview，不再单独开页。
+    router.push('/drama')
   } else if (product.id === 'moshu' || product.id === 'plotpilot') {
     // 【2026-11-29】moshu.cdzl.cloud 已无解析（实测连不上），墨枢实际入口是 plotpilot 子域
     window.location.href = 'https://plotpilot.cdzl.cloud/'

@@ -2,9 +2,9 @@
 
 一条铁律：阶段推进不靠模型自觉，靠门禁。没过的阶段，下一步按钮是灰的。
 
-阶段图沿用 drama-skills 官方：
+阶段图沿用 drama-skills 官方，并在文本向加强中补两步：
     原著分析 ─┐
-    对标拆解 ─┴→ 开发 → 剧本 → 视觉设定 → {图片提示词, 分镜} → 视频提示词
+    对标拆解 ─┴→ 开发 → 剧本 → 视觉设定 → 导演定调 → {图片提示词, 分镜} → 视频提示词 → 成片审查
 """
 
 from dataclasses import dataclass, field
@@ -15,7 +15,7 @@ from typing import List, Optional
 class Stage:
     id: str
     name: str
-    skill: str            # drama-skills 里的技能目录名
+    skill: str            # drama-skills 里的技能目录名（本仓库新增 skill 也放在同一 SKILLS_HOME）
     doc: str              # 产出文档文件名（中文，必须与官方校验脚本一致）
     deps: List[str]       # 上游阶段
     optional: bool = False
@@ -31,6 +31,8 @@ class Stage:
     # 而分析、提示词这类结构化产出 4096 就够，给太多只会让模型灌水。
     max_tokens: Optional[int] = None
     model: Optional[str] = None
+    # 优先注入 references 的文件名（按此顺序优先占用提示词参考预算）。
+    refs: List[str] = field(default_factory=list)
 
 
 STAGES: List[Stage] = [
@@ -66,8 +68,9 @@ STAGES: List[Stage] = [
         deps=["analyze", "breakdown"],   # 任一存在即可推进
         min_chars=600,
         required_sections=["分集"],
-        hint="产出分集地图：每集阶段性结果 + 下集钩子。",
+        hint="产出分集地图：每集阶段性结果 + 下集钩子。可参考结构模型与题材模板。",
         max_tokens=4096,
+        refs=["structure-models.md"],
     ),
     Stage(
         id="write",
@@ -77,8 +80,9 @@ STAGES: List[Stage] = [
         deps=["develop"],
         min_chars=800,
         required_sections=["场景"],
-        hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。",
+        hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。参考钩子/断章公式与对白去 AI 味清单。",
         max_tokens=8192,
+        refs=["cliffhanger-formulas.md", "dialogue-doctor-anti-ai.md"],
     ),
     Stage(
         id="assets",
@@ -104,16 +108,30 @@ STAGES: List[Stage] = [
         max_tokens=4096,
     ),
     Stage(
+        id="director",
+        name="导演定调",
+        skill="short-drama-director",
+        doc="导演定调.md",
+        deps=["write", "assets"],
+        min_chars=600,
+        required_sections=["导演定调", "节奏规划"],
+        hint="按项目导演风格（brief.director_style）完成导演定调 → 节奏规划 → 剧本微调建议；"
+             "输出七项视听决策、母题意象、分场节奏波浪与分镜策略（不逐一写分镜表）。",
+        max_tokens=4096,
+        refs=["director-playbook.md", "director-lenses.md", "scene-criteria.md"],
+    ),
+    Stage(
         id="storyboard",
         name="分镜与首帧",
         skill="short-drama-storyboard",
         doc="分镜.md",
-        deps=["write", "assets"],
+        deps=["director", "write", "assets"],
         min_chars=600,
         min_entries=3,
         entry_prefix="SHOT-",
-        hint="逐句落镜：景别、运镜、起止画面、首帧提示词，每条带 SHOT-* 编号。",
+        hint="依据「导演定调」逐句落镜：九列分镜表（镜号/时长/角度/景别/画面内容/场景/声音/叙事目的/首帧提示词），每条带 SHOT-* 编号。",
         max_tokens=4096,
+        refs=["shot-fields.md", "cinematic-lexicon.md"],
     ),
     Stage(
         id="video-prompts",
@@ -127,11 +145,25 @@ STAGES: List[Stage] = [
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定。",
         max_tokens=4096,
     ),
+    Stage(
+        id="review",
+        name="成片审查",
+        skill="short-drama-review",
+        doc="审查报告.md",
+        deps=["video-prompts"],
+        min_chars=200,
+        required_sections=["结论"],
+        hint="独立审查剧本、分镜、视频提示词与视觉设定：按 merged-review-checklist 输出"
+             "结论（APPROVE / APPROVE_WITH_NOTES / PROVISIONAL / REVISE）与问题单"
+             "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
+        max_tokens=4096,
+        refs=["merged-review-checklist.md"],
+    ),
 ]
 
 BY_ID = {s.id: s for s in STAGES}
 
-FINAL_STAGE = "video-prompts"
+FINAL_STAGE = "review"
 
 # 逐章拆解（原著页「拆解本章 / 继续拆解」）。它不进 STAGES：STAGES 是「集 × 阶段」矩阵的行，
 # 拆解是整本书的事，不属于任何一集；单独定义是为了让模型 / 输出上限能按阶段 id `extract`

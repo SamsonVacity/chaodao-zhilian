@@ -11,8 +11,8 @@
  *
  * 视觉沿用看板页的 --dp- 设计语言（浅色、密集、克制），只是换前缀为 --dw-。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NConfigProvider,
@@ -37,14 +37,32 @@ import {
   type DramaTrashItem,
 } from '@/api/drama'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
+import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
+import { DIRECTOR_STYLES } from '@/constants/directorStyles'
 
 const { message: msg } = createDiscreteApi(['message'])
+const route = useRoute()
 const router = useRouter()
 const { theme } = useDramaTheme()
 
 /** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
 const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
+
+// ---------- 工坊页签：项目 / 总览（原 /drama/all 并入这里） ----------
+
+type WorkshopView = 'projects' | 'overview'
+const view = computed<WorkshopView>(() => (route.query.view === 'overview' ? 'overview' : 'projects'))
+
+const setView = (v: WorkshopView) => {
+  if (view.value === v) return
+  router.replace({ path: '/drama', query: v === 'overview' ? { view: 'overview' } : {} })
+}
+
+/** 总览矩阵里点「去处理这一集」：直接进项目工作台的流水线 */
+function onOpenEpisode(episode: string, projectId: string) {
+  router.push(`/drama/${projectId}?tab=pipeline&ep=${encodeURIComponent(episode)}`)
+}
 
 // ---------- 状态 ----------
 
@@ -67,6 +85,8 @@ const form = reactive({
   aspect_ratio: '9:16',
   episode_count: 12,
   target_seconds: 60,
+  director_style: '',
+  director_notes: '',
 })
 
 /** 删除确认（软删除，进回收站可恢复） */
@@ -136,6 +156,8 @@ const openCreate = () => {
   form.aspect_ratio = '9:16'
   form.episode_count = 12
   form.target_seconds = 60
+  form.director_style = ''
+  form.director_notes = ''
   modalOpen.value = true
 }
 
@@ -149,6 +171,8 @@ const openEdit = (p: DramaProjectSummary) => {
   form.aspect_ratio = b.aspect_ratio || '9:16'
   form.episode_count = b.episode_count ?? 12
   form.target_seconds = b.target_seconds ?? 60
+  form.director_style = b.director_style || ''
+  form.director_notes = b.director_notes || ''
   modalOpen.value = true
 }
 
@@ -160,6 +184,8 @@ const buildBrief = (): DramaBrief => {
     target_seconds: Number(form.target_seconds) || undefined,
   }
   if (form.logline.trim()) b.logline = form.logline.trim()
+  if (form.director_style) b.director_style = form.director_style
+  if (form.director_notes.trim()) b.director_notes = form.director_notes.trim()
   return b
 }
 
@@ -229,16 +255,39 @@ const pct = (p?: DramaProjectSummary) => {
 </script>
 
 <template>
-  <n-config-provider :theme="naiveTheme">
+  <!-- 总览：原 /drama/all 的跨项目矩阵，不再单独成页 -->
+  <DramaBoardPanel
+    v-if="view === 'overview'"
+    panel="matrix"
+    @open-episode="onOpenEpisode"
+  />
+  <n-config-provider v-else :theme="naiveTheme">
   <div class="dw drama-root" :data-drama-theme="theme">
 
       <!-- ---------- 顶栏 ---------- -->
       <header class="dw-hd">
         <div class="dw-hd-l">
+          <button class="dw-back" title="返回超导智联首页" @click="router.push('/')">← 超导智联</button>
           <h1>短剧工坊</h1>
           <span class="dw-hd-sub">
             {{ projects.length }} 个项目 · 共 {{ totalEpisodes }} 集
           </span>
+          <div class="dw-tabs" role="tablist" aria-label="短剧工坊视图">
+            <button
+              class="dw-tab"
+              :class="{ on: view === 'projects' }"
+              role="tab"
+              :aria-selected="view === 'projects'"
+              @click="setView('projects')"
+            >项目</button>
+            <button
+              class="dw-tab"
+              :class="{ on: view === 'overview' }"
+              role="tab"
+              :aria-selected="view === 'overview'"
+              @click="setView('overview')"
+            >总览</button>
+          </div>
         </div>
         <div class="dw-hd-r">
           <DramaThemeToggle />
@@ -246,11 +295,6 @@ const pct = (p?: DramaProjectSummary) => {
             <i class="ok" />AI 就绪 · {{ health.config.llm_model }}
           </span>
           <span v-else class="dw-health"><i class="bad" />AI 未接入</span>
-          <!--
-            进度看板与制作成果已并入项目页的标签（?tab=matrix / media）。
-            从列表这里进不去具体某部剧的成片，只能进「全部项目」的跨项目矩阵。
-          -->
-          <n-button size="small" quaternary @click="router.push('/drama/all')">全部项目矩阵</n-button>
           <n-button size="small" quaternary @click="openTrash">回收站</n-button>
           <n-button size="small" type="primary" @click="openCreate">新建项目</n-button>
         </div>
@@ -340,6 +384,22 @@ const pct = (p?: DramaProjectSummary) => {
               <n-input v-model:value="form.target_seconds" type="number" />
             </label>
           </div>
+          <label class="dw-fl">
+            <span>导演风格（可稍后在项目顶栏修改）</span>
+            <n-select
+              v-model:value="form.director_style"
+              :options="DIRECTOR_STYLES.map((x) => ({ label: x.label, value: x.value }))"
+            />
+          </label>
+          <label class="dw-fl">
+            <span>导演要求（可选）</span>
+            <n-input
+              v-model:value="form.director_notes"
+              type="textarea"
+              :rows="2"
+              placeholder="例如：全片固定机位、冷灰色调、不要配乐"
+            />
+          </label>
           <p class="dw-fhint">
             语言要填 BCP-47 标签（如 zh-CN），官方建项目工具会校验，写「中文」会被拒。
           </p>
@@ -576,4 +636,29 @@ const pct = (p?: DramaProjectSummary) => {
   font-family: monospace;
   word-break: break-all;
 }
-.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 3px; }</style>
+.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 3px; }
+/* ---------- 工坊页签 / 返回主站 ---------- */
+.dw-back {
+  border: 1px solid var(--dw-line);
+  background: var(--dr-surface);
+  color: var(--dw-t2);
+  border-radius: 7px;
+  font-size: 12px;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dw-back:hover { color: var(--dw-t1); border-color: var(--dr-line-hover); }
+.dw-tabs { display: inline-flex; gap: 2px; margin-left: 8px; padding: 2px; border: 1px solid var(--dw-line); border-radius: 8px; background: var(--dr-surface); }
+.dw-tab {
+  border: 0;
+  background: transparent;
+  color: var(--dw-t3);
+  font-size: 12px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dw-tab:hover { color: var(--dw-t1); }
+.dw-tab.on { background: var(--dr-surface-2); color: var(--dw-t1); font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+</style>

@@ -33,7 +33,7 @@ http.interceptors.response.use(
   (err) => {
     // 令牌过期/被禁用：直接回登录页，别让看板停在「Request failed with status code 401」
     if (err?.response?.status === 401 && typeof window !== 'undefined') {
-      window.location.href = '/login?redirect=/drama/all'
+      window.location.href = '/login?redirect=/drama'
     }
     return Promise.reject(err)
   },
@@ -979,3 +979,76 @@ export const stopDramaPipeline = (id: string, ep: string) =>
     )
     .then((r) => unwrap<{ ok: boolean; ep: string; running: boolean }>(r.data))
 
+// ---------- 连载记忆（7 份记忆文件 + 22 项一致性检查） ----------
+
+export interface DramaMemoryFile {
+  key: string
+  name: string
+  label: string
+  hint: string
+  chars: number
+  text: string
+  updated: string
+}
+
+export interface DramaMemoryItem {
+  id: string
+  title: string
+  ok: boolean
+  detail: string
+  level: 'error' | 'warn' | 'info' | string
+}
+
+export interface DramaMemoryCheck {
+  ok: boolean
+  passed: number
+  total: number
+  episode?: string
+  items: DramaMemoryItem[]
+}
+
+export interface DramaMemoryState {
+  files: DramaMemoryFile[]
+  check: DramaMemoryCheck
+  total_chars?: number
+}
+
+export interface DramaMemorySyncResult extends DramaMemoryState {
+  added?: Record<string, number>
+  total_added?: number
+}
+
+export const getDramaMemory = (id: string, ep?: string) =>
+  http
+    .get<DramaMemoryState>(`/drama/projects/${encodeURIComponent(id)}/memory`, {
+      params: { ep },
+      timeout: 20000,
+    })
+    .then((r) => unwrap<DramaMemoryState>(r.data))
+
+export const saveDramaMemoryFile = (id: string, name: string, text: string) =>
+  http
+    .put<{ ok: boolean; name: string; key: string; chars: number }>(
+      `/drama/projects/${encodeURIComponent(id)}/memory/${encodeURIComponent(name)}`,
+      { text },
+      { timeout: 20000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; name: string; key: string; chars: number }>(r.data))
+
+export const checkDramaMemory = (id: string, ep?: string) =>
+  http
+    .post<DramaMemoryCheck>(
+      `/drama/projects/${encodeURIComponent(id)}/memory/check`,
+      {},
+      { params: { ep }, timeout: 30000 },
+    )
+    .then((r) => unwrap<DramaMemoryCheck>(r.data))
+
+export const syncDramaMemory = (id: string, ep?: string) =>
+  http
+    .post<DramaMemorySyncResult>(
+      `/drama/projects/${encodeURIComponent(id)}/memory/sync`,
+      {},
+      { params: { ep }, timeout: 60000 },
+    )
+    .then((r) => unwrap<DramaMemorySyncResult>(r.data))

@@ -9,7 +9,7 @@
 import hashlib
 import pathlib
 import re
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .config import config
 
@@ -53,17 +53,30 @@ class Skill:
         except OSError:
             return ""
 
-    def pick_references(self, budget: int = 12000) -> List[Tuple[str, str]]:
-        """按需附带参考文件：先小文件后大文件，控制总预算。
+    def pick_references(
+        self, budget: int = 12000, prefer: Optional[Sequence[str]] = None
+    ) -> List[Tuple[str, str]]:
+        """按需附带参考文件：阶段指定的优先，其次小文件优先，控制总预算。
 
-        这里不做语义检索——SKILL.md 里通常会指明该读哪份 reference；
-        模型看到文件名清单后会在正文里引用，必要时下一次调用再带动手。
+        `prefer` 是阶段显式点名的文件名（如 merged-review-checklist.md），
+        保证加强版规则一定进上下文；其余按体量从小到大补位。
         """
+        refs = self.references()
+        if not refs:
+            return []
+        pref = [str(x) for x in (prefer or [])]
+        pref_rank = {name: i for i, name in enumerate(pref)}
+
+        def sort_key(p: pathlib.Path):
+            return (0 if p.name in pref_rank else 1, pref_rank.get(p.name, 0), p.stat().st_size)
+
         picked: List[Tuple[str, str]] = []
         used = 0
-        refs = sorted(self.references(), key=lambda p: p.stat().st_size)
-        for p in refs:
-            text = p.read_text(encoding="utf-8", errors="replace")
+        for p in sorted(refs, key=sort_key):
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
             if used + len(text) > budget:
                 continue
             picked.append((p.name, text))

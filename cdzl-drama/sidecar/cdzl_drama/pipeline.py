@@ -510,6 +510,13 @@ def run(
             proj.write_doc(stage, ep, text)
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))
+            if ok:
+                # 阶段通过后把新产生的硬事实追加回连载记忆（不覆盖手写内容）
+                try:
+                    from . import memory
+                    memory.on_stage_done(proj, stage.id, ep)
+                except Exception:  # noqa: BLE001
+                    pass
             reasons = gate.get("reasons") or []
             _record(data, ep, {
                 "stage": stage.id, "name": stage.name,

@@ -545,11 +545,27 @@ class Project:
             else:
                 others.append(f"{e['doc']}：{e['message']}")
 
-        if not available:
-            mine += self._structural_checks(stage, episode)
+        # 新阶段（导演定调 / 审查）不在官方 checker 的已知文档表里，
+        # required_sections / 条目数必须由 sidecar 自己始终检查，不能只在兜底分支跑。
+        for item in self._structural_checks(stage, episode):
+            if item not in mine:
+                mine.append(item)
 
         reasons = mine
         ok = not reasons
+        warn_list = [f"{e['doc']}：{e['message']}" for e in official["warnings"]][:8]
+        try:
+            from . import memory
+            chk = memory.check_consistency(self, episode)
+            mem_warn = [
+                f"记忆：{x['title']}（{x['detail']}）"
+                for x in chk["items"]
+                if not x["ok"] and x["level"] == "error"
+            ]
+            warn_list = (warn_list + mem_warn)[:10]
+        except Exception:  # noqa: BLE001
+            pass
+
         ep = self.meta["episodes"].setdefault(episode, {})
         ep.setdefault(stage.id, {})
         ep[stage.id].update(
@@ -559,7 +575,7 @@ class Project:
                     "ok": ok,
                     "reasons": reasons,
                     "blocked_by": others[:8],
-                    "warnings": [f"{e['doc']}：{e['message']}" for e in official["warnings"]][:8],
+                    "warnings": warn_list,
                     "source": "official" if available else "internal",
                     "at": _now(),
                 },
@@ -608,11 +624,23 @@ class Project:
         for key, label in [
             ("genre", "题材"), ("aspect_ratio", "画幅"), ("episode_count", "总集数"),
             ("target_seconds", "单集时长（秒）"), ("audience", "目标受众"),
-            ("tone", "风格基调"), ("notes", "额外要求"),
+            ("tone", "风格基调"), ("director_style", "导演风格"),
+            ("director_notes", "导演要求"), ("notes", "额外要求"),
         ]:
             if b.get(key):
                 lines.append(f"{label}：{b[key]}")
         return "\n".join(lines)
+
+    def memory_text(self, budget: int = 6000) -> str:
+        """项目连载记忆（角色/关系/伏笔/时间线/风格锚/世界规则/待解悬念）。
+
+        每个阶段都会读这份记忆；没有记忆文件或全空时返回空串，不占提示词预算。
+        """
+        try:
+            from . import memory
+            return memory.memory_text(self, budget)
+        except Exception:  # noqa: BLE001
+            return ""
 
     def context_for(self, stage: Stage, episode: str) -> str:
         chunks: List[Tuple[str, str]] = []
@@ -651,12 +679,14 @@ def load_skill_for(stage: Stage):
 ID_RULES = {
     "write": "场景标题写成 `## EP{集号}-SC001 内|外|内外 · 地点 · 日/夜`。",
     "assets": "条目写成 `## <人物|造型|地点|道具> · <名称>`，跨镜不变的造型写 `- 连戏锁：LOCK-...`。",
-    "storyboard": "每个镜头 `## SHOT-{EP}-001 · 标题`，首帧可选 `### 首帧提示词` 段落。",
+    "storyboard": "每个镜头 `## SHOT-{EP}-001 · 标题`，按九列（镜号/时长/摄影角度/景别/画面内容/场景/声音/叙事目的）写成表格或字段，首帧可选 `### 首帧提示词` 段落；严格沿用导演定调.md 的风格与节奏。",
     "image-prompts": "每条以 `## IMG-...` 开头，正文给可直接复制的提示词。",
     "video-prompts": "每条以 `## MOTION-{EP}-001 · 标题` 开头，正文给可直接复制的视频提示词。",
     "develop": "分集地图按集列清阶段性结果与下集钩子。",
     "analyze": "给出改编价值判定与分集候选。",
     "breakdown": "按集长、镜长、对白密度、开场与集尾拆解对标剧。",
+    "director": "至少写 `## 导演定调`（风格选择、七项视听决策、母题意象）与 `## 节奏规划`（分场情节/情感节奏与转折），再给 `## 剧本微调建议` 与 `## 分镜策略`；不要逐一写分镜表正文。",
+    "review": "文首写 `- 范围：`、`- 结论：APPROVE|APPROVE_WITH_NOTES|PROVISIONAL|REVISE`、`- 复核方式：独立审稿 或 自检`；每条问题单 `## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>`，逐行写 `- 位置：` `- 证据：` `- 影响：` `- 修改要求：` `- 规则：`；只指出问题，不直接改写原稿。",
 }
 
 
@@ -670,20 +700,21 @@ def build_prompt(
     这些数字不落进事件里，界面上就只能靠猜。
     """
     body = skill.body()
-    refs = skill.pick_references()
+    refs = skill.pick_references(prefer=stage.refs)
     system = body
     refs_chars = 0
     refs_injected = 0
     if refs:
         listing = "\n".join(f"- {name}（{len(text)} 字）" for name, text in refs)
         system += f"\n\n## 本技能可用的参考资料\n{listing}"
-        for name, text in refs[:2]:
-            injected = text[:5000]
+        for name, text in refs[:3]:
+            injected = text[:7000]
             system += f"\n\n### 参考：{name}\n{injected}"
             refs_chars += len(injected)
             refs_injected += 1
 
     upstream = project.context_for(stage, episode)
+    mem = project.memory_text()
     # 原著分析读逐章提取（不是上游文档）：单独一块，统计也分开记
     extract, extract_stats = ("", {})
     if stage.id == "analyze":
@@ -693,6 +724,7 @@ def build_prompt(
         "## 项目简报",
         project.brief_text(episode),
         "",
+        mem,
         upstream,
         extract,
         "",
@@ -716,6 +748,8 @@ def build_prompt(
         "upstream_count": upstream.count("### 上游文档："),
         "upstream_chars": len(upstream),
         "upstream_budget": config.context_budget,
+        "memory_chars": len(mem),
+        "stage_refs": list(stage.refs),
         **extract_stats,
         "prompt_chars": len(system) + len(user),
     }

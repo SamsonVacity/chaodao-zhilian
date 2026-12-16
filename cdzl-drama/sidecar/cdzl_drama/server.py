@@ -354,6 +354,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._serve_media(proj_dir / scan.safe_rel(rel))
                 return self._err(404, f"未知路径 {path}")
 
+            # ---------- 连载记忆 ----------
+            if seg[:2] == ["api", "projects"] and len(seg) == 4 and seg[3] == "memory":
+                proj = Project.load(seg[2])
+                from . import memory
+                ep = (q.get("ep") or [None])[0]
+                return self._json({
+                    "files": memory.read_files(proj),
+                    "check": memory.check_consistency(proj, ep),
+                    "total_chars": sum(len(f["text"].strip()) for f in memory.read_files(proj)),
+                })
+
             if seg[:2] == ["api", "projects"] and len(seg) >= 3:
                 proj = Project.load(seg[2])
                 if len(seg) == 3:
@@ -453,6 +464,17 @@ class Handler(BaseHTTPRequestHandler):
                     if not stage:
                         return self._err(404, "阶段不存在")
                     return self._json(proj.gate(stage, self._ep(q, proj)))
+                # ---------- 连载记忆：检查 / 从文档同步 ----------
+                if action == "memory" and len(seg) == 5 and seg[4] == "check":
+                    from . import memory
+                    ep = (q.get("ep") or [None])[0]
+                    return self._json(memory.check_consistency(proj, ep))
+                if action == "memory" and len(seg) == 5 and seg[4] == "sync":
+                    from . import memory
+                    ep = (q.get("ep") or [None])[0]
+                    res = memory.sync_from_docs(proj, ep)
+                    return self._json({**res, "files": memory.read_files(proj),
+                                       "check": memory.check_consistency(proj, ep)})
                 if action == "export":
                     return self._export(proj, self._ep(q, proj), self._body())
                 if action == "comfy" and len(seg) == 5 and seg[4] == "mapping":
@@ -506,6 +528,13 @@ class Handler(BaseHTTPRequestHandler):
                 ep = self._ep(q, proj)
                 proj.write_doc(stage, ep, self._body().get("text") or "")
                 return self._json({"ok": True, "chars": len(proj.read_doc(stage, ep))})
+
+            # 保存某一封记忆文件（key 或中文文件名均可）
+            if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "memory":
+                proj = Project.load(seg[2])
+                from . import memory
+                out = memory.write_file(proj, seg[4], self._body().get("text") or "")
+                return self._json(out)
             return self._err(404, "未知路径")
         except FileNotFoundError as e:
             return self._err(404, str(e))

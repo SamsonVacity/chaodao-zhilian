@@ -41,7 +41,7 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 |---|---|---|
 | GET | `/api/health` | 健康状态（含模型接入情况） |
 | GET | `/api/skills` | 可用技能清单 |
-| GET | `/api/stages`（经 `/api/scan`） | 8 个创作阶段与依赖关系 |
+| GET | `/api/stages`（经 `/api/scan`） | 10 个创作阶段与依赖关系（含导演定调/成片审查） |
 | GET | `/api/trash` | 回收站清单 |
 | GET | `/api/projects` | 项目列表 |
 | POST | `/api/projects` | 新建项目（自动建 EP001） |
@@ -57,6 +57,10 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | POST | `/api/projects/{id}/gate/{stage}` | 跑门禁 |
 | GET | `/api/projects/{id}/pack` | 打包交付物 |
 | POST | `/api/projects/{id}/export` | 导出 |
+| GET | `/api/projects/{id}/memory` | 连载记忆（7 份记忆文件 + 22 项一致性检查） |
+| PUT | `/api/projects/{id}/memory/{name}` | 保存某一封记忆文件 |
+| POST | `/api/projects/{id}/memory/check` | 运行一致性检查 |
+| POST | `/api/projects/{id}/memory/sync` | 从现有文档同步硬事实 |
 | GET | `/api/scan` | 全量扫描（看板用） |
 | GET | `/api/scan/{id}/source` | 原著章节目录（逐章清单；`/api/scan` 里只带汇总数字） |
 | GET | `/api/scan/{id}/chapter/{seq}` | 原著某一章的提取正文（`seq` = `_index.json` 的 `sequence`） |

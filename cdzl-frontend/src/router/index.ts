@@ -45,13 +45,6 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
 
-  // 产品详情
-  {
-    path: '/product/:id',
-    name: 'ProductDetail',
-    component: () => import('@/views/ProductDetailView.vue'),
-  },
-
   // 星辰详情
   {
     path: '/star/:starId',
@@ -59,17 +52,14 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/StarDetailView.vue'),
   },
 
-  // 短剧工坊
-  //   /drama          创作列表（项目增删改查）
-  //   /drama/:id      项目页（一页五个标签，看和做合在一起）
-  //                     ?tab=pipeline 流水线（动手）· ?tab=matrix 总览
-  //                     ?tab=source 原著 · ?tab=media 成片 · ?tab=files 文件
-  //   /drama/all      全部项目（跨项目矩阵，原是 /drama/progress）
-  // 顺序有讲究：all 必须排在 :id 前面，否则会被当成项目 id。
+  // 短剧工坊（统一外壳）
+  //   /drama              工坊首页：?view=projects（默认，项目列表）/ ?view=overview（跨项目总览）
+  //   /drama/:id          项目工作台：?tab=pipeline|matrix|source|memory|review
   //
-  // /drama/progress 与 /drama/outputs 已合并进项目页，旧链接留重定向：
-  //   progress → 不能猜是哪部剧，落到「全部项目」；
-  //   outputs  → 单部剧的成片在 ?tab=media，同样先落到「全部项目」再挑。
+  // 2026-12-16 布局重设计：
+  //   - 取消独立的 /drama/all，总览并入 /drama?view=overview；
+  //   - 旧地址全部重定向到新规范地址；
+  //   - 旧版 /settings/* 已被管理中心 tabs 取代，重定向过去。
   {
     path: '/drama',
     name: 'DramaWorkshop',
@@ -78,12 +68,13 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/drama/all',
-    name: 'DramaAll',
-    component: () => import('@/views/drama/DramaAllView.vue'),
-    meta: { requiresAuth: true },
+    redirect: (to) => ({ path: '/drama', query: { ...to.query, view: 'overview' } }),
   },
-  { path: '/drama/progress', redirect: '/drama/all' },
-  { path: '/drama/outputs', redirect: '/drama/all' },
+  {
+    path: '/drama/progress',
+    redirect: (to) => ({ path: '/drama', query: { ...to.query, view: 'overview' } }),
+  },
+  { path: '/drama/outputs', redirect: '/drama' },
   {
     path: '/drama/:id',
     name: 'DramaWorkbench',
@@ -91,23 +82,10 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
 
-  // 设置
-  {
-    path: '/settings/users',
-    name: 'UserList',
-    component: () => import('@/views/settings/UserListView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true },
-  },
-  {
-    path: '/settings/permissions',
-    name: 'Permissions',
-    component: () => import('@/views/settings/PermissionsView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true },
-  },
-  {
-    path: '/settings',
-    redirect: '/settings/users',
-  },
+  // 旧版设置页 → 管理中心对应 tab
+  { path: '/settings', redirect: '/admin/center?tab=users' },
+  { path: '/settings/users', redirect: '/admin/center?tab=users' },
+  { path: '/settings/permissions', redirect: '/admin/center?tab=roles' },
 
   // 管理后台
   {
@@ -121,25 +99,16 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminCenter',
         component: () => import('@/views/admin/AdminCenter.vue'),
       },
-      {
-        path: 'dashboard',
-        name: 'AdminDashboard',
-        component: () => import('@/views/admin/AdminDashboard.vue'),
-      },
-      {
-        path: 'users',
-        name: 'AdminUsers',
-        component: () => import('@/views/admin/AdminUserList.vue'),
-      },
+      // 旧的独立管理页已被 /admin/center?tab=... 取代，保留重定向避免旧书签失效
+      { path: 'dashboard', redirect: '/admin/center?tab=dashboard' },
+      { path: 'users', redirect: '/admin/center?tab=users' },
+      { path: 'roles', redirect: '/admin/center?tab=roles' },
+      { path: 'audit', redirect: '/admin/center?tab=audit' },
+      { path: 'services', redirect: '/admin/center?tab=services' },
       {
         path: 'users/:id',
         name: 'AdminUserDetail',
         component: () => import('@/views/admin/AdminUserDetail.vue'),
-      },
-      {
-        path: 'roles',
-        name: 'AdminRoles',
-        component: () => import('@/views/admin/RoleManagement.vue'),
       },
       {
         path: 'models',
@@ -151,17 +120,6 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminTerminal',
         component: () => import('@/views/admin/terminal/TerminalView.vue'),
       },
-      {
-        path: 'audit',
-        name: 'AdminAudit',
-        component: () => import('@/views/admin/AuditLog.vue'),
-      },
-      {
-        path: 'services',
-        name: 'AdminServices',
-        component: () => import('@/views/admin/ServiceManagement.vue'),
-      },
-
     ],
   },
 

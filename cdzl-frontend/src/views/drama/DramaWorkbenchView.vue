@@ -44,6 +44,13 @@ import {
   runDramaPipeline,
   saveDramaStageDoc,
   stopDramaPipeline,
+  updateDramaProject,
+  getDramaMemory,
+  saveDramaMemoryFile,
+  checkDramaMemory,
+  syncDramaMemory,
+  type DramaMemoryFile,
+  type DramaMemoryCheck,
   type DramaProjectDetail,
   type DramaProjectSummary,
   type DramaStageState,
@@ -59,6 +66,7 @@ import {
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
+import { DIRECTOR_STYLES } from '@/constants/directorStyles'
 
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
@@ -71,12 +79,14 @@ const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
-type Tab = 'pipeline' | 'matrix' | 'source'
+type Tab = 'pipeline' | 'matrix' | 'source' | 'memory' | 'review'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
-  { id: 'matrix', label: '总览矩阵', hint: '本集与全部集的阶段矩阵、卡在哪' },
+  { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
+  { id: 'memory', label: '记忆', hint: '7 份连载记忆 + 一致性检查' },
+  { id: 'review', label: '审查', hint: '成片审查报告与问题单' },
 ]
 
 const TAB_IDS = TABS.map((t) => t.id)
@@ -124,10 +134,6 @@ const loadProjects = async () => {
 
 const onSwitchProject = (e: Event) => {
   const v = (e.target as HTMLSelectElement).value
-  if (v === '__all__') {
-    router.push('/drama/all')
-    return
-  }
   if (!v || v === pid.value) return
   projSwitching.value = true
   router
@@ -234,6 +240,8 @@ watch([pid, ep], () => {
 watch(tab, (t) => {
   // 用量卡在流水线页右栏：进这一页时拉一次
   if (t === 'pipeline') void loadUsage()
+  if (t === 'memory') void loadMemory()
+  if (t === 'review') void loadReview()
 })
 watch(stageId, () => {
   editing.value = false
@@ -253,6 +261,8 @@ onMounted(() => {
   void loadLlmConfig()
   // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
   if (tab.value === 'pipeline') void loadUsage()
+  if (tab.value === 'memory') void loadMemory()
+  if (tab.value === 'review') void loadReview()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
@@ -845,6 +855,195 @@ const doDelete = async () => {
     delBusy.value = false
   }
 }
+
+// ---------- 导演风格（写入 brief.director_style，供「导演定调」阶段使用） ----------
+
+const onDirectorStyleChange = async (e: Event) => {
+  const value = (e.target as HTMLSelectElement).value
+  if (!proj.value) return
+  try {
+    await updateDramaProject(pid.value, { brief: { director_style: value } as any })
+    proj.value.brief = { ...(proj.value.brief || {}), director_style: value }
+    msg.success(value ? `导演风格：${value}` : '已改用按题材自动选择')
+  } catch (e: any) {
+    msg.error('保存导演风格失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+// ---------- 连载记忆（7 份文件 + 22 项一致性检查） ----------
+
+const memLoading = ref(false)
+const memSaving = ref(false)
+const memSyncing = ref(false)
+const memFiles = ref<DramaMemoryFile[]>([])
+const memCheck = ref<DramaMemoryCheck | null>(null)
+const memActive = ref('characters')
+const memText = ref('')
+
+const memActiveFile = computed(
+  () => memFiles.value.find((f) => f.key === memActive.value) || memFiles.value[0] || null,
+)
+const memDirty = computed(
+  () => !!memActiveFile.value && memText.value !== memActiveFile.value.text,
+)
+
+const applyMemoryState = (r: { files?: DramaMemoryFile[]; check?: DramaMemoryCheck }) => {
+  memFiles.value = r.files || []
+  memCheck.value = r.check || null
+  if (!memFiles.value.some((f) => f.key === memActive.value)) {
+    memActive.value = memFiles.value[0]?.key || 'characters'
+  }
+  const cur = memFiles.value.find((f) => f.key === memActive.value)
+  if (cur && !memDirty.value) memText.value = cur.text
+}
+
+const loadMemory = async () => {
+  if (!pid.value) return
+  memLoading.value = true
+  try {
+    const r = await getDramaMemory(pid.value, ep.value || undefined)
+    memFiles.value = r.files || []
+    memCheck.value = r.check || null
+    if (!memFiles.value.some((f) => f.key === memActive.value)) {
+      memActive.value = memFiles.value[0]?.key || 'characters'
+    }
+    const cur = memFiles.value.find((f) => f.key === memActive.value)
+    memText.value = cur?.text || ''
+  } catch (e: any) {
+    msg.error('记忆读取失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    memLoading.value = false
+  }
+}
+
+const selectMemFile = (f: DramaMemoryFile) => {
+  if (f.key === memActive.value) return
+  if (memDirty.value && !window.confirm('当前记忆文件有未保存改动，切换将丢失，继续？')) return
+  memActive.value = f.key
+  memText.value = f.text
+}
+
+const saveMemory = async () => {
+  if (!memActiveFile.value) return
+  memSaving.value = true
+  try {
+    const r = await saveDramaMemoryFile(pid.value, memActiveFile.value.key, memText.value)
+    const idx = memFiles.value.findIndex((f) => f.key === memActive.value)
+    if (idx >= 0) {
+      memFiles.value[idx] = { ...memFiles.value[idx], text: memText.value, chars: r.chars }
+    }
+    msg.success(`已保存 ${memActiveFile.value.name}`)
+    void runMemoryCheck()
+  } catch (e: any) {
+    msg.error('保存记忆失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    memSaving.value = false
+  }
+}
+
+const runMemoryCheck = async () => {
+  if (!pid.value) return
+  try {
+    memCheck.value = await checkDramaMemory(pid.value, ep.value || undefined)
+  } catch (e: any) {
+    msg.error('一致性检查失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+const syncMemory = async () => {
+  if (!pid.value) return
+  memSyncing.value = true
+  try {
+    const r = await syncDramaMemory(pid.value, ep.value || undefined)
+    const active = memActive.value
+    memFiles.value = r.files || []
+    memCheck.value = r.check || null
+    const cur = memFiles.value.find((f) => f.key === active)
+    if (cur) memText.value = cur.text
+    msg.success(`已从文档同步：新增 ${r.total_added ?? 0} 条硬事实`)
+  } catch (e: any) {
+    msg.error('同步记忆失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    memSyncing.value = false
+  }
+}
+
+// ---------- 成片审查报告解析 ----------
+
+interface ReviewItem {
+  level: string
+  id: string
+  title: string
+  pos?: string
+  evidence?: string
+  impact?: string
+  fix?: string
+  rule?: string
+}
+
+const reviewText = ref('')
+const reviewLoading = ref(false)
+
+const reviewParsed = computed(() => {
+  const text = reviewText.value || ''
+  const conclusion = (text.match(/结论\s*[：:]\s*([A-Z_]+)/) || [])[1] || ''
+  const range = (text.match(/范围\s*[：:]\s*(.+)/) || [])[1]?.trim() || ''
+  const mode = (text.match(/复核方式\s*[：:]\s*(.+)/) || [])[1]?.trim() || ''
+  const items: ReviewItem[] = []
+  let cur: ReviewItem | null = null
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^##\s+(Blocker|Major|Minor|Note)\s*(?:[·•\-]\s*)?(REV-[A-Za-z0-9-]+)?\s*(?:[·•\-]\s*)?(.*)$/i)
+    if (m) {
+      cur = { level: m[1], id: m[2] || '', title: (m[3] || '').trim() }
+      items.push(cur)
+      continue
+    }
+    if (!cur) continue
+    const f = line.match(/^[-*]\s*(位置|证据|影响|修改要求|规则)\s*[：:]\s*(.*)$/)
+    if (!f) continue
+    const v = f[2].trim()
+    if (f[1] === '位置') cur.pos = v
+    else if (f[1] === '证据') cur.evidence = v
+    else if (f[1] === '影响') cur.impact = v
+    else if (f[1] === '修改要求') cur.fix = v
+    else if (f[1] === '规则') cur.rule = v
+  }
+  const counts = { blocker: 0, major: 0, minor: 0, note: 0 }
+  for (const it of items) {
+    const k = it.level.toLowerCase()
+    if (k in counts) (counts as any)[k]++
+  }
+  return { conclusion, range, mode, items, counts }
+})
+
+const reviewHtml = computed(() => renderMarkdown(reviewText.value || ''))
+const reviewTone = computed(() => {
+  const c = reviewParsed.value.conclusion
+  if (c === 'APPROVE' || c === 'APPROVE_WITH_NOTES') return 'ok'
+  if (c === 'PROVISIONAL') return 'warn'
+  if (c === 'REVISE') return 'bad'
+  return 'neutral'
+})
+
+const loadReview = async () => {
+  if (!pid.value) return
+  reviewLoading.value = true
+  try {
+    const d = await getDramaStageDoc(pid.value, 'review', ep.value || undefined)
+    reviewText.value = d?.text || ''
+  } catch {
+    reviewText.value = ''
+  } finally {
+    reviewLoading.value = false
+  }
+}
+
+const goRunReview = () => {
+  stageId.value = 'review'
+  setTab('pipeline')
+  msg.info('已切到流水线「成片审查」，点「跑这一步」开始审查')
+}
+
 </script>
 
 <template>
@@ -890,7 +1089,7 @@ const doDelete = async () => {
 
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
-          <button class="wb-link" @click="router.push('/drama/all')">全部项目矩阵</button>
+          <button class="wb-link" @click="router.push('/drama?view=overview')">工坊总览</button>
         </div>
       </aside>
 
@@ -909,21 +1108,26 @@ const doDelete = async () => {
               <span v-if="proj.brief?.logline" class="wb-log">{{ proj.brief.logline }}</span>
             </div>
             <div class="wb-top-r">
-              <!--
-                项目下拉：这里既是「换一个项目」，也是「退出项目，看全部项目」。
-                最后一项「全部项目」跳到 /drama/all 的跨项目矩阵（原进度看板的位置）。
-              -->
+              <!-- 项目下拉只负责「换一个项目」；全部项目总览在工坊首页的「总览」页签 -->
               <select
                 class="wb-proj"
                 :value="pid"
                 :disabled="projSwitching"
-                title="切换项目 / 查看全部项目矩阵"
+                title="切换项目"
                 @change="onSwitchProject"
               >
                 <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.title }}</option>
-                <option disabled value="">──────────</option>
-                <option value="__all__">全部项目 · 跨项目矩阵</option>
               </select>
+              <label class="wb-style" title="导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段">
+                <span>导演风格</span>
+                <select
+                  class="wb-proj wb-style-sel"
+                  :value="proj.brief?.director_style || ''"
+                  @change="onDirectorStyleChange"
+                >
+                  <option v-for="o in DIRECTOR_STYLES" :key="o.value" :value="o.value">{{ o.label }}</option>
+                </select>
+              </label>
               <DramaThemeToggle />
               <n-button
                 v-if="tab === 'pipeline'"
@@ -1310,6 +1514,130 @@ const doDelete = async () => {
               </div>
             </aside>
           </div>
+          </template>
+
+          <!-- ---------- 记忆：7 份连载记忆 + 22 项一致性检查 ---------- -->
+          <template v-else-if="tab === 'memory'">
+            <div class="wb-mem">
+              <aside class="wb-mem-side">
+                <div class="wb-mem-hd">
+                  <b>记忆文件</b>
+                  <span>{{ memFiles.length }} 份 · 每阶段自动注入</span>
+                </div>
+                <button
+                  v-for="f in memFiles"
+                  :key="f.key"
+                  class="wb-mem-file"
+                  :class="{ on: f.key === memActive }"
+                  type="button"
+                  @click="selectMemFile(f)"
+                >
+                  <span class="wb-mem-file-top"><b>{{ f.label }}</b><em>{{ f.chars }} 字</em></span>
+                  <small>{{ f.hint }}</small>
+                </button>
+                <button class="wb-btn" type="button" :disabled="memSyncing" @click="syncMemory">
+                  {{ memSyncing ? '同步中…' : '从文档同步硬事实' }}
+                </button>
+                <p class="wb-mem-tip">只追加去重，不覆盖手写内容。</p>
+              </aside>
+              <div class="wb-mem-main">
+                <div class="wb-mem-bar">
+                  <b>{{ memActiveFile?.label || '记忆' }}</b>
+                  <span class="wb-mem-fn">{{ memActiveFile?.name }}</span>
+                  <span class="wb-mem-dirty" :class="{ on: memDirty }">{{ memDirty ? '有改动未保存' : '已保存' }}</span>
+                  <span class="wb-mem-spacer" />
+                  <button class="wb-btn" type="button" :disabled="memLoading" @click="loadMemory">刷新</button>
+                  <button class="wb-btn" type="button" @click="runMemoryCheck">一致性检查</button>
+                  <button class="wb-btn primary" type="button" :disabled="memSaving || !memDirty" @click="saveMemory">
+                    {{ memSaving ? '保存中…' : '保存' }}
+                  </button>
+                </div>
+                <textarea
+                  v-model="memText"
+                  class="wb-mem-edit"
+                  spellcheck="false"
+                  placeholder="记录跨集硬事实：角色、关系、伏笔、时间线、风格锚、世界规则、待解悬念…"
+                />
+                <div class="wb-mem-check">
+                  <div class="wb-mem-check-hd">
+                    <b>一致性检查</b>
+                    <span v-if="memCheck" :class="memCheck.ok ? 'ok' : 'bad'">
+                      {{ memCheck.passed }}/{{ memCheck.total }} 通过
+                    </span>
+                    <span v-else class="wb-mem-empty">还没有结果</span>
+                  </div>
+                  <div v-if="memCheck" class="wb-mem-items">
+                    <div
+                      v-for="it in memCheck.items"
+                      :key="it.id"
+                      class="wb-mem-item"
+                      :class="{ bad: !it.ok, warn: !it.ok && it.level === 'warn' }"
+                    >
+                      <i>{{ it.ok ? '✓' : '!' }}</i>
+                      <span><b>{{ it.title }}</b>{{ it.detail }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ---------- 审查：审查报告结论与问题单 ---------- -->
+          <template v-else-if="tab === 'review'">
+            <div class="wb-rev">
+              <div class="wb-rev-hd">
+                <div class="wb-rev-hd-l">
+                  <b>成片审查</b>
+                  <span class="wb-rev-doc">审查报告.md</span>
+                  <span v-if="reviewParsed.conclusion" class="wb-rev-concl" :class="reviewTone">
+                    {{ reviewParsed.conclusion }}
+                  </span>
+                </div>
+                <div class="wb-rev-hd-r">
+                  <button class="wb-btn" type="button" @click="loadReview">刷新</button>
+                  <button class="wb-btn primary" type="button" @click="goRunReview">去流水线运行审查 →</button>
+                </div>
+              </div>
+              <div v-if="reviewLoading" class="wb-empty">载入中…</div>
+              <div v-else-if="!reviewText.trim()" class="wb-empty">
+                还没有审查报告。点右上角「去流水线运行审查」，在「成片审查」阶段点「跑这一步」生成《审查报告.md》。
+              </div>
+              <template v-else>
+                <div class="wb-rev-meta">
+                  <span v-if="reviewParsed.range">范围：{{ reviewParsed.range }}</span>
+                  <span v-if="reviewParsed.mode">复核方式：{{ reviewParsed.mode }}</span>
+                  <span>
+                    问题单 {{ reviewParsed.items.length }} 条（Blocker {{ reviewParsed.counts.blocker }} ·
+                    Major {{ reviewParsed.counts.major }} · Minor {{ reviewParsed.counts.minor }} ·
+                    Note {{ reviewParsed.counts.note }}）
+                  </span>
+                </div>
+                <div v-if="reviewParsed.items.length" class="wb-rev-cards">
+                  <article
+                    v-for="it in reviewParsed.items"
+                    :key="it.id + it.title"
+                    class="wb-rev-card"
+                    :class="'lv-' + it.level.toLowerCase()"
+                  >
+                    <header>
+                      <span class="wb-rev-lv">{{ it.level }}</span>
+                      <b>{{ it.id }}<template v-if="it.title"> · {{ it.title }}</template></b>
+                    </header>
+                    <dl>
+                      <template v-if="it.pos"><dt>位置</dt><dd>{{ it.pos }}</dd></template>
+                      <template v-if="it.evidence"><dt>证据</dt><dd>{{ it.evidence }}</dd></template>
+                      <template v-if="it.impact"><dt>影响</dt><dd>{{ it.impact }}</dd></template>
+                      <template v-if="it.fix"><dt>修改要求</dt><dd>{{ it.fix }}</dd></template>
+                      <template v-if="it.rule"><dt>规则</dt><dd>{{ it.rule }}</dd></template>
+                    </dl>
+                  </article>
+                </div>
+                <details class="wb-rev-raw">
+                  <summary>查看审查报告原文</summary>
+                  <div class="wb-doc-md" v-html="reviewHtml" />
+                </details>
+              </template>
+            </div>
           </template>
 
           <!--
@@ -2054,4 +2382,77 @@ const doDelete = async () => {
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }
 .wb-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }</style>
+.wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }
+/* ---------- 顶栏导演风格 ---------- */
+.wb-style { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--wb-t3); }
+.wb-style-sel { max-width: 128px; }
+
+/* ---------- 记忆标签 ---------- */
+.wb-mem { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; padding: 14px 18px 24px; height: 100%; min-height: 0; overflow: hidden; }
+.wb-mem-side { display: flex; flex-direction: column; gap: 7px; overflow-y: auto; padding-right: 4px; }
+.wb-mem-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wb-mem-hd b { font-size: 13px; color: var(--wb-t1); }
+.wb-mem-hd span { font-size: 11px; color: var(--wb-t3); }
+.wb-mem-file { text-align: left; border: 1px solid var(--wb-line); border-radius: 8px; background: var(--dr-surface); padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.wb-mem-file:hover { border-color: var(--dr-line-hover); }
+.wb-mem-file.on { border-color: var(--wb-accent); box-shadow: 0 0 0 1px var(--wb-accent) inset; }
+.wb-mem-file-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.wb-mem-file-top b { font-size: 12.5px; color: var(--wb-t1); }
+.wb-mem-file-top em { font-style: normal; font-size: 10.5px; color: var(--wb-t3); font-variant-numeric: tabular-nums; }
+.wb-mem-file small { font-size: 10.5px; color: var(--wb-t3); line-height: 1.4; }
+.wb-mem-tip { margin: 0; font-size: 10.5px; color: var(--wb-t3); line-height: 1.5; }
+.wb-mem-main { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+.wb-mem-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-mem-bar b { font-size: 13.5px; color: var(--wb-t1); }
+.wb-mem-fn { font-size: 11.5px; color: var(--wb-t3); font-family: ui-monospace, monospace; }
+.wb-mem-dirty { font-size: 11px; color: var(--wb-ok); }
+.wb-mem-dirty.on { color: #b45309; }
+.wb-mem-spacer { flex: 1; }
+.wb-mem-edit { flex: 1 1 auto; min-height: 220px; width: 100%; resize: vertical; border: 1px solid var(--wb-line); border-radius: 9px; background: var(--dr-surface); color: var(--wb-t1); padding: 12px 12px; font-size: 12.5px; line-height: 1.75; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; outline: none; }
+.wb-mem-edit:focus { border-color: var(--wb-accent); }
+.wb-mem-check { border: 1px solid var(--wb-line); border-radius: 9px; background: var(--dr-surface); padding: 10px 12px; max-height: 230px; overflow-y: auto; }
+.wb-mem-check-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.wb-mem-check-hd b { font-size: 12.5px; color: var(--wb-t1); }
+.wb-mem-check-hd .ok { color: var(--wb-ok); font-size: 11.5px; }
+.wb-mem-check-hd .bad { color: var(--wb-bad); font-size: 11.5px; }
+.wb-mem-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px; }
+.wb-mem-item { display: flex; gap: 6px; align-items: flex-start; font-size: 11.5px; color: var(--wb-t2); line-height: 1.5; }
+.wb-mem-item i { flex: none; font-style: normal; width: 15px; height: 15px; line-height: 15px; text-align: center; border-radius: 50%; background: rgba(16, 185, 129, .14); color: var(--wb-ok); font-size: 10px; margin-top: 1px; }
+.wb-mem-item.bad i { background: rgba(239, 68, 68, .14); color: var(--wb-bad); }
+.wb-mem-item.warn i { background: rgba(245, 158, 11, .16); color: #b45309; }
+.wb-mem-item span { min-width: 0; }
+.wb-mem-item b { color: var(--wb-t1); margin-right: 6px; font-weight: 600; }
+.wb-mem-empty { font-size: 11.5px; color: var(--wb-t3); }
+
+/* ---------- 审查标签 ---------- */
+.wb-rev { padding: 14px 18px 24px; overflow-y: auto; height: 100%; box-sizing: border-box; }
+.wb-rev-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.wb-rev-hd-l { display: flex; align-items: center; gap: 8px; }
+.wb-rev-hd-l b { font-size: 14px; color: var(--wb-t1); }
+.wb-rev-doc { font-size: 11.5px; color: var(--wb-t3); font-family: ui-monospace, monospace; }
+.wb-rev-concl { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--wb-line); }
+.wb-rev-concl.ok { color: var(--wb-ok); border-color: rgba(16,185,129,.35); background: rgba(16,185,129,.08); }
+.wb-rev-concl.warn { color: #b45309; border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
+.wb-rev-concl.bad { color: var(--wb-bad); border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
+.wb-rev-hd-r { display: flex; gap: 8px; }
+.wb-rev-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11.5px; color: var(--wb-t2); margin-bottom: 12px; }
+.wb-rev-cards { display: flex; flex-direction: column; gap: 9px; }
+.wb-rev-card { border: 1px solid var(--wb-line); border-left: 3px solid var(--wb-line); border-radius: 8px; background: var(--dr-surface); padding: 10px 12px; }
+.wb-rev-card.lv-blocker { border-left-color: #dc2626; }
+.wb-rev-card.lv-major { border-left-color: #ea580c; }
+.wb-rev-card.lv-minor { border-left-color: #d97706; }
+.wb-rev-card.lv-note { border-left-color: #64748b; }
+.wb-rev-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.wb-rev-card header b { font-size: 12.5px; color: var(--wb-t1); }
+.wb-rev-lv { font-size: 10.5px; font-weight: 700; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; background: var(--wb-line-2); color: var(--wb-t2); }
+.wb-rev-card dl { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; line-height: 1.65; }
+.wb-rev-card dt { color: var(--wb-t3); }
+.wb-rev-card dd { margin: 0; color: var(--wb-t1); word-break: break-word; }
+.wb-rev-raw { margin-top: 14px; border-top: 1px dashed var(--wb-line); padding-top: 10px; }
+.wb-rev-raw summary { cursor: pointer; font-size: 12px; color: var(--wb-t2); }
+.wb-doc-md { font-size: 12.5px; line-height: 1.75; color: var(--wb-t1); margin-top: 8px; }
+.wb-btn { border: 1px solid var(--wb-line); background: var(--dr-surface); color: var(--wb-t2); border-radius: 7px; font-size: 12px; padding: 5px 10px; cursor: pointer; }
+.wb-btn:hover:not(:disabled) { color: var(--wb-t1); border-color: var(--dr-line-hover); }
+.wb-btn.primary { background: var(--wb-accent); border-color: var(--wb-accent); color: #fff; }
+.wb-btn:disabled { opacity: .5; cursor: not-allowed; }
+</style>

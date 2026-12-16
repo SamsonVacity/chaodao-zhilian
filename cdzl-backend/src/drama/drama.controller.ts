@@ -734,6 +734,55 @@ export class DramaController {
     );
   }
 
+  // ================= 连载记忆（文本层） =================
+  // 记忆是项目目录「记忆/」下的 7 份 Markdown，读写与 22 项一致性检查都在 sidecar，
+  // 后端只做鉴权与搬运；不另存数据库，避免出现第二份「记忆真相」。
+
+  @Get('projects/:id/memory')
+  @SkipThrottle()
+  @ApiOperation({ summary: '读取连载记忆（7 份文件 + 一致性检查）' })
+  memory(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/memory?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 30000 },
+    );
+  }
+
+  @Put('projects/:id/memory/:name')
+  @SkipThrottle()
+  @ApiOperation({ summary: '保存某一封记忆文件（key 或中文文件名）' })
+  saveMemory(
+    @Param('id') id: string,
+    @Param('name') name: string,
+    @Body() body: any,
+  ): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/memory/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body: { text: body?.text ?? '' },
+      timeoutMs: 30000,
+    });
+  }
+
+  @Post('projects/:id/memory/check')
+  @SkipThrottle()
+  @ApiOperation({ summary: '运行 22 项一致性检查（不改文件）' })
+  memoryCheck(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/memory/check?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: {}, timeoutMs: 30000 },
+    );
+  }
+
+  @Post('projects/:id/memory/sync')
+  @SkipThrottle()
+  @ApiOperation({ summary: '从现有文档追加式同步硬事实到记忆（不覆盖手写内容）' })
+  memorySync(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/memory/sync?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: {}, timeoutMs: 60000 },
+    );
+  }
+
   @Get('projects/:id/pack')
   @ApiOperation({ summary: '打包本集交付物' })
   pack(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
