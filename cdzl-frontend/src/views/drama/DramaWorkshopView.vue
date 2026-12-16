@@ -450,7 +450,11 @@ const pct = (p?: DramaProjectSummary) => {
       </n-modal>
 
       <!-- ---------- 导演风格说明 ---------- -->
-      <DirectorStyleGuide v-model:show="styleGuideOpen" :current="form.director_style || ''" />
+      <DirectorStyleGuide
+        v-model:show="styleGuideOpen"
+        :current="form.director_style || ''"
+        @select="(v: string) => (form.director_style = v)"
+      />
 
       <!-- ---------- 回收站 ---------- -->
       <n-drawer v-model:show="trashOpen" :width="460" placement="right">

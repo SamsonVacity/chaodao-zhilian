@@ -19,7 +19,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NInput, createDiscreteApi, darkTheme } from 'naive-ui'
-import { renderMarkdown } from '@/components/drama/markdown'
+import { renderMarkdown, renderNovel } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
@@ -1752,7 +1752,7 @@ watch(
                     <br v-if="source?.source_name" />把 <code>输入/{{ source?.source_name }}</code> 放回项目即可；
                     也可以在「更换原著」里重新导入一次。
                   </div>
-                  <div v-else class="dp-plain">{{ chOrig.text }}</div>
+                  <div v-else class="dp-plain" v-html="renderNovel(chOrig.text)"></div>
                 </template>
                 <template v-else>
                   <div v-if="chDoc.loading" class="dp-doc-loading">读取中…</div>
