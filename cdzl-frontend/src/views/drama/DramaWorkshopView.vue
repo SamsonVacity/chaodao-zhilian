@@ -291,10 +291,14 @@ const pct = (p?: DramaProjectSummary) => {
         </div>
         <div class="dw-hd-r">
           <DramaThemeToggle />
-          <span v-if="health" class="dw-health" :title="`模型 ${health.config.llm_model} @ ${health.config.llm_base_url}`">
+          <span
+            v-if="health && health.config.llm_configured"
+            class="dw-health"
+            :title="`模型 ${health.config.llm_model} @ ${health.config.llm_base_url}`"
+          >
             <i class="ok" />AI 就绪 · {{ health.config.llm_model }}
           </span>
-          <span v-else class="dw-health"><i class="bad" />AI 未接入</span>
+          <span v-else class="dw-health"><i class="bad" />未接入模型</span>
           <n-button size="small" quaternary @click="openTrash">回收站</n-button>
           <n-button size="small" type="primary" @click="openCreate">新建项目</n-button>
         </div>
