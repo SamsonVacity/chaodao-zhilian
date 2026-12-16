@@ -1311,6 +1311,8 @@ const handleAdd = () => {
   formData.status = 1
   selectedChannelName.value = ''
   dialogVisible.value = true
+  // 打开弹窗时刷新渠道模型，避免沿用进入本页时的旧渠道白名单
+  void fetchAvailableModels()
 }
 
 // 编辑
@@ -1771,7 +1773,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 // 供「令牌管理」页签切回时重新取数（保留筛选与分页）
-defineExpose({ refresh: fetchTokens })
+// 可用模型选项来自渠道白名单，渠道改了以后这里也要重新拉，否则会沿用旧模型
+const refreshTokens = async () => {
+  await Promise.all([fetchTokens(), fetchAvailableModels()])
+}
+defineExpose({ refresh: refreshTokens })
 </script>
 
 <style lang="scss" scoped>
