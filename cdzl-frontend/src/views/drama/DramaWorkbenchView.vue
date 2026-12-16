@@ -37,6 +37,7 @@ import {
   deleteDramaEpisode,
   deleteDramaStageDoc,
   gateDramaStage,
+  exportDramaEpisode,
   getDramaPipeline,
   getDramaProject,
   getDramaStageDoc,
@@ -159,8 +160,24 @@ const saving = ref(false)
 
 /** AI 生成 */
 const instruction = ref('')
+/** 一键跑本集时是否连可选阶段（原著分析 / 对标拆解）一起跑 */
+const includeOptional = ref(false)
 const streamText = ref('')
 const gateResult = ref<any>(null)
+
+/** 骨架文档（scaffold 预建的 `# EP001` + `<!-- 待补全 -->`）当作还没有内容 */
+const isSkeletonDoc = (s: string) => {
+  const body = (s || '').replace(/<!--[\s\S]*?-->/g, '')
+  return body.split('\n').every((line) => {
+    const t = line.trim()
+    return (
+      !t ||
+      t.startsWith('#') ||
+      /^[-*+]\s*[^：:]{1,24}[：:]\s*$/.test(t) ||
+      /^[-*+]\s*$/.test(t)
+    )
+  })
+}
 
 /** 新建分集 */
 const epModal = ref(false)
@@ -223,7 +240,8 @@ const loadDoc = async () => {
   docLoading.value = true
   try {
     const d = await getDramaStageDoc(pid.value, curStage.value.id, ep.value || undefined)
-    docText.value = d?.text || ''
+    const raw = d?.text || ''
+    docText.value = isSkeletonDoc(raw) ? '' : raw
   } catch (e: any) {
     docText.value = ''
     msg.error('文档读取失败：' + (e?.response?.data?.message || e?.message || e))
@@ -634,10 +652,12 @@ const revokeGrant = async () => {
   applyingId.value = g.tokenId
   try {
     await request.delete(`/models/grants/${g.id}`)
-    msg.success('已撤销授权，恢复为本机模型')
     activeGrant.value = null
     closeSwitch()
     await refreshAfterGrant()
+    // 撤销后 sidecar 回到环境变量基线：可能还有本机模型，也可能什么都没配
+    if (llmConfigured.value) msg.success('已撤销授权，已恢复为本机环境变量配置的模型')
+    else msg.warning('已撤销授权，当前未接入模型：请在「切换 API」重新选择或到高级设置配置')
   } catch (e: any) {
     msg.error(e?.response?.data?.message || e?.message || '撤销失败')
   } finally {
@@ -736,8 +756,14 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   pipeNotice.value = null
   pipeAskOverwrite.value = false
   pipeAbort = new AbortController()
+  // 额外指令与「包含可选阶段」是编排条上的状态，按钮回调只传模式/阶段名，
+  // 在这里统一合并进去 —— 以前漏了这一步，输入框填了等于没填。
+  const payload: RunPipelineOptions = { ...opts }
+  const extra = instruction.value.trim()
+  if (extra) payload.instruction = extra
+  if (includeOptional.value) payload.include_optional = true
   try {
-    await runDramaPipeline(pid.value, ep.value || '', opts, (e) => {
+    await runDramaPipeline(pid.value, ep.value || '', payload, (e) => {
       const d = e.data || {}
       if (e.event === 'pipeline_start') {
         const n = (d.plan || []).length
@@ -814,9 +840,47 @@ const stopPipelineRun = async () => {
 const runGate = async () => {
   if (!curStage.value) return
   try {
-    gateResult.value = await gateDramaStage(pid.value, curStage.value.id, ep.value || undefined)
+    // sidecar 返回 { ok, reasons, blocked_by, warnings, official }：
+    // 模板统一按 errors / warnings 渲染，这里做一次映射（以前直接塞进去，
+    // 于是「只跑门禁」没过时只显示标题、一条原因都不列）
+    const r: any = await gateDramaStage(pid.value, curStage.value.id, ep.value || undefined)
+    gateResult.value = {
+      ok: !!r?.ok,
+      errors: r?.reasons || r?.errors || [],
+      warnings: [
+        ...(r?.warnings || []),
+        ...(r?.blocked_by || []).map((x: string) => `其它文档：${x}`),
+      ],
+    }
   } catch (e: any) {
     msg.error('门禁执行失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+// ---------- 导出提示词包 / ComfyUI 工作流 ----------
+
+const exporting = ref(false)
+const doExport = async () => {
+  if (!pid.value || exporting.value) return
+  exporting.value = true
+  try {
+    const r: any = await exportDramaEpisode(pid.value, ep.value || undefined)
+    const c = r?.counts || {}
+    const wf = r?.workflows?.length || 0
+    if (wf) {
+      msg.success(
+        `已导出 ${r.episode || ep.value}：提示词包（参考图 ${c.images ?? 0} / 视频 ${c.videos ?? 0}），ComfyUI 工作流 ${wf} 个 → ${r.dir}`,
+      )
+    } else {
+      msg.warning(`提示词包已导出到 ${r?.dir || '导出目录'}${r?.note ? '；' + r.note : ''}`)
+    }
+    if (r?.unmapped?.length) {
+      msg.warning(`模板里有 ${r.unmapped.length} 个字段未映射：${r.unmapped.slice(0, 5).join('、')}`)
+    }
+  } catch (e: any) {
+    msg.error('导出失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -824,9 +888,9 @@ const runGate = async () => {
 
 const nextEpisode = () => {
   const eps = proj.value?.episodes || []
-  let n = eps.length + 1
-  const has = (x: string) => eps.includes(x)
-  while (has(`EP${String(n).padStart(3, '0')}`)) n++
+  // 从 1 起找第一个空号：删过中间集后不会跳号
+  let n = 1
+  while (eps.includes(`EP${String(n).padStart(3, '0')}`)) n++
   return `EP${String(n).padStart(3, '0')}`
 }
 
@@ -1263,6 +1327,13 @@ watch(pipeRunning, (now, before) => {
                 >
                   服务端在跑 · 可停止
                 </span>
+                <label
+                  style="font-size: 11px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap"
+                  title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
+                >
+                  <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
+                  含可选阶段
+                </label>
                 <input
                   v-model="instruction"
                   class="wb-instr"
@@ -1276,7 +1347,11 @@ watch(pipeRunning, (now, before) => {
               <div v-if="!pipeBusy && curStage?.block_reason" class="wb-steps">
                 <span class="wb-pstep note warn">
                   {{ curStage.block_reason }}
-                  <a class="wb-pstep-link" @click="setTab('source')">去「原著」页拆解 →</a>
+                  <a
+                    v-if="/拆解/.test(curStage.block_reason)"
+                    class="wb-pstep-link"
+                    @click="setTab('source')"
+                  >去「原著」页拆解 →</a>
                 </span>
               </div>
 
@@ -1416,6 +1491,11 @@ watch(pipeRunning, (now, before) => {
                       <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
                       <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
                     </dd>
+                    <dt>思考强度</dt>
+                    <dd>
+                      {{ llmCfg?.llm_reasoning_effort || '模型默认' }}
+                      <span v-if="isDefaultCfg('llm_reasoning_effort')" class="wb-kv-def">默认</span>
+                    </dd>
                   </dl>
                   <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
                   <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
@@ -1492,6 +1572,18 @@ watch(pipeRunning, (now, before) => {
                   {{ passedCount }}/{{ stages.length }} 阶段通过 · {{ progressPct }}%
                   <template v-if="!llmConfigured"> · 未接入模型，暂不可生成</template>
                 </p>
+                <div class="wb-card-act">
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    :loading="exporting"
+                    :disabled="!ep"
+                    title="把本集图片/视频提示词打包成 prompt-pack.json；有 ComfyUI 模板时同时渲染工作流"
+                    @click="doExport"
+                  >
+                    导出提示词包
+                  </n-button>
+                </div>
               </div>
 
               <!-- 记忆与审查：新能力的日常入口 -->

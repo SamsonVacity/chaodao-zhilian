@@ -27,7 +27,36 @@ META_STEM = "short-drama"
 ERROR_LINE = re.compile(
     r"^(ERROR|WARNING)\s*[:：]\s*(?:([^\s:：]+?\.md|[A-Z][A-Z0-9]+-[A-Z0-9-]+)\s*[:：]\s*)?(.*)$"
 )
-PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填)")
+PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填|待补全)")
+
+# 骨架行：标题 `# ...`、空字段 `- 制作形态：`、空列表项 `- `
+_SKELETON_FIELD = re.compile(r"^[-*+]\s*[^：:]{1,24}[：:]\s*$")
+_SKELETON_BULLET = re.compile(r"^[-*+]\s*$")
+
+
+def is_skeleton_text(text: str) -> bool:
+    """文档是不是「还没写」的骨架/空壳。
+
+    官方 project_tool.py scaffold-episode 会给每集预建 5 份文档：
+        # EP001
+        <!-- 待补全：按 `## EP001-SC001 …` 编写本集场次、动作与台词 -->
+    它们有几十上百字，但是一个字的内容都没有。以前按「非空 = 有草稿」处理，
+    新项目一建完看板就显示 5 个「有草稿」，流水线还会弹出「已有 N 字内容」的
+    覆盖确认 —— 全是假的。去注释、去标题、去空字段行之后什么都不剩，就算空壳。
+    注意：带 TODO/待补充 的真实草稿不算空壳（那是写了一半，门禁该报占位）。
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return True
+    body = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+    for line in body.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if _SKELETON_FIELD.match(line) or _SKELETON_BULLET.match(line):
+            continue
+        return False
+    return True
 ID_PREFIX_STAGE = (
     ("SHOT-", "storyboard"),
     ("MOTION-", "video-prompts"),
@@ -247,11 +276,17 @@ class Project:
             ep[stage.id]["status"] = "draft"
         self.save()
 
+    def doc_chars(self, stage: Stage, episode: str) -> int:
+        """文档的有效字数：骨架/纯占位注释按 0 算。"""
+        text = self.read_doc(stage, episode)
+        return 0 if is_skeleton_text(text) else len(text.strip())
+
     def docs_present(self, episode: str) -> Dict[str, int]:
         return {
-            s.doc: len(self.read_doc(s, episode))
+            s.doc: len(text)
             for s in STAGES
-            if self.read_doc(s, episode).strip()
+            for text in [self.read_doc(s, episode)]
+            if text.strip() and not is_skeleton_text(text)
         }
 
     # ---------- 更新与删除（软删除，可恢复） ----------
@@ -506,7 +541,7 @@ class Project:
         # 官方 checker 只核对"已存在的文档之间"的契约，缺一份它不会报错，
         # 于是没动过的可选阶段（比如对标拆解）会被记成 passed，
         # 仪表盘上就出现"已通过但一个字都没有"的矛盾态。
-        if not self.read_doc(stage, episode).strip():
+        if is_skeleton_text(self.read_doc(stage, episode)):
             ep = self.meta["episodes"].setdefault(episode, {})
             ep.setdefault(stage.id, {})
             ep[stage.id].update(
@@ -622,6 +657,7 @@ class Project:
             f"当前分集：{episode}（文档目录：{EPISODE_DIR}/{episode}/）",
         ]
         for key, label in [
+            ("logline", "一句话故事"),
             ("genre", "题材"), ("aspect_ratio", "画幅"), ("episode_count", "总集数"),
             ("target_seconds", "单集时长（秒）"), ("audience", "目标受众"),
             ("tone", "风格基调"), ("director_style", "导演风格"),
@@ -648,7 +684,7 @@ class Project:
             if s.id not in stage.deps:
                 continue
             text = self.read_doc(s, episode)
-            if text.strip():
+            if text.strip() and not is_skeleton_text(text):
                 chunks.append((f"{EPISODE_DIR}/{episode}/{s.doc}", text))
         total = sum(len(t) for _, t in chunks) or 1
         budget = config.context_budget

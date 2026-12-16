@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from .config import config
-from .project import EPISODE_DIR, META_FILE, DramaToolError, Project, _stage_of
+from .project import EPISODE_DIR, META_FILE, DramaToolError, Project, _stage_of, is_skeleton_text
 from .stages import BY_ID, STAGES, deps_satisfied
 
 VIDEO_DIR_NAME = "制作成果"
@@ -111,7 +111,8 @@ def read_doc(ep_dir: pathlib.Path, stage) -> DocInfo:
     info.size = st.st_size
     info.mtime = st.st_mtime
     text = _read_text(p)
-    info.chars = len(text.strip())
+    # 骨架文档（scaffold 预建的 `<!-- 待补全 -->`）不算有内容，按空处理
+    info.chars = 0 if is_skeleton_text(text) else len(text.strip())
     info.entries = _count_entries(text, stage.entry_prefix)
     return info
 

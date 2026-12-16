@@ -35,7 +35,7 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from . import llm
 from .config import config
-from .project import Project, build_prompt, load_skill_for
+from .project import Project, build_prompt, is_skeleton_text, load_skill_for
 from .stages import BY_ID, STAGES, Stage
 
 # 流水线状态文件。放项目根目录、以点开头 —— scan.file_tree 会跳过隐藏文件，
@@ -433,6 +433,9 @@ def run(
                 return
 
             existing = proj.read_doc(stage, ep).strip()
+            if is_skeleton_text(existing):
+                # 只有骨架（scaffold 预建的 `<!-- 待补全 -->`）不算已有草稿，直接生成
+                existing = ""
             if (
                 existing
                 and mode == "auto"
@@ -443,7 +446,7 @@ def run(
                 yield ("pipeline_done", _finish(
                     proj, data, ep, "awaiting",
                     f"「{stage.name}」已有 {len(existing)} 字内容但没通过门禁，"
-                    f"自动跑会覆盖它；确认后点「跑这一步」或勾选覆盖",
+                    f"自动跑会覆盖它；确认后点「覆盖已有内容并继续」（点「跑这一步」不会覆盖）",
                 ))
                 return
 

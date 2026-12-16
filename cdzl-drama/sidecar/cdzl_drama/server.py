@@ -527,7 +527,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._err(404, "阶段不存在")
                 ep = self._ep(q, proj)
                 proj.write_doc(stage, ep, self._body().get("text") or "")
-                return self._json({"ok": True, "chars": len(proj.read_doc(stage, ep))})
+                return self._json({"ok": True, "chars": proj.doc_chars(stage, ep)})
 
             # 保存某一封记忆文件（key 或中文文件名均可）
             if seg[:2] == ["api", "projects"] and len(seg) == 5 and seg[3] == "memory":
@@ -623,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
                     "can_run": proj.can_run(s, episode),
                     # 依赖之外拦截的原因（例如原著分析要求先拆解），给前端解释按钮为什么点不了
                     "block_reason": proj.block_reason(s, episode),
-                    "chars": len(proj.read_doc(s, episode)),
+                    "chars": proj.doc_chars(s, episode),
                     "gate": proj.meta.get("episodes", {}).get(episode, {}).get(s.id, {}).get("gate"),
                 }
                 for s in STAGES

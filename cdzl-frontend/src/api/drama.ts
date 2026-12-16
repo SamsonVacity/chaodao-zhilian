@@ -672,6 +672,15 @@ export const deleteDramaStageDoc = (id: string, stage: string, ep?: string) =>
 export const gateDramaStage = (id: string, stage: string, ep?: string) =>
   http.post<any>(`/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}`, {}, { params: { ep }, timeout: 60000 }).then((r) => unwrap<any>(r.data))
 
+/** 导出本集提示词包（写 `导出/EPxxx/prompt-pack.json`；有 `模板.json` 时同时渲染 ComfyUI 工作流） */
+export const exportDramaEpisode = (id: string, ep?: string, body?: any) =>
+  http
+    .post<any>(`/drama/projects/${encodeURIComponent(id)}/export`, body || {}, {
+      params: { ep },
+      timeout: 120000,
+    })
+    .then((r) => unwrap<any>(r.data))
+
 /** 服务健康（含模型接入情况） */
 export const getDramaHealth = () =>
   http.get<DramaHealth>('/drama/health', { timeout: 10000 }).then((r) => unwrap<DramaHealth>(r.data))
@@ -923,6 +932,8 @@ export interface DramaLlmConfig {
   llm_defaults?: string[]
   llm_timeout?: number
   llm_temperature?: number
+  /** 思考强度：none | low | high | xhigh；空串 = 不传，走上游默认 */
+  llm_reasoning_effort?: string
   llm_stages?: Record<string, StageLlmInfo>
   runtime_file?: string | null
 }
