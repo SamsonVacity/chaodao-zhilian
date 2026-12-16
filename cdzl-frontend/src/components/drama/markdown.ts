@@ -1,18 +1,102 @@
 /**
- * 极简 Markdown 渲染（只覆盖 drama-skills 文档实际用到的语法）。
+ * 短剧工坊 Markdown / 纯文本渲染（带 VSCode 风格语法配色）。
  *
- * 为什么不引 marked：整站只有这一处需要渲染，引入一个 40KB 的依赖不值得。
+ * 为什么不用 marked：整站只有短剧这几处需要渲染，不值得再上一个 40KB 的依赖；
+ * 语法高亮复用已经装好的 highlight.js（只注册文档里常见的几种语言，包很小）。
  * 为什么先 escape 再替换：文档内容由模型生成，可能含 < > 等字符，
  * 直接 v-html 会有注入风险。这里所有文本先过 HTML 转义，再插入受控标签。
  */
+import hljs from 'highlight.js/lib/core'
+import javascript from 'highlight.js/lib/languages/javascript'
+import typescript from 'highlight.js/lib/languages/typescript'
+import json from 'highlight.js/lib/languages/json'
+import python from 'highlight.js/lib/languages/python'
+import bash from 'highlight.js/lib/languages/bash'
+import xml from 'highlight.js/lib/languages/xml'
+
+hljs.registerLanguage('javascript', javascript)
+hljs.registerLanguage('typescript', typescript)
+hljs.registerLanguage('json', json)
+hljs.registerLanguage('python', python)
+hljs.registerLanguage('bash', bash)
+hljs.registerLanguage('xml', xml)
+
+const LANG_ALIAS: Record<string, string> = {
+  js: 'javascript',
+  jsx: 'javascript',
+  ts: 'typescript',
+  tsx: 'typescript',
+  py: 'python',
+  sh: 'bash',
+  shell: 'bash',
+  zsh: 'bash',
+  html: 'xml',
+  vue: 'xml',
+  svg: 'xml',
+}
+const AUTO_LANGS = ['json', 'python', 'javascript', 'typescript', 'bash', 'xml']
 
 const escapeHtml = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+// 文档里的「编号」与占位标记着色：SHOT-EP001-001 / IMG-xxx / MOTION-xxx / LOCK-xxx / REV-xxx / EP001-SC001 / ch-1
+const TOKEN_RE =
+  /\b((?:EP\d+[A-Za-z]?|SHOT|IMG|MOTION|MUSIC|GROUP|LOCK|REV)-[A-Za-z0-9][A-Za-z0-9-]*)\b|\b(ch-\d+)\b|(TODO|待补充|待确认|待定|占位|待填|待补全)/g
+
+const colorText = (raw: string): string =>
+  escapeHtml(raw).replace(TOKEN_RE, (m, id, ch, warn) => {
+    if (id) return `<span class="tok-id">${id}</span>`
+    if (ch) return `<span class="tok-id">${ch}</span>`
+    return `<span class="tok-warn">${warn}</span>`
+  })
+
+const inline = (raw: string): string => {
+  // 先切出 `行内代码` / **加粗**，其余文字交给 colorText 着色
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*/g
+  const parts: string[] = []
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(raw))) {
+    if (m.index > last) parts.push(colorText(raw.slice(last, m.index)))
+    if (m[1] !== undefined) parts.push(`<code class="tok-inline">${escapeHtml(m[1])}</code>`)
+    else parts.push(`<strong>${colorText(m[2] || '')}</strong>`)
+    last = re.lastIndex
+  }
+  if (last < raw.length) parts.push(colorText(raw.slice(last)))
+  return parts.join('')
+}
+
+const highlightCode = (code: string, lang: string): { html: string; lang: string } => {
+  const normalized = LANG_ALIAS[lang] || lang
+  if (normalized && hljs.getLanguage(normalized)) {
+    try {
+      return { html: hljs.highlight(code, { language: normalized, ignoreIllegals: true }).value, lang: normalized }
+    } catch {
+      /* 高亮失败退回纯文本 */
+    }
+  }
+  if (!lang) {
+    // 没写语言：只在明显像代码时才自动判，避免把中文正文误判成代码
+    try {
+      const auto = hljs.highlightAuto(code, AUTO_LANGS)
+      if (auto.relevance >= 3) return { html: auto.value, lang: auto.language || 'plaintext' }
+    } catch {
+      /* ignore */
+    }
+  }
+  return { html: escapeHtml(code), lang: 'plaintext' }
+}
 
 export function renderMarkdown(src: string): string {
   const lines = src.split('\n')
   const out: string[] = []
   let fence = false
+  let fenceLang = ''
   let codeBuf: string[] = []
   let listType: 'ul' | 'ol' | null = null
 
@@ -23,10 +107,16 @@ export function renderMarkdown(src: string): string {
     }
   }
 
-  const inline = (t: string) =>
-    escapeHtml(t)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  const flushCode = () => {
+    const raw = codeBuf.join('\n')
+    const { html, lang } = highlightCode(raw, fenceLang)
+    out.push(
+      `<pre class="drama-code" data-lang="${escapeHtml(lang)}"><code class="hljs language-${escapeHtml(lang)}">${html}</code></pre>`,
+    )
+    codeBuf = []
+    fence = false
+    fenceLang = ''
+  }
 
   // 表格分隔行：|---|:--:| --- 两端竖杠可有可无，每格只允许冒号和短横，且至少一个短横
   const isTableSep = (s: string | undefined): boolean => {
@@ -51,12 +141,11 @@ export function renderMarkdown(src: string): string {
     const line = lines[i]
     if (line.trim().startsWith('```')) {
       if (fence) {
-        out.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`)
-        codeBuf = []
-        fence = false
+        flushCode()
       } else {
         closeList()
         fence = true
+        fenceLang = line.trim().slice(3).trim().split(/\s+/)[0]?.toLowerCase() || ''
       }
       continue
     }
@@ -96,7 +185,13 @@ export function renderMarkdown(src: string): string {
     if (heading) {
       closeList()
       const level = heading[1].length
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`)
+      out.push(`<h${level} class="md-h md-h${level}">${inline(heading[2])}</h${level}>`)
+      continue
+    }
+
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      closeList()
+      out.push('<hr />')
       continue
     }
 
@@ -139,8 +234,19 @@ export function renderMarkdown(src: string): string {
   }
 
   if (fence && codeBuf.length) {
-    out.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`)
+    flushCode()
   }
   closeList()
   return out.join('\n')
+}
+
+/**
+ * 原著正文（纯文本，不走 Markdown）的轻着色：
+ * 只给对白加颜色（编辑器里字符串那种暖色），保留换行交给外层 white-space: pre-wrap。
+ */
+export function renderNovel(src: string): string {
+  return escapeHtml(src)
+    .split('\n')
+    .map((line) => line.replace(/(「[^」]*」|“[^”]*”)/g, '<span class="tok-str">$1</span>'))
+    .join('\n')
 }

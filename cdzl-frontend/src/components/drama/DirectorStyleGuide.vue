@@ -5,11 +5,15 @@ import { DIRECTOR_STYLES } from '@/constants/directorStyles'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 
 const props = defineProps<{ show: boolean; current?: string }>()
-const emit = defineEmits<{ (e: 'update:show', v: boolean): void }>()
+const emit = defineEmits<{ (e: 'update:show', v: boolean): void; (e: 'select', v: string): void }>()
 
 const { isDark } = useDramaTheme()
-const items = computed(() => DIRECTOR_STYLES.filter((s) => s.value))
-const autoHint = computed(() => DIRECTOR_STYLES.find((s) => !s.value)?.hint || '')
+// 含第一项「按题材自动选择」，点哪项就选哪项
+const items = computed(() => DIRECTOR_STYLES)
+const pick = (v: string) => {
+  emit('select', v)
+  emit('update:show', false)
+}
 </script>
 
 <template>
@@ -25,23 +29,28 @@ const autoHint = computed(() => DIRECTOR_STYLES.find((s) => !s.value)?.hint || '
     <div class="dsg" :class="isDark ? 'dsg-dark' : 'dsg-light'">
       <p class="dsg-tip">
         导演风格只影响「导演定调」及下游分镜、视频提示词的<strong>视听语言</strong>（焦段、运镜、光影、色彩、剪辑节奏），不改剧情与人物。
-        <template v-if="autoHint">没选风格时：{{ autoHint }}。</template>
+        <strong>点任意一项即可选用</strong>；选「按题材自动选择」则由模型按题材/画幅/受众挑 1 个主风格 + 1 个辅助风格，并在《导演定调.md》里说明理由。
       </p>
-      <div
+      <button
         v-for="s in items"
         :key="s.value"
+        type="button"
         class="dsg-item"
-        :class="{ on: s.value === (props.current || '') }"
+        :class="{ on: s.value === (props.current || ''), auto: !s.value }"
+        :disabled="s.value === (props.current || '')"
+        @click="pick(s.value)"
       >
         <div class="dsg-hd">
           <b>{{ s.label }}</b>
           <span v-if="s.value === (props.current || '')" class="dsg-on">当前使用</span>
+          <span v-else class="dsg-pick">选用</span>
         </div>
         <p v-if="s.lens" class="dsg-lens">{{ s.lens }}</p>
+        <p v-else class="dsg-lens">{{ s.hint }}</p>
         <p v-if="s.keywords" class="dsg-kv"><em>关键词</em><span>{{ s.keywords }}</span></p>
         <p v-if="s.fit" class="dsg-kv"><em>适用</em><span>{{ s.fit }}</span></p>
         <p v-if="s.boundary" class="dsg-kv"><em>边界</em><span>{{ s.boundary }}</span></p>
-      </div>
+      </button>
     </div>
     <template #footer>
       <div style="text-align: right">
@@ -91,16 +100,37 @@ const autoHint = computed(() => DIRECTOR_STYLES.find((s) => !s.value)?.hint || '
 }
 .dsg-tip strong { color: var(--d-t1); }
 .dsg-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
   border: 1px solid var(--d-line);
   border-radius: 8px;
   padding: 10px 12px;
   margin-bottom: 8px;
   background: var(--d-item-bg);
+  transition: border-color 0.14s, box-shadow 0.14s;
 }
-.dsg-item.on {
+.dsg-item:hover:not(:disabled) {
   border-color: var(--d-accent);
   box-shadow: 0 0 0 2px var(--d-ring);
 }
+.dsg-item:disabled { cursor: default; }
+.dsg-item.on {
+  border-color: var(--d-accent);
+  box-shadow: 0 0 0 2px var(--d-ring);
+  cursor: default;
+}
+.dsg-item.auto { border-style: dashed; }
+.dsg-pick {
+  font-size: 10.5px;
+  color: var(--d-accent);
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.dsg-item:hover .dsg-pick { opacity: 1; }
 .dsg-hd {
   display: flex;
   align-items: center;

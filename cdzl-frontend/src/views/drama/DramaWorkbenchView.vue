@@ -197,6 +197,8 @@ const curStage = computed<DramaStageState | null>(
   () => stages.value.find((s) => s.id === stageId.value) || null,
 )
 const docHtml = computed(() => renderMarkdown(docText.value || ''))
+/** 流式生成中的正文也走同一套 Markdown + 语法配色 */
+const streamHtml = computed(() => renderMarkdown(streamText.value || ''))
 const canRun = computed(() => !!curStage.value?.can_run)
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -957,9 +959,9 @@ const doDelete = async () => {
 
 // ---------- 导演风格（写入 brief.director_style，供「导演定调」阶段使用） ----------
 
-const onDirectorStyleChange = async (e: Event) => {
-  const value = (e.target as HTMLSelectElement).value
+const applyDirectorStyle = async (value: string) => {
   if (!proj.value) return
+  if ((proj.value.brief?.director_style || '') === value) return
   try {
     await updateDramaProject(pid.value, { brief: { director_style: value } as any })
     proj.value.brief = { ...(proj.value.brief || {}), director_style: value }
@@ -967,6 +969,9 @@ const onDirectorStyleChange = async (e: Event) => {
   } catch (e: any) {
     msg.error('保存导演风格失败：' + (e?.response?.data?.message || e?.message || e))
   }
+}
+const onDirectorStyleChange = (e: Event) => {
+  void applyDirectorStyle((e.target as HTMLSelectElement).value)
 }
 
 // ---------- 连载记忆（7 份文件 + 22 项一致性检查） ----------
@@ -1436,7 +1441,10 @@ watch(pipeRunning, (now, before) => {
                 </div>
 
                 <div v-if="pipeCur" class="wb-stream">
-                  <div class="wb-stream-b">{{ streamText || '等模型吐第一个字…' }}</div>
+                  <div
+                    class="wb-stream-b wb-md"
+                    v-html="streamText ? streamHtml : '<p>等模型吐第一个字…</p>'"
+                  ></div>
                 </div>
                 <textarea
                   v-else-if="editing"
@@ -1779,7 +1787,11 @@ watch(pipeRunning, (now, before) => {
       </div>
 
       <!-- ---------- 导演风格说明 ---------- -->
-      <DirectorStyleGuide v-model:show="styleGuideOpen" :current="proj.brief?.director_style || ''" />
+      <DirectorStyleGuide
+        v-model:show="styleGuideOpen"
+        :current="proj?.brief?.director_style || ''"
+        @select="applyDirectorStyle"
+      />
 
       <!-- ---------- 新建分集 ---------- -->
       <n-modal v-model:show="epModal" preset="card" title="新建分集" style="max-width: 380px">
@@ -2498,10 +2510,10 @@ watch(pipeRunning, (now, before) => {
   font-size: 12.5px;
   line-height: 1.85;
   color: var(--wb-t1);
-  white-space: pre-wrap;
   word-break: break-word;
   overflow-y: auto;
   flex: 1 1 auto;
+  margin-top: 0;
 }
 
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }
