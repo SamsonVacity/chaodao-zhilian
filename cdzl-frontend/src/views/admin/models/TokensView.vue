@@ -12,7 +12,7 @@
           已把「{{ grantDoneTokenName }}」授权给短剧工坊。回到工坊会自动探活。
         </template>
         <template v-else>
-          正在为「短剧工坊」切换外部 API：确认令牌后点「授权并生效」，目标已为你选好。
+          正在为「短剧工坊」切换外部 API：创建令牌后在成功弹窗点「授权给短剧工坊并生效」，或对已有令牌点「授权应用」；目标已为你选好。
         </template>
       </span>
       <el-button type="primary" size="small" @click="leaveGrantCtx">返回短剧工坊</el-button>
@@ -636,6 +636,15 @@
             内部映射: {{ createdTokenModels.join(', ') }}
           </div>
         </div>
+
+        <el-alert
+          v-if="grantCtx && createdTokenModels.length === 0"
+          title="未选择「可用模型」：网关无法把该模型名映射到真实模型，授权前请先编辑令牌补充可用模型"
+          type="warning"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 12px;"
+        />
         
         <el-alert
           title="使用说明"
@@ -665,7 +674,15 @@
         <el-button @click="handleTestCreatedToken" :loading="testingCreated" type="success" plain>
           <el-icon><Connection /></el-icon> 测试连通性
         </el-button>
-        <el-button type="primary" @click="createdDialogVisible = false">我已保存，关闭</el-button>
+        <el-button
+          v-if="grantCtx && createdTokenRow"
+          type="primary"
+          :loading="granting"
+          @click="handleGrantCreated"
+        >
+          授权给{{ grantCtxLabel }}并生效
+        </el-button>
+        <el-button @click="createdDialogVisible = false">我已保存，关闭</el-button>
       </template>
     </el-dialog>
 
@@ -1114,6 +1131,7 @@ const originalStatus = ref(1) // 编辑前原始状态，用于级联警告判�
 
 // 创建成功弹窗
 const createdDialogVisible = ref(false)
+const createdTokenRow = ref<Token | null>(null)
 const createdTokenKey = ref('')
 const createdTokenModels = ref<string[]>([])
 const createdTokenModelName = ref('')
@@ -1371,6 +1389,7 @@ const handleSubmit = async () => {
         // 展示创建的 Key
         const newKey = (res as any)?.key
         if (newKey) {
+          createdTokenRow.value = res as any
           createdTokenKey.value = newKey
           createdTokenModels.value = [...formData.models]
           createdTokenModelName.value = formData.modelName
@@ -1703,6 +1722,22 @@ const grantDoneTokenName = ref('')
 
 const leaveGrantCtx = () => {
   if (grantCtx.value) router.push(grantCtx.value.back)
+}
+
+/** 从短剧工坊跳来创建令牌：成功弹窗上直接给「授权给短剧工坊并生效」，
+ *  打开授权弹窗并预选目标，省得关掉弹窗再回列表找这一行。 */
+const grantCtxLabel = computed(() => {
+  const key = grantCtx.value?.target
+  if (!key) return ''
+  return grantTargets.value.find(t => t.key === key)?.label || '目标应用'
+})
+
+const handleGrantCreated = async () => {
+  const row = createdTokenRow.value
+  const ctx = grantCtx.value
+  if (!row || !ctx) return
+  createdDialogVisible.value = false
+  await handleGrant(row, ctx.target)
 }
 
 /** 落地即打开授权弹窗并预选目标；建议的令牌不在当前页时只留提示条，由用户自己点「授权应用」 */
