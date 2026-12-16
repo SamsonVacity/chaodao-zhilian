@@ -39,7 +39,8 @@ import {
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
-import { DIRECTOR_STYLES } from '@/constants/directorStyles'
+import { DIRECTOR_STYLES, directorHint } from '@/constants/directorStyles'
+import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
 const route = useRoute()
@@ -72,6 +73,8 @@ const projects = ref<DramaProjectSummary[]>([])
 const health = ref<DramaHealth | null>(null)
 const trash = ref<DramaTrashItem[]>([])
 const trashOpen = ref(false)
+/** 「导演风格说明」弹层（新建/编辑表单里用） */
+const styleGuideOpen = ref(false)
 
 /** 新建 / 编辑共用一个弹窗，靠 mode 区分 */
 const modalOpen = ref(false)
@@ -394,6 +397,12 @@ const pct = (p?: DramaProjectSummary) => {
               v-model:value="form.director_style"
               :options="DIRECTOR_STYLES.map((x) => ({ label: x.label, value: x.value }))"
             />
+            <span class="dw-style-hint">
+              {{ directorHint(form.director_style) }}
+              <button type="button" class="dw-style-link" @click="styleGuideOpen = true">
+                查看 20 种风格说明 →
+              </button>
+            </span>
           </label>
           <label class="dw-fl">
             <span>导演要求（可选）</span>
@@ -439,6 +448,9 @@ const pct = (p?: DramaProjectSummary) => {
           </div>
         </template>
       </n-modal>
+
+      <!-- ---------- 导演风格说明 ---------- -->
+      <DirectorStyleGuide v-model:show="styleGuideOpen" :current="form.director_style || ''" />
 
       <!-- ---------- 回收站 ---------- -->
       <n-drawer v-model:show="trashOpen" :width="460" placement="right">
@@ -614,6 +626,9 @@ const pct = (p?: DramaProjectSummary) => {
 .dw-form { display: flex; flex-direction: column; gap: 13px; }
 .dw-frow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .dw-fl { display: flex; flex-direction: column; gap: 5px; }
+.dw-style-hint { font-size: 11px; line-height: 1.6; color: var(--dw-t3); display: flex; flex-wrap: wrap; gap: 4px; }
+.dw-style-link { border: none; background: none; padding: 0; font: inherit; color: var(--dw-accent); cursor: pointer; }
+.dw-style-link:hover { text-decoration: underline; }
 .dw-fl > span { font-size: 12px; color: var(--dw-t2); }
 .dw-fl > span i { color: var(--dw-bad); font-style: normal; }
 .dw-fhint { font-size: 11.5px; color: var(--dw-t3); margin: 0; line-height: 1.6; }

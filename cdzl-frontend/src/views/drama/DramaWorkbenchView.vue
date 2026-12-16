@@ -67,7 +67,8 @@ import {
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
-import { DIRECTOR_STYLES } from '@/constants/directorStyles'
+import { DIRECTOR_STYLES, directorHint } from '@/constants/directorStyles'
+import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
@@ -160,6 +161,8 @@ const saving = ref(false)
 
 /** AI 生成 */
 const instruction = ref('')
+/** 「导演风格说明」弹层 */
+const styleGuideOpen = ref(false)
 /** 一键跑本集时是否连可选阶段（原著分析 / 对标拆解）一起跑 */
 const includeOptional = ref(false)
 const streamText = ref('')
@@ -1225,16 +1228,30 @@ watch(pipeRunning, (now, before) => {
               >
                 <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.title }}</option>
               </select>
-              <label class="wb-style" title="导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段">
+              <label
+                class="wb-style"
+                :title="`导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段。${directorHint(proj.brief?.director_style || '')}`"
+              >
                 <span>导演风格</span>
                 <select
                   class="wb-proj wb-style-sel"
                   :value="proj.brief?.director_style || ''"
+                  :title="directorHint(proj.brief?.director_style || '')"
                   @change="onDirectorStyleChange"
                 >
-                  <option v-for="o in DIRECTOR_STYLES" :key="o.value" :value="o.value">{{ o.label }}</option>
+                  <option v-for="o in DIRECTOR_STYLES" :key="o.value" :value="o.value" :title="o.hint">
+                    {{ o.label }}
+                  </option>
                 </select>
               </label>
+              <button
+                type="button"
+                class="wb-style-help"
+                title="查看 20 种导演风格说明（一句话镜头 / 关键词 / 适用 / 边界）"
+                @click="styleGuideOpen = true"
+              >
+                风格说明
+              </button>
               <DramaThemeToggle />
               <n-button
                 v-if="tab === 'pipeline'"
@@ -1760,6 +1777,9 @@ watch(pipeRunning, (now, before) => {
           </div>
         </template>
       </div>
+
+      <!-- ---------- 导演风格说明 ---------- -->
+      <DirectorStyleGuide v-model:show="styleGuideOpen" :current="proj.brief?.director_style || ''" />
 
       <!-- ---------- 新建分集 ---------- -->
       <n-modal v-model:show="epModal" preset="card" title="新建分集" style="max-width: 380px">
@@ -2491,6 +2511,18 @@ watch(pipeRunning, (now, before) => {
 /* ---------- 顶栏导演风格 ---------- */
 .wb-style { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--wb-t3); }
 .wb-style-sel { max-width: 128px; }
+.wb-style-help {
+  border: 1px solid var(--wb-line);
+  background: var(--dr-surface);
+  color: var(--wb-accent);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 1px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wb-style-help:hover { border-color: var(--wb-accent); }
 
 /* ---------- 记忆标签 ---------- */
 .wb-mem { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; padding: 14px 18px 24px; height: 100%; min-height: 0; overflow: hidden; }
