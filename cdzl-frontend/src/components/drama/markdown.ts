@@ -44,15 +44,45 @@ const escapeHtml = (s: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 
-// 文档里的「编号」与占位标记着色：SHOT-EP001-001 / IMG-xxx / MOTION-xxx / LOCK-xxx / REV-xxx / EP001-SC001 / ch-1
-const TOKEN_RE =
-  /\b((?:EP\d+[A-Za-z]?|SHOT|IMG|MOTION|MUSIC|GROUP|LOCK|REV)-[A-Za-z0-9][A-Za-z0-9-]*)\b|\b(ch-\d+)\b|(TODO|待补充|待确认|待定|占位|待填|待补全)/g
+// 文档里要着色的内容（一次扫描，避免互相嵌套）：
+//   1 编号：SHOT-EP001-001 / IMG-xxx / MOTION-xxx / LOCK-xxx / REV-xxx / EP001-SC001 / EP001
+//   2 章节号：ch-1
+//   3 占位标记：TODO / 待补充 / 待确认 …
+//   4 文件名/路径：剧本.md / 项目开发/source-analysis/ch-1-extract.md
+//   5 对白：「……」「……」
+//   6 数量：3s / 100秒 / 36集 / 16:9（冒号比分不在这里，避免过度染色）
+const TOKEN_RE = new RegExp(
+  [
+    '((?:EP\\d+[A-Za-z]?(?:-[A-Za-z0-9]+)*|(?:SHOT|IMG|MOTION|MUSIC|GROUP|LOCK|REV)-[A-Za-z0-9][A-Za-z0-9-]*))\\b',
+    '\\b(ch-\\d+)\\b',
+    '(TODO|待补充|待确认|待定|占位|待填|待补全)',
+    '(?<![A-Za-z0-9_.\\u4e00-\\u9fa5-])([A-Za-z0-9_\\u4e00-\\u9fa5./-]+\\.(?:md|json|txt|ya?ml|png|jpe?g|mp4|mov|wav|mp3))',
+    '(「[^」]{1,300}」|“[^”]{1,300}”)',
+    '(\\d+(?:\\.\\d+)?\\s?(?:s|秒|分钟|分钟|字|集|镜|%|mm|fps|次|条|张|场))',
+  ].join('|'),
+  'g',
+)
+
+const idClass = (id: string): string => {
+  if (id.startsWith('SHOT')) return 'tok-id tok-shot'
+  if (id.startsWith('IMG')) return 'tok-id tok-img'
+  if (id.startsWith('MOTION') || id.startsWith('MUSIC') || id.startsWith('GROUP'))
+    return 'tok-id tok-motion'
+  if (id.startsWith('LOCK')) return 'tok-id tok-lock'
+  if (id.startsWith('REV')) return 'tok-id tok-rev'
+  if (/^EP\d/.test(id)) return 'tok-id tok-ep'
+  return 'tok-id'
+}
 
 const colorText = (raw: string): string =>
-  escapeHtml(raw).replace(TOKEN_RE, (m, id, ch, warn) => {
-    if (id) return `<span class="tok-id">${id}</span>`
-    if (ch) return `<span class="tok-id">${ch}</span>`
-    return `<span class="tok-warn">${warn}</span>`
+  escapeHtml(raw).replace(TOKEN_RE, (m, id, ch, warn, file, str, num) => {
+    if (id) return `<span class="${idClass(id)}">${id}</span>`
+    if (ch) return `<span class="tok-id tok-ch">${ch}</span>`
+    if (warn) return `<span class="tok-warn">${warn}</span>`
+    if (file) return `<span class="tok-file">${file}</span>`
+    if (str) return `<span class="tok-str">${str}</span>`
+    if (num) return `<span class="tok-num">${num}</span>`
+    return m
   })
 
 const inline = (raw: string): string => {
@@ -69,6 +99,22 @@ const inline = (raw: string): string => {
   }
   if (last < raw.length) parts.push(colorText(raw.slice(last)))
   return parts.join('')
+}
+
+/** 列表项：`- 关键字段：值` —— 标签染成 key 色，更像编辑器里的属性名 */
+const inlineListItem = (raw: string): string => {
+  const m = /^([^：:]{1,24})[：:]\s*(.*)$/.exec(raw)
+  if (!m) return inline(raw)
+  let key = m[1]
+  let bold = false
+  const b = /^\*\*([^*]+)\*\*$/.exec(key)
+  if (b) {
+    key = b[1]
+    bold = true
+  }
+  const cls = /^(TODO|待补充|待确认|待定|占位|待填|待补全)$/i.test(key) ? 'tok-warn' : 'tok-key'
+  const k = `<span class="${cls}">${escapeHtml(key)}</span>`
+  return `${bold ? `<strong>${k}</strong>` : k}：${inline(m[2])}`
 }
 
 const highlightCode = (code: string, lang: string): { html: string; lang: string } => {
@@ -209,7 +255,7 @@ export function renderMarkdown(src: string): string {
         out.push('<ul>')
         listType = 'ul'
       }
-      out.push(`<li>${inline(ul[1])}</li>`)
+      out.push(`<li>${inlineListItem(ul[1])}</li>`)
       continue
     }
 
@@ -220,7 +266,7 @@ export function renderMarkdown(src: string): string {
         out.push('<ol>')
         listType = 'ol'
       }
-      out.push(`<li>${inline(ol[1])}</li>`)
+      out.push(`<li>${inlineListItem(ol[1])}</li>`)
       continue
     }
 
@@ -247,6 +293,16 @@ export function renderMarkdown(src: string): string {
 export function renderNovel(src: string): string {
   return escapeHtml(src)
     .split('\n')
-    .map((line) => line.replace(/(「[^」]*」|“[^”]*”)/g, '<span class="tok-str">$1</span>'))
+    .map((line) => {
+      const withStr = line.replace(
+        /(「[^」]*」|“[^”]*”)/g,
+        '<span class="tok-str">$1</span>',
+      )
+      // 章节行（第X章 / 第X节 / 第X卷）单独上色，长文里一眼能看出分章
+      return withStr.replace(
+        /^(\s*)(第[0-9一二三四五六七八九十百千万零两]+[章节回卷部].{0,60})$/,
+        '$1<span class="tok-ep tok-chapter">$2</span>',
+      )
+    })
     .join('\n')
 }
