@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import export, llm, pipeline, scan, skills, source_extract, source_import
+from . import export, images, llm, pipeline, scan, skills, source_extract, source_import
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -377,6 +377,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"stage": stage.id, "doc": stage.doc,
                                        "path": f"{EPISODE_DIR}/{ep}/{stage.doc}",
                                        "text": proj.read_doc(stage, ep)})
+                if seg[3] == "doc" and len(seg) >= 6 and seg[5] == "versions":
+                    stage = BY_ID.get(seg[4])
+                    if not stage:
+                        return self._err(404, "阶段不存在")
+                    ep = self._ep(q, proj)
+                    if len(seg) == 6:
+                        return self._json({"stage": stage.id, "ep": ep,
+                                           "versions": proj.list_versions(stage, ep)})
+                    if len(seg) == 7:
+                        return self._json({"stage": stage.id, "ep": ep, "id": seg[6],
+                                           "text": proj.read_version(stage, ep, seg[6])})
+                    return self._err(404, f"未知路径 {path}")
+                # ---------- 阶段配图：提示词条目 / 已保存图库 ----------
+                if seg[3] == "images":
+                    if len(seg) == 4:
+                        ep = (q.get("ep") or [""])[0]
+                        return self._json(images.list_saved(proj, ep))
+                    if len(seg) == 5 and seg[4] == "prompts":
+                        stage_id = (q.get("stage") or [""])[0] or "image-prompts"
+                        ep = self._ep(q, proj)
+                        return self._json(images.entries(proj, ep, stage_id))
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
                 # 流水线快照：上次跑到哪、现在计划是什么、模型来自哪
@@ -388,6 +409,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, f"未知路径 {path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))
+        except images.ImageError as e:
+            return self._err(e.code, str(e))
         except (source_import.SourceImportError, source_extract.SourceExtractError) as e:
             return self._err(e.code, str(e))
         except Exception as e:  # noqa: BLE001
@@ -444,6 +467,34 @@ class Handler(BaseHTTPRequestHandler):
 
                 if action == "run" and len(seg) == 5:
                     return self._run_stage(proj, seg[4], self._ep(q, proj), self._body())
+                # ---------- 文档版本历史：恢复某一版（覆盖前仍会自动快照当前版） ----------
+                if (action == "doc" and len(seg) == 8 and seg[5] == "versions"
+                        and seg[7] == "restore"):
+                    stage = BY_ID.get(seg[4])
+                    if not stage:
+                        return self._err(404, "阶段不存在")
+                    ep = self._ep(q, proj)
+                    return self._json(proj.restore_version(stage, ep, seg[6]))
+                # ---------- 阶段配图：生成 3 张候选 / 确认保存 ----------
+                if action == "images" and len(seg) == 5 and seg[4] == "generate":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    return self._json(images.generate(
+                        proj, ep, str(body.get("stage") or "image-prompts"),
+                        str(body.get("prompt") or ""), str(body.get("entry_id") or ""),
+                    ))
+                if action == "images" and len(seg) == 5 and seg[4] == "confirm":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    try:
+                        idx = int(body.get("index"))
+                    except (TypeError, ValueError):
+                        return self._err(400, "缺少候选序号 index")
+                    return self._json(images.confirm(
+                        proj, ep, str(body.get("gen_id") or ""), idx,
+                        str(body.get("entry_id") or ""), str(body.get("stage") or ""),
+                        str(body.get("prompt") or ""),
+                    ))
                 # ---------- 流水线编排（逐步确认 / 一键跑本集） ----------
                 if action == "pipeline" and len(seg) == 5 and seg[4] == "run":
                     ep = self._ep(q, proj)
@@ -493,6 +544,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, f"未知路径 {parsed.path}")
         except FileNotFoundError as e:
             return self._err(404, str(e))
+        except images.ImageError as e:
+            return self._err(e.code, str(e))
         except (source_import.SourceImportError, source_extract.SourceExtractError) as e:
             return self._err(e.code, str(e))
         except DramaToolError as e:
@@ -512,6 +565,16 @@ class Handler(BaseHTTPRequestHandler):
             # 写入 LLM 运行时配置（授权下发用）。落盘 + 内存立即生效，无需重启。
             if seg == ["api", "llm", "config"]:
                 return self._json({"ok": True, "config": config.apply_runtime(self._body())})
+
+            # 阶段级模型/上限 + 图片模型设置（界面「模型与图片设置」保存）
+            if seg == ["api", "llm", "stages"]:
+                body = self._body()
+                return self._json({"ok": True, "config": config.set_stage_settings(
+                    models=body.get("stage_models"),
+                    max_tokens=body.get("stage_max_tokens"),
+                    image_model=body.get("image_model"),
+                    image_size=body.get("image_size"),
+                )})
 
             # 改项目元信息（剧名 / 简报）
             if seg[:2] == ["api", "projects"] and len(seg) == 3:
@@ -700,6 +763,7 @@ class Handler(BaseHTTPRequestHandler):
                 stage_id=(body.get("stage") or None),
                 include_optional=bool(body.get("include_optional")),
                 overwrite=bool(body.get("overwrite")),
+                all_episodes=bool(body.get("all_episodes")),
             )
             for event, payload in gen:
                 self._sse(event, payload)
@@ -730,7 +794,7 @@ class Handler(BaseHTTPRequestHandler):
             proj.read_doc(BY_ID["assets"], episode),
         )
 
-    def _export(self, proj: Project, episode: str, body: dict):
+    def _export_one(self, proj: Project, episode: str, body: dict) -> dict:
         pack = self._pack(proj, episode)
         out_dir = proj.path / "导出" / episode
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -756,7 +820,7 @@ class Handler(BaseHTTPRequestHandler):
                 written.append(name)
                 unmapped.extend(missed)
 
-        return self._json({
+        return {
             "ok": True,
             "episode": episode,
             "dir": str(out_dir),
@@ -765,7 +829,24 @@ class Handler(BaseHTTPRequestHandler):
             "unmapped": sorted(set(unmapped)),
             "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan")],
             "note": None if written else "未渲染工作流：先上传 API 格式的 ComfyUI 模板",
-        })
+        }
+
+    def _export(self, proj: Project, episode: str, body: dict):
+        # all_episodes=true：一次把每一集都导到 导出/<EP>/（交付前不用逐集点）
+        if body.get("all_episodes"):
+            results = []
+            for ep in proj.episodes():
+                try:
+                    results.append(self._export_one(proj, ep, body))
+                except Exception as e:  # noqa: BLE001
+                    results.append({"ok": False, "episode": ep, "error": str(e)})
+            return self._json({
+                "ok": True,
+                "all_episodes": True,
+                "episodes": len(results),
+                "results": results,
+            })
+        return self._json(self._export_one(proj, episode, body))
 
 
 def serve():

@@ -57,6 +57,9 @@ class PipelineStopped(RuntimeError):
 # ---------- 运行时登记（内存，不持久化） ----------
 
 _runs: Dict[str, threading.Event] = {}
+# 整季连跑标记：pid → 停止事件。按集顺序跑，同一时刻只有一集在 _runs 里，
+# 但跨集之间不能让其它请求插进来（状态会乱），所以 series 单独占位。
+_series: Dict[str, threading.Event] = {}
 _runs_lock = threading.Lock()
 
 
@@ -64,12 +67,18 @@ def _key(pid: str, ep: str) -> str:
     return f"{pid}::{ep}"
 
 
+def series_running(pid: str) -> bool:
+    with _runs_lock:
+        return pid in _series
+
+
 def is_running(pid: str, ep: str = "") -> bool:
     with _runs_lock:
         if ep:
-            return _key(pid, ep) in _runs
+            # 整季连跑对任何一集都算在跑（前端按当前集轮询也能看到停止按钮）
+            return _key(pid, ep) in _runs or pid in _series
         prefix = f"{pid}::"
-        return any(k.startswith(prefix) for k in _runs)
+        return any(k.startswith(prefix) for k in _runs) or pid in _series
 
 
 def busy(pid: str, ep: str) -> bool:
@@ -92,13 +101,23 @@ def _end(pid: str, ep: str) -> None:
 
 
 def stop(pid: str, ep: str) -> bool:
-    """请求停止。返回是否真有在跑的任务（没在跑就别谎报成功）。"""
+    """请求停止。返回是否真有在跑的任务（没在跑就别谎报成功）。
+
+    整季连跑时页面可能停在别的集上：停止要掐掉该项目的所有在跑事件，
+    否则「停止」要等当前这一集跑完才生效。
+    """
     with _runs_lock:
         ev = _runs.get(_key(pid, ep))
-    if ev is None:
-        return False
-    ev.set()
-    return True
+        sev = _series.get(pid)
+        all_ev = (
+            [v for k, v in _runs.items() if k.startswith(f"{pid}::")] if sev is not None else []
+        )
+    hit = False
+    for x in [ev, sev, *all_ev]:
+        if x is not None:
+            x.set()
+            hit = True
+    return hit
 
 
 # ---------- 状态文件 ----------
@@ -311,7 +330,7 @@ def _record(data: dict, ep: str, step: dict) -> None:
 # ---------- 主流程 ----------
 
 
-def run(
+def _run_episode(
     proj: Project,
     ep: str,
     mode: str = "step",
@@ -320,7 +339,7 @@ def run(
     include_optional: bool = False,
     overwrite: bool = False,
 ) -> Iterator[Tuple[str, dict]]:
-    """跑流水线，逐事件 yield (event, payload)。事件名与前端约定：
+    """跑单集流水线，逐事件 yield (event, payload)。事件名与前端约定：
 
         pipeline_start  {ep, mode, plan, llm}
         step_skip       {stage, name, reason}
@@ -464,7 +483,7 @@ def run(
             messages, inject = build_prompt(stage, skill, proj, ep, instruction)
 
             yield ("step_start", {
-                "stage": stage.id, "name": stage.name, "doc": stage.doc,
+                "ep": ep, "stage": stage.id, "name": stage.name, "doc": stage.doc,
                 "skill": stage.skill, "skill_digest": digest,
                 "index": len(ran) + 1, "total": max(1, len(planned)),
                 "chars_before": len(existing),
@@ -555,7 +574,7 @@ def run(
             ran.append(stage.id)
 
             yield ("step_done", {
-                "stage": stage.id, "name": stage.name, "chars": len(text),
+                "ep": ep, "stage": stage.id, "name": stage.name, "chars": len(text),
                 "gate": {"ok": ok, "reasons": reasons[:6]},
                 "duration_ms": duration, "skill_digest": digest,
             })
@@ -588,3 +607,114 @@ def run(
                 save_state(proj, data)
         except Exception:  # noqa: BLE001
             pass
+
+
+# ---------- 对外入口：单集（默认）/ 整季连跑 ----------
+
+
+def run(
+    proj: Project,
+    ep: str,
+    mode: str = "step",
+    instruction: str = "",
+    stage_id: Optional[str] = None,
+    include_optional: bool = False,
+    overwrite: bool = False,
+    all_episodes: bool = False,
+) -> Iterator[Tuple[str, dict]]:
+    """跑流水线。
+
+    - 默认只跑当前这一集（step / auto 都可），行为与以前完全一致。
+    - all_episodes=True（「整季连跑」）：按分集顺序，对每一集跑 auto 全流程；
+      某一集全部必需阶段通过后自动进入下一集；任何一集卡住（门禁没过 / 需要确认 /
+      出错 / 被停止）立即停在整个系列，并报出是哪一集。已完成的集/阶段会跳过，
+      所以再次点「整季连跑」就是从断点续跑。
+
+    整季模式额外事件：
+        series_episode_start {ep, index, total}
+        pipeline_done {scope:'series', status, reason, episodes:[{ep,status,reason}]}
+    """
+    if not all_episodes:
+        yield from _run_episode(
+            proj, ep, mode=mode, instruction=instruction, stage_id=stage_id,
+            include_optional=include_optional, overwrite=overwrite,
+        )
+        return
+
+    eps = proj.episodes()
+    if not eps:
+        yield ("error", {"message": "项目里还没有分集，先新建一集"})
+        return
+    if stage_id:
+        yield ("error", {"message": "整季连跑不支持指定单阶段，请用「一键跑本集」或逐步确认"})
+        return
+
+    pid = proj.meta.get("id", "")
+    with _runs_lock:
+        # 任何一集已经在跑（包括另一次整季连跑）都不允许再来一条
+        if pid in _series or any(k.startswith(f"{pid}::") for k in _runs):
+            yield ("error", {"message": "已有流水线在跑，先停止或等它跑完"})
+            return
+        series_ev = threading.Event()
+        _series[pid] = series_ev
+
+    summary = []
+    try:
+        for idx, cur_ep in enumerate(eps):
+            if series_ev.is_set():
+                yield ("pipeline_done", {
+                    "scope": "series", "ep": cur_ep, "status": "stopped",
+                    "reason": f"已停止（完成 {len(summary)}/{len(eps)} 集）",
+                    "awaiting": False, "episodes": summary,
+                    "ran": [], "passed": 0, "total": len(STAGES),
+                })
+                return
+            yield ("series_episode_start", {
+                "ep": cur_ep, "index": idx + 1, "total": len(eps),
+            })
+            last_event, last_payload = "", {}
+            for ev, payload in _run_episode(
+                proj, cur_ep, mode="auto", instruction=instruction,
+                stage_id=None, include_optional=include_optional, overwrite=overwrite,
+            ):
+                last_event, last_payload = ev, payload
+                yield (ev, payload)
+            if last_event != "pipeline_done":
+                summary.append({"ep": cur_ep, "status": "error",
+                                "reason": "流水线意外结束，没有返回结果"})
+                yield ("pipeline_done", {
+                    "scope": "series", "ep": cur_ep, "status": "error",
+                    "reason": f"{cur_ep} 的流水线意外结束，没有返回结果",
+                    "awaiting": False, "episodes": summary,
+                    "ran": [], "passed": 0, "total": len(STAGES),
+                })
+                return
+            st = last_payload.get("status") or "error"
+            reason = last_payload.get("reason") or ""
+            summary.append({"ep": cur_ep, "status": st, "reason": reason})
+            if st != "done":
+                # 任何一集没跑完就停在那一集：blocked / awaiting / error / stopped
+                yield ("pipeline_done", {
+                    **last_payload,
+                    "scope": "series", "ep": cur_ep,
+                    "reason": f"{cur_ep} 停在：{reason}" if reason else f"{cur_ep} 未完成",
+                    "episodes": summary,
+                })
+                return
+            if series_ev.is_set():
+                yield ("pipeline_done", {
+                    "scope": "series", "ep": cur_ep, "status": "stopped",
+                    "reason": f"已停止（完成 {len(summary)}/{len(eps)} 集）",
+                    "awaiting": False, "episodes": summary,
+                    "ran": [], "passed": 0, "total": len(STAGES),
+                })
+                return
+        yield ("pipeline_done", {
+            "scope": "series", "ep": eps[-1], "status": "done",
+            "reason": f"整季连跑完成：{len(eps)} 集的必需阶段全部通过",
+            "awaiting": False, "episodes": summary,
+            "ran": [x["ep"] for x in summary], "passed": len(STAGES), "total": len(STAGES),
+        })
+    finally:
+        with _runs_lock:
+            _series.pop(pid, None)

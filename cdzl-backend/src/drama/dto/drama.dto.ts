@@ -152,4 +152,11 @@ export class RunPipelineDto {
   @IsOptional()
   @IsBoolean()
   overwrite?: boolean;
+
+  @ApiPropertyOptional({
+    description: '整季连跑：按分集顺序对每一集跑 auto 全流程（卡住即停，再次调用从断点续跑）',
+  })
+  @IsOptional()
+  @IsBoolean()
+  all_episodes?: boolean;
 }
