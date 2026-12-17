@@ -41,7 +41,7 @@ import {
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
-import { DIRECTOR_STYLES, directorHint } from '@/constants/directorStyles'
+import { directorHint } from '@/constants/directorStyles'
 import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
@@ -668,19 +668,14 @@ const pct = (p?: DramaProjectSummary) => {
             <p class="dw-fhint">语言使用 BCP-47 标签（如 zh-CN），官方建项目工具会校验，写「中文」会被拒。</p>
 
             <div class="dw-form-sec">导演风格</div>
-            <label class="dw-fl">
-              <span>选用风格（可稍后在项目顶栏修改）</span>
-              <n-select
-                v-model:value="form.director_style"
-                :options="DIRECTOR_STYLES.map((x) => ({ label: x.label, value: x.value }))"
-              />
-              <span class="dw-style-hint">
-                {{ directorHint(form.director_style) }}
-                <button type="button" class="dw-style-link" @click="styleGuideOpen = true">
-                  查看 20 种风格说明 →
-                </button>
-              </span>
-            </label>
+            <div class="dw-fl">
+              <span>选用风格（可稍后在项目工作台修改）</span>
+              <button type="button" class="dw-style-pick" @click="styleGuideOpen = true">
+                <span>{{ styleLabel(form.director_style) }}</span>
+                <em>风格选择 →</em>
+              </button>
+              <span class="dw-style-hint">{{ directorHint(form.director_style) }}</span>
+            </div>
             <label class="dw-fl">
               <span>导演要求（可选）</span>
               <n-input
@@ -1567,15 +1562,28 @@ const pct = (p?: DramaProjectSummary) => {
   flex-wrap: wrap;
   gap: 4px;
 }
-.dw-style-link {
-  border: none;
-  background: none;
-  padding: 0;
+.dw-style-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
   font: inherit;
-  color: var(--dw-accent);
+  font-size: 13px;
+  color: var(--dw-t1);
+  text-align: left;
   cursor: pointer;
+  border: 1px solid var(--dw-line-2);
+  border-radius: 6px;
+  background: transparent;
 }
-.dw-style-link:hover { text-decoration: underline; }
+.dw-style-pick:hover { border-color: var(--dw-accent); }
+.dw-style-pick em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--dw-accent);
+}
 .dw-fhint { font-size: 11px; color: var(--dw-t3); margin: 0; line-height: 1.6; }
 .dw-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .dw-del-txt { font-size: 13px; color: var(--dw-t1); line-height: 1.85; margin: 0; }
