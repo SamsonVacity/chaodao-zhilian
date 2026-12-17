@@ -55,6 +55,7 @@ import {
   type DramaProjectDetail,
   type DramaProjectSummary,
   type DramaStageState,
+  type DramaGateIssue,
   getDramaInject,
   getDramaLlmConfig,
   probeDramaLlm,
@@ -179,7 +180,48 @@ const styleGuideOpen = ref(false)
 /** 一键跑本集时是否连可选阶段（原著分析 / 对标拆解）一起跑 */
 const includeOptional = ref(false)
 const streamText = ref('')
-const gateResult = ref<any>(null)
+
+/**
+ * 门禁结果的展示模型。
+ *
+ * `issues` 是 sidecar 的结构化问题单；`errors` / `warnings` 是旧的字符串数组，
+ * 老项目的 meta 里没有 issues，必须留着兜底 —— 否则历史项目点了门禁会一片空白。
+ */
+type GateView = {
+  ok: boolean
+  errors: string[]
+  warnings: string[]
+  blockers: DramaGateIssue[]
+  advises: DramaGateIssue[]
+  others: DramaGateIssue[]
+  missing: string[]
+}
+const gateResult = ref<GateView | null>(null)
+
+/** 把 sidecar 返回的门禁结果整理成展示模型。stageId 用来分「本阶段」和「其它文档」 */
+const toGateView = (r: any, stageIdOf?: string): GateView => {
+  const sid = stageIdOf ?? stageId.value
+  const all: DramaGateIssue[] = Array.isArray(r?.issues) ? r.issues : []
+  const mine = all.filter((i) => !i.stage || i.stage === sid)
+  return {
+    ok: !!r?.ok,
+    errors: r?.reasons || r?.errors || [],
+    warnings: [
+      ...(r?.warnings || []),
+      ...(r?.blocked_by || []).map((x: string) => `其它文档：${x}`),
+    ],
+    blockers: mine.filter((i) => i.level === 'blocker'),
+    advises: mine.filter((i) => i.level !== 'blocker'),
+    others: all.filter((i) => i.stage && i.stage !== sid),
+    missing: Array.isArray(r?.missing) ? r.missing : [],
+  }
+}
+
+/** 某个阶段还有几条必须改的问题（导轨上的红点数字） */
+const stageBlockers = (s: DramaStageState): number =>
+  ((s.gate?.issues || []) as DramaGateIssue[]).filter(
+    (i) => i.stage === s.id && i.level === 'blocker',
+  ).length
 
 /** 骨架文档（scaffold 预建的 `# EP001` + `<!-- 待补全 -->`）当作还没有内容 */
 const isSkeletonDoc = (s: string) => {
@@ -813,9 +855,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           skill_digest: d.skill_digest,
         })
         pipeCur.value = null
-        gateResult.value = d.gate
-          ? { ok: !!d.gate.ok, errors: d.gate.reasons || [], warnings: [] }
-          : null
+        gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
       } else if (e.event === 'step_error') {
         pipeNotice.value = {
           kind: 'bad',
@@ -868,18 +908,10 @@ const stopPipelineRun = async () => {
 const runGate = async () => {
   if (!curStage.value) return
   try {
-    // sidecar 返回 { ok, reasons, blocked_by, warnings, official }：
-    // 模板统一按 errors / warnings 渲染，这里做一次映射（以前直接塞进去，
-    // 于是「只跑门禁」没过时只显示标题、一条原因都不列）
+    // sidecar 返回 { ok, reasons, blocked_by, warnings, issues, missing, official }。
+    // toGateView 负责把它整理成展示模型：结构化问题单优先，旧的字符串数组兜底。
     const r: any = await gateDramaStage(pid.value, curStage.value.id, ep.value || undefined)
-    gateResult.value = {
-      ok: !!r?.ok,
-      errors: r?.reasons || r?.errors || [],
-      warnings: [
-        ...(r?.warnings || []),
-        ...(r?.blocked_by || []).map((x: string) => `其它文档：${x}`),
-      ],
-    }
+    gateResult.value = toGateView(r, curStage.value.id)
   } catch (e: any) {
     msg.error('门禁执行失败：' + (e?.response?.data?.message || e?.message || e))
   }
@@ -1565,6 +1597,12 @@ watch(pipeRunning, (now, before) => {
             <span class="wb-stg-d" />
             <span class="wb-stg-n">{{ s.name }}</span>
             <span class="wb-stg-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
+            <!-- 还有几条必须改：门禁跑过才有，没跑过不显示，免得误导 -->
+            <span
+              v-if="stageBlockers(s)"
+              class="wb-stg-i"
+              :title="`${stageBlockers(s)} 个必须改的问题，点开看门禁面板`"
+            >{{ stageBlockers(s) }}</span>
           </button>
         </template>
 
@@ -1852,13 +1890,54 @@ watch(pipeRunning, (now, before) => {
 
                 <!-- 门禁结果 -->
                 <div v-if="gateResult" class="wb-gate" :class="gateResult.ok ? 'ok' : 'bad'">
-                  <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
-                  <ul v-if="gateResult.errors?.length">
+                  <div class="wb-gate-hd">
+                    <b>门禁 {{ gateResult.ok ? '通过' : '未通过' }}</b>
+                    <span v-if="gateResult.blockers.length" class="wb-gate-cnt">
+                      {{ gateResult.blockers.length }} 个必须改
+                    </span>
+                    <span v-if="gateResult.advises.length" class="wb-gate-cnt soft">
+                      {{ gateResult.advises.length }} 个建议
+                    </span>
+                  </div>
+
+                  <!-- 必须改：结构化问题单（编号 / 定位 / 怎么改） -->
+                  <ul v-if="gateResult.blockers.length" class="wb-iss">
+                    <li v-for="(it, i) in gateResult.blockers" :key="it.id + '|' + it.ref + '|' + i">
+                      <div class="wb-iss-hd">
+                        <code class="wb-iss-id">{{ it.id }}</code>
+                        <span v-if="it.ref" class="wb-iss-ref">{{ it.ref }}</span>
+                        <span v-else-if="it.doc && it.doc !== '（整集）'" class="wb-iss-ref">{{ it.doc }}</span>
+                      </div>
+                      <div class="wb-iss-msg">{{ it.message }}</div>
+                      <div v-if="it.fix" class="wb-iss-fix">改法：{{ it.fix }}</div>
+                    </li>
+                  </ul>
+                  <!-- 老项目的 meta 里没有 issues 字段，退回纯文本，别让面板空着 -->
+                  <ul v-else-if="gateResult.errors.length" class="wb-gate-plain">
                     <li v-for="(e, i) in gateResult.errors" :key="i">{{ e }}</li>
                   </ul>
-                  <ul v-if="gateResult.warnings?.length">
+
+                  <!-- 建议改：不拦门禁，但值得看一眼 -->
+                  <ul v-if="gateResult.advises.length" class="wb-iss soft">
+                    <li v-for="(it, i) in gateResult.advises" :key="'a' + it.id + '|' + i">
+                      <div class="wb-iss-hd">
+                        <code class="wb-iss-id">{{ it.id }}</code>
+                        <span v-if="it.ref" class="wb-iss-ref">{{ it.ref }}</span>
+                      </div>
+                      <div class="wb-iss-msg">{{ it.message }}</div>
+                      <div v-if="it.fix" class="wb-iss-fix">改法：{{ it.fix }}</div>
+                    </li>
+                  </ul>
+                  <ul v-else-if="gateResult.warnings.length" class="wb-gate-plain">
                     <li v-for="(w, i) in gateResult.warnings" :key="'w' + i">⚠ {{ w }}</li>
                   </ul>
+
+                  <p v-if="gateResult.missing.length" class="wb-gate-miss">
+                    还没写 {{ gateResult.missing.join('、') }}，与它们相关的跨文档规则这次没核对。
+                  </p>
+                  <p v-if="gateResult.others.length" class="wb-gate-miss">
+                    其它文档还有 {{ gateResult.others.length }} 个问题，本阶段先改完再看。
+                  </p>
                 </div>
               </section>
 
@@ -2932,6 +3011,21 @@ watch(pipeRunning, (now, before) => {
 .wb-stg.ready .wb-stg-d { background: var(--wb-accent); }
 .wb-stg.ready .wb-stg-s { color: var(--wb-accent); }
 .wb-stg.locked { opacity: 0.55; }
+/* 阶段上「还有几条必须改」的小红点：只在该阶段跑过门禁、且确实有 blocker 时出现 */
+.wb-stg-i {
+  flex: none;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--dr-bad-text);
+  color: var(--dr-surface);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 /* ---------- 主体 ---------- */
 /* 文档区：吃掉中栏剩下的全部高度，内部自己滚。
    必须有不透明底色 —— 页面底下是星尘动画，透出来整块看起来是脏的。 */
@@ -3218,7 +3312,49 @@ watch(pipeRunning, (now, before) => {
 }
 .wb-gate.ok { border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); color: var(--dr-ok-text); }
 .wb-gate.bad { border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); color: var(--dr-bad-text); }
-.wb-gate ul { margin: 6px 0 0; padding-left: 18px; }
+.wb-gate-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-gate-cnt {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--dr-bad-text);
+  color: var(--dr-surface);
+  font-size: 10.5px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-gate-cnt.soft { background: transparent; color: inherit; border: 1px solid currentColor; opacity: 0.75; }
+/* 纯文本兜底（老项目的 meta 里没有 issues 字段） */
+.wb-gate-plain { margin: 6px 0 0; padding-left: 18px; }
+
+/* 结构化问题单：编号 + 定位 + 消息 + 改法。
+   底色用不透明的 --dr-surface：门禁框本身是红/绿底，问题单要在两种底上都读得清。 */
+.wb-iss { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.wb-iss > li {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--dr-surface);
+  border: 1px solid var(--wb-line);
+  color: var(--wb-t1);
+}
+.wb-iss.soft > li { opacity: 0.86; }
+.wb-iss-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; flex-wrap: wrap; }
+.wb-iss-id {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--wb-line-2);
+  color: var(--wb-t2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  line-height: 16px;
+}
+.wb-iss-ref {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--wb-accent);
+}
+.wb-iss-msg { line-height: 1.6; overflow-wrap: anywhere; }
+.wb-iss-fix { margin-top: 4px; font-size: 11.5px; color: var(--wb-t2); overflow-wrap: anywhere; }
+.wb-gate-miss { margin: 7px 0 0; font-size: 11px; color: var(--wb-t2); line-height: 1.55; }
 
 /* ---------- 流式正文（生成时代替文档区显示） ---------- */
 .wb-stream {

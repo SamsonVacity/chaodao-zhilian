@@ -422,6 +422,29 @@ def test_integration():
             proj, "EP001", proj.read_doc(BY_ID["image-prompts"], "EP001"),
             VIDEO_MD, STORYBOARD_MD, VISUAL_MD)
         check("真实项目也能导出包", pack["counts"]["videos"] == 2, pack["counts"])
+
+        # 核心回归：文档没写全时，官方跨文档规则必须照跑。
+        # 不带 --partial 时官方 validate_documents 第一件事就是「缺文档就直接返回
+        # 一句缺少创作文档」，后面几十条规则一条都不跑 —— 而短剧是逐阶段推进的，
+        # 前八个阶段里五份文档几乎都不全，等于让那 2767 行校验在绝大多数时候空转。
+        half = tmp / "half-project"
+        (half / "剧集" / "EP001").mkdir(parents=True)
+        (half / "short-drama.json").write_text('{"title": "只写了一半"}', encoding="utf-8")
+        (half / "剧集" / "EP001" / "剧本.md").write_text(
+            "# EP001\n\n## EP001-SC001 咖啡馆\n\n- 动作：她推门进来。\n", encoding="utf-8")
+        proj2 = Project(half, {"id": half.name, "title": "只写了一半", "episodes": {}})
+        g3 = proj2.gate(BY_ID["write"], "EP001")
+        check("文档没写全时官方规则仍生效",
+              any("场景标题" in r for r in g3["reasons"]), g3["reasons"])
+        check("缺的下游文档如实报出来",
+              "分镜.md" in (g3.get("missing") or []), g3.get("missing"))
+        check("问题单带条目定位",
+              any(i.get("ref") == "EP001-SC001" for i in g3.get("issues") or []),
+              [i.get("ref") for i in g3.get("issues") or []])
+        check("问题单带稳定编号",
+              all((i.get("id") or "").startswith(("OFF-", "GN-", "DR-", "RV-"))
+                  for i in g3.get("issues") or []),
+              [i.get("id") for i in g3.get("issues") or []])
     finally:
         config.data_root = original
         shutil.rmtree(tmp, ignore_errors=True)
@@ -667,7 +690,7 @@ def test_pipeline():
             return "# stub 技能\n\n按技能说明产出。"
         def references(self):
             return []
-        def pick_references(self, budget=12000):
+        def pick_references(self, budget=12000, prefer=None):
             return []
         def digest(self):
             return "deadbeef1234"
@@ -1092,7 +1115,7 @@ def test_source_extract():
         def references(self):
             return []
 
-        def pick_references(self, budget=12000):
+        def pick_references(self, budget=12000, prefer=None):
             return []
 
         def digest(self):
@@ -1386,6 +1409,85 @@ def test_usage_tag():
           "llm.usage_tag(pid, EXTRACT_STAGE, f\"ch{seq}\")" in src_ex)
 
 
+def test_gate_issues():
+    """门禁问题单与 sidecar 自有规则（纯离线，不依赖官方脚本）。
+
+    官方 creator_markdown_check.py 输出的只是自然语言句子，没有规则号、
+    没有级别分层、没有定位。这里验证 sidecar 能把它变成可聚合、可指代的问题单，
+    以及官方不认识的两份文档（导演定调 / 审查报告）有自己的最小契约。
+    """
+    print("\n[14] 门禁问题单与自有规则")
+    from cdzl_drama import lint
+    from cdzl_drama.project import _stage_of
+
+    out = (
+        "ERROR: 剧本.md: 场景标题必须写成 ## <场景 ID> 内|外|内外 · 地点 · 时间: ## EP001-SC001 咖啡馆\n"
+        "ERROR: SHOT-EP001-003: 镜头缺少时长字段\n"
+        "WARNING: 分镜.md: 景别偏单一\n"
+    )
+    res = lint.parse_official(out, _stage_of)
+    check("官方输出解析成三条问题", len(res.issues) == 3, len(res.issues))
+    first = res.issues[0]
+    check("文档名归到 doc", first.doc == "剧本.md", first.doc)
+    check("从消息里提出条目 ID", first.ref == "EP001-SC001", first.ref)
+    check("按文档名归到阶段", first.stage == "write", first.stage)
+    check("按编号前缀归到阶段", res.issues[1].stage == "storyboard", res.issues[1].stage)
+    check("ERROR 是 blocker、WARNING 不是",
+          [i.level for i in res.issues] == ["blocker", "blocker", "warning"],
+          [i.level for i in res.issues])
+    check("官方消息自带的修法被提出来", first.fix.startswith("必须写成"), first.fix)
+    check("认不出修法时留空而不是瞎猜", res.issues[2].fix == "", res.issues[2].fix)
+
+    # 同一类问题、不同的具体编号，必须给同一个编号（否则前端没法聚合）
+    a = lint.parse_official("ERROR: SHOT-EP001-003: 镜头缺少时长字段\n", _stage_of)
+    b = lint.parse_official("ERROR: SHOT-EP002-017: 镜头缺少时长字段\n", _stage_of)
+    check("同类问题编号稳定", a.issues[0].id == b.issues[0].id,
+          f"{a.issues[0].id} vs {b.issues[0].id}")
+    c = lint.parse_official("ERROR: SHOT-EP001-003: 镜头缺少来源字段\n", _stage_of)
+    check("不同问题编号不同", a.issues[0].id != c.issues[0].id)
+
+    # 导演定调：只有一级标题不算有那一节（子串匹配会漏报）
+    d = lint.lint("director", "# 导演定调\n\n- 节奏：待补充\n", "导演定调.md")
+    ids = {i.id for i in d.issues}
+    check("一级标题不算小节", "DR-001" in ids, sorted(ids))
+    check("缺节奏规划拦门禁", "DR-002" in ids, sorted(ids))
+    check("缺可选小节只提示", {"DR-003", "DR-004"} <= ids
+          and all(i.level == "warning" for i in d.issues if i.id in ("DR-003", "DR-004")),
+          sorted(ids))
+    check("占位内容拦门禁", "GN-001" in ids, sorted(ids))
+    full = lint.lint("director", (
+        "# 导演定调\n\n## 导演定调\n决策。\n\n## 节奏规划\n节奏。\n\n"
+        "## 剧本微调建议\n无。\n\n## 分镜策略\n正反打。\n"), "导演定调.md")
+    check("四节齐全时无问题", not full.issues, [i.message for i in full.issues])
+
+    # 审查：结论取值、问题单格式、编号唯一
+    r1 = lint.lint("review", (
+        "# 审查报告\n\n- 结论：OK\n\n## 严重 · REV-001 · 主角换脸\n- 位置：分镜\n"),
+        "审查报告.md")
+    r1_ids = {i.id for i in r1.issues}
+    check("结论取值非法被拦", "RV-002" in r1_ids, sorted(r1_ids))
+    check("问题单标题格式错被拦", "RV-005" in r1_ids, sorted(r1_ids))
+    r2 = lint.lint("review", (
+        "# 审查报告\n\n- 结论：REVISE\n\n"
+        "## Blocker · REV-001 · 换脸\n- 位置：分镜\n\n"
+        "## Major · REV-001 · 穿帮\n- 位置：分镜\n"), "审查报告.md")
+    r2_ids = {i.id for i in r2.issues}
+    check("问题单编号重复被拦", "RV-003" in r2_ids, sorted(r2_ids))
+    check("缺字段只提示不拦",
+          "RV-004" in r2_ids and all(i.level == "warning" for i in r2.issues if i.id == "RV-004"),
+          sorted(r2_ids))
+    good = lint.lint("review", (
+        "# 审查报告\n\n- 范围：全流程\n- 结论：APPROVE_WITH_NOTES\n\n"
+        "## Minor · REV-001 · 字幕错字\n- 位置：视频提示词\n- 证据：原文\n"
+        "- 影响：出戏\n- 修改要求：改正\n- 规则：字幕规范\n"), "审查报告.md")
+    check("合格审查报告无问题", not good.issues, [i.message for i in good.issues])
+
+    # 官方覆盖得到的阶段：只查占位，不重复官方规则
+    sb = lint.lint("storyboard", "## SHOT-EP001-001 · 开场\n\n待定\n", "分镜.md")
+    check("官方管的阶段只补占位检查",
+          [i.id for i in sb.issues] == ["GN-001"], [i.id for i in sb.issues])
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -1402,6 +1504,7 @@ def main():
     test_source_import()
     test_source_extract()
     test_usage_tag()
+    test_gate_issues()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:

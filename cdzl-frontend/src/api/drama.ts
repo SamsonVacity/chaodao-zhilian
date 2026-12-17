@@ -566,6 +566,45 @@ export interface DramaStageDef {
   entry_prefix: string | null
 }
 
+/**
+ * 门禁问题单的一条（sidecar `lint.py` 的 `Issue`）。
+ *
+ * 官方 creator_markdown_check.py 输出的只是自然语言句子，没有规则号、没有级别
+ * 分层、没有定位。sidecar 把它解析成这个结构，前端才能按编号聚合、按定位跳转、
+ * 告诉用户「怎么改」而不只是「不对」。
+ */
+export interface DramaGateIssue {
+  /** 稳定编号：`OFF-<哈希>` 官方规则 / `DR-` 导演定调 / `RV-` 审查 / `GN-` 通用 */
+  id: string
+  /** `blocker` 拦门禁；`warning` 只提示，不挡推进 */
+  level: 'blocker' | 'warning' | string
+  /** `official` 来自官方 checker；`sidecar` 来自自有规则 */
+  source: 'official' | 'sidecar' | string
+  /** 文档名；整集级问题写「（整集）」 */
+  doc: string
+  /** 条目 ID（`SHOT-EP001-003` / `IMG-x` / `EP001-SC001`），没有则空串 */
+  ref: string
+  message: string
+  /** 怎么改；认不出来时为空串（宁可不写，也不编一个错的） */
+  fix: string
+  /** 归属阶段 id，用于按阶段聚合 */
+  stage: string
+}
+
+export interface DramaGate {
+  ok: boolean
+  /** 旧字段：拍平成字符串的问题列表（保留向后兼容） */
+  reasons?: string[]
+  blocked_by?: string[]
+  warnings?: string[]
+  /** 结构化问题单：含本阶段与其它文档的问题，用 `stage` 字段区分 */
+  issues?: DramaGateIssue[]
+  /** 还没写、因此相关跨文档规则这次没核对的官方文档 */
+  missing?: string[]
+  source?: string
+  at?: string
+}
+
 export interface DramaStageState {
   id: string
   name: string
@@ -578,7 +617,8 @@ export interface DramaStageState {
   /** 依赖之外拦住这一阶段的原因（例如原著分析要求先拆解）；能跑时为空 */
   block_reason?: string | null
   chars: number
-  gate: any
+  /** 老项目的 meta 里没有 issues 字段，读取时要做兜底 */
+  gate?: DramaGate | null
 }
 
 export interface DramaProjectSummary {

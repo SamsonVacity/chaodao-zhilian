@@ -16,7 +16,7 @@ import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
 
-from . import skills
+from . import lint, skills
 from .config import config
 from .stages import BY_ID, STAGES, Stage, deps_satisfied, stage_states
 
@@ -31,6 +31,10 @@ ERROR_LINE = re.compile(
     r"^(ERROR|WARNING)\s*[:：]\s*(?:([^\s:：]+?\.md|[A-Z][A-Z0-9]+-[A-Z0-9-]+)\s*[:：]\s*)?(.*)$"
 )
 PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填|待补全)")
+
+# 官方 creator_markdown_check.py 的 REQUIRED_DOCUMENTS（与其保持一致）。
+# 只用来告诉前端「哪些文档还没写，所以相关规则没核对」——不参与判定。
+OFFICIAL_DOCUMENTS = ("剧本.md", "视觉设定.md", "图片提示词.md", "分镜.md", "视频提示词.md")
 
 # 骨架行：标题 `# ...`、空字段 `- 制作形态：`、空列表项 `- `
 _SKELETON_FIELD = re.compile(r"^[-*+]\s*[^：:]{1,24}[：:]\s*$")
@@ -588,11 +592,25 @@ class Project:
 
     # ---------- 门禁：官方 checker ----------
 
-    def official_gate(self, episode: str) -> dict:
-        code, out = self._run_tool(
-            "creator_markdown_check.py",
-            [str(self.ep_dir(episode)), "--project-root", str(self.path)],
-        )
+    def official_gate(self, episode: str, partial: bool = True) -> dict:
+        """调官方 checker。
+
+        默认带 ``--partial``，这是必须的：官方 ``validate_documents`` 第一件事就是
+        「缺文档且非 partial 就直接返回一句缺少创作文档」，后面几十条跨文档规则
+        一条都不跑。短剧是逐阶段推进的，前八个阶段里五份文档几乎都不全 ——
+        不带 partial，等于让那 2767 行校验在绝大多数时候空转。
+
+        实测（只写了剧本 + 视觉设定，剧本里场景标题格式写错）：
+            不带 --partial → 1 条「缺少创作文档」，写错的场景标题没被抓出来
+            带   --partial → 2 条真实错误
+
+        partial 的语义是「缺文档相关的规则跳过，不算通过也不算失败」，不会因为
+        文档没写全而误报，所以对已有阶段只有增益。
+        """
+        args = [str(self.ep_dir(episode)), "--project-root", str(self.path)]
+        if partial:
+            args.append("--partial")
+        code, out = self._run_tool("creator_markdown_check.py", args)
         errors, warnings = [], []
         for line in out.splitlines():
             m = ERROR_LINE.match(line.strip())
@@ -601,14 +619,28 @@ class Project:
             level, doc, msg = m.groups()
             item = {"doc": doc or "（整集）", "message": msg}
             (errors if level == "ERROR" else warnings).append(item)
+        missing = [
+            name for name in OFFICIAL_DOCUMENTS
+            if not (self.ep_dir(episode) / name).is_file()
+        ]
         return {"ok": code == 0 and not errors, "code": code, "errors": errors,
-                "warnings": warnings, "raw": out[-1500:]}
+                "warnings": warnings, "raw": out[-1500:], "out": out,
+                "missing": missing, "partial": partial}
 
     def gate(self, stage: Stage, episode: str) -> dict:
         """门禁 = 官方 checker 为准；官方脚本缺席时才降级到内置结构检查。
 
         为什么以官方为准：它的规则覆盖跨文档契约（场景↔镜头↔视频条目↔连戏锁），
         这些关系内置检查无从判断。服务再叠一层自己的阈值，只会在正常的短集上误报。
+
+        三路合一，输出结构化问题单（``issues``）：
+
+        1. 官方 checker（带 ``--partial``，否则文档没写全时它会短路，见
+           ``official_gate`` 的说明）；
+        2. sidecar 自有规则（``lint.lint``）—— 导演定调 / 审查这两份文档官方不认识；
+        3. 本文件结构检查（``_structural_checks``）—— 必要小节与编号数量。
+
+        只有 ``level == "blocker"`` 会拦门禁；warning 照旧只提示，不挡推进。
         """
         # 文档根本不存在 / 是空的，一律不算通过。
         # 官方 checker 只核对"已存在的文档之间"的契约，缺一份它不会报错，
@@ -617,6 +649,15 @@ class Project:
         if is_skeleton_text(self.read_doc(stage, episode)):
             ep = self.meta["episodes"].setdefault(episode, {})
             ep.setdefault(stage.id, {})
+            empty_issue = lint.Issue(
+                id="GN-002", level="blocker", source="sidecar", doc=stage.doc,
+                stage=stage.id, message=f"{stage.doc} 还是空的",
+                fix="先让本阶段产出正文，再跑门禁",
+            ).to_dict()
+            missing = [
+                name for name in OFFICIAL_DOCUMENTS
+                if not (self.ep_dir(episode) / name).is_file()
+            ]
             ep[stage.id].update(
                 {
                     "status": "draft",
@@ -625,6 +666,8 @@ class Project:
                         "reasons": [f"{stage.doc} 还是空的"],
                         "blocked_by": [],
                         "warnings": [],
+                        "issues": [empty_issue],
+                        "missing": missing,
                         "source": "internal",
                         "at": _now(),
                     },
@@ -636,32 +679,43 @@ class Project:
                 "reasons": [f"{stage.doc} 还是空的"],
                 "blocked_by": [],
                 "warnings": [],
-                "official": {"available": True, "code": 0, "errors": 0},
+                "issues": [empty_issue],
+                "missing": missing,
+                "official": {"available": True, "code": 0, "errors": 0, "partial": True},
             }
 
         try:
             official = self.official_gate(episode)
             available = True
         except DramaToolError:
-            official = {"ok": True, "code": 0, "errors": [], "warnings": [], "raw": ""}
+            official = {"ok": True, "code": 0, "errors": [], "warnings": [],
+                        "raw": "", "out": "", "missing": list(OFFICIAL_DOCUMENTS),
+                        "partial": True}
             available = False
 
-        mine, others = [], []
-        for e in official["errors"]:
-            if _stage_of(e["doc"]) == stage.id:
-                mine.append(f"{e['doc']}：{e['message']}")
-            else:
-                others.append(f"{e['doc']}：{e['message']}")
+        # 官方报错 → 结构化问题单，再按阶段分成「本阶段的」和「其它文档的」。
+        # 归属判断用消息里的文档名 / 条目 ID 前缀，与 scan.attribute 同一套口径。
+        parsed = lint.parse_official(official["out"], _stage_of) if available else lint.LintResult()
+        mine_issues = [i for i in parsed.issues if i.stage == stage.id]
+        other_issues = [i for i in parsed.issues if i.stage != stage.id]
 
         # 新阶段（导演定调 / 审查）不在官方 checker 的已知文档表里，
         # required_sections / 条目数必须由 sidecar 自己始终检查，不能只在兜底分支跑。
-        for item in self._structural_checks(stage, episode):
-            if item not in mine:
-                mine.append(item)
+        own = lint.lint(stage.id, self.read_doc(stage, episode), stage.doc)
+        own.issues.extend(self._structural_checks(stage, episode))
+        seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
+        for i in own.issues:
+            key = (i.id, i.doc, i.ref, i.message)
+            if key not in seen:
+                seen.add(key)
+                mine_issues.append(i)
 
-        reasons = mine
+        # 只有 blocker 拦门禁；warning 照旧只提示，不挡推进。
+        reasons = lint.texts([i for i in mine_issues if i.level == "blocker"])
         ok = not reasons
         warn_list = [f"{e['doc']}：{e['message']}" for e in official["warnings"]][:8]
+        warn_list += lint.texts([i for i in mine_issues if i.level != "blocker"])
+        others = lint.texts([i for i in other_issues if i.level == "blocker"])
         try:
             from . import memory
             chk = memory.check_consistency(self, episode)
@@ -676,6 +730,8 @@ class Project:
 
         ep = self.meta["episodes"].setdefault(episode, {})
         ep.setdefault(stage.id, {})
+        # 结构化问题单落盘：刷新页面后还能看到同一份问题单，不必重跑门禁。
+        issues_dump = [i.to_dict() for i in (mine_issues + other_issues)][:60]
         ep[stage.id].update(
             {
                 "status": "passed" if ok else "draft",
@@ -684,6 +740,8 @@ class Project:
                     "reasons": reasons,
                     "blocked_by": others[:8],
                     "warnings": warn_list,
+                    "issues": issues_dump,
+                    "missing": official.get("missing") or [],
                     "source": "official" if available else "internal",
                     "at": _now(),
                 },
@@ -695,30 +753,49 @@ class Project:
             "reasons": reasons,
             "blocked_by": others[:8],
             "warnings": ep[stage.id]["gate"]["warnings"],
+            "issues": issues_dump,
+            "missing": official.get("missing") or [],
             "official": {"available": available,
                          "code": official["code"],
-                         "errors": len(official["errors"])},
+                         "errors": len(official["errors"]),
+                         "partial": official.get("partial", True)},
         }
 
-    def _structural_checks(self, stage: Stage, episode: str) -> List[str]:
-        """官方脚本缺席时的兜底检查：只看本文件结构与编号数量。"""
+    def _structural_checks(self, stage: Stage, episode: str) -> List[lint.Issue]:
+        """官方脚本管不到的本文件结构检查：必要小节与编号数量。
+
+        官方缺席时它们是唯一的门禁；官方在跑时也仍然要跑 —— 导演定调 / 审查
+        这两份文档官方根本不认识。占位内容不在这里查，交给 ``lint.lint`` 统一出
+        GN-001，免得同一个问题报两条。
+        """
         text = self.read_doc(stage, episode)
-        out: List[str] = []
+        out: List[lint.Issue] = []
         if not text.strip():
-            return [f"{stage.doc} 还是空的"]
+            return [lint.Issue(
+                id="GN-002", level="blocker", source="sidecar", doc=stage.doc,
+                stage=stage.id, message=f"{stage.doc} 还是空的",
+                fix="先让本阶段产出正文，再跑门禁",
+            )]
         if stage.required_sections:
             missing = [s for s in stage.required_sections if s not in text]
             if missing:
-                out.append(f"缺少必要小节：{', '.join(missing)}")
-        if PLACEHOLDER.search(text):
-            out.append("仍有未完成的占位内容（TODO/待补充）")
+                out.append(lint.Issue(
+                    id="GN-003", level="blocker", source="sidecar", doc=stage.doc,
+                    stage=stage.id, message=f"缺少必要小节：{', '.join(missing)}",
+                    fix="补上 " + "、".join(f"`## {s}`" for s in missing),
+                ))
         if stage.entry_prefix:
             found = len({
                 m.group(1) for m in re.finditer(r"\b([A-Z]{2,6}-[A-Za-z0-9-]+)\b", text)
                 if m.group(1).startswith(stage.entry_prefix)
             })
             if found < stage.min_entries:
-                out.append(f"只找到 {found} 条 {stage.entry_prefix} 条目，至少需要 {stage.min_entries} 条")
+                out.append(lint.Issue(
+                    id="GN-004", level="blocker", source="sidecar", doc=stage.doc,
+                    stage=stage.id,
+                    message=f"只找到 {found} 条 {stage.entry_prefix} 条目，至少需要 {stage.min_entries} 条",
+                    fix=f"每条以 `## {stage.entry_prefix}...` 开头，至少写够 {stage.min_entries} 条",
+                ))
         return out
 
     # ---------- 上下文 ----------
