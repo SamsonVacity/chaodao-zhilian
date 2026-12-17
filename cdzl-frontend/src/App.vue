@@ -9,24 +9,17 @@
       <component :is="Component" />
     </Transition>
   </router-view>
-  <!-- 全局通知铃铛：仅首页显示 -->
-  <NotificationBell v-if="isHome" />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted } from 'vue'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 import GlobalStarfieldBg from './components/GlobalStarfieldBg.vue'
-import NotificationBell from './components/NotificationBell.vue'
 import { applyPerformanceDowngrade } from './utils/performance'
 
-const route = useRoute()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-// 通知铃铛只在首页（/）显示
-const isHome = computed(() => route.path === '/')
 
 onMounted(() => {
   applyPerformanceDowngrade()

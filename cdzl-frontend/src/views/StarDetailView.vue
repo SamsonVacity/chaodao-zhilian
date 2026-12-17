@@ -98,7 +98,7 @@
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getStarfieldServices } from '@/api/admin'
-import { defaultProducts } from '@/components/starfield/products'
+import { defaultServices as defaultProducts } from '@/constants/services'
 
 interface StarInfo {
   id: string

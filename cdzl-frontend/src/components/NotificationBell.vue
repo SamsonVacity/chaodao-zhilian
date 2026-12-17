@@ -10,12 +10,12 @@
 <template>
   <div v-if="authStore.isLoggedIn" class="notification-bell">
     <el-popover
-      placement="top-end"
+      placement="bottom-end"
       :width="380"
       trigger="click"
       :visible="popVisible"
+      :popper-class="popClass"
       @update:visible="onVisibleChange"
-      popper-class="notification-popover"
     >
       <template #reference>
         <el-badge :value="taskUnread" :hidden="taskUnread === 0" :max="99">
@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElNotification } from 'element-plus'
 import { Bell } from '@element-plus/icons-vue'
@@ -88,6 +88,11 @@ import {
   removeNotification,
   type NotificationItem,
 } from '@/api/notifications'
+
+const props = defineProps<{ theme?: 'dark' | 'light' }>()
+const popClass = computed(() =>
+  props.theme === 'light' ? 'notification-popover notification-popover-light' : 'notification-popover'
+)
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -226,24 +231,31 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 首页顶栏内嵌：不再固定左下角，跟随首页顶栏配色（--hv-* 由 HomeView 提供，缺省回退暗色） */
 .notification-bell {
-  position: fixed;
-  bottom: 24px;
-  left: 32px;
-  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
 }
 .bell-btn {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #a8b2d1;
-  backdrop-filter: blur(8px);
-  transition: all 0.3s ease;
+  width: 38px !important;
+  height: 38px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: var(--hv-t2, #a8b2d1) !important;
+  box-shadow: none !important;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .bell-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
-  color: #e0e6ff;
-  border-color: rgba(124, 58, 237, 0.4);
-  box-shadow: 0 0 16px rgba(124, 58, 237, 0.25);
+  background: var(--hv-surface-2, rgba(255, 255, 255, 0.065)) !important;
+  color: var(--hv-t1, #f2f4fb) !important;
+  border-color: var(--hv-border, rgba(255, 255, 255, 0.085)) !important;
+}
+@media (max-width: 720px) {
+  .bell-btn {
+    width: 42px !important;
+    height: 42px !important;
+  }
 }
 
 .notification-panel {
@@ -428,4 +440,34 @@ onUnmounted(() => {
   background: rgba(12, 12, 24, 0.96);
   border-color: rgba(255, 255, 255, 0.09);
 }
+
+/* 首页浅色主题：弹出面板同样换成浅色，避免白底页面上弹出一块黑板 */
+.notification-popover-light.el-popover.el-popper {
+  background: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 18px 42px -18px rgba(15, 23, 42, 0.28) !important;
+  color: #334155 !important;
+}
+.notification-popover-light .el-popper__arrow::before {
+  background: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+.notification-popover-light .panel-header { border-bottom-color: rgba(15, 23, 42, 0.07); }
+.notification-popover-light .title-text { color: #0f172a; }
+.notification-popover-light .unread-badge { color: #6d28d9; background: rgba(109, 40, 217, 0.1); }
+.notification-popover-light .notify-item {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.07);
+}
+.notification-popover-light .notify-item:hover {
+  background: #f1f5f9;
+  border-color: rgba(109, 40, 217, 0.25);
+}
+.notification-popover-light .notify-item.unread { background: rgba(109, 40, 217, 0.055); }
+.notification-popover-light .item-title { color: #0f172a; }
+.notification-popover-light .item-preview { color: #64748b; }
+.notification-popover-light .item-time,
+.notification-popover-light .empty-state { color: #94a3b8; }
+.notification-popover-light .read-more { color: #6d28d9; }
+.notification-popover-light .del-btn { color: #94a3b8; }
 </style>
