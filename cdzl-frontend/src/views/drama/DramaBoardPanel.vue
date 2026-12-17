@@ -150,11 +150,14 @@ const docKey = (c: ScanCell) => `${row.value?.episode || ''}__${c.stage}`
 /**
  * 这一格自己的问题单。
  *
- * sidecar 落盘的 issues 含本阶段与其它文档的问题，用 `stage` 区分；
+ * 严格按 stage 匹配，和后端 `mine_issues = i.stage == stage.id`、工作台导轨徽标
+ * `stageBlockers` 保持一致。官方报错认不出文档归属时 stage 为空串，后端归到
+ * other_issues（不拦门禁）—— 这里若用 `!i.stage ||` 宽松匹配，会把同一条问题
+ * 算到矩阵每一格头上，行尾计数还会重复累加。
  * 老项目的 meta 里没有 issues 字段，拿到空数组，模板会退回纯文本。
  */
 const cellIssues = (c: ScanCell): DramaGateIssue[] =>
-  (c.gate?.issues || []).filter((i) => !i.stage || i.stage === c.stage)
+  (c.gate?.issues || []).filter((i) => i.stage === c.stage)
 const cellBlockers = (c: ScanCell) => cellIssues(c).filter((i) => i.level === 'blocker')
 const cellAdvises = (c: ScanCell) => cellIssues(c).filter((i) => i.level !== 'blocker')
 

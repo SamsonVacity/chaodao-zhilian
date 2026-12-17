@@ -652,13 +652,12 @@ export interface DramaProjectDetail {
 
 export interface DramaHealth {
   ok: boolean
-  config: {
-    data_root: string
-    skills_home: string
-    llm_base_url: string
-    llm_model: string
-    llm_key_set: boolean
-  }
+  /**
+   * sidecar 的 `config.describe()`，与 DramaLlmConfig 同源，另带两个目录字段。
+   * 以前这里手写了 5 个字段的子集，漏了 `llm_configured` —— 后端一直在返回，
+   * 模板 `v-if="health.config.llm_configured"` 运行时是对的，只是类型报错。
+   */
+  config: DramaLlmConfig & { data_root: string; skills_home: string }
   skills: Record<string, boolean>
   missing: string[]
   stages: any[]
@@ -762,7 +761,8 @@ const ssePost = (
 ): Promise<void> => {
   let token = ''
   try {
-    token = useAuthStore().token
+    // store 里是 string | null；null 时下面 `token ? ... : {}` 走 cookie 分支，行为不变
+    token = useAuthStore().token || ''
   } catch {
     /* pinia 未就绪时靠 cookie */
   }

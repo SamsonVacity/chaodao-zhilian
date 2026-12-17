@@ -202,7 +202,13 @@ const gateResult = ref<GateView | null>(null)
 const toGateView = (r: any, stageIdOf?: string): GateView => {
   const sid = stageIdOf ?? stageId.value
   const all: DramaGateIssue[] = Array.isArray(r?.issues) ? r.issues : []
-  const mine = all.filter((i) => !i.stage || i.stage === sid)
+  /*
+    「本阶段的问题」必须严格按 stage 匹配，和后端 `mine_issues = i.stage == stage.id`
+    以及导轨徽标 `stageBlockers` 保持一致。
+    官方报错认不出文档归属时 stage 为空串，后端把它归到 other_issues（不拦门禁），
+    这里也必须归到 others —— 否则前端会把它算成本阶段的必须改，和门禁实际拦不拦对不上。
+  */
+  const mine = all.filter((i) => i.stage === sid)
   return {
     ok: !!r?.ok,
     errors: r?.reasons || r?.errors || [],
@@ -212,7 +218,7 @@ const toGateView = (r: any, stageIdOf?: string): GateView => {
     ],
     blockers: mine.filter((i) => i.level === 'blocker'),
     advises: mine.filter((i) => i.level !== 'blocker'),
-    others: all.filter((i) => i.stage && i.stage !== sid),
+    others: all.filter((i) => i.stage !== sid),
     missing: Array.isArray(r?.missing) ? r.missing : [],
   }
 }

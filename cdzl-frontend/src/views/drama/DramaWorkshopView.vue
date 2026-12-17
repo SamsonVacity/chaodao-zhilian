@@ -21,6 +21,7 @@ import {
   NDrawer,
   NDrawerContent,
   NInput,
+  NInputNumber,
   NModal,
   NSelect,
   createDiscreteApi,
@@ -91,8 +92,10 @@ const form = reactive({
   logline: '',
   language: 'zh-CN',
   aspect_ratio: '9:16',
-  episode_count: 12,
-  target_seconds: 60,
+  // 数字输入用 n-input-number（v-model 是 number | null，清空时给 null）；
+  // 提交时 Number() 归一，null → 0 → undefined（见 buildBrief）。
+  episode_count: 12 as number | null,
+  target_seconds: 60 as number | null,
   director_style: '',
   director_notes: '',
 })
@@ -653,11 +656,16 @@ const pct = (p?: DramaProjectSummary) => {
             <div class="dw-frow">
               <label class="dw-fl">
                 <span>计划集数</span>
-                <n-input v-model:value="form.episode_count" type="number" />
+                <!--
+                  原来写的是 n-input type="number"：naive-ui 的 NInput 类型定义只列了
+                  text/textarea/password，但运行时会透传给底层 <input>，所以数字过滤是生效的，
+                  只是类型报错。换成 n-input-number（项目里已有 6 处在用），语义与类型都对。
+                -->
+                <n-input-number v-model:value="form.episode_count" :min="1" />
               </label>
               <label class="dw-fl">
                 <span>单集时长（秒）</span>
-                <n-input v-model:value="form.target_seconds" type="number" />
+                <n-input-number v-model:value="form.target_seconds" :min="1" />
               </label>
             </div>
             <p class="dw-fhint">语言使用 BCP-47 标签（如 zh-CN），官方建项目工具会校验，写「中文」会被拒。</p>
