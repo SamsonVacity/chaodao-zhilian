@@ -27,11 +27,8 @@
         </a>
 
         <nav class="hv-topnav" aria-label="主导航">
-          <a class="hv-nav-link" href="#top" aria-current="page" @click.prevent="scrollTop">首页</a>
-          <a class="hv-nav-link" href="#apps" @click.prevent="scrollTo('apps')">应用</a>
-          <a class="hv-nav-link" href="#recent" @click.prevent="scrollTo('recent')">最近</a>
+          <!-- 一屏布局下不再保留「应用 / 最近」页内锚点（内容已在同屏可见），只留真正跨页面的入口 -->
           <router-link class="hv-nav-link" to="/drama">短剧工坊</router-link>
-          <router-link v-if="isAdmin" class="hv-nav-link" to="/admin/center">控制台</router-link>
         </nav>
 
         <span class="hv-topbar-spacer"></span>
@@ -107,6 +104,7 @@
 
     <!-- ================= 主内容 ================= -->
     <main id="top" class="hv-page">
+      <div class="hv-page-body">
       <!-- Hero -->
       <section class="hv-hero hv-reveal" aria-labelledby="hvHeroTitle">
         <div>
@@ -121,130 +119,128 @@
           </p>
         </div>
         <div class="hv-hero-actions">
+          <!-- 只保留唯一的主操作；原「浏览全部应用」与「应用」锚点/同屏卡片重复，已移除 -->
           <button class="hv-btn hv-btn-primary" type="button" @click="onPrimaryAction">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
             {{ primaryProject ? '继续创作' : '开始创作' }}
           </button>
-          <a class="hv-btn hv-btn-ghost" href="#apps" @click.prevent="scrollTo('apps')">浏览全部应用</a>
         </div>
       </section>
 
-      <!-- 继续工作 -->
-      <section v-if="showRecentSection" id="recent" class="hv-section hv-reveal" style="--d: 110ms" aria-labelledby="hvRecentTitle">
-        <div class="hv-section-head">
-          <h2 id="hvRecentTitle">
-            继续工作
-            <span v-if="isLoggedIn && !projectsLoading" class="hv-count">{{ filteredProjects.length }}</span>
-          </h2>
-          <button v-if="isLoggedIn" class="hv-more" type="button" @click="router.push('/drama?view=overview')">
-            全部项目总览
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
+      <!-- 主区：左侧「继续工作」栏 + 右侧「全部应用」网格，桌面端铺满整宽，一屏可见 -->
+      <div class="hv-main-grid" :class="{ 'is-single': !showRecentSection }">
+        <!-- 继续工作 -->
+        <section v-if="showRecentSection" id="recent" class="hv-section hv-recent-col hv-reveal" style="--d: 90ms" aria-labelledby="hvRecentTitle">
+          <div class="hv-section-head">
+            <h2 id="hvRecentTitle">
+              继续工作
+              <span v-if="isLoggedIn && !projectsLoading" class="hv-count">{{ filteredProjects.length }}</span>
+            </h2>
+            <button v-if="isLoggedIn" class="hv-more" type="button" @click="router.push('/drama?view=overview')">
+              全部项目
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            </button>
+          </div>
 
-        <div class="hv-recent-grid">
-          <!-- 加载骨架 -->
-          <template v-if="isLoggedIn && projectsLoading">
-            <div v-for="n in 3" :key="n" class="hv-recent-card hv-skeleton" aria-hidden="true">
-              <div class="hv-recent-top">
-                <span class="sk sk-ico"></span>
-                <div class="hv-recent-meta"><span class="sk sk-line w40"></span><span class="sk sk-line w70"></span></div>
-              </div>
-              <span class="sk sk-line w60"></span>
-              <span class="sk sk-bar"></span>
-              <span class="sk sk-line w50"></span>
-            </div>
-          </template>
-
-          <!-- 已登录：最近短剧项目 -->
-          <template v-else-if="isLoggedIn && filteredProjects.length">
-            <button v-for="p in filteredProjects" :key="p.id" class="hv-recent-card" type="button" @click="openProject(p)">
-              <div class="hv-recent-top">
-                <span class="hv-recent-ico" style="background: linear-gradient(135deg, #f59e0b, #dc2626)" aria-hidden="true" v-html="dramaIcon"></span>
-                <div class="hv-recent-meta">
-                  <div class="app">短剧工坊</div>
-                  <div class="title">{{ p.title }}</div>
+          <div class="hv-recent-grid">
+            <!-- 加载骨架 -->
+            <template v-if="isLoggedIn && projectsLoading">
+              <div v-for="n in 2" :key="n" class="hv-recent-card hv-skeleton" aria-hidden="true">
+                <div class="hv-recent-top">
+                  <span class="sk sk-ico"></span>
+                  <div class="hv-recent-meta"><span class="sk sk-line w40"></span><span class="sk sk-line w70"></span></div>
                 </div>
+                <span class="sk sk-line w50"></span>
+                <span class="sk sk-bar"></span>
               </div>
-              <div class="hv-recent-body">
+            </template>
+
+            <!-- 已登录：最近短剧项目 -->
+            <template v-else-if="isLoggedIn && filteredProjects.length">
+              <button
+                v-for="p in filteredProjects"
+                :key="p.id"
+                class="hv-recent-card"
+                type="button"
+                :aria-label="`打开项目：${p.title || '未命名项目'}`"
+                @click="openProject(p)"
+              >
+                <div class="hv-recent-top">
+                  <span class="hv-recent-ico" style="background: linear-gradient(135deg, #f59e0b, #dc2626)" aria-hidden="true" v-html="dramaIcon"></span>
+                  <div class="hv-recent-meta">
+                    <div class="title">{{ p.title || '未命名项目' }}</div>
+                    <div class="app">短剧工坊 · {{ p.brief?.director_style || '按题材自动' }}</div>
+                  </div>
+                  <span class="time">{{ timeAgo(p.updated) }}</span>
+                </div>
                 <div class="hv-recent-step">
                   <span>{{ projStep(p) }}</span>
-                  <span class="time">{{ timeAgo(p.updated) }}</span>
+                  <span class="pct">{{ projPercent(p) }}%</span>
                 </div>
                 <div class="hv-progress" role="progressbar" aria-label="项目阶段进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="projPercent(p)">
                   <i :style="{ width: projPercent(p) + '%' }"></i>
                 </div>
-              </div>
-              <div class="hv-recent-foot">
-                <span>导演风格：{{ p.brief?.director_style || '按题材自动' }}</span>
-                <span class="go">打开工作台
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-                </span>
-              </div>
-            </button>
-          </template>
+              </button>
+            </template>
 
-          <!-- 已登录但没有项目 -->
-          <div v-else-if="isLoggedIn" class="hv-recent-empty">
-            <b>还没有短剧项目</b>
-            <p>从一句话故事开始，新建项目后这里会显示最近进度。</p>
-            <button class="hv-btn hv-btn-primary" type="button" @click="router.push('/drama')">打开短剧工坊</button>
+            <!-- 已登录但没有项目 -->
+            <div v-else-if="isLoggedIn" class="hv-recent-empty">
+              <b>还没有短剧项目</b>
+              <p>从一句话故事开始，新建项目后这里会显示最近进度。</p>
+              <button class="hv-btn hv-btn-primary" type="button" @click="router.push('/drama')">打开短剧工坊</button>
+            </div>
+
+            <!-- 未登录 -->
+            <div v-else class="hv-recent-empty">
+              <b>登录后查看进行中的项目</b>
+              <p>登录账号后，这里会同步你在短剧工坊里的最近进度。</p>
+              <router-link class="hv-btn hv-btn-primary" to="/login">去登录</router-link>
+            </div>
+          </div>
+        </section>
+
+        <!-- 全部应用 -->
+        <section id="apps" class="hv-section hv-apps-col hv-reveal" style="--d: 150ms" aria-labelledby="hvAppsTitle">
+          <div class="hv-section-head">
+            <h2 id="hvAppsTitle">全部应用 <span class="hv-count">{{ appCount }}</span></h2>
           </div>
 
-          <!-- 未登录 -->
-          <div v-else class="hv-recent-empty">
-            <b>登录后查看进行中的项目</b>
-            <p>登录账号后，这里会同步你在短剧工坊里的最近进度。</p>
-            <router-link class="hv-btn hv-btn-primary" to="/login">去登录</router-link>
+          <div class="hv-apps-grid" role="list">
+            <template v-if="filteredApps.length">
+              <button
+                v-for="(a, i) in filteredApps"
+                :key="a.id"
+                class="hv-app-card"
+                role="listitem"
+                type="button"
+                :style="{ '--tint': a.color, '--tint-grad': gradOf(a), animationDelay: `${i * 35}ms` }"
+                :aria-label="`${a.name}：${a.description}`"
+                @click="openDetail(a)"
+              >
+                <span class="hv-ico" v-html="appIcon(a.id)"></span>
+                <div class="hv-app-title">
+                  <h3>{{ a.name }}</h3>
+                  <span class="en">{{ a.subtitle }}</span>
+                </div>
+                <p>{{ a.description }}</p>
+                <div class="hv-app-tags">
+                  <span v-for="t in a.tags.slice(0, 3)" :key="t" class="hv-tag">{{ t }}</span>
+                </div>
+                <span class="live" aria-hidden="true"><i></i>在线</span>
+                <span class="arrow" aria-hidden="true" v-html="arrowIcon"></span>
+              </button>
+            </template>
+            <div v-else class="hv-empty">
+              没有找到与「<b>{{ searchQuery.trim() }}</b>」相关的应用<br />
+              <button type="button" @click="searchQuery = ''">清空搜索</button>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <!-- 全部应用 -->
-      <section id="apps" class="hv-section hv-reveal" style="--d: 180ms" aria-labelledby="hvAppsTitle">
-        <div class="hv-section-head">
-          <h2 id="hvAppsTitle">全部应用 <span class="hv-count">{{ appCount }}</span></h2>
-          <span class="hv-section-hint">点击卡片查看简介，按 Enter 打开</span>
-        </div>
-
-        <div class="hv-apps-grid" role="list">
-          <template v-if="filteredApps.length">
-            <button
-              v-for="(a, i) in filteredApps"
-              :key="a.id"
-              class="hv-app-card"
-              role="listitem"
-              type="button"
-              :style="{ '--tint': a.color, '--tint-grad': gradOf(a), animationDelay: `${i * 35}ms` }"
-              :aria-label="`${a.name}：${a.description}`"
-              @click="openDetail(a)"
-            >
-              <span class="hv-ico" v-html="appIcon(a.id)"></span>
-              <div class="hv-app-title">
-                <h3>{{ a.name }}</h3>
-                <span class="en">{{ a.subtitle }}</span>
-              </div>
-              <p>{{ a.description }}</p>
-              <div class="hv-app-tags">
-                <span v-for="t in a.tags" :key="t" class="hv-tag">{{ t }}</span>
-              </div>
-              <span class="live" aria-hidden="true"><i></i>在线</span>
-              <span class="arrow" aria-hidden="true" v-html="arrowIcon"></span>
-            </button>
-          </template>
-          <div v-else class="hv-empty">
-            没有找到与「<b>{{ searchQuery.trim() }}</b>」相关的应用<br />
-            <button type="button" @click="searchQuery = ''">清空搜索</button>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
+      </div>
 
       <!-- 页脚 -->
       <footer class="hv-foot hv-reveal" style="--d: 240ms">
-        <div class="hv-status-row">
-          <span class="hv-status"><i aria-hidden="true"></i>已接入 {{ apps.length }} 个应用</span>
-          <span class="hv-status"><i aria-hidden="true"></i>短剧工坊 · 模型网关 · 远程终端</span>
-        </div>
         <span>超导智联 · 统一智能工作台</span>
       </footer>
     </main>
@@ -523,10 +519,6 @@ const prefersReducedMotion = () =>
 const scrollTop = () => {
   window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
 }
-const scrollTo = (id: string) => {
-  const el = document.getElementById(id)
-  if (el) el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
-}
 
 /* ================= Toast ================= */
 const toast = ref({ show: false, text: '' })
@@ -590,23 +582,13 @@ const go = (path: string) => {
   router.push(path)
 }
 const quickActions = computed<PaletteItem[]>(() => {
-  const list: PaletteItem[] = [
-    {
-      kind: 'quick', key: 'q-drama', name: '打开 短剧工坊', sub: '项目列表与总览',
-      iconHtml: '▶', grad: 'linear-gradient(135deg,#f59e0b,#dc2626)',
-      run: () => go('/drama'),
-    },
-  ]
+  // 只保留应用卡片 / 顶部导航 / 账号菜单里没有的快捷操作，避免同一功能多入口
+  const list: PaletteItem[] = []
   if (isAdmin.value) {
     list.push({
       kind: 'quick', key: 'q-models', name: '模型网关', sub: '模型、渠道与密钥管理',
       iconHtml: '◈', grad: 'linear-gradient(135deg,#22d3ee,#0891b2)',
       run: () => go('/admin/models'),
-    })
-    list.push({
-      kind: 'quick', key: 'q-admin', name: '管理后台', sub: '用户、角色、服务与审计日志',
-      iconHtml: '⚙', grad: 'linear-gradient(135deg,#8b5cf6,#6d28d9)',
-      run: () => go('/admin/center'),
     })
   }
   list.push({
@@ -771,6 +753,7 @@ onBeforeUnmount(() => {
   --hv-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
   --hv-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
+  --hv-max: 2000px;
   position: relative;
   min-height: 100vh;
   background: var(--hv-bg);
@@ -856,13 +839,13 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--hv-border);
 }
 .hv-topbar-inner {
-  max-width: 1240px;
+  max-width: var(--hv-max);
   margin: 0 auto;
-  height: 64px;
-  padding: 0 24px;
+  height: 60px;
+  padding: 0 clamp(16px, 2.4vw, 44px);
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 .hv-brand {
   display: inline-flex;
@@ -1021,30 +1004,37 @@ onBeforeUnmount(() => {
 .hv-page {
   position: relative;
   z-index: 1;
-  max-width: 1240px;
+  max-width: var(--hv-max);
   margin: 0 auto;
-  padding: 0 24px 28px;
+  padding: 0 clamp(16px, 2.4vw, 44px) clamp(12px, 2vh, 20px);
+  /* 一屏布局：高度足够时 hero + 主区作为整体垂直居中，页脚贴底，避免内容全挤在上半屏
+     60px 顶栏 + 1px 底边线 = 61px，减 61 避免整页多出 1px 触发滚动条 */
+  min-height: calc(100vh - 61px);
+  display: flex;
+  flex-direction: column;
 }
+/* 高度充足时，hero + 主区整体垂直居中（auto 边距不会裁切，溢出时自动塌陷为 0） */
+.hv-page-body { margin-block: auto; }
 
 /* ---------- Hero ---------- */
 .hv-hero {
-  padding: 24px 0 16px;
+  padding: clamp(14px, 2.4vh, 26px) 0 12px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .hv-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 10.5px;
   letter-spacing: 0.18em;
   font-weight: 600;
   color: var(--hv-t3);
   text-transform: uppercase;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .hv-eyebrow i {
   width: 18px;
@@ -1055,7 +1045,7 @@ onBeforeUnmount(() => {
 }
 .hv-hero h1 {
   margin: 0;
-  font-size: clamp(28px, 3.4vw, 40px);
+  font-size: clamp(24px, 2.6vw, 34px);
   font-weight: 750;
   letter-spacing: 0.01em;
   line-height: 1.2;
@@ -1067,8 +1057,8 @@ onBeforeUnmount(() => {
   color: transparent;
 }
 .hv-hero-sub {
-  margin: 10px 0 0;
-  font-size: 14px;
+  margin: 6px 0 0;
+  font-size: 13.5px;
   color: var(--hv-t2);
   display: flex;
   align-items: center;
@@ -1109,14 +1099,22 @@ onBeforeUnmount(() => {
 }
 .hv-btn-ghost:hover { background: var(--hv-surface-2); border-color: var(--hv-border-strong); }
 
-/* ---------- 分区标题 ---------- */
-.hv-section { margin-top: 16px; scroll-margin-top: 84px; }
+/* ---------- 分区标题 / 主区两栏 ---------- */
+.hv-main-grid {
+  display: grid;
+  grid-template-columns: clamp(280px, 22vw, 360px) minmax(0, 1fr);
+  gap: clamp(16px, 1.6vw, 24px);
+  align-items: start;
+}
+/* 搜索时「继续工作」被过滤掉，应用网格必须占满整行，不能掉进窄左栏 */
+.hv-main-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+.hv-section { margin-top: 0; scroll-margin-top: 76px; }
 .hv-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 14px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   flex-wrap: wrap;
 }
 .hv-section-head h2 {
@@ -1138,7 +1136,6 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
 }
-.hv-section-hint { font-size: 12px; color: var(--hv-t3); }
 .hv-more {
   font-size: 12px;
   color: var(--hv-t2);
@@ -1154,24 +1151,24 @@ onBeforeUnmount(() => {
 }
 .hv-more:hover { color: var(--hv-accent); background: var(--hv-surface); }
 
-/* ---------- 最近使用 ---------- */
+/* ---------- 最近项目（左栏，纵向堆叠） ---------- */
 .hv-recent-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .hv-recent-card {
   position: relative;
   overflow: hidden;
   text-align: left;
   width: 100%;
-  padding: 13px;
+  padding: 11px 12px;
   border-radius: 14px;
   border: 1px solid var(--hv-border);
   background: var(--hv-card-bg);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
   font-family: inherit;
   color: var(--hv-t1);
   cursor: pointer;
@@ -1193,10 +1190,10 @@ onBeforeUnmount(() => {
   box-shadow: var(--hv-shadow-1);
 }
 .hv-recent-card:hover::after { opacity: 1; }
-.hv-recent-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hv-recent-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .hv-recent-ico {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   flex: none;
   display: grid;
@@ -1204,16 +1201,23 @@ onBeforeUnmount(() => {
   color: #fff;
 }
 .hv-recent-meta { min-width: 0; flex: 1; }
-.hv-recent-meta .app { font-size: 11px; color: var(--hv-t3); line-height: 1.3; }
 .hv-recent-meta .title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 650;
   color: var(--hv-t1);
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hv-recent-body { display: flex; flex-direction: column; gap: 8px; }
+.hv-recent-meta .app {
+  font-size: 11px;
+  color: var(--hv-t3);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .hv-recent-step {
   font-size: 12px;
   color: var(--hv-t2);
@@ -1222,7 +1226,24 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
 }
-.hv-recent-step .time { color: var(--hv-t3); font-size: 11px; flex: none; }
+.hv-recent-step > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-recent-step .pct {
+  color: var(--hv-t3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.hv-recent-top .time {
+  color: var(--hv-t3);
+  font-size: 11px;
+  flex: none;
+  white-space: nowrap;
+}
 .hv-progress {
   height: 5px;
   border-radius: 999px;
@@ -1235,35 +1256,11 @@ onBeforeUnmount(() => {
   border-radius: inherit;
   background: linear-gradient(135deg, #8b5cf6 0%, #22d3ee 100%);
 }
-.hv-recent-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--hv-t3);
-}
-.hv-recent-foot > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hv-recent-foot .go {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--hv-accent);
-  font-weight: 600;
-  font-size: 12px;
-  flex: none;
-}
 .hv-recent-empty {
-  grid-column: 1 / -1;
   border: 1px dashed var(--hv-border-strong);
   border-radius: 16px;
   background: var(--hv-surface);
-  padding: 26px 20px;
+  padding: 20px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1283,7 +1280,7 @@ onBeforeUnmount(() => {
   background-size: 400% 100%;
   animation: hvShimmer 1.4s ease infinite;
 }
-.sk-ico { width: 34px; height: 34px; border-radius: 10px; flex: none; }
+.sk-ico { width: 32px; height: 32px; border-radius: 10px; flex: none; }
 .sk-line { height: 11px; margin: 4px 0; }
 .sk-bar { height: 5px; border-radius: 999px; margin: 2px 0; }
 .w40 { width: 40%; }
@@ -1295,25 +1292,30 @@ onBeforeUnmount(() => {
   100% { background-position: 0 50%; }
 }
 
-/* ---------- 应用网格 ---------- */
+/* ---------- 应用网格（右侧主区，4 列 × 2 行恰好排满 8 个应用） ---------- */
 .hv-apps-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 .hv-app-card {
   position: relative;
   overflow: hidden;
   text-align: left;
   width: 100%;
-  padding: 14px;
-  border-radius: 16px;
+  padding: 12px 13px;
+  border-radius: 15px;
   border: 1px solid var(--hv-border);
   background: var(--hv-card-bg);
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  min-height: 140px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "ico title"
+    "desc desc"
+    "tags tags";
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 7px;
   font-family: inherit;
   color: var(--hv-t1);
   cursor: pointer;
@@ -1325,8 +1327,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: -70px;
   right: -70px;
-  width: 160px;
-  height: 160px;
+  width: 150px;
+  height: 150px;
   border-radius: 50%;
   background: var(--tint, #8b5cf6);
   filter: blur(48px);
@@ -1335,16 +1337,17 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .hv-app-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
   border-color: var(--hv-border-strong);
   background: var(--hv-card-bg-hover);
   box-shadow: var(--hv-shadow-1);
 }
-.hv-app-card:hover::before { opacity: 0.28; }
+.hv-app-card:hover::before { opacity: 0.26; }
 .hv-ico {
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
+  grid-area: ico;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   flex: none;
   display: grid;
   place-items: center;
@@ -1352,35 +1355,48 @@ onBeforeUnmount(() => {
   background: var(--tint-grad, linear-gradient(135deg, #8b5cf6, #6d28d9));
   box-shadow: 0 8px 18px -10px var(--tint, #8b5cf6), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
-.hv-app-title { min-width: 0; }
+.hv-app-title { grid-area: title; min-width: 0; padding-right: 46px; }
 .hv-app-card h3 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 680;
   letter-spacing: 0.01em;
-  line-height: 1.4;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hv-app-card .en {
   display: block;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--hv-t3);
   letter-spacing: 0.03em;
+  line-height: 1.35;
   margin-top: 1px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .hv-app-card p {
+  grid-area: desc;
   margin: 0;
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.55;
   color: var(--hv-t2);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  min-height: 37px;
 }
-.hv-app-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: auto; }
+.hv-app-tags {
+  grid-area: tags;
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-width: 0;
+}
 .hv-tag {
   font-size: 10.5px;
   color: var(--hv-t2);
@@ -1389,11 +1405,12 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   padding: 1px 7px;
   white-space: nowrap;
+  flex: none;
 }
 .hv-app-card .arrow {
   position: absolute;
-  top: 18px;
-  right: 16px;
+  top: 11px;
+  right: 12px;
   color: var(--hv-t3);
   opacity: 0;
   transform: translate(-4px, 4px);
@@ -1404,8 +1421,8 @@ onBeforeUnmount(() => {
 .hv-app-card:focus-visible .arrow { opacity: 1; transform: translate(0, 0); color: var(--hv-accent); }
 .hv-app-card .live {
   position: absolute;
-  top: 20px;
-  right: 18px;
+  top: 14px;
+  right: 13px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1450,8 +1467,8 @@ onBeforeUnmount(() => {
 
 /* ---------- 页脚 ---------- */
 .hv-foot {
-  margin-top: 18px;
-  padding-top: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--hv-border);
   display: flex;
   align-items: center;
@@ -1461,9 +1478,6 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   color: var(--hv-t3);
 }
-.hv-status-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.hv-status { display: inline-flex; align-items: center; gap: 6px; }
-.hv-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--hv-ok); }
 
 /* ---------- 遮罩 / 命令面板 / 详情 ---------- */
 .hv-scrim {
@@ -1702,29 +1716,29 @@ onBeforeUnmount(() => {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
-  .hv-apps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* 单栏：继续工作在上、应用网格在下（页面可纵向滚动，不做横向溢出） */
+  .hv-main-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .hv-topnav { display: none; }
-  /* 顶部导航隐藏后，用命令面板入口替代「应用/最近/控制台」跳转，
-     避免 721~1080 区间既无导航、又无跳转入口（720 以下搜索框也让位给这个按钮） */
-  .hv-mobile-search { display: grid; }
+  /* 注：此区间搜索框仍显示，移动端搜索按钮只在 ≤720 出现，避免两个搜索入口并存 */
 }
 @media (max-width: 900px) {
-  .hv-recent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hv-hero { align-items: flex-start; flex-direction: column; }
+  .hv-hero { align-items: flex-start; flex-direction: column; gap: 10px; }
+  /* 768~900 的平板竖屏：4 列会把标题/简介挤到截断，改 2 列保证可读 */
+  .hv-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .hv-topbar-inner { padding: 0 16px; gap: 10px; }
-  .hv-page { padding: 0 16px 40px; }
+  .hv-page { padding: 0 16px 32px; }
   .hv-search { display: none; }
+  .hv-mobile-search { display: grid; }
+  .hv-hero { padding: 14px 0 10px; }
   .hv-hero-sub { gap: 10px; row-gap: 4px; }
   .hv-hero-sub .sep { display: none; }
   .hv-uname { display: none; }
   .hv-user-btn { padding: 3px; gap: 4px; }
   .hv-brand-en { display: none; }
   .hv-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .hv-app-card { min-height: 132px; padding: 13px; }
-  .hv-recent-grid { grid-template-columns: 1fr; }
-  .hv-hero { padding: 20px 0 14px; }
+  .hv-app-card { padding: 11px 12px; }
   .hv-btn { height: 42px; }
   .hv-icon-btn { width: 42px; height: 42px; }
   .hv-detail-meta { grid-template-columns: 1fr; }
@@ -1732,8 +1746,12 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 460px) {
   .hv-apps-grid { grid-template-columns: 1fr; }
-  .hv-app-card { min-height: 0; }
   .hv-hero-sub { font-size: 13px; }
+}
+/* 极窄屏（≤380）：顶栏只留 Logo 图标，避免搜索/通知/主题/头像一行放不下溢出 */
+@media (max-width: 380px) {
+  .hv-brand-text { display: none; }
+  .hv-topbar-inner { gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-v2 *,
