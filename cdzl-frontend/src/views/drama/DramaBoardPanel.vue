@@ -40,6 +40,7 @@ import {
   stopSourceExtract,
   uploadSourceChunk,
   type PlotPilotNovel,
+  type DramaGateIssue,
   type ScanAll,
   type ScanCell,
   type ScanCellState,
@@ -145,6 +146,49 @@ const STATE_HINT: Record<ScanCellState, string> = {
 
 const stageName = (id: string) => stageDefs.value.find((s) => s.id === id)?.name || id
 const docKey = (c: ScanCell) => `${row.value?.episode || ''}__${c.stage}`
+
+/**
+ * 这一格自己的问题单。
+ *
+ * sidecar 落盘的 issues 含本阶段与其它文档的问题，用 `stage` 区分；
+ * 老项目的 meta 里没有 issues 字段，拿到空数组，模板会退回纯文本。
+ */
+const cellIssues = (c: ScanCell): DramaGateIssue[] =>
+  (c.gate?.issues || []).filter((i) => !i.stage || i.stage === c.stage)
+const cellBlockers = (c: ScanCell) => cellIssues(c).filter((i) => i.level === 'blocker')
+const cellAdvises = (c: ScanCell) => cellIssues(c).filter((i) => i.level !== 'blocker')
+
+/**
+ * 矩阵格的悬浮说明：阶段 · 状态，有问题单时把必须改的那几条列出来。
+ *
+ * 矩阵是内嵌模式下唯一渲染得到的看板形态（单集视图要非内嵌才有入口，而独立页已下线），
+ * 所以问题单要在这里露出来，否则 scan 透传的 issues 没人看得到。
+ * 老项目没有 issues 字段 → 退回「阶段 · 状态」，与改动前逐字一致。
+ */
+function cellTitle(c: ScanCell): string {
+  const head = `${stageName(c.stage)} · ${STATE_LABEL[c.state]}`
+  const blockers = cellBlockers(c)
+  const advises = cellAdvises(c)
+  const out = [head]
+  if (blockers.length) {
+    out.push('必须改：')
+    for (const i of blockers.slice(0, 3)) {
+      const ref = i.ref ? ` · ${i.ref}` : ''
+      out.push(`${i.id}${ref}：${i.message}`)
+      if (i.fix) out.push(`  改法：${i.fix}`)
+    }
+    if (blockers.length > 3) out.push(`还有 ${blockers.length - 3} 个必须改`)
+  } else if (advises.length) {
+    out.push(`门禁通过，但有 ${advises.length} 条建议：${advises[0].message}`)
+  }
+  // partial 模式下官方规则只核对已写的文档；没写的要说清楚，否则「通过」看着像全对
+  if (c.gate?.missing?.length) out.push(`未核对（文档还没写）：${c.gate.missing.join('、')}`)
+  return out.join('\n')
+}
+
+/** 这一集一共多少个必须改的问题单（跨阶段合计），给矩阵行尾的徽标用 */
+const rowBlockers = (r: ScanRow): number =>
+  r.cells.reduce((n, c) => n + cellBlockers(c).length, 0)
 
 function fmtBytes(n?: number | null) {
   if (!n) return '—'
@@ -1398,11 +1442,33 @@ watch(
                       <span class="dp-pr-arrow">›</span>
                     </div>
 
-                    <div v-if="c.gate?.reasons?.length" class="dp-gate">
+                    <!-- 门禁：结构化问题单优先（编号 / 定位 / 悬浮给改法），老数据退回纯文本 -->
+                    <div v-if="cellBlockers(c).length" class="dp-gate">
+                      <div
+                        v-for="(it, i) in cellBlockers(c).slice(0, 2)"
+                        :key="it.id + '|' + it.ref + '|' + i"
+                        class="dp-gate-row"
+                        :title="it.fix ? '改法：' + it.fix : it.message"
+                      >
+                        <code class="dp-gate-id">{{ it.id }}</code>
+                        <span v-if="it.ref" class="dp-gate-ref">{{ it.ref }}</span>
+                        <span class="dp-gate-msg">{{ it.message }}</span>
+                      </div>
+                      <div v-if="cellBlockers(c).length > 2" class="dp-gate-more">
+                        还有 {{ cellBlockers(c).length - 2 }} 个必须改
+                      </div>
+                    </div>
+                    <div v-else-if="cellAdvises(c).length" class="dp-gate ok">
+                      门禁通过，但有 {{ cellAdvises(c).length }} 条建议：{{ cellAdvises(c)[0].message }}
+                    </div>
+                    <div v-else-if="c.gate?.reasons?.length" class="dp-gate">
                       <span v-for="(r, i) in c.gate.reasons.slice(0, 3)" :key="i">{{ r }}</span>
                     </div>
-                    <div v-else-if="c.gate?.ok && c.gate.warnings.length" class="dp-gate ok">
+                    <div v-else-if="c.gate?.ok && c.gate.warnings?.length" class="dp-gate ok">
                       门禁通过，但有 {{ c.gate.warnings.length }} 条提醒：{{ c.gate.warnings[0] }}
+                    </div>
+                    <div v-if="c.gate?.missing?.length" class="dp-gate-miss">
+                      未核对：{{ c.gate.missing.join('、') }}
                     </div>
 
                     <!-- 展开的正文 -->
@@ -1531,8 +1597,17 @@ watch(
                 @click="onPickRow(r)"
               >
                 <span class="dp-mx-ep">{{ r.episode }}</span>
-                <span v-for="c in r.cells" :key="c.stage" class="dp-mx-cell" :class="c.state" :title="stageName(c.stage) + ' · ' + STATE_LABEL[c.state]" />
-                <span class="dp-mx-meta">{{ r.cells.filter((c) => c.state === 'passed').length }}/{{ r.cells.length }}</span>
+                <span
+                  v-for="c in r.cells"
+                  :key="c.stage"
+                  class="dp-mx-cell"
+                  :class="[c.state, { blocked: cellBlockers(c).length }]"
+                  :title="cellTitle(c)"
+                />
+                <span class="dp-mx-meta">
+                  <i v-if="rowBlockers(r)" class="dp-mx-blk" title="这一集还有多少个必须改的问题单">{{ rowBlockers(r) }}</i>
+                  {{ r.cells.filter((c) => c.state === 'passed').length }}/{{ r.cells.length }}
+                </span>
               </div>
               <div class="dp-mx-stage">
                 <div class="dp-mx-stage-hd">阶段完成度 <span>哪个阶段卡住的集数最多</span></div>
@@ -1557,6 +1632,7 @@ watch(
                 <span><i class="draft" />有内容未验</span>
                 <span><i class="empty" />未开始</span>
                 <span><i class="locked" />等上游</span>
+                <span><i class="blocked" />有必须改的问题单</span>
               </div>
             </div>
 
@@ -2531,6 +2607,33 @@ watch(
 .dp-gate.ok { color: var(--dp-ok); }
 .dp-gate > span::before { content: '· '; color: var(--dr-text-4); }
 
+/* 结构化问题单：编号 + 定位 + 消息。改法放 title 悬浮里，看板是总览，不占行高。 */
+.dp-gate-row { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+.dp-gate-id {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--dr-surface-2);
+  color: var(--dr-text-3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  line-height: 15px;
+}
+.dp-gate-ref {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--dr-text-3);
+}
+.dp-gate-msg { flex: 1 1 160px; min-width: 0; }
+.dp-gate-more { font-size: 11px; color: var(--dr-text-4); }
+.dp-gate-miss {
+  padding: 0 14px 9px 29px;
+  font-size: 11px;
+  color: var(--dr-text-4);
+  line-height: 1.5;
+}
+
 .dp-doc {
   border-top: 1px dashed var(--dp-line-2);
   background: var(--dr-surface-2);
@@ -2771,12 +2874,48 @@ watch(
 }
 .dp-mx-row:hover { background: var(--dr-hover); }
 .dp-mx-ep { font-size: 11.5px; font-family: var(--dp-mono); color: var(--dp-t2); }
-.dp-mx-cell { height: 22px; border-radius: 5px; border: 1px solid var(--dr-line); background: var(--dr-cell); }
+.dp-mx-cell { position: relative; height: 22px; border-radius: 5px; border: 1px solid var(--dr-line); background: var(--dr-cell); }
 .dp-mx-cell.passed { background: var(--dr-ok-bg); border-color: var(--dr-ok-bd); }
 .dp-mx-cell.stale { background: var(--dr-warn-bg); border-color: var(--dr-warn-bd); }
 .dp-mx-cell.draft { background: var(--dr-info-bg); border-color: var(--dr-info-bd); }
 .dp-mx-cell.locked { background: var(--dr-surface); border-style: dashed; }
-.dp-mx-meta { font-size: 10.5px; color: var(--dp-t3); text-align: right; font-variant-numeric: tabular-nums; }
+/*
+  有必须改的问题单：底色仍按五态给（状态不能被问题单盖掉），只加红框 + 右上角红点。
+  悬浮看编号 / 定位 / 改法——矩阵格只有 22px 高，塞不下文字。
+*/
+.dp-mx-cell.blocked { border-color: var(--dr-bad-bd); box-shadow: inset 0 0 0 1px var(--dr-bad-bd); }
+.dp-mx-cell.blocked::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dr-bad);
+  box-shadow: 0 0 0 1.5px var(--dr-surface);
+}
+.dp-mx-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--dp-t3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dp-mx-blk {
+  font-style: normal;
+  font-size: 9.5px;
+  line-height: 14px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--dr-bad);
+  color: #fff;
+  text-align: center;
+}
 .dp-mx-stage { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--dp-line-2); max-width: 620px; }
 .dp-mx-stage-hd { font-size: 11.5px; color: var(--dp-t3); margin-bottom: 8px; }
 .dp-mx-stage-hd span { margin-left: 8px; color: var(--dr-text-4); }
@@ -2793,6 +2932,17 @@ watch(
 .dp-mx-legend i.stale { background: var(--dr-warn-bg); border-color: var(--dr-warn-bd); }
 .dp-mx-legend i.draft { background: var(--dr-info-bg); border-color: var(--dr-info-bd); }
 .dp-mx-legend i.locked { background: var(--dr-surface); border-style: dashed; }
+.dp-mx-legend i.blocked { position: relative; border-color: var(--dr-bad-bd); box-shadow: inset 0 0 0 1px var(--dr-bad-bd); }
+.dp-mx-legend i.blocked::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dr-bad);
+}
 
 /* ---------- 文件 ---------- */
 .dp-files { background: var(--dr-surface); border: 1px solid var(--dp-line); border-radius: 11px; padding: 13px 16px 16px; }

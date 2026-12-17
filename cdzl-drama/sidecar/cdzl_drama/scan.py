@@ -193,6 +193,11 @@ def scan_episode(proj_dir: pathlib.Path, ep: str, records: dict) -> dict:
                 "reasons": gate.get("reasons") or [],
                 "blocked_by": gate.get("blocked_by") or [],
                 "warnings": gate.get("warnings") or [],
+                # 结构化问题单与未核对的文档：看板要显示编号、定位和改法，
+                # 只给拍平的字符串它就只能原样吐一行字，用户看不出该改哪。
+                # 老项目的 meta 里没有这两个字段，缺省给空列表。
+                "issues": gate.get("issues") or [],
+                "missing": gate.get("missing") or [],
             } if gate else None,
         })
     return {"episode": ep, "cells": cells, "next_action": next_action(cells)}

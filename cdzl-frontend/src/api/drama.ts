@@ -59,6 +59,10 @@ export interface ScanGate {
   reasons: string[]
   blocked_by: string[]
   warnings: string[]
+  /** 结构化问题单（含其它文档的问题，用 `stage` 字段区分）；老项目没有这个字段 */
+  issues?: DramaGateIssue[]
+  /** 还没写、因此相关跨文档规则没核对的官方文档 */
+  missing?: string[]
 }
 
 export interface ScanCell {

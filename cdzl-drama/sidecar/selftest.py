@@ -1487,6 +1487,36 @@ def test_gate_issues():
     check("官方管的阶段只补占位检查",
           [i.id for i in sb.issues] == ["GN-001"], [i.id for i in sb.issues])
 
+    # scan 的 cell.gate 必须把 issues / missing 一起带出来：看板要显示编号、定位和
+    # 改法，只给拍平的字符串它就只能原样吐一行字，用户看不出该改哪。
+    from cdzl_drama import scan as _scan
+    sroot = pathlib.Path(tempfile.mkdtemp(prefix="cdzl-scan-gate-"))
+    try:
+        sep = sroot / "剧集" / "EP001"
+        sep.mkdir(parents=True)
+        (sep / "剧本.md").write_text(
+            "# EP001\n\n## EP001-SC001 内 · 咖啡馆 · 夜\n\n- 动作：她推门进来。\n", encoding="utf-8")
+        issue = {"id": "OFF-9b2fe3", "level": "blocker", "source": "official",
+                 "doc": "剧本.md", "ref": "EP001-SC001", "message": "场景标题必须写成 …",
+                 "fix": "必须写成 …", "stage": "write"}
+        recs = {"EP001": {"write": {"status": "draft", "gate": {
+            "ok": False, "reasons": ["剧本.md：场景标题必须写成 …"],
+            "blocked_by": [], "warnings": [],
+            "issues": [issue], "missing": ["分镜.md"],
+        }}}}
+        g = {c["stage"]: c for c in _scan.scan_episode(sroot, "EP001", recs)["cells"]}["write"]["gate"]
+        check("scan 透传结构化问题单",
+              len(g["issues"]) == 1 and g["issues"][0]["id"] == "OFF-9b2fe3", g.get("issues"))
+        check("scan 透传未核对文档", g["missing"] == ["分镜.md"], g.get("missing"))
+        # 老记录没有这两个字段：必须给空列表，不能是 None（前端按数组用）
+        old = {"EP001": {"write": {"status": "draft", "gate": {
+            "ok": False, "reasons": ["x"], "blocked_by": [], "warnings": []}}}}
+        g2 = {c["stage"]: c for c in _scan.scan_episode(sroot, "EP001", old)["cells"]}["write"]["gate"]
+        check("老记录缺字段时给空列表",
+              g2["issues"] == [] and g2["missing"] == [], g2)
+    finally:
+        shutil.rmtree(sroot, ignore_errors=True)
+
 
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
