@@ -80,7 +80,7 @@ import {
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
-import { DIRECTOR_STYLES, directorHint } from '@/constants/directorStyles'
+import { directorHint } from '@/constants/directorStyles'
 import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
@@ -1333,9 +1333,6 @@ const applyDirectorStyle = async (value: string) => {
     msg.error('保存导演风格失败：' + (e?.response?.data?.message || e?.message || e))
   }
 }
-const onDirectorStyleChange = (e: Event) => {
-  void applyDirectorStyle((e.target as HTMLSelectElement).value)
-}
 
 // ---------- 连载记忆（7 份文件 + 22 项一致性检查） ----------
 
@@ -1620,29 +1617,15 @@ watch(pipeRunning, (now, before) => {
               >
                 <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.title }}</option>
               </select>
-              <label
-                class="wb-style"
-                :title="`导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段。${directorHint(proj.brief?.director_style || '')}`"
-              >
-                <span>导演风格</span>
-                <select
-                  class="wb-proj wb-style-sel"
-                  :value="proj.brief?.director_style || ''"
-                  :title="directorHint(proj.brief?.director_style || '')"
-                  @change="onDirectorStyleChange"
-                >
-                  <option v-for="o in DIRECTOR_STYLES" :key="o.value" :value="o.value" :title="o.hint">
-                    {{ o.label }}
-                  </option>
-                </select>
-              </label>
               <button
                 type="button"
-                class="wb-style-help"
-                title="查看 20 种导演风格说明（一句话镜头 / 关键词 / 适用 / 边界）"
+                class="wb-style-pick"
+                :title="`导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段。${directorHint(proj.brief?.director_style || '')}`"
                 @click="styleGuideOpen = true"
               >
-                风格说明
+                <span class="wb-style-k">导演风格</span>
+                <span class="wb-style-v">{{ proj.brief?.director_style || '按题材自动选择' }}</span>
+                <em>风格选择 →</em>
               </button>
               <DramaThemeToggle />
               <n-button
@@ -3268,21 +3251,40 @@ watch(pipeRunning, (now, before) => {
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }
 .wb-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }
-/* ---------- 顶栏导演风格 ---------- */
-.wb-style { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--wb-t3); }
-.wb-style-sel { max-width: 128px; }
-.wb-style-help {
-  border: 1px solid var(--wb-line);
+/* ---------- 顶栏导演风格：胶囊按钮，点开弹层点选（与工坊新建表单一致） ---------- */
+.wb-style-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--wb-t1);
   background: var(--dr-surface);
-  color: var(--wb-accent);
+  border: 1px solid var(--wb-line);
   border-radius: 999px;
-  font-size: 11px;
-  line-height: 1.6;
-  padding: 1px 8px;
+  padding: 4px 10px 4px 9px;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.14s, box-shadow 0.14s;
 }
-.wb-style-help:hover { border-color: var(--wb-accent); }
+.wb-style-pick:hover {
+  border-color: var(--wb-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wb-accent) 16%, transparent);
+}
+.wb-style-k { font-size: 10.5px; color: var(--wb-t3); }
+.wb-style-v {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--wb-t1);
+}
+.wb-style-pick em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--wb-accent);
+}
 
 /* ---------- 记忆标签 ---------- */
 .wb-mem { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; padding: 14px 18px 24px; height: 100%; min-height: 0; overflow: hidden; }
