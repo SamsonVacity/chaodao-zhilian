@@ -6,10 +6,8 @@
 -->
 <template>
   <div class="home-v2" :data-theme="theme">
-    <!-- 背景层：星云 + 轻量星野（纯装饰） -->
-    <div class="hv-backdrop" aria-hidden="true">
-      <canvas ref="starsCanvas"></canvas>
-    </div>
+    <!-- 背景光晕（纯 CSS 装饰）；星野由 App.vue 的 GlobalStarfieldBg 统一渲染，本页不再自建画布，避免两套 RAF 重复绘制 -->
+    <div class="hv-backdrop" aria-hidden="true"></div>
 
     <!-- ================= 顶栏 ================= -->
     <header class="hv-topbar">
@@ -138,8 +136,8 @@
             继续工作
             <span v-if="isLoggedIn && !projectsLoading" class="hv-count">{{ filteredProjects.length }}</span>
           </h2>
-          <button v-if="isLoggedIn" class="hv-more" type="button" @click="router.push('/drama')">
-            全部项目
+          <button v-if="isLoggedIn" class="hv-more" type="button" @click="router.push('/drama?view=overview')">
+            全部项目总览
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </button>
         </div>
@@ -264,10 +262,13 @@
             v-model="paletteQuery"
             type="text"
             placeholder="搜索应用、项目或命令…"
-            aria-label="搜索应用或命令"
+            aria-label="搜索应用、项目或命令"
             autocomplete="off"
             @keydown="onPaletteKeydown"
           />
+          <button class="hv-palette-close" type="button" aria-label="关闭搜索" @click="closePalette">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
           <span class="hv-kbd hv-kbd-static" aria-hidden="true">Esc</span>
         </div>
         <div class="hv-palette-list" role="listbox" aria-label="搜索结果">
@@ -281,7 +282,7 @@
                 type="button"
                 role="option"
                 :aria-selected="it.idx === paletteIndex"
-                @mouseenter="paletteIndex = it.idx"
+                @mouseenter="paletteIndex = it.idx ?? 0"
                 @click="runPaletteItem(it)"
               >
                 <span class="pico" :style="{ background: it.grad }" v-html="it.iconHtml"></span>
@@ -566,13 +567,14 @@ const openApp = (s: HomeService) => {
 
 /* ================= 命令面板 ================= */
 interface PaletteItem {
-  kind: 'quick' | 'app'
+  kind: 'quick' | 'app' | 'project'
   key: string
   name: string
   sub: string
   iconHtml: string
   grad: string
   app?: HomeService
+  project?: DramaProjectSummary
   run?: () => void
   idx?: number
 }
@@ -621,11 +623,24 @@ const paletteGroups = computed<PaletteGroup[]>(() => {
     kind: 'app', key: `a-${s.id}`, name: s.name, sub: s.subtitle,
     iconHtml: appIcon(s.id), grad: gradOf(s), app: s,
   }))
+  // 项目分组：登录后把最近项目也纳入搜索，兑现「搜索项目」的文案承诺
+  const pr: PaletteItem[] = isLoggedIn.value
+    ? projects.value
+        .filter((p) => !k || String(p.title || '').toLowerCase().includes(k))
+        .slice(0, 6)
+        .map((p) => ({
+          kind: 'project', key: `p-${p.id}`, name: p.title || '未命名项目',
+          sub: `短剧项目 · ${projStep(p)}`, iconHtml: '▶',
+          grad: 'linear-gradient(135deg,#f59e0b,#dc2626)', project: p,
+        }))
+    : []
   let idx = 0
   const qItems = q.map((x) => ({ ...x, idx: idx++ }))
+  const prItems = pr.map((x) => ({ ...x, idx: idx++ }))
   const aItems = a.map((x) => ({ ...x, idx: idx++ }))
   const groups: PaletteGroup[] = []
   if (qItems.length) groups.push({ label: '快捷操作', items: qItems })
+  if (prItems.length) groups.push({ label: '项目', items: prItems })
   if (aItems.length) groups.push({ label: '应用', items: aItems })
   return groups
 })
@@ -651,12 +666,15 @@ const movePalette = (delta: number) => {
 }
 const runPaletteItem = (it?: PaletteItem) => {
   if (!it) return
+  closePalette()
   if (it.kind === 'quick') {
-    closePalette()
     it.run?.()
     return
   }
-  closePalette()
+  if (it.kind === 'project' && it.project) {
+    openProject(it.project)
+    return
+  }
   if (it.app) openDetail(it.app)
 }
 const onPaletteKeydown = (e: KeyboardEvent) => {
@@ -701,7 +719,7 @@ const handleUserCommand = async (command: string) => {
       router.push('/profile')
       break
     case 'settings':
-      router.push('/admin')
+      router.push('/admin/center')
       break
     case 'ai-assistant': {
       if (user.value?.role !== 'admin') {
@@ -714,68 +732,14 @@ const handleUserCommand = async (command: string) => {
   }
 }
 
-/* ================= 星野背景 ================= */
-const starsCanvas = ref<HTMLCanvasElement | null>(null)
-let starCtx: CanvasRenderingContext2D | null = null
-let starRaf = 0
-let starList: { x: number; y: number; r: number; a: number; p: number; s: number }[] = []
-let reduceMotion = false
-
-const drawStars = () => {
-  const canvas = starsCanvas.value
-  if (!canvas || !starCtx) return
-  const w = window.innerWidth
-  const h = window.innerHeight
-  starCtx.clearRect(0, 0, w, h)
-  const light = theme.value === 'light'
-  for (const st of starList) {
-    if (!reduceMotion) st.p += st.s
-    const alpha = st.a * (0.62 + 0.38 * Math.sin(st.p))
-    starCtx.beginPath()
-    starCtx.arc(st.x, st.y, st.r, 0, Math.PI * 2)
-    starCtx.fillStyle = light ? `rgba(91, 110, 180, ${alpha * 0.55})` : `rgba(214, 224, 255, ${alpha})`
-    starCtx.fill()
-  }
-  if (!reduceMotion) starRaf = requestAnimationFrame(drawStars)
-}
-const resizeStars = () => {
-  const canvas = starsCanvas.value
-  if (!canvas) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  canvas.width = window.innerWidth * dpr
-  canvas.height = window.innerHeight * dpr
-  starCtx = canvas.getContext('2d')
-  if (!starCtx) return
-  starCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  const count = Math.round(Math.min(140, (window.innerWidth * window.innerHeight) / 16000))
-  starList = Array.from({ length: count }, () => ({
-    x: Math.random() * window.innerWidth,
-    y: Math.random() * window.innerHeight,
-    r: Math.random() * 1.1 + 0.3,
-    a: Math.random() * 0.55 + 0.15,
-    p: Math.random() * Math.PI * 2,
-    s: Math.random() * 0.012 + 0.004,
-  }))
-  drawStars()
-}
-
-watch(theme, () => {
-  if (reduceMotion) drawStars()
-})
-
 /* ================= 生命周期 ================= */
 onMounted(() => {
   refreshApps()
   loadProjects()
-  reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  resizeStars()
-  window.addEventListener('resize', resizeStars)
   window.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
-  cancelAnimationFrame(starRaf)
   if (toastTimer) clearTimeout(toastTimer)
-  window.removeEventListener('resize', resizeStars)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
@@ -880,14 +844,6 @@ onBeforeUnmount(() => {
   right: -180px;
   background: radial-gradient(circle, var(--hv-hero-glow-b) 0%, transparent 70%);
 }
-.hv-backdrop canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0.75;
-}
-.home-v2[data-theme="light"] .hv-backdrop canvas { opacity: 0.28; }
 
 /* ---------- 顶栏 ---------- */
 .hv-topbar {
@@ -1067,12 +1023,12 @@ onBeforeUnmount(() => {
   z-index: 1;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 24px 56px;
+  padding: 0 24px 28px;
 }
 
 /* ---------- Hero ---------- */
 .hv-hero {
-  padding: 44px 0 28px;
+  padding: 24px 0 16px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -1154,13 +1110,13 @@ onBeforeUnmount(() => {
 .hv-btn-ghost:hover { background: var(--hv-surface-2); border-color: var(--hv-border-strong); }
 
 /* ---------- 分区标题 ---------- */
-.hv-section { margin-top: 26px; scroll-margin-top: 84px; }
+.hv-section { margin-top: 16px; scroll-margin-top: 84px; }
 .hv-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 14px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 .hv-section-head h2 {
@@ -1209,13 +1165,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-align: left;
   width: 100%;
-  padding: 16px;
-  border-radius: 16px;
+  padding: 13px;
+  border-radius: 14px;
   border: 1px solid var(--hv-border);
   background: var(--hv-card-bg);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
   font-family: inherit;
   color: var(--hv-t1);
   cursor: pointer;
@@ -1287,6 +1243,12 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--hv-t3);
 }
+.hv-recent-foot > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .hv-recent-foot .go {
   display: inline-flex;
   align-items: center;
@@ -1336,22 +1298,22 @@ onBeforeUnmount(() => {
 /* ---------- 应用网格 ---------- */
 .hv-apps-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
 }
 .hv-app-card {
   position: relative;
   overflow: hidden;
   text-align: left;
   width: 100%;
-  padding: 18px;
+  padding: 14px;
   border-radius: 16px;
   border: 1px solid var(--hv-border);
   background: var(--hv-card-bg);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: 178px;
+  gap: 9px;
+  min-height: 140px;
   font-family: inherit;
   color: var(--hv-t1);
   cursor: pointer;
@@ -1380,9 +1342,9 @@ onBeforeUnmount(() => {
 }
 .hv-app-card:hover::before { opacity: 0.28; }
 .hv-ico {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
   flex: none;
   display: grid;
   place-items: center;
@@ -1488,8 +1450,8 @@ onBeforeUnmount(() => {
 
 /* ---------- 页脚 ---------- */
 .hv-foot {
-  margin-top: 34px;
-  padding-top: 16px;
+  margin-top: 18px;
+  padding-top: 12px;
   border-top: 1px solid var(--hv-border);
   display: flex;
   align-items: center;
@@ -1544,6 +1506,19 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .hv-palette-input input::placeholder { color: var(--hv-t3); }
+.hv-palette-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hv-t3);
+  cursor: pointer;
+}
+.hv-palette-close:hover { background: var(--hv-surface-2); color: var(--hv-t1); }
 .hv-palette-list { max-height: min(52vh, 420px); overflow-y: auto; padding: 8px; }
 .hv-palette-group {
   font-size: 10.5px;
@@ -1619,11 +1594,12 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   border-radius: 22px;
   border: 1px solid var(--hv-border-strong);
   background: var(--hv-surface-solid);
   box-shadow: var(--hv-shadow-2);
-  overflow: hidden;
 }
 .hv-detail-hd {
   position: relative;
@@ -1700,6 +1676,8 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   color: var(--hv-t1);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   max-width: calc(100vw - 32px);
 }
 .hv-toast i { width: 7px; height: 7px; border-radius: 50%; background: var(--hv-accent-2); flex: none; }
@@ -1726,6 +1704,9 @@ onBeforeUnmount(() => {
 @media (max-width: 1080px) {
   .hv-apps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hv-topnav { display: none; }
+  /* 顶部导航隐藏后，用命令面板入口替代「应用/最近/控制台」跳转，
+     避免 721~1080 区间既无导航、又无跳转入口（720 以下搜索框也让位给这个按钮） */
+  .hv-mobile-search { display: grid; }
 }
 @media (max-width: 900px) {
   .hv-recent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1735,16 +1716,15 @@ onBeforeUnmount(() => {
   .hv-topbar-inner { padding: 0 16px; gap: 10px; }
   .hv-page { padding: 0 16px 40px; }
   .hv-search { display: none; }
-  .hv-mobile-search { display: grid; }
   .hv-hero-sub { gap: 10px; row-gap: 4px; }
   .hv-hero-sub .sep { display: none; }
   .hv-uname { display: none; }
   .hv-user-btn { padding: 3px; gap: 4px; }
   .hv-brand-en { display: none; }
   .hv-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .hv-app-card { min-height: 150px; padding: 14px; }
+  .hv-app-card { min-height: 132px; padding: 13px; }
   .hv-recent-grid { grid-template-columns: 1fr; }
-  .hv-hero { padding: 28px 0 18px; }
+  .hv-hero { padding: 20px 0 14px; }
   .hv-btn { height: 42px; }
   .hv-icon-btn { width: 42px; height: 42px; }
   .hv-detail-meta { grid-template-columns: 1fr; }
