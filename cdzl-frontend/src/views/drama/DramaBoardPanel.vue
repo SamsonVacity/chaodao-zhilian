@@ -1998,6 +1998,10 @@ watch(
   /* 本页是独立页：console 的外壳（侧栏+顶栏）不渲染，只剩 content 的 12px 内边距，
      所以高度是 100vh - 24px。改外层 padding 时这里要同步。 */
   height: calc(100vh - 24px);
+  /* 主站星尘 canvas 是 position:fixed; z-index:0，会浮在普通流面板之上；
+     这里自建层叠上下文把它挡住（与工作台 .wb / 首页 .dw 同一修法）。 */
+  position: relative;
+  z-index: 1;
   min-height: 520px;
   background: var(--dr-bg);
   /* 钉住本区域的文字色，防止继承主站暗色主题的白色 */
