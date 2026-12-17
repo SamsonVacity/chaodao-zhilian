@@ -1,0 +1,468 @@
+"""阶段配图：从《图片提示词.md》/《分镜.md》抽条目 → 一次生成 3 张候选 →
+人工对比后确认保存到 剧集/<EP>/制作成果/images/。
+
+为什么候选不直接落正式产出：出图要花钱、图也不一定合用。
+候选放项目内 `.cdzl-images/candidates/<gen_id>/`（隐藏目录，不混进项目文件清单），
+只有点「确认保存」才复制到官方约定目录 制作成果/images/；
+点「重新生成」直接再开一批候选，旧候选留着不占正式目录。
+
+不直接调用供应商：统一走模型网关的 OpenAI 兼容 `/v1/images/generations`，
+鉴权与计费都在网关；地址与密钥默认沿用 LLM 的（DRAMA_IMAGE_* 可单独覆盖）。
+"""
+
+import base64
+import concurrent.futures
+import datetime
+import json
+import pathlib
+import re
+import secrets
+import shutil
+import urllib.error
+import urllib.request
+
+from . import llm
+from .config import config
+from .project import EPISODE_DIR, Project
+
+# 阶段 → 从哪份文档的哪种小节里找提示词
+IMAGE_STAGE_DOC = {
+    "image-prompts": ("图片提示词.md", "IMG-"),
+    "storyboard": ("分镜.md", "SHOT-"),
+}
+
+CAND_ROOT = ".cdzl-images/candidates"
+SAVED_INDEX = ".cdzl-images/saved.json"
+SAVED_DIR = "制作成果/images"
+PER_BATCH = 3
+IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+_ENTRY_HEAD = re.compile(r"^##\s+((?:IMG|SHOT)-[A-Za-z0-9-]+)\s*(?:[·•]\s*)?(.*?)\s*$")
+_SEC_HEAD = re.compile(r"^###\s+(.+?)\s*$")
+_QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
+_GEN_ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
+
+
+class ImageError(RuntimeError):
+    def __init__(self, message: str, code: int = 502):
+        super().__init__(message)
+        self.code = code
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ensure_ep(proj: Project, ep: str) -> str:
+    ep = (ep or "").strip()
+    if not ep or ep not in proj.episodes():
+        raise ImageError(f"没有这一集：{ep or '（空）'}", 400)
+    return ep
+
+
+def _sanitize_name(value: str, fallback: str = "image") -> str:
+    s = re.sub(r"[^\w\u4e00-\u9fa5.-]+", "-", (value or "").strip())
+    s = s.strip(".-")
+    return (s or fallback)[:80]
+
+
+# ---------- 文档条目解析 ----------
+
+
+def _blocks(text: str) -> list:
+    """把文档按 `## IMG-... / SHOT-... · 名称` 切成条目，再按 ### 小节存行。"""
+    out = []
+    cur = None
+    sec = None
+    for ln in (text or "").splitlines():
+        m = _ENTRY_HEAD.match(ln)
+        if m:
+            cur = {"id": m.group(1), "title": m.group(2).strip(), "sections": {}}
+            sec = None
+            out.append(cur)
+            continue
+        if ln.startswith("## "):
+            cur = None
+            sec = None
+            continue
+        if cur is None:
+            continue
+        m2 = _SEC_HEAD.match(ln)
+        if m2:
+            sec = m2.group(1).strip()
+            cur["sections"].setdefault(sec, [])
+            continue
+        if sec is not None:
+            cur["sections"][sec].append(ln)
+    return out
+
+
+def _quote_block(lines: list) -> str:
+    """小节里只认顶格 `>` 引用块（格式规范要求「只放顶格引用块」）。"""
+    out = []
+    for ln in lines:
+        m = _QUOTE.match(ln)
+        if m:
+            out.append(m.group(1).rstrip())
+        elif out and not ln.strip():
+            out.append("")
+        elif out:
+            break
+    return "\n".join(out).strip()
+
+
+def parse_entries(stage_id: str, text: str) -> list:
+    """从阶段文档抽出可出图的条目。
+
+    - image-prompts：`## IMG-... · 名称` + `### 可复制提示词`
+    - storyboard：`## SHOT-... · 名称` + `### 首帧提示词`（有 `### 尾帧提示词` 时也单列）
+    返回每一项 {id, key, label, name, part, prompt}；key 在批次里唯一。
+    """
+    entries = []
+    for b in _blocks(text):
+        sid, name = b["id"], b["title"]
+        if stage_id == "image-prompts" and sid.startswith("IMG-"):
+            prompt = ""
+            for sec, lines in b["sections"].items():
+                if "提示词" in sec:
+                    prompt = _quote_block(lines)
+                    if prompt:
+                        break
+            if prompt:
+                entries.append({
+                    "id": sid, "key": sid,
+                    "label": f"{sid} · {name}" if name else sid,
+                    "name": name, "part": "prompt", "prompt": prompt,
+                })
+        elif stage_id == "storyboard" and sid.startswith("SHOT-"):
+            first = ""
+            tail = ""
+            for sec, lines in b["sections"].items():
+                if "首帧" in sec and not first:
+                    first = _quote_block(lines)
+                elif "尾帧" in sec and not tail:
+                    tail = _quote_block(lines)
+            if first:
+                entries.append({
+                    "id": sid, "key": f"{sid}#first",
+                    "label": f"{sid} · {name} · 首帧" if name else f"{sid} · 首帧",
+                    "name": name, "part": "first", "prompt": first,
+                })
+            if tail:
+                entries.append({
+                    "id": sid, "key": f"{sid}#tail",
+                    "label": f"{sid} · {name} · 尾帧" if name else f"{sid} · 尾帧",
+                    "name": name, "part": "tail", "prompt": tail,
+                })
+    return entries
+
+
+def entries(proj: Project, ep: str, stage_id: str) -> dict:
+    stage_id = (stage_id or "image-prompts").strip()
+    if stage_id not in IMAGE_STAGE_DOC:
+        raise ImageError(f"这个阶段不支持出图：{stage_id}（只支持 image-prompts / storyboard）", 400)
+    ep = _ensure_ep(proj, ep)
+    doc_name = IMAGE_STAGE_DOC[stage_id][0]
+    doc_path = proj.path / EPISODE_DIR / ep / doc_name
+    text = doc_path.read_text(encoding="utf-8") if doc_path.is_file() else ""
+    return {
+        "stage": stage_id,
+        "doc": doc_name,
+        "ep": ep,
+        "entries": parse_entries(stage_id, text),
+    }
+
+
+# ---------- 调用图片接口 ----------
+
+
+def _read_json(path: pathlib.Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return default
+
+
+def _write_json(path: pathlib.Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _error_text(raw: bytes) -> str:
+    text = raw.decode("utf-8", "replace").strip() if raw else ""
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, ValueError):
+        return text[:300]
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict) and err.get("message"):
+            return str(err["message"])[:300]
+        if isinstance(err, str) and err.strip():
+            return err.strip()[:300]
+        if data.get("message"):
+            return str(data["message"])[:300]
+    return text[:300]
+
+
+def _ext_of(raw: bytes) -> str:
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return ".webp"
+    return ".png"
+
+
+def _download(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "cdzl-drama/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        raise ImageError(f"下载候选图失败：HTTP {e.code}", 502) from None
+    except Exception as e:  # noqa: BLE001
+        raise ImageError(f"下载候选图失败：{e}", 502) from None
+
+
+def _extract_image(data: dict) -> bytes:
+    arr = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(arr, list) or not arr:
+        raise ImageError("图片接口没有返回 data（响应里找不到候选图）", 502)
+    it = arr[0] if isinstance(arr[0], dict) else {}
+    if isinstance(it.get("b64_json"), str) and it["b64_json"].strip():
+        try:
+            return base64.b64decode(it["b64_json"])
+        except Exception:  # noqa: BLE001
+            raise ImageError("图片接口返回的 b64_json 无法解码", 502) from None
+    url = it.get("url") or it.get("image_url")
+    if isinstance(url, str) and url.strip():
+        if url.startswith("data:"):
+            try:
+                return base64.b64decode(url.split(",", 1)[1])
+            except Exception:  # noqa: BLE001
+                raise ImageError("图片接口返回的 data URL 无法解码", 502) from None
+        return _download(url.strip())
+    raise ImageError("图片接口返回的条目里既没有 b64_json 也没有 url", 502)
+
+
+def _call_one(prompt: str, tag: str = "") -> bytes:
+    """发一次图片生成请求，返回图片字节。n=1；一批 3 张由调用方并发发 3 次。"""
+    base = config.effective_image_base()
+    key = config.effective_image_key()
+    if not base:
+        raise ImageError("未配置图片接口地址（模型网关地址为空）", 400)
+    url = base if base.endswith("/images/generations") else base + "/images/generations"
+    payload = {"model": config.image_model, "prompt": prompt, "n": 1}
+    if config.image_size:
+        payload["size"] = config.image_size
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    if tag:
+        headers["X-CDZL-Tag"] = tag
+    req = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=240) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        msg = _error_text(e.read())
+        if e.code == 403 and "无权访问" in msg:
+            msg = f"当前令牌无权访问图片模型「{config.image_model}」：{msg}（请到模型管理给令牌授权该模型）"
+        elif e.code == 404 or "no available channel" in msg.lower():
+            msg = f"网关上没有可用的图片模型渠道（{msg}）"
+        raise ImageError(f"图片接口返回 {e.code}：{msg}", 502) from None
+    except ImageError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise ImageError(f"图片接口请求失败：{e}", 502) from None
+    if not raw:
+        raise ImageError("图片接口返回空响应", 502)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ImageError(f"图片接口返回的不是 JSON：{raw[:120]!r}", 502) from None
+    return _extract_image(data)
+
+
+def _require_ready() -> None:
+    if not config.image_model.strip():
+        raise ImageError(
+            "未配置图片模型：请在「模型与图片设置」里填写图片模型名（网关里 type=image 的模型），"
+            "或在环境变量设置 DRAMA_IMAGE_MODEL",
+            400,
+        )
+    if not config.effective_image_base():
+        raise ImageError("未配置图片接口地址（模型网关地址为空）", 400)
+    if not config.effective_image_key():
+        raise ImageError("未配置图片接口密钥（模型网关密钥为空）", 400)
+
+
+# ---------- 生成 / 确认保存 / 图库 ----------
+
+
+def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "") -> dict:
+    """一次生成 PER_BATCH(3) 张候选图，结果放 `.cdzl-images/candidates/<gen_id>/`。
+
+    3 张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
+    全部失败才抛错（带接口原始原因）。
+    """
+    ep = _ensure_ep(proj, ep)
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ImageError("提示词不能为空", 400)
+    if len(prompt) > 8000:
+        raise ImageError("提示词太长（超过 8000 字）", 400)
+    _require_ready()
+
+    gen_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+    cdir = proj.path / CAND_ROOT / gen_id
+    cdir.mkdir(parents=True, exist_ok=True)
+    tag = llm.usage_tag(proj.meta.get("id", ""), stage_id, ep)
+
+    items = []
+    errors = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=PER_BATCH) as pool:
+        futs = {pool.submit(_call_one, prompt, tag): i for i in range(PER_BATCH)}
+        for fut in concurrent.futures.as_completed(futs):
+            idx = futs[fut]
+            try:
+                raw = fut.result()
+                ext = _ext_of(raw)
+                fname = f"{idx}{ext}"
+                (cdir / fname).write_bytes(raw)
+                items.append({
+                    "index": idx, "ok": True,
+                    "rel": f"{CAND_ROOT}/{gen_id}/{fname}", "error": None,
+                })
+            except Exception as e:  # noqa: BLE001
+                msg = str(e) if isinstance(e, ImageError) else f"{type(e).__name__}: {e}"
+                items.append({"index": idx, "ok": False, "rel": None, "error": msg})
+                errors.append(msg)
+    items.sort(key=lambda x: x["index"])
+
+    meta = {
+        "gen_id": gen_id,
+        "stage": stage_id,
+        "ep": ep,
+        "entry_id": entry_id or "",
+        "prompt": prompt,
+        "model": config.image_model,
+        "size": config.image_size,
+        "created_at": _now(),
+        "items": items,
+    }
+    _write_json(cdir / "meta.json", meta)
+    if not any(i["ok"] for i in items):
+        raise ImageError(errors[0] if errors else "图片生成失败（接口没有返回可用图片）", 502)
+    return {
+        "ok": True,
+        "gen_id": gen_id,
+        "stage": stage_id,
+        "ep": ep,
+        "entry_id": meta["entry_id"],
+        "prompt": prompt,
+        "model": meta["model"],
+        "created_at": meta["created_at"],
+        "candidates": items,
+    }
+
+
+def _load_saved(proj: Project) -> list:
+    data = _read_json(proj.path / SAVED_INDEX, [])
+    return data if isinstance(data, list) else []
+
+
+def confirm(
+    proj: Project,
+    ep: str,
+    gen_id: str,
+    index: int,
+    entry_id: str = "",
+    stage: str = "",
+    prompt: str = "",
+) -> dict:
+    """把选中的候选图复制到 `剧集/<EP>/制作成果/images/` 并登记进图库索引。"""
+    ep = _ensure_ep(proj, ep)
+    if not _GEN_ID.match(gen_id or ""):
+        raise ImageError("候选批次号不合法", 400)
+    cdir = proj.path / CAND_ROOT / gen_id
+    meta = _read_json(cdir / "meta.json", None)
+    if not isinstance(meta, dict):
+        raise ImageError("找不到这批候选图（可能已被清理）", 404)
+    items = meta.get("items") or []
+    item = next((it for it in items if isinstance(it, dict) and it.get("index") == index), None)
+    if not item or not item.get("ok") or not item.get("rel"):
+        raise ImageError("这个候选序号没有可保存的图", 400)
+    src = proj.path / item["rel"]
+    if not src.is_file():
+        raise ImageError("候选图文件不存在（可能已被清理）", 404)
+
+    key = (entry_id or meta.get("entry_id") or "").strip()
+    safe = _sanitize_name(key, f"gen-{gen_id[-4:]}")
+    out_dir = proj.path / EPISODE_DIR / ep / SAVED_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"{safe}_{gen_id}_{index + 1}{src.suffix.lower()}"
+    dst = out_dir / fname
+    shutil.copy2(src, dst)
+
+    rel = f"{EPISODE_DIR}/{ep}/{SAVED_DIR}/{fname}"
+    rec = {
+        "rel": rel,
+        "ep": ep,
+        "stage": (stage or meta.get("stage") or "").strip(),
+        "entry_id": key,
+        "prompt": (prompt or meta.get("prompt") or "").strip(),
+        "gen_id": gen_id,
+        "index": index,
+        "saved_at": _now(),
+        "size": dst.stat().st_size,
+    }
+    records = _load_saved(proj)
+    records = [r for r in records if isinstance(r, dict) and r.get("rel") != rel]
+    records.append(rec)
+    _write_json(proj.path / SAVED_INDEX, records)
+    return {"ok": True, "image": rec}
+
+
+def list_saved(proj: Project, ep: str = "") -> dict:
+    """图库：已确认保存的图（saved.json 索引）+ 目录里人工放进来的图。"""
+    ep_filter = (ep or "").strip()
+    records = [r for r in _load_saved(proj) if isinstance(r, dict) and r.get("rel")]
+    seen = {r["rel"] for r in records}
+    # 磁盘上还有（比如创作者手动放进 制作成果/images/ 的参考图）也列出来
+    ep_root = proj.path / EPISODE_DIR
+    if ep_root.is_dir():
+        for epdir in sorted(ep_root.iterdir()):
+            if not epdir.is_dir() or epdir.name.startswith("."):
+                continue
+            imgdir = epdir / SAVED_DIR
+            if not imgdir.is_dir():
+                continue
+            for f in sorted(imgdir.iterdir()):
+                if not f.is_file() or f.suffix.lower() not in IMG_EXTS:
+                    continue
+                rel = f"{EPISODE_DIR}/{epdir.name}/{SAVED_DIR}/{f.name}"
+                if rel in seen:
+                    continue
+                seen.add(rel)
+                records.append({
+                    "rel": rel,
+                    "ep": epdir.name,
+                    "stage": "",
+                    "entry_id": "",
+                    "prompt": "",
+                    "saved_at": datetime.datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "size": f.stat().st_size,
+                })
+    if ep_filter:
+        records = [r for r in records if r.get("ep") == ep_filter]
+    records.sort(key=lambda r: (r.get("saved_at") or "", r.get("rel") or ""), reverse=True)
+    return {"images": records, "count": len(records), "ep": ep_filter}

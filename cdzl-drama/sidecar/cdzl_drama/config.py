@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import re
 import threading
 
 
@@ -154,6 +155,14 @@ class Config:
         # 开启后：若 content 为空则回退用 reasoning 拼出正文。
         self.llm_fallback_reasoning = os.getenv("DRAMA_LLM_FALLBACK_REASONING", "1") != "0"
 
+        # ---------- 图片生成（阶段配图，只做文生图） ----------
+        # 默认沿用上面 LLM 的网关地址与密钥；图片模型单独命名（网关里 type=image 的模型）。
+        # 没配置图片模型时不出图，界面显示「未配置图片模型」，不假装能用。
+        self.image_model = os.getenv("DRAMA_IMAGE_MODEL", "").strip()
+        self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
+        self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
+        self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
+
         self._lock = threading.RLock()
         # 记录运行时覆盖前后的差异来源，便于 /api/health 展示
         self.llm_source = "env"
@@ -269,6 +278,15 @@ class Config:
             if isinstance(data.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(data["llm_max_tokens"])
             self._apply_stage_overrides(data)
+            # 图片生成配置：image_model 允许写空串（表示清掉图片模型）
+            if isinstance(data.get("image_model"), str):
+                self.image_model = data["image_model"].strip()
+            for key in ("image_base_url", "image_api_key"):
+                val = data.get(key)
+                if isinstance(val, str) and val.strip():
+                    setattr(self, key, val.strip())
+            if isinstance(data.get("image_size"), str) and data["image_size"].strip():
+                self.image_size = data["image_size"].strip()
             self.llm_source = "runtime"
 
     def apply_runtime(self, payload: dict) -> dict:
@@ -289,6 +307,15 @@ class Config:
             if isinstance(payload.get("llm_max_tokens_cap"), (int, float)):
                 self.llm_max_tokens_cap = max(int(payload["llm_max_tokens_cap"]), 0)
             self._apply_stage_overrides(payload)
+            # 图片生成配置：不在授权下发的字段里，但允许阶段配置接口一并写入
+            if isinstance(payload.get("image_model"), str):
+                self.image_model = payload["image_model"].strip()
+            for key in ("image_base_url", "image_api_key"):
+                val = payload.get(key)
+                if isinstance(val, str) and val.strip():
+                    setattr(self, key, val.strip())
+            if isinstance(payload.get("image_size"), str) and payload["image_size"].strip():
+                self.image_size = payload["image_size"].strip()
             self.llm_source = "runtime"
 
             if self.runtime_file:
@@ -311,6 +338,10 @@ class Config:
                             # 重启后不该悄悄退回全局默认
                             "llm_stage_models": self.llm_stage_models,
                             "llm_stage_max_tokens": self.llm_stage_max_tokens,
+                            "image_model": self.image_model,
+                            "image_base_url": self.image_base_url,
+                            "image_api_key": self.image_api_key,
+                            "image_size": self.image_size,
                             "updated_at": _now(),
                         },
                         ensure_ascii=False,
@@ -349,12 +380,79 @@ class Config:
             )
             self.llm_source = "env"
             self.llm_env_keys = _env_llm_keys()
+            self.image_model = os.getenv("DRAMA_IMAGE_MODEL", "").strip()
+            self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
+            self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
+            self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
             if self.runtime_file and self.runtime_file.exists():
                 try:
                     self.runtime_file.unlink()
                 except OSError:
                     pass
             return self.describe()
+
+    @property
+    def image_configured(self) -> bool:
+        """图片生成是否可用：图片模型名 + 接口地址 + 密钥三者都要有。"""
+        return bool(
+            self.image_model.strip()
+            and (self.image_base_url or self.llm_base_url).strip()
+            and (self.image_api_key or self.llm_api_key).strip()
+        )
+
+    def effective_image_base(self) -> str:
+        return (self.image_base_url or self.llm_base_url or "").strip().rstrip("/")
+
+    def effective_image_key(self) -> str:
+        return (self.image_api_key or self.llm_api_key or "").strip()
+
+    def set_stage_settings(
+        self,
+        models=None,
+        max_tokens=None,
+        image_model=None,
+        image_size=None,
+    ) -> dict:
+        """整表替换阶段级模型/上限（界面「模型与图片设置」保存用）。
+
+        与授权下发（apply_runtime）的区别：这里传空表 = 清掉全部阶段覆盖，
+        回到「跟全局默认」；另外可同时设置图片模型与尺寸。
+        """
+        try:
+            from .stages import EXTRACT_STAGE, STAGES
+            valid = {s.id for s in [*STAGES, EXTRACT_STAGE]}
+        except Exception:  # noqa: BLE001
+            valid = set()
+        clean_models = {}
+        if isinstance(models, dict):
+            for k, v in models.items():
+                if isinstance(k, str) and k.strip() in valid and isinstance(v, str) and v.strip():
+                    clean_models[k.strip()] = v.strip()
+        clean_tokens = {}
+        if isinstance(max_tokens, dict):
+            for k, v in max_tokens.items():
+                if isinstance(k, str) and k.strip() in valid:
+                    try:
+                        n = int(float(v))
+                    except (TypeError, ValueError):
+                        continue
+                    if n > 0:
+                        clean_tokens[k.strip()] = n
+        payload: dict = {
+            "llm_stage_models": clean_models,
+            "llm_stage_max_tokens": clean_tokens,
+        }
+        with self._lock:
+            # 先整表替换，再交给 apply_runtime 合并落盘（_apply_stage_overrides 只增改不删）
+            self.llm_stage_models = {}
+            self.llm_stage_max_tokens = {}
+        if isinstance(image_model, str):
+            payload["image_model"] = image_model.strip()
+        if isinstance(image_size, str) and image_size.strip():
+            sz = image_size.strip().lower()
+            if re.match(r"^\d{2,4}x\d{2,4}$", sz):
+                payload["image_size"] = sz
+        return self.apply_runtime(payload)
 
     def ensure(self) -> None:
         self.data_root.mkdir(parents=True, exist_ok=True)
@@ -386,6 +484,13 @@ class Config:
             # 每个阶段最终生效什么，一次给全：前端不用自己算优先级，
             # 排查「为什么这步只出了 800 字」也能直接看这里
             "llm_stages": self.stage_table(),
+            # 图片生成（阶段配图）：不回显密钥
+            "image_model": self.image_model,
+            "image_size": self.image_size,
+            "image_base_url": self.image_base_url or self.llm_base_url,
+            "image_key_set": bool(self.image_api_key or self.llm_api_key),
+            "image_configured": self.image_configured,
+            "image_env_model": os.getenv("DRAMA_IMAGE_MODEL", "").strip(),
             "runtime_file": str(self.runtime_file) if self.runtime_file else None,
             "gate_command": self.gate_command or None,
         }

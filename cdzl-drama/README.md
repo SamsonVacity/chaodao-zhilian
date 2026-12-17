@@ -51,12 +51,19 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | POST | `/api/projects/{id}/episodes` | 新建分集 |
 | DELETE | `/api/projects/{id}/episodes/{ep}` | 删分集 |
 | GET | `/api/projects/{id}/doc/{stage}` | 读文档 |
-| PUT | `/api/projects/{id}/doc/{stage}` | 写文档 |
+| PUT | `/api/projects/{id}/doc/{stage}` | 写文档（覆盖前自动把旧内容快照到 `.cdzl-history/`） |
 | DELETE | `/api/projects/{id}/doc/{stage}` | 删文档 |
+| GET | `/api/projects/{id}/doc/{stage}/versions` | 该文档历史版本清单 |
+| GET | `/api/projects/{id}/doc/{stage}/versions/{vid}` | 读某一历史版本正文 |
+| POST | `/api/projects/{id}/doc/{stage}/versions/{vid}/restore` | 恢复某一版本（当前内容会先另存为新快照） |
 | POST | `/api/projects/{id}/run/{stage}` | **AI 生成（SSE 流式）** |
 | POST | `/api/projects/{id}/gate/{stage}` | 跑门禁 |
 | GET | `/api/projects/{id}/pack` | 打包交付物 |
-| POST | `/api/projects/{id}/export` | 导出 |
+| POST | `/api/projects/{id}/export` | 导出（`all_episodes:true` 时导出全部集） |
+| GET | `/api/projects/{id}/images` | 本集已确认保存的配图（`制作成果/images`） |
+| GET | `/api/projects/{id}/images/prompts?stage=` | 从图片提示词 / 分镜文档解析可出图条目 |
+| POST | `/api/projects/{id}/images/generate` | 生成 3 张候选（并发 n=1×3，落 `.cdzl-images/candidates/`） |
+| POST | `/api/projects/{id}/images/confirm` | 确认保存选中候选到 `剧集/<EP>/制作成果/images/` |
 | GET | `/api/projects/{id}/memory` | 连载记忆（7 份记忆文件 + 22 项一致性检查） |
 | PUT | `/api/projects/{id}/memory/{name}` | 保存某一封记忆文件 |
 | POST | `/api/projects/{id}/memory/check` | 运行一致性检查 |
@@ -76,6 +83,34 @@ NestJS 那边只有一个"字节搬运"层，不缓存、不加工、不算状�
 | GET | `/api/llm/probe` | 对当前配置的连通性探活 |
 | PUT | `/api/llm/config` | 应用运行时配置并落盘（授权下发走这条） |
 | DELETE | `/api/llm/config` | 复位到 env 基线（撤销授权走这条） |
+| PUT | `/api/llm/stages` | 整表替换阶段级模型/上限覆盖 + 设置图片模型与尺寸 |
+
+### ★ 任务编排 / 版本历史 / 阶段配图
+
+- **整季连跑**：`POST /api/projects/{id}/pipeline/run` 的 body 加 `all_episodes: true`
+  （`mode` 按 auto 处理）。按分集顺序对每集跑 auto 全流程，某集必需阶段全过才进下一集；
+  任何一集卡住（`blocked/awaiting/error/stopped`）立即停在该集并带 `episodes` 汇总。
+  已完成的集/阶段跳过 → 再次调用即断点续跑。事件多出 `series_episode_start {ep,index,total}`，
+  结束时 `pipeline_done` 带 `scope:'series'`；停止仍走 `/pipeline/stop`（会掐掉整个 series）。
+- **文档版本历史**：每次 `write_doc` 覆盖前，若旧内容非空且不同，自动快照到
+  `项目/.cdzl-history/<EP>/<stage>/<YYYYMMDD-HHMMSS-mmm>.md`（每文档保留最近 30 份，隐藏目录不进文件清单）。
+  恢复版本本质是「读旧版 → write_doc」，所以当前内容也会先入快照，可反悔。
+- **阶段配图（只做图片生成）**：
+  - 只在 `image-prompts`（解析 `## IMG-… · 名称` 的 `### 可复制提示词`）与
+    `storyboard`（解析 `## SHOT-… · 名称` 的 `### 首帧提示词` / `### 尾帧提示词`）两个阶段出现；
+  - 一次生成 3 张候选（3 个并发 `POST /v1/images/generations`，`n=1`；兼容 `b64_json` 与 `url` 两种返回），
+    候选存 `.cdzl-images/candidates/<gen_id>/<0..2>.<ext>` + `meta.json`（隐藏目录，不进正式产出）；
+  - 点「确认保存」才复制到 `剧集/<EP>/制作成果/images/<条目>_<gen_id>_<n>.<ext>` 并登记
+    `.cdzl-images/saved.json`（图库索引）；「重新生成」直接再开一批候选；
+  - 配置：`image_model` 走 `PUT /api/llm/stages`（或环境变量 `DRAMA_IMAGE_MODEL`），
+    地址与密钥默认沿用 LLM 网关（`DRAMA_IMAGE_BASE_URL` / `DRAMA_IMAGE_API_KEY` / `DRAMA_IMAGE_SIZE` 可覆盖）。
+    没配图片模型时界面提示「未配置」，打接口也会明确报 400；
+    网关侧需要存在可用的 image 模型渠道并给令牌授权该模型（否则会原样透出 403/404 原因）。
+- **阶段级模型/上限**：`PUT /api/llm/stages`
+  `{stage_models:{}, stage_max_tokens:{}, image_model, image_size}` 整表替换并落运行时文件；
+  传空表 = 清空覆盖回到全局默认。`extract`（逐章拆解）也属于可覆盖阶段。
+- **导出全部集**：`POST /api/projects/{id}/export` body `{all_episodes:true}` 逐集导出到 `导出/<EP>/`，
+  返回 `{results:[...]}`（单集失败不打断其它集，各自带 error）。
 
 ### ★ 原著导入（工坊「原著」页的入口）
 

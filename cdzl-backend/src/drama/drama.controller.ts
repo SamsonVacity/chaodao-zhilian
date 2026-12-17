@@ -404,6 +404,33 @@ export class DramaController {
     return this.json('/api/llm/probe', { timeoutMs: 30000 });
   }
 
+  @Put('llm/stages')
+  @SkipThrottle()
+  @ApiOperation({
+    summary: '保存阶段级模型/输出上限覆盖，以及图片模型与尺寸（运行时生效并落盘）',
+  })
+  async saveLlmStages(@Body() body: any): Promise<any> {
+    const result = await this.json('/api/llm/stages', {
+      method: 'PUT',
+      body: body || {},
+      timeoutMs: 20000,
+    });
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_llm',
+        resourceId: 'stages',
+        after: {
+          stage_models: body?.stage_models,
+          stage_max_tokens: body?.stage_max_tokens,
+          image_model: body?.image_model,
+          image_size: body?.image_size,
+        },
+      })
+      .catch(() => {});
+    return result;
+  }
+
   // ================= 项目增删改查 =================
 
   @Get('projects')
@@ -611,6 +638,130 @@ export class DramaController {
     return result;
   }
 
+  // ================= 文档版本历史 =================
+  // 每次覆盖文档前 sidecar 自动快照旧版（.cdzl-history/<EP>/<stage>/<时间>.md）；
+  // 这里只做搬运：列版本、读某版、恢复某版（恢复前当前内容也会被快照）。
+
+  @Get('projects/:id/doc/:stage/versions')
+  @SkipThrottle()
+  @ApiOperation({ summary: '某集某阶段的历史版本清单' })
+  docVersions(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions` +
+        `?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Get('projects/:id/doc/:stage/versions/:vid')
+  @SkipThrottle()
+  @ApiOperation({ summary: '读取某一历史版本的正文' })
+  docVersion(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Param('vid') vid: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions/` +
+        `${encodeURIComponent(vid)}?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/doc/:stage/versions/:vid/restore')
+  @SkipThrottle()
+  @ApiOperation({ summary: '恢复某一历史版本（恢复前会再快照当前内容）' })
+  async restoreDocVersion(
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Param('vid') vid: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions/` +
+        `${encodeURIComponent(vid)}/restore?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: {}, timeoutMs: 30000 },
+    );
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_doc',
+        resourceId: `${id}/${ep || ''}/${stage}`,
+        details: { restore_version: vid },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  // ================= 阶段配图（3 张候选 → 确认保存） =================
+
+  @Get('projects/:id/images')
+  @SkipThrottle()
+  @ApiOperation({ summary: '本集已确认保存的配图图库（制作成果/images）' })
+  savedImages(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Get('projects/:id/images/prompts')
+  @SkipThrottle()
+  @ApiOperation({ summary: '从阶段文档解析可出图条目（图片提示词 / 分镜首尾帧）' })
+  imagePrompts(
+    @Param('id') id: string,
+    @Query('stage') stage?: string,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/prompts` +
+        `?stage=${encodeURIComponent(stage || '')}&ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/images/generate')
+  @SkipThrottle()
+  @ApiOperation({ summary: '生成 3 张候选图（对比确认前不落正式目录）' })
+  generateImages(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/generate?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 600000 },
+    );
+  }
+
+  @Post('projects/:id/images/confirm')
+  @SkipThrottle()
+  @ApiOperation({ summary: '确认保存选中的候选图到 制作成果/images' })
+  async confirmImage(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/confirm?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 60000 },
+    );
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_image',
+        resourceId: `${id}/${ep || ''}`,
+        details: { entry_id: body?.entry_id, gen_id: body?.gen_id, index: body?.index },
+      })
+      .catch(() => {});
+    return result;
+  }
+
   // ================= AI 生产 =================
 
   @Post('projects/:id/run/:stage')
@@ -709,7 +860,7 @@ export class DramaController {
       .catch(() => {});
 
     // 一键跑整集是「八步串行」，单步可能就要好几分钟，超时给足一小时；
-    // 真正的停止由前端调 pipeline/stop 触发，不靠这个超时。
+    // 整季连跑可能跨多集，放宽到 6 小时。真正的停止由前端调 pipeline/stop 触发，不靠这个超时。
     await this.svc.streamSse(
       res,
       `/api/projects/${encodeURIComponent(id)}/pipeline/run?ep=${encodeURIComponent(ep || '')}`,
@@ -719,8 +870,9 @@ export class DramaController {
         stage: dto?.stage || '',
         include_optional: dto?.include_optional === true,
         overwrite: dto?.overwrite === true,
+        all_episodes: dto?.all_episodes === true,
       },
-      3600000,
+      dto?.all_episodes === true ? 6 * 3600 * 1000 : 3600000,
     );
   }
 

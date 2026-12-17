@@ -21,6 +21,9 @@ from .config import config
 from .stages import BY_ID, STAGES, Stage, deps_satisfied, stage_states
 
 EPISODE_DIR = "剧集"
+HISTORY_DIR = ".cdzl-history"
+HISTORY_KEEP = 30
+HIST_ID = re.compile(r"^\d{8}-\d{6}-\d{3}(?:-\d+)?$")
 META_FILE = ".cdzl-drama.json"
 META_STEM = "short-drama"
 # 官方输出两种前缀：`分镜.md: ...` 与 `MOTION-EP001-001: ...`
@@ -268,13 +271,83 @@ class Project:
     def write_doc(self, stage: Stage, episode: str, text: str) -> None:
         d = self.ep_dir(episode)
         d.mkdir(parents=True, exist_ok=True)
-        self.doc_path(stage, episode).write_text(text, encoding="utf-8")
+        p = self.doc_path(stage, episode)
+        old = p.read_text(encoding="utf-8") if p.is_file() else ""
+        # 覆盖前先把旧内容存一份版本快照：改坏了能对比、能回滚
+        if old.strip() and old != text:
+            self._snapshot_doc(stage, episode, old)
+        p.write_text(text, encoding="utf-8")
         ep = self.meta["episodes"].setdefault(episode, {})
         ep.setdefault(stage.id, {})
         ep[stage.id]["updated"] = _now()
         if ep[stage.id].get("status") != "passed":
             ep[stage.id]["status"] = "draft"
         self.save()
+
+    # ---------- 文档版本历史（每次覆盖前自动快照） ----------
+
+    def _hist_dir(self, stage: Stage, episode: str) -> pathlib.Path:
+        return self.path / HISTORY_DIR / episode / stage.id
+
+    def _snapshot_doc(self, stage: Stage, episode: str, text: str) -> Optional[str]:
+        if not (text or "").strip():
+            return None
+        d = self._hist_dir(stage, episode)
+        d.mkdir(parents=True, exist_ok=True)
+        now = datetime.datetime.now()
+        base = now.strftime("%Y%m%d-%H%M%S-") + f"{now.microsecond // 1000:03d}"
+        vid, n = base, 1
+        while (d / f"{vid}.md").exists():
+            vid = f"{base}-{n}"
+            n += 1
+        (d / f"{vid}.md").write_text(text, encoding="utf-8")
+        # 只留最近 HISTORY_KEEP 份，避免长篇项目无限涨
+        files = sorted(f for f in d.glob("*.md") if HIST_ID.match(f.stem))
+        if len(files) > HISTORY_KEEP:
+            for old in files[:-HISTORY_KEEP]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        return vid
+
+    def list_versions(self, stage: Stage, episode: str) -> list:
+        d = self._hist_dir(stage, episode)
+        out = []
+        if d.is_dir():
+            for f in sorted(d.glob("*.md"), reverse=True):
+                if not HIST_ID.match(f.stem):
+                    continue
+                try:
+                    st = f.stat()
+                    chars = len(f.read_text(encoding="utf-8"))
+                except OSError:
+                    continue
+                out.append({
+                    "id": f.stem,
+                    "chars": chars,
+                    "size": st.st_size,
+                    "mtime": st.st_mtime,
+                    "at": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+        return out
+
+    def _version_path(self, stage: Stage, episode: str, vid: str) -> pathlib.Path:
+        vid = (vid or "").strip()
+        if not HIST_ID.match(vid):
+            raise DramaToolError("版本号不合法")
+        return self._hist_dir(stage, episode) / f"{vid}.md"
+
+    def read_version(self, stage: Stage, episode: str, vid: str) -> str:
+        p = self._version_path(stage, episode, vid)
+        if not p.is_file():
+            raise FileNotFoundError(f"版本不存在：{vid}")
+        return p.read_text(encoding="utf-8")
+
+    def restore_version(self, stage: Stage, episode: str, vid: str) -> dict:
+        text = self.read_version(stage, episode, vid)
+        self.write_doc(stage, episode, text)  # 覆盖前会把当前内容再存一份快照
+        return {"ok": True, "stage": stage.id, "ep": episode, "id": vid, "chars": len(text)}
 
     def doc_chars(self, stage: Stage, episode: str) -> int:
         """文档的有效字数：骨架/纯占位注释按 0 算。"""

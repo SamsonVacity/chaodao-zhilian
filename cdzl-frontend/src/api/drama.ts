@@ -935,6 +935,15 @@ export interface DramaLlmConfig {
   /** 思考强度：none | low | high | xhigh；空串 = 不传，走上游默认 */
   llm_reasoning_effort?: string
   llm_stages?: Record<string, StageLlmInfo>
+  /** 阶段级覆盖（未覆盖的阶段不回显键） */
+  llm_stage_models?: Record<string, string>
+  llm_stage_max_tokens?: Record<string, number>
+  /** 图片生成（阶段配图）：模型名 / 尺寸；未配置时不显示密钥 */
+  image_model?: string
+  image_size?: string
+  image_base_url?: string
+  image_configured?: boolean
+  image_key_set?: boolean
   runtime_file?: string | null
 }
 
@@ -959,6 +968,8 @@ export interface RunPipelineOptions {
   include_optional?: boolean
   /** 允许覆盖已有草稿 */
   overwrite?: boolean
+  /** 整季连跑：按集顺序对每一集跑 auto 全流程（卡住即停） */
+  all_episodes?: boolean
 }
 
 /**
@@ -991,6 +1002,156 @@ export const stopDramaPipeline = (id: string, ep: string) =>
       { params: { ep }, timeout: 15000 },
     )
     .then((r) => unwrap<{ ok: boolean; ep: string; running: boolean }>(r.data))
+
+// ---------- 阶段级模型 / 图片模型设置（界面「模型与图片设置」） ----------
+
+export interface DramaLlmStagesPayload {
+  stage_models?: Record<string, string>
+  stage_max_tokens?: Record<string, number>
+  image_model?: string
+  image_size?: string
+}
+
+/** 保存阶段级模型/输出上限覆盖 + 图片模型与尺寸（运行时生效并落盘） */
+export const saveDramaLlmStages = (body: DramaLlmStagesPayload) =>
+  http
+    .put<{ ok: boolean; config: DramaLlmConfig }>('/drama/llm/stages', body || {}, {
+      timeout: 20000,
+    })
+    .then((r) => unwrap<{ ok: boolean; config: DramaLlmConfig }>(r.data))
+
+// ---------- 文档版本历史（每次覆盖前自动快照） ----------
+
+export interface DramaDocVersion {
+  id: string
+  chars: number
+  size?: number
+  mtime?: number
+  at?: string
+}
+
+export const getDramaDocVersions = (id: string, stage: string, ep?: string) =>
+  http
+    .get<{ stage: string; ep: string; versions: DramaDocVersion[] }>(
+      `/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions`,
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<{ stage: string; ep: string; versions: DramaDocVersion[] }>(r.data))
+
+export const getDramaDocVersion = (id: string, stage: string, vid: string, ep?: string) =>
+  http
+    .get<{ stage: string; ep: string; id: string; text: string }>(
+      `/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions/${encodeURIComponent(vid)}`,
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<{ stage: string; ep: string; id: string; text: string }>(r.data))
+
+export const restoreDramaDocVersion = (id: string, stage: string, vid: string, ep?: string) =>
+  http
+    .post<{ ok: boolean; stage: string; ep: string; id: string; chars: number }>(
+      `/drama/projects/${encodeURIComponent(id)}/doc/${encodeURIComponent(stage)}/versions/${encodeURIComponent(vid)}/restore`,
+      {},
+      { params: { ep }, timeout: 30000 },
+    )
+    .then((r) =>
+      unwrap<{ ok: boolean; stage: string; ep: string; id: string; chars: number }>(r.data),
+    )
+
+// ---------- 阶段配图：3 张候选对比 → 确认保存 / 重新生成 ----------
+
+export interface DramaImagePromptEntry {
+  id: string
+  key: string
+  label: string
+  name: string
+  part: string
+  prompt: string
+}
+
+export const getDramaImagePrompts = (id: string, stage: string, ep?: string) =>
+  http
+    .get<{ stage: string; doc: string; ep: string; entries: DramaImagePromptEntry[] }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/prompts`,
+      { params: { stage, ep }, timeout: 15000 },
+    )
+    .then(
+      (r) =>
+        unwrap<{ stage: string; doc: string; ep: string; entries: DramaImagePromptEntry[] }>(
+          r.data,
+        ),
+    )
+
+export interface DramaImageCandidate {
+  index: number
+  ok: boolean
+  rel?: string | null
+  error?: string | null
+}
+
+export interface DramaImageGenResult {
+  ok: boolean
+  gen_id: string
+  stage: string
+  ep: string
+  entry_id: string
+  prompt: string
+  model?: string
+  created_at?: string
+  candidates: DramaImageCandidate[]
+}
+
+/** 生成 3 张候选（一次请求里并发发 3 次 n=1；耗时可能到几分钟） */
+export const generateDramaImages = (
+  id: string,
+  ep: string,
+  body: { stage: string; prompt: string; entry_id?: string },
+) =>
+  http
+    .post<DramaImageGenResult>(
+      `/drama/projects/${encodeURIComponent(id)}/images/generate`,
+      body,
+      { params: { ep }, timeout: 600000 },
+    )
+    .then((r) => unwrap<DramaImageGenResult>(r.data))
+
+export interface DramaSavedImage {
+  rel: string
+  ep?: string
+  stage?: string
+  entry_id?: string
+  prompt?: string
+  gen_id?: string
+  index?: number
+  saved_at?: string
+  size?: number
+}
+
+export const getDramaSavedImages = (id: string, ep?: string) =>
+  http
+    .get<{ images: DramaSavedImage[]; count: number }>(
+      `/drama/projects/${encodeURIComponent(id)}/images`,
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<{ images: DramaSavedImage[]; count: number }>(r.data))
+
+export const confirmDramaImage = (
+  id: string,
+  ep: string,
+  body: {
+    gen_id: string
+    index: number
+    stage?: string
+    entry_id?: string
+    prompt?: string
+  },
+) =>
+  http
+    .post<{ ok: boolean; image: DramaSavedImage }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/confirm`,
+      body,
+      { params: { ep }, timeout: 60000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; image: DramaSavedImage }>(r.data))
 
 // ---------- 连载记忆（7 份记忆文件 + 22 项一致性检查） ----------
 
