@@ -5,15 +5,15 @@
  *   ?tab=pipeline  流水线（动手）：选集 · 阶段轨道 · 文档编辑 · AI 生产
  *   ?tab=matrix    总览（观察）：本集/全部集矩阵 · 阶段瓶颈 · 下一步
  *   ?tab=source    原著：章节目录 + 每章拆解结果
- *   ?tab=media     成片：台式机 SPTP 目录里的图 / 片 / 文档
- *   ?tab=files     文件：项目工作区里的全部产出文件
+ *   ?tab=memory    记忆：7 份连载记忆 + 一致性检查
+ *   ?tab=review    审查：成片审查报告与问题单
  *
  * 合并前的三个页面（工作台 / 进度看板 / 制作成果）各有一套顶栏、各拉一次全量数据，
  * 来回看一次要跳两次页；现在共用一页一个外壳，点矩阵某一行直接落到那一集的流水线。
  * 状态判定仍然只在 sidecar 的 /api/scan 算，这里不自算。
  *
- * 顶栏的项目下拉带「全部项目」一项，切过去是 /drama/all 的跨项目矩阵
- * （原来 /drama/progress 的用途，现在只剩矩阵，没有单集和文件视图）。
+ * 顶栏的项目下拉只负责切换当前项目；跨项目总览在工坊首页的「总览」页签
+ * （/drama?view=overview，旧地址 /drama/all、/drama/progress 已重定向过去）。
  *
  * 一次只盯一集、一份文档：
  *   左栏   = 选集（EP001…），加集、删集
@@ -323,13 +323,7 @@ watch(
   }
 )
 
-/** 左栏选集：在别的标签页点分集，意思是「我要动手弄这一集」，顺手切回流水线 */
-function selectEp(e: string) {
-  ep.value = e
-  setTab('pipeline')
-}
-
-/** 总览矩阵点一行：直接落到那一集的流水线，而不是再开一个只读详情 */
+/** 选集进流水线：左栏点分集、矩阵点一行、看板点返回都走这里——定位到那一集并切回流水线 */
 function openEpisode(e: string) {
   ep.value = e
   setTab('pipeline')
@@ -1548,7 +1542,7 @@ watch(pipeRunning, (now, before) => {
           :key="e"
           class="wb-ep"
           :class="{ on: e === ep }"
-          @click="selectEp(e)"
+          @click="openEpisode(e)"
         >
           {{ e }}
         </button>

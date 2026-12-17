@@ -529,13 +529,11 @@ const pct = (p?: DramaProjectSummary) => {
                 </svg>
               </span>
               <b>还没有短剧项目</b>
-              <p>从一句话故事开始，建完直接进工作台，一步一步把它写成一部剧。</p>
-              <button class="dw-cta" type="button" @click="openCreate">新建第一个项目</button>
+              <p>点上方「新建项目」，从一句话故事开始，建完直接进工作台。</p>
             </div>
 
             <div v-else-if="!filteredProjects.length" class="dw-empty sm">
-              <p>没有匹配「{{ search }}」的项目</p>
-              <button class="dw-btn-ghost" type="button" @click="search = ''">清空搜索</button>
+              <p>没有匹配「{{ search }}」的项目，点搜索框右侧 × 清空重试</p>
             </div>
 
             <div v-else class="dw-grid">
@@ -543,9 +541,6 @@ const pct = (p?: DramaProjectSummary) => {
                 v-for="p in filteredProjects"
                 :key="p.id"
                 class="dw-card"
-                tabindex="0"
-                @click="router.push(`/drama/${p.id}`)"
-                @keydown.enter="router.push(`/drama/${p.id}`)"
               >
                 <div class="dw-cover" :class="coverClass(p.id)">
                   <span class="dw-cover-mono">{{ monogram(p.title) }}</span>
@@ -1296,7 +1291,6 @@ const pct = (p?: DramaProjectSummary) => {
   border-radius: var(--dr-radius-lg, 16px);
   background: var(--dr-surface);
   overflow: hidden;
-  cursor: pointer;
   transition: border-color 0.16s, box-shadow 0.18s, transform 0.18s;
   min-width: 0;
 }
@@ -1304,10 +1298,6 @@ const pct = (p?: DramaProjectSummary) => {
   border-color: var(--dr-sel-bd, #c4b5fd);
   box-shadow: var(--dw-elev-2);
   transform: translateY(-2px);
-}
-.dw-card:focus-visible {
-  outline: 2px solid var(--dw-accent);
-  outline-offset: 2px;
 }
 
 /* 封面带：按项目 ID 稳定配色的渐变 + 首字 + 胶片纹 */

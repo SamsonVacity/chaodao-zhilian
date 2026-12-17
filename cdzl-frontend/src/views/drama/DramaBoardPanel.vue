@@ -2,11 +2,11 @@
 /**
  * 短剧进度看板（只读）——一个组件两种用法。
  *
- *   ① 独立页 /drama/all：跨项目矩阵。不传 projectId，左栏列全部项目 + 原著章节目录。
- *   ② 内嵌面板：项目页 /drama/:id 的「总览 / 文件 / 原著」三个标签页。
- *      传 projectId + panel + embedded，此时不渲染自己的顶栏和左栏，外壳（标签栏、
- *      项目切换、分集列表）由 DramaWorkbenchView 提供；矩阵里点一行会 emit
- *      open-episode，由外层切到「流水线」标签并跳到那一集。
+ * 统一为内嵌面板，共两处使用（独立页已下线，旧地址重定向到工坊首页）：
+ *   ① 工坊首页 /drama 的「总览」页签：跨项目矩阵。不传 projectId，自动取第一个项目。
+ *   ② 项目页 /drama/:id 的「总览 / 原著」标签：传 projectId + panel + embedded。
+ * 内嵌时不渲染自己的顶栏和左栏，外壳（标签栏、项目切换、分集列表）由外层页面提供；
+ * 矩阵点一行、原著页「返回」都 emit open-episode，由外层切到「流水线」标签并跳到那一集。
  *
  * 数据全部来自 sidecar 的 /api/scan：五态判定、下一步、镜头与成片比对都在那边算，
  * 这里只做展示。前端一旦自己算状态，「看板说的」和「门禁认的」就会慢慢分叉。
@@ -370,6 +370,15 @@ function onPickRow(r: ScanRow) {
   ep.value = r.episode
   view.value = 'ep'
   recheckResult.value = null
+}
+
+/** 章节视图「返回单集」：内嵌时外层切回流水线（而不是在本页切出只读单集看板）；独立页就地切回 */
+function backToEpisode() {
+  if (props.embedded) {
+    emit('open-episode', ep.value, pid.value)
+    return
+  }
+  view.value = 'ep'
 }
 
 // ---------- 矩阵 / 文件 ----------
@@ -1720,7 +1729,7 @@ watch(
                     </select>
                   </template>
                   <button class="dp-back x" :disabled="!!impBusy || exRunning" :title="exRunning ? '拆解进行中，先停止再更换原著' : '换一本原著，或重新导入'" @click="openImport('plotpilot')">更换原著</button>
-                  <button class="dp-back x" title="回到单集视图" @click="view = 'ep'">返回</button>
+                  <button class="dp-back x" title="回到单集视图" @click="backToEpisode">返回</button>
                 </div>
               </div>
               <!-- 拆解进度条：在跑时显示拆到哪了；一轮结束后把结论摆出来，等人看 -->
