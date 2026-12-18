@@ -34,9 +34,8 @@ services:
     - DB_PASSWORD=${DB_PASSWORD}
     - DB_DATABASE=${DB_DATABASE:-superlink}
     - DB_SYNCHRONIZE=false
-    # The production database predates tracked migrations and already has its
-    # schema. Keep startup migrations opt-in until the existing schema is baselined.
-    - DB_MIGRATIONS_RUN=${DB_MIGRATIONS_RUN:-false}
+    # Existing schema was checked and legacy migrations were made idempotent.
+    - DB_MIGRATIONS_RUN=${DB_MIGRATIONS_RUN:-true}
     - JWT_SECRET=${JWT_SECRET}
     - JWT_EXPIRES_IN=24h
     - JWT_REFRESH_EXPIRES_IN=30d
@@ -59,6 +58,7 @@ services:
     volumes:
     - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
     - /home/samson/cdzl-meme-data:/data/meme
+    - /home/samson/cdzl-backend-data/token-blacklist.json:/data/token-blacklist.json
   models:
     build:
       context: ./cdzl-models

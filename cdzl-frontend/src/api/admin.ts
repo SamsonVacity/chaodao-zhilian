@@ -9,6 +9,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { getFriendlyMessage } from './error-messages'
+import { refreshSessionToken } from './refresh-session'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
@@ -79,13 +80,7 @@ axiosAdminRequest.interceptors.response.use(
 
         // 【2026-11-29 修复】原路径写成 /admin-api/admin/auth/refresh（少了 api/v1），实测 404；
         // 且后端返回 { code, message, data:{ accessToken, refreshToken } }，原代码直接从 res.data 取值拿不到。
-        const res = await axios.post('/admin-api/api/v1/auth/refresh', { refreshToken })
-        const payload = res.data?.data ?? res.data
-        const { accessToken, refreshToken: newRefreshToken } = payload || {}
-        if (!accessToken) throw new Error('refresh failed')
-
-        localStorage.setItem('token', accessToken)
-        if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken)
+        const { accessToken, refreshToken: newRefreshToken } = await refreshSessionToken(refreshToken)
 
         try {
           const authStore = useAuthStore()

@@ -3,12 +3,15 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../../users/users.service';
+import { TokenBlacklist } from '../token-blacklist';
 
 interface JwtPayload {
   sub: string;
   username: string;
   role: string;
   roleId?: string;
+  tokenUse?: 'access' | 'refresh';
+  sid?: string;
 }
 
 @Injectable()
@@ -16,6 +19,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly tokenBlacklist: TokenBlacklist,
   ) {
     super({
       /**
@@ -61,7 +65,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload & { purpose?: string }) {
     // 【两步验证 2026-11-29】登录第一步签发的临时票据（purpose=mfa）
     // 只能用于 /auth/mfa/verify，绝不能被当成访问令牌使用。
-    if (payload?.purpose) throw new UnauthorizedException('无效的令牌');
+    if (payload?.purpose || payload?.tokenUse === 'refresh') {
+      throw new UnauthorizedException('无效的访问令牌');
+    }
+    if (payload?.sid && this.tokenBlacklist.isFamilyRevoked(payload.sid)) {
+      throw new UnauthorizedException('登录会话已撤销');
+    }
 
     const user = await this.usersService.findById(payload.sub);
     if (!user || !user.isActive) {

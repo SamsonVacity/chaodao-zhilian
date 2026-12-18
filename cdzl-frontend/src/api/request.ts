@@ -11,6 +11,7 @@ import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { getFriendlyMessage } from './error-messages'
+import { refreshSessionToken } from './refresh-session'
 
 // API 基础地址，可通过环境变量 VITE_API_BASE_URL 覆盖
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
@@ -90,10 +91,7 @@ axiosRequest.interceptors.response.use(
         // 用原始 axios（不走拦截器）调 refresh 接口，避免死循环
         // 【2026-11-29 修复】后端返回 { code, message, data:{ accessToken, refreshToken } }，
         // 原代码直接从 res.data 解构，拿到的 accessToken 是 undefined，续期一直静默失败。
-        const res = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken: storedRefreshToken })
-        const payload = res.data?.data ?? res.data
-        const { accessToken, refreshToken: newRefreshToken } = payload || {}
-        if (!accessToken) throw new Error('refresh failed')
+        const { accessToken, refreshToken: newRefreshToken } = await refreshSessionToken(storedRefreshToken)
 
         // 更新 store 和 localStorage
         authStore.token = accessToken
@@ -101,8 +99,6 @@ axiosRequest.interceptors.response.use(
           authStore.refreshToken = newRefreshToken
           localStorage.setItem('refreshToken', newRefreshToken)
         }
-        localStorage.setItem('token', accessToken)
-
         // 重放排队请求
         processQueue()
 

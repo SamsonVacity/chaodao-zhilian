@@ -5,7 +5,7 @@ export class CreateTerminalTables1781100000000 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE "ssh_hosts" (
+      CREATE TABLE IF NOT EXISTS "ssh_hosts" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
         "name" character varying NOT NULL,
         "hostname" character varying NOT NULL,
@@ -23,7 +23,7 @@ export class CreateTerminalTables1781100000000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
-      CREATE TABLE "ssh_keys" (
+      CREATE TABLE IF NOT EXISTS "ssh_keys" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
         "name" character varying NOT NULL,
         "type" character varying NOT NULL DEFAULT 'ed25519',

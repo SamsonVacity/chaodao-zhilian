@@ -11,14 +11,25 @@ const BLACKLIST_FILE = process.env.TOKEN_BLACKLIST_FILE || '/data/token-blacklis
 const DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 interface RevokedToken {
+  kind: 'token';
   hash: string;
   expiresAt: number;
+  revokedAt: number;
+  familyHash?: string;
+}
+
+interface RevokedFamily {
+  kind: 'family';
+  hash: string;
+  expiresAt: number;
+  revokedAt: number;
 }
 
 @Injectable()
 export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TokenBlacklist.name);
-  private blacklist = new Map<string, number>();
+  private blacklist = new Map<string, Omit<RevokedToken, 'kind' | 'hash'>>();
+  private revokedFamilies = new Map<string, Omit<RevokedFamily, 'kind' | 'hash'>>();
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   onModuleInit() {
@@ -34,23 +45,58 @@ export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  add(token: string): void {
+  add(token: string, familyId?: string): void {
     const expiresAt = this.getTokenExpiry(token);
     if (expiresAt <= this.now()) return;
 
-    this.blacklist.set(this.hash(token), expiresAt);
+    this.blacklist.set(this.hash(token), {
+      expiresAt,
+      revokedAt: this.now(),
+      ...(familyId ? { familyHash: this.hash(familyId) } : {}),
+    });
     this.saveToFile();
   }
 
   isBlacklisted(token: string): boolean {
     const hash = this.hash(token);
-    const expiresAt = this.blacklist.get(hash);
-    if (expiresAt === undefined) return false;
-    if (expiresAt > this.now()) return true;
+    const record = this.blacklist.get(hash);
+    if (!record) return false;
+    if (record.expiresAt > this.now()) return true;
 
     this.blacklist.delete(hash);
     this.saveToFile();
     return false;
+  }
+
+  wasRecentlyBlacklisted(token: string, graceSeconds = 10): boolean {
+    const record = this.blacklist.get(this.hash(token));
+    return Boolean(record && this.now() - record.revokedAt <= graceSeconds);
+  }
+
+  isFamilyRevoked(familyId: string): boolean {
+    const hash = this.hash(familyId);
+    const record = this.revokedFamilies.get(hash);
+    if (!record) return false;
+    if (record.expiresAt > this.now()) return true;
+
+    this.revokedFamilies.delete(hash);
+    this.saveToFile();
+    return false;
+  }
+
+  revokeFamily(familyId: string, expiresAt = this.now() + DEFAULT_TTL_SECONDS): void {
+    this.revokeFamilyHash(this.hash(familyId), expiresAt);
+  }
+
+  revokeFamilyForToken(token: string, fallbackFamilyId?: string): void {
+    const tokenRecord = this.blacklist.get(this.hash(token));
+    const familyHash = tokenRecord?.familyHash || (fallbackFamilyId ? this.hash(fallbackFamilyId) : undefined);
+    if (familyHash) this.revokeFamilyHash(familyHash, this.now() + DEFAULT_TTL_SECONDS);
+  }
+
+  private revokeFamilyHash(hash: string, expiresAt: number): void {
+    this.revokedFamilies.set(hash, { expiresAt, revokedAt: this.now() });
+    this.saveToFile();
   }
 
   private hash(token: string): string {
@@ -83,13 +129,34 @@ export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
         if (typeof entry === 'string') {
           // Migrate the legacy format, which stored complete JWTs in plaintext.
           const expiresAt = this.getTokenExpiry(entry);
-          if (expiresAt > now) this.blacklist.set(this.hash(entry), expiresAt);
+          if (expiresAt > now) {
+            this.blacklist.set(this.hash(entry), { expiresAt, revokedAt: now });
+          }
           continue;
         }
 
-        const record = entry as Partial<RevokedToken>;
-        if (typeof record.hash === 'string' && Number.isFinite(record.expiresAt) && record.expiresAt! > now) {
-          this.blacklist.set(record.hash, Math.floor(record.expiresAt!));
+        const record = entry as {
+          kind?: string;
+          hash?: unknown;
+          expiresAt?: unknown;
+          revokedAt?: unknown;
+          familyHash?: unknown;
+        };
+        const expiresAt = typeof record.expiresAt === 'number' ? record.expiresAt : NaN;
+        const revokedAt = typeof record.revokedAt === 'number' ? record.revokedAt : now;
+        if (typeof record.hash !== 'string' || !Number.isFinite(expiresAt) || expiresAt <= now) continue;
+
+        if (record.kind === 'family') {
+          this.revokedFamilies.set(record.hash, {
+            expiresAt: Math.floor(expiresAt),
+            revokedAt: Math.floor(revokedAt),
+          });
+        } else {
+          this.blacklist.set(record.hash, {
+            expiresAt: Math.floor(expiresAt),
+            revokedAt: Math.floor(revokedAt),
+            ...(typeof record.familyHash === 'string' ? { familyHash: record.familyHash } : {}),
+          });
         }
       }
 
@@ -106,7 +173,10 @@ export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
       const dir = path.dirname(BLACKLIST_FILE);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-      const records: RevokedToken[] = Array.from(this.blacklist, ([hash, expiresAt]) => ({ hash, expiresAt }));
+      const records: Array<RevokedToken | RevokedFamily> = [
+        ...Array.from(this.blacklist, ([hash, record]) => ({ kind: 'token' as const, hash, ...record })),
+        ...Array.from(this.revokedFamilies, ([hash, record]) => ({ kind: 'family' as const, hash, ...record })),
+      ];
       fs.writeFileSync(tempFile, JSON.stringify(records), { mode: 0o600 });
       fs.renameSync(tempFile, BLACKLIST_FILE);
       fs.chmodSync(BLACKLIST_FILE, 0o600);
@@ -123,9 +193,15 @@ export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
   private cleanup(): void {
     const now = this.now();
     let changed = false;
-    for (const [hash, expiresAt] of this.blacklist) {
-      if (expiresAt <= now) {
+    for (const [hash, record] of this.blacklist) {
+      if (record.expiresAt <= now) {
         this.blacklist.delete(hash);
+        changed = true;
+      }
+    }
+    for (const [hash, record] of this.revokedFamilies) {
+      if (record.expiresAt <= now) {
+        this.revokedFamilies.delete(hash);
         changed = true;
       }
     }

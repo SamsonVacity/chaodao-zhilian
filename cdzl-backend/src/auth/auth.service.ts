@@ -4,6 +4,7 @@ import {
   ConflictException,
   Logger,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 import { AuditService } from '../audit/audit.service';
@@ -225,6 +226,12 @@ export class AuthService {
     // 将 token 加入黑名单
     if (token) {
       this.blacklist.add(token);
+      try {
+        const payload = this.jwtService.verify(token, { secret: process.env.JWT_SECRET });
+        if (payload?.sid) this.blacklist.revokeFamily(payload.sid);
+      } catch {
+        // The access token may have expired before logout reached the server.
+      }
     }
     await this.audit.log({
       userId,
@@ -238,16 +245,38 @@ export class AuthService {
   }
 
   async refreshToken(refreshToken: string) {
-    const payload = this.jwtService.verify(refreshToken, {
-      secret: process.env.JWT_SECRET,
-    });
-    if (!payload) throw new UnauthorizedException('无效的刷新Token');
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(refreshToken, { secret: process.env.JWT_SECRET });
+    } catch {
+      throw new UnauthorizedException('无效或已过期的刷新令牌');
+    }
+    if (!payload?.sub || (payload.tokenUse && payload.tokenUse !== 'refresh')) {
+      throw new UnauthorizedException('无效的刷新令牌');
+    }
+
+    const familyId = payload.sid || randomUUID();
+    if (this.blacklist.isFamilyRevoked(familyId)) {
+      throw new UnauthorizedException('刷新令牌会话已撤销');
+    }
+    if (this.blacklist.isBlacklisted(refreshToken)) {
+      // Parallel refreshes are rejected without logging the active session out.
+      // Reuse after the grace period is treated as token theft and revokes the family.
+      if (!this.blacklist.wasRecentlyBlacklisted(refreshToken)) {
+        this.blacklist.revokeFamilyForToken(refreshToken, familyId);
+      }
+      throw new UnauthorizedException('刷新令牌已使用');
+    }
+
+    // Add synchronously before awaiting the user lookup so parallel requests
+    // cannot both rotate the same refresh token in this single-backend deployment.
+    this.blacklist.add(refreshToken, familyId);
 
     const user = await this.usersService.findById(payload.sub);
-    if (!user) throw new UnauthorizedException('用户不存在');
+    if (!user || !user.isActive) throw new UnauthorizedException('用户不存在或已被禁用');
 
     const { password: _, ...safeUser } = user;
-    return this.generateTokens(safeUser);
+    return this.generateTokens(safeUser, familyId);
   }
 
   async getProfile(userId: string) {
@@ -325,6 +354,8 @@ export class AuthService {
           username: payload.username,
           role: payload.role,
           roleId: payload.roleId || null,
+          tokenUse: 'access',
+          sid: payload.sid,
         };
         const newToken = this.jwtService.sign(newPayload);
         return { valid: true, user: payload, newToken };
@@ -336,16 +367,18 @@ export class AuthService {
     }
   }
 
-  private generateTokens(user: any) {
+  private generateTokens(user: any, familyId = randomUUID()) {
     const payload = { 
       sub: user.id, 
       username: user.username, 
       role: user.role,
       roleId: user.roleId || null,
+      tokenUse: 'access',
+      sid: familyId,
     };
     return {
       accessToken: this.jwtService.sign(payload),
-      refreshToken: this.jwtService.sign(payload, { expiresIn: '30d' }),
+      refreshToken: this.jwtService.sign({ ...payload, tokenUse: 'refresh', jti: randomUUID() }, { expiresIn: '30d' }),
       user,
     };
   }

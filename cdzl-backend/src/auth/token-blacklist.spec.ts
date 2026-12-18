@@ -55,4 +55,16 @@ describe('TokenBlacklist', () => {
     expect(blacklist.isBlacklisted(token)).toBe(false);
     expect(fs.existsSync(file)).toBe(false);
   });
+
+  it('tracks refresh-token reuse within a session family', () => {
+    const familyId = 'session-family-id';
+    const token = tokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+
+    blacklist.add(token, familyId);
+    expect(blacklist.wasRecentlyBlacklisted(token)).toBe(true);
+    blacklist.revokeFamilyForToken(token);
+
+    expect(blacklist.isFamilyRevoked(familyId)).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).not.toContain(familyId);
+  });
 });
