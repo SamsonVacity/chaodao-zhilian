@@ -1,0 +1,5 @@
+[server]
+host = "127.0.0.1"
+port = 18005
+body_limit = 20971520
+max_concurrent_tasks = 4

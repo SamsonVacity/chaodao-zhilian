@@ -420,6 +420,7 @@ const ICON_PATHS: Record<string, string> = {
   'mirror-world': '<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10 7h4M10 11h4M10 15h4"/>',
   'voice-soul': '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
   'flow-market': '<path d="M4 18 9 11l4 3 7-9"/><path d="M15 5h5v5"/>',
+  'meme-studio': '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 14c1.5 1.6 6.5 1.6 8 0"/><path d="M8.5 9.5h.01M15.5 9.5h.01"/>',
   webssh: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m7 9 3 2-3 2M12 14h4"/>',
 }
 const FALLBACK_ICON = '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'
@@ -545,13 +546,13 @@ const openDetail = (s: HomeService) => {
 }
 const closeDetail = () => { detailApp.value = null }
 const detailEntryLabel = (s: HomeService) => {
-  if (s.id === 'drama-workshop' || s.id === 'webssh') return '站内应用'
+  if (s.id === 'drama-workshop' || s.id === 'webssh' || s.id === 'meme-studio') return '站内应用'
   if (s.url) return '外部链接'
   return '详情页'
 }
 const detailAccessLabel = (s: HomeService) => {
   if (s.id === 'webssh') return isAdmin.value ? '管理员' : '需管理员'
-  if (s.id === 'drama-workshop') return '需登录'
+  if (s.id === 'drama-workshop' || s.id === 'meme-studio') return '需登录'
   return '公开'
 }
 const openApp = (s: HomeService) => {
@@ -562,6 +563,7 @@ const openApp = (s: HomeService) => {
   }
   detailApp.value = null
   if (s.id === 'drama-workshop') { router.push('/drama'); return }
+  if (s.id === 'meme-studio') { router.push('/meme'); return }
   if (s.id === 'webssh') { router.push('/admin/terminal'); return }
   if (s.url) {
     showToast(`正在新标签页打开「${s.name}」…`)

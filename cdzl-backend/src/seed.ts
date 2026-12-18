@@ -162,9 +162,9 @@ async function seed() {
       starIcon: '✨', starColor: '#7C3AED', starColor2: '#A855F7', starSubtitle: 'Code Genie AI Assistant', sortOrder: 4,
     },
     {
-      name: 'flow-market', displayName: '流市场', description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。',
-      url: 'https://www.cdzl.cloud/flow-market', status: 'active', showOnStar: true,
-      starIcon: '📊', starColor: '#F59E0B', starColor2: '#EF4444', starSubtitle: 'Flow Market Data Exchange', sortOrder: 5,
+      name: 'meme-studio', displayName: '表情工坊', description: 'AI 配文 + 模板合成，填上文案就能出图，支持静态表情和 GIF 动图。',
+      url: 'https://www.cdzl.cloud/meme', status: 'active', showOnStar: true,
+      starIcon: '✦', starColor: '#EC4899', starColor2: '#F43F5E', starSubtitle: 'Meme Studio', sortOrder: 5,
     },
     {
       name: 'webssh', displayName: '远程终端', description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。',

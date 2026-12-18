@@ -1,6 +1,6 @@
 #!/bin/bash
 # 超导智联 - 一键部署脚本 (docker compose)
-# 用法: bash deploy.sh [all|backend|frontend|models|metrics|verify]
+# 用法: bash deploy.sh [all|backend|frontend|models|metrics|meme|verify]
 
 set -e
 
@@ -94,6 +94,13 @@ deploy_metrics() {
     cd "$PROJECT_DIR"
     echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose --project-name cdzl build metrics && docker compose --project-name cdzl up -d metrics'
     log "metrics 已重启"
+}
+
+deploy_meme() {
+    log "拉取并启动表情渲染引擎..."
+    cd "$PROJECT_DIR"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker compose --project-name cdzl pull meme && docker compose --project-name cdzl up -d --no-deps meme'
+    log "meme 已启动"
 }
 
 
@@ -260,6 +267,7 @@ echo ""
 
 case "$SERVICE" in
     all)
+        deploy_meme
         deploy_backend
         deploy_frontend
         deploy_models
@@ -285,6 +293,10 @@ case "$SERVICE" in
         deploy_metrics
         verify
         ;;
+    meme)
+        deploy_meme
+        verify
+        ;;
     verify)
         verify
         ;;
@@ -296,7 +308,7 @@ case "$SERVICE" in
         ;;
     *)
         err "未知参数: $SERVICE"
-        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|verify|push|cloud]"
+        echo "用法: bash deploy.sh [all|backend|frontend|models|metrics|meme|verify|push|cloud]"
         exit 1
         ;;
 esac

@@ -1,0 +1,363 @@
+/**
+ * 表情工坊业务服务。
+ *
+ * 用户数据、配额、任务状态、文件存储都归 backend；sidecar 只负责渲染。
+ * v1 用进程内队列，单实例部署足够；多实例时把队列换成 DB 轮询即可。
+ */
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { promises as fs } from 'fs';
+import path from 'path';
+import { MemeAsset } from './entities/meme-asset.entity';
+import { MemeGeneration } from './entities/meme-generation.entity';
+import { MemeTemplate } from './entities/meme-template.entity';
+import { CreateGenerationDto } from './dto/create-generation.dto';
+import { MemeSidecarService } from './meme-sidecar.service';
+
+export interface MemeTemplateView {
+  key: string;
+  name: string;
+  description: string;
+  tags: string[];
+  type: 'static' | 'gif';
+  textSlots: number;
+  previewUrl: string;
+}
+
+export interface MemeGenerationView {
+  id: string;
+  templateKey: string;
+  status: string;
+  texts: string[];
+  assetIds: string[];
+  options: Record<string, unknown>;
+  resultUrl: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  frames: number | null;
+  error: string | null;
+  createdAt: Date;
+}
+
+const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(png|gif|webp|jpe?g)$/;
+
+@Injectable()
+export class MemeService implements OnModuleInit {
+  private readonly logger = new Logger('Meme');
+  private readonly storageDir = path.resolve(process.env.MEME_STORAGE_DIR || path.join(process.cwd(), 'data', 'meme'));
+  private readonly maxAssetBytes = 10 * 1024 * 1024;
+  private readonly maxOutputBytes = 10 * 1024 * 1024;
+  private readonly dailyLimit = Number(process.env.MEME_DAILY_LIMIT || 50);
+  private readonly maxConcurrent = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT || 2));
+  private readonly queue: string[] = [];
+  private active = 0;
+  private syncing: Promise<void> | null = null;
+
+  constructor(
+    @InjectRepository(MemeTemplate)
+    private readonly templates: Repository<MemeTemplate>,
+    @InjectRepository(MemeAsset)
+    private readonly assets: Repository<MemeAsset>,
+    @InjectRepository(MemeGeneration)
+    private readonly generations: Repository<MemeGeneration>,
+    private readonly sidecar: MemeSidecarService,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    await fs.mkdir(this.storageDir, { recursive: true });
+    // 重启后把未完成的 task 重新入队，避免卡在 queued/processing 永不结束。
+    const pending = await this.generations.find({ where: [{ status: 'queued' }, { status: 'processing' }] });
+    for (const row of pending) {
+      row.status = 'queued';
+      await this.generations.save(row);
+      this.queue.push(row.id);
+    }
+    if (pending.length) void this.pump();
+  }
+
+  /** 模板列表：sidecar 是源，白名单落库后再交给前端。 */
+  async getTemplates(): Promise<MemeTemplateView[]> {
+    await this.ensureTemplatesSynced();
+    const rows = await this.templates.find({ where: { enabled: true }, order: { sortOrder: 'ASC', name: 'ASC' } });
+    return rows.map((row) => {
+      let info: any = {};
+      try { info = row.infoJson ? JSON.parse(row.infoJson) : {}; } catch { info = {}; }
+      const slots = Array.isArray(info.texts) ? info.texts.length : 1;
+      return {
+        key: row.templateKey,
+        name: row.name,
+        description: String(info.description || ''),
+        tags: Array.isArray(info.tags) ? info.tags.map(String) : [],
+        type: row.type === 'gif' ? 'gif' : 'static',
+        textSlots: Math.max(1, Math.min(10, slots)),
+        previewUrl: `/api/v1/memes/templates/${encodeURIComponent(row.templateKey)}/preview`,
+      };
+    });
+  }
+
+  async getPreview(key: string): Promise<{ buffer: Buffer; contentType: string }> {
+    await this.ensureTemplatesSynced();
+    const row = await this.templates.findOne({ where: { templateKey: key, enabled: true } });
+    if (!row) throw new NotFoundException('模板不存在');
+    return this.sidecar.getPreview(key);
+  }
+
+  /** 上传源图，落自持目录。 */
+  async uploadAsset(userId: string, file: any): Promise<{ id: string; fileName: string; url: string; mimeType: string; sizeBytes: number }> {
+    if (!file?.buffer) throw new BadRequestException('缺少文件');
+    const allowed = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    const mimeType = String(file.mimetype || '').toLowerCase();
+    if (!allowed.has(mimeType)) throw new BadRequestException('只支持 PNG / JPEG / WebP / GIF 图片');
+    if (file.size > this.maxAssetBytes) throw new BadRequestException('图片不能超过 10MB');
+
+    const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
+    const fileName = `${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    await fs.writeFile(path.join(this.storageDir, fileName), file.buffer);
+
+    const asset = await this.assets.save(this.assets.create({
+      userId,
+      fileName,
+      originalName: String(file.originalname || '').slice(0, 255),
+      mimeType,
+      sizeBytes: file.size,
+    }));
+    return {
+      id: asset.id,
+      fileName: asset.fileName,
+      url: `/api/v1/memes/assets/${asset.fileName}`,
+      mimeType,
+      sizeBytes: file.size,
+    };
+  }
+
+  async createGeneration(userId: string, dto: CreateGenerationDto): Promise<MemeGenerationView> {
+    await this.ensureTemplatesSynced();
+    const template = await this.templates.findOne({ where: { templateKey: dto.templateKey, enabled: true } });
+    if (!template) throw new BadRequestException('模板不存在或已停用');
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const used = await this.generations
+      .createQueryBuilder('g')
+      .where('g.userId = :userId', { userId })
+      .andWhere('g.createdAt >= :today', { today })
+      .getCount();
+    if (used >= this.dailyLimit) throw new ForbiddenException(`今日生成次数已达上限（${this.dailyLimit} 次）`);
+
+    const assetIds = dto.assetIds || [];
+    if (assetIds.length) {
+      const owned = await this.assets.count({ where: assetIds.map((id) => ({ id, userId })) });
+      if (owned !== assetIds.length) throw new ForbiddenException('包含不属于你的素材');
+    }
+
+    const row = await this.generations.save(this.generations.create({
+      userId,
+      templateKey: dto.templateKey,
+      textsJson: JSON.stringify(dto.texts || []),
+      assetIdsJson: JSON.stringify(assetIds),
+      optionsJson: JSON.stringify(this.sanitizeOptions(dto.options)),
+      status: 'queued',
+    }));
+    this.queue.push(row.id);
+    void this.pump();
+    return this.toView(row);
+  }
+
+  async getGeneration(userId: string, id: string): Promise<MemeGenerationView> {
+    const row = await this.generations.findOne({ where: { id, userId } });
+    if (!row) throw new NotFoundException('任务不存在');
+    return this.toView(row);
+  }
+
+  async listGenerations(userId: string, limit = 20): Promise<MemeGenerationView[]> {
+    const rows = await this.generations.find({
+      where: { userId },
+      order: { createdAt: 'DESC' },
+      take: Math.max(1, Math.min(50, limit)),
+    });
+    return rows.map((row) => this.toView(row));
+  }
+
+  /** 读取已生成文件，供公开下载接口使用。 */
+  async readStoredFile(fileName: string): Promise<{ buffer: Buffer; contentType: string }> {
+    if (!SAFE_NAME.test(fileName)) throw new BadRequestException('非法文件名');
+    const full = path.join(this.storageDir, fileName);
+    try {
+      const buffer = await fs.readFile(full);
+      const ext = path.extname(fileName).toLowerCase();
+      const contentType = ext === '.gif' ? 'image/gif'
+        : ext === '.webp' ? 'image/webp'
+          : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
+            : 'image/png';
+      return { buffer, contentType };
+    } catch {
+      throw new NotFoundException('文件不存在');
+    }
+  }
+
+  /** AI 配文：走 cdzl-models 的 OpenAI 兼容接口，未配置令牌时明确报不可用。 */
+  async makeCaption(scene: string, count = 1, tone = '沙雕'): Promise<string[]> {
+    const key = process.env.MEME_AI_API_KEY;
+    if (!key) throw new ServiceUnavailableException('AI 配文未配置（缺少 MEME_AI_API_KEY）');
+    const modelsUrl = (process.env.MODELS_SERVICE_URL || 'http://127.0.0.1:18003').replace(/\/+$/, '');
+    const model = process.env.MEME_AI_MODEL || 'gpt-4o-mini';
+    const n = Math.max(1, Math.min(5, Math.floor(count) || 1));
+
+    const response = await fetch(`${modelsUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.9,
+        messages: [
+          { role: 'system', content: '你是中文表情包配文助手。只输出 JSON 字符串数组，不要解释，不要 markdown。' },
+          { role: 'user', content: `场景：${scene}。语气：${tone}。生成 ${n} 条简短文案，每条不超过 20 个字。` },
+        ],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new ServiceUnavailableException(`AI 配文失败：${text.slice(0, 300) || response.status}`);
+    }
+    const data: any = await response.json();
+    const content = String(data?.choices?.[0]?.message?.content || '').trim();
+    try {
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed)) return parsed.slice(0, n).map((item) => String(item));
+    } catch {
+      /* 模型没按 JSON 输出时退化为按行切分 */
+    }
+    return content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, n);
+  }
+
+  private async ensureTemplatesSynced(): Promise<void> {
+    if (this.syncing) return this.syncing;
+    this.syncing = this.syncTemplates().finally(() => { this.syncing = null; });
+    return this.syncing;
+  }
+
+  private async syncTemplates(): Promise<void> {
+    const infos = await this.sidecar.getTemplates();
+    for (const [index, info] of infos.entries()) {
+      const existing = await this.templates.findOne({ where: { templateKey: info.key } });
+      if (existing) {
+        existing.name = info.name;
+        existing.type = info.type;
+        existing.infoJson = JSON.stringify(info);
+        existing.sortOrder = index;
+        await this.templates.save(existing);
+      } else {
+        await this.templates.save(this.templates.create({
+          templateKey: info.key,
+          name: info.name,
+          type: info.type,
+          infoJson: JSON.stringify(info),
+          enabled: true,
+          sortOrder: index,
+        }));
+      }
+    }
+  }
+
+  private sanitizeOptions(options: Record<string, unknown> | undefined): Record<string, unknown> {
+    const clean: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(options || {})) {
+      if (!/^[a-zA-Z0-9_]{1,40}$/.test(key)) continue;
+      if (typeof value === 'string' && value.length <= 200) clean[key] = value;
+      else if (typeof value === 'number' && Number.isFinite(value)) clean[key] = value;
+      else if (typeof value === 'boolean') clean[key] = value;
+    }
+    return clean;
+  }
+
+  private pump(): void {
+    while (this.active < this.maxConcurrent && this.queue.length) {
+      const id = this.queue.shift()!;
+      this.active += 1;
+      void this.runGeneration(id).finally(() => {
+        this.active -= 1;
+        void this.pump();
+      });
+    }
+  }
+
+  private async runGeneration(id: string): Promise<void> {
+    const row = await this.generations.findOne({ where: { id } });
+    if (!row) return;
+    row.status = 'processing';
+    await this.generations.save(row);
+
+    try {
+      const assetIds: string[] = JSON.parse(row.assetIdsJson || '[]');
+      const texts: string[] = JSON.parse(row.textsJson || '[]');
+      const options: Record<string, unknown> = JSON.parse(row.optionsJson || '{}');
+
+      const images: Array<{ name: string; id: string }> = [];
+      for (const [index, assetId] of assetIds.entries()) {
+        const asset = await this.assets.findOne({ where: { id: assetId, userId: row.userId } });
+        if (!asset) continue;
+        const buffer = await fs.readFile(path.join(this.storageDir, asset.fileName));
+        const sidecarId = await this.sidecar.uploadImage(buffer, asset.fileName, asset.mimeType);
+        images.push({ name: `image${index}`, id: sidecarId });
+      }
+
+      const imageId = await this.sidecar.generate(row.templateKey, images, texts, options);
+      const result = await this.sidecar.fetchImage(imageId);
+      if (result.buffer.length > this.maxOutputBytes) {
+        throw new BadRequestException('生成结果超过 10MB，请减少帧数或换一个模板');
+      }
+
+      const ext = result.contentType.includes('gif') ? 'gif'
+        : result.contentType.includes('webp') ? 'webp'
+          : result.contentType.includes('jpeg') ? 'jpg'
+            : 'png';
+      const fileName = `${row.id}.${ext}`;
+      await fs.writeFile(path.join(this.storageDir, fileName), result.buffer);
+
+      row.status = 'succeeded';
+      row.fileName = fileName;
+      row.mimeType = result.contentType;
+      row.sizeBytes = result.buffer.length;
+      row.frames = typeof options.frames === 'number' ? Math.floor(options.frames) : null;
+      row.error = null;
+    } catch (error: any) {
+      this.logger.warn(`generation ${id} failed: ${error?.message || error}`);
+      row.status = 'failed';
+      row.error = String(error?.message || error).slice(0, 1000);
+    }
+    await this.generations.save(row);
+  }
+
+  private toView(row: MemeGeneration): MemeGenerationView {
+    let texts: string[] = [];
+    let assetIds: string[] = [];
+    let options: Record<string, unknown> = {};
+    try { texts = JSON.parse(row.textsJson || '[]'); } catch { texts = []; }
+    try { assetIds = JSON.parse(row.assetIdsJson || '[]'); } catch { assetIds = []; }
+    try { options = JSON.parse(row.optionsJson || '{}'); } catch { options = {}; }
+    return {
+      id: row.id,
+      templateKey: row.templateKey,
+      status: row.status,
+      texts,
+      assetIds,
+      options,
+      resultUrl: row.fileName ? `/api/v1/memes/assets/${row.fileName}` : null,
+      mimeType: row.mimeType || null,
+      sizeBytes: row.sizeBytes ?? null,
+      frames: row.frames ?? null,
+      error: row.error || null,
+      createdAt: row.createdAt,
+    };
+  }
+}

@@ -45,8 +45,16 @@ services:
     - LOG_LEVEL=info
     - CORS_ORIGINS=${CORS_ORIGINS:-https://cdzl.cloud,http://YOUR_HOST_IP:18000,http://localhost:18000}
     - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
+    - MEME_BASE_URL=http://127.0.0.1:18005
+    - MEME_STORAGE_DIR=/data/meme
+    - MEME_DAILY_LIMIT=${MEME_DAILY_LIMIT:-50}
+    - MEME_MAX_CONCURRENT=${MEME_MAX_CONCURRENT:-2}
+    - MODELS_SERVICE_URL=http://127.0.0.1:18003
+    - MEME_AI_API_KEY=${MEME_AI_API_KEY:-}
+    - MEME_AI_MODEL=${MEME_AI_MODEL:-gpt-4o-mini}
     volumes:
     - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
+    - /home/samson/cdzl-meme-data:/data/meme
   models:
     build:
       context: ./cdzl-models
@@ -132,5 +140,19 @@ services:
       - DB_DATABASE=${DB_DATABASE:-superlink}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # 表情工坊渲染引擎：只监听回环，不对公网暴露，也不接 JWT。
+  meme:
+    image: ghcr.io/memecrafters/meme-generator-rs:main
+    container_name: cdzl-meme
+    restart: always
+    network_mode: host
+    environment:
+      - TZ=Asia/Shanghai
+      - MEME_HOME=/data
+      - RUST_LOG=info
+    volumes:
+      - ./ops/meme-config.toml:/data/config.toml:ro
+      - /home/samson/cdzl-meme-tmp:/data/temp
 
 

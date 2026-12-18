@@ -32,7 +32,7 @@ export interface HomeService {
 }
 
 /** 目前真正可用的应用（与路由/入口一致）：短剧工坊、远程终端、墨枢 */
-const LIVE_SERVICE_IDS = new Set(['drama-workshop', 'webssh', 'moshu'])
+const LIVE_SERVICE_IDS = new Set(['drama-workshop', 'webssh', 'moshu', 'meme-studio'])
 
 export const defaultServices: HomeService[] = [
   {
@@ -80,15 +80,16 @@ export const defaultServices: HomeService[] = [
     url: '',
   },
   {
-    id: 'flow-market',
-    name: '流市场',
-    subtitle: 'Flow Market Data Exchange',
-    icon: '📊',
-    color: '#F59E0B',
-    color2: '#EF4444',
-    description: '数据资产交易市场。企业间安全交换数据、模型、算力。隐私计算保障数据可用不可见，智能合约自动结算。',
-    tags: ['数据交易', '隐私计算', '智能合约', '资产化'],
+    id: 'meme-studio',
+    name: '表情工坊',
+    subtitle: 'Meme Studio',
+    icon: '✦',
+    color: '#EC4899',
+    color2: '#F43F5E',
+    description: 'AI 配文 + 模板合成，填上文案就能出图，支持静态表情和 GIF 动图。',
+    tags: ['AI配文', '模板合成', 'GIF动图', '一键出图'],
     url: '',
+    online: true,
   },
   {
     id: 'webssh',

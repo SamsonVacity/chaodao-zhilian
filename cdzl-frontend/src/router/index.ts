@@ -82,6 +82,14 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
 
+  // 表情工坊：模板化表情包 / GIF 生成
+  {
+    path: '/meme',
+    name: 'MemeStudio',
+    component: () => import('@/views/meme/MemeStudioView.vue'),
+    meta: { requiresAuth: true },
+  },
+
   // 旧版设置页 → 管理中心对应 tab
   { path: '/settings', redirect: '/admin/center?tab=users' },
   { path: '/settings/users', redirect: '/admin/center?tab=users' },

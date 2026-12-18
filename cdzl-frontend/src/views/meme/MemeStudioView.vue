@@ -1,0 +1,835 @@
+<template>
+  <div class="meme-page">
+    <header class="meme-topbar">
+      <button class="meme-back" type="button" @click="router.push('/')" aria-label="返回首页">
+        <el-icon><ArrowLeft /></el-icon>
+      </button>
+      <div class="meme-heading">
+        <h1>表情工坊</h1>
+        <p>挑个模板，填几句话，静态表情和 GIF 都能出</p>
+      </div>
+      <div class="meme-top-actions">
+        <span class="meme-quota">今日 {{ dailyUsed }} / {{ dailyLimit }}</span>
+        <el-button plain @click="openHistory">
+          <el-icon><Clock /></el-icon>
+          生成历史
+        </el-button>
+      </div>
+    </header>
+
+    <main class="meme-shell">
+      <!-- 模板库 -->
+      <section class="meme-panel meme-templates" aria-label="模板库">
+        <div class="panel-head">
+          <h2>模板库</h2>
+          <span class="panel-count">{{ filteredTemplates.length }}</span>
+        </div>
+        <el-input v-model="templateQuery" placeholder="搜索模板" clearable class="meme-search">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <div class="meme-filters" role="tablist" aria-label="模板类型">
+          <button
+            v-for="f in filters"
+            :key="f.value"
+            type="button"
+            role="tab"
+            :aria-selected="typeFilter === f.value"
+            :class="['meme-filter', { active: typeFilter === f.value }]"
+            @click="typeFilter = f.value"
+          >
+            {{ f.label }}
+          </button>
+        </div>
+
+        <div v-if="templatesLoading" class="meme-template-grid">
+          <div v-for="n in 6" :key="n" class="meme-template-skeleton">
+            <div class="sk sk-image"></div>
+            <div class="sk sk-line"></div>
+          </div>
+        </div>
+        <div v-else-if="filteredTemplates.length" class="meme-template-grid">
+          <button
+            v-for="t in filteredTemplates"
+            :key="t.key"
+            type="button"
+            :class="['meme-template-card', { selected: selectedKey === t.key }]"
+            :aria-pressed="selectedKey === t.key"
+            @click="selectTemplate(t)"
+          >
+            <span class="meme-template-image">
+              <img :src="t.previewUrl" :alt="`${t.name} 模板预览`" loading="lazy" />
+              <span v-if="t.type === 'gif'" class="meme-gif-badge">GIF</span>
+              <span v-if="selectedKey === t.key" class="meme-selected-mark"><el-icon><Check /></el-icon></span>
+            </span>
+            <span class="meme-template-name">{{ t.name }}</span>
+            <span class="meme-template-tags">{{ t.tags.slice(0, 2).join(' · ') || '表情模板' }}</span>
+          </button>
+        </div>
+        <el-empty v-else description="没有匹配的模板" :image-size="70" />
+      </section>
+
+      <!-- 工作区 -->
+      <section class="meme-stage" aria-label="编辑预览">
+        <div class="stage-toolbar">
+          <div>
+            <span class="stage-eyebrow">当前模板</span>
+            <strong>{{ selectedTemplate?.name || '尚未选择' }}</strong>
+          </div>
+          <span v-if="selectedTemplate" class="meme-type-tag" :class="selectedTemplate.type">
+            {{ selectedTemplate.type === 'gif' ? '动图模板' : '静态模板' }}
+          </span>
+        </div>
+
+        <div class="stage-canvas">
+          <div class="canvas-grid" aria-hidden="true"></div>
+          <template v-if="assetUrl">
+            <img class="stage-subject" :src="assetUrl" alt="上传的源图" />
+          </template>
+          <template v-else>
+            <div class="stage-placeholder">
+              <el-icon><UploadFilled /></el-icon>
+              <b>还没有上传图片</b>
+              <span>在右侧上传一张头像或照片</span>
+            </div>
+          </template>
+
+          <div v-if="selectedTemplate" class="stage-caption-preview">
+            <span
+              v-for="(text, i) in normalizedTexts"
+              :key="i"
+              :class="['stage-caption-line', { empty: !text }]"
+            >{{ text || `文案 ${i + 1}` }}</span>
+          </div>
+          <span class="stage-footnote">示意预览 · 最终排版由模板决定</span>
+        </div>
+
+        <div class="stage-bottom">
+          <div class="stage-hint">
+            <el-icon><MagicStick /></el-icon>
+            <span>模板负责排版，你只管填文案。生成后可下载 PNG 或 GIF。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 编辑面板 -->
+      <aside class="meme-panel meme-inspector" aria-label="编辑面板">
+        <div class="panel-head">
+          <h2>编辑</h2>
+          <span class="panel-sub">填文案、上传图、生成</span>
+        </div>
+
+        <div class="inspector-block">
+          <label class="field-label">文案 <span>{{ filledTextCount }} / {{ textSlots }}</span></label>
+          <div v-for="i in textSlots" :key="i" class="caption-row">
+            <span class="caption-index">{{ i }}</span>
+            <el-input
+              v-model="texts[i - 1]"
+              maxlength="30"
+              show-word-limit
+              :placeholder="`第 ${i} 条文案`"
+              :disabled="!selectedTemplate"
+              @keyup.enter="submitGeneration"
+            />
+            <button
+              v-if="textSlots > 1"
+              class="caption-clear"
+              type="button"
+              aria-label="清空这条文案"
+              @click="texts[i - 1] = ''"
+            ><el-icon><Close /></el-icon></button>
+          </div>
+          <el-button
+            class="ai-caption-btn"
+            plain
+            :loading="captionLoading"
+            :disabled="!selectedTemplate"
+            @click="generateCaption"
+          >
+            <el-icon><MagicStick /></el-icon>
+            AI 帮我想文案
+          </el-button>
+        </div>
+
+        <div class="inspector-block">
+          <label class="field-label">源图 <span>{{ asset ? '已上传' : '可选' }}</span></label>
+          <label
+            :class="['upload-zone', { 'has-file': !!assetUrl }]"
+            for="meme-asset-input"
+          >
+            <input
+              id="meme-asset-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              hidden
+              @change="handleFileChange"
+            />
+            <template v-if="assetUrl">
+              <img :src="assetUrl" alt="已上传源图" />
+              <span class="upload-name">{{ asset?.fileName || '已上传图片' }}</span>
+            </template>
+            <template v-else>
+              <el-icon><UploadFilled /></el-icon>
+              <b>点击上传图片</b>
+              <span>PNG / JPG / WebP / GIF，最多 10MB</span>
+            </template>
+          </label>
+          <button v-if="asset" class="remove-asset" type="button" @click="removeAsset">
+            <el-icon><Delete /></el-icon> 移除图片
+          </button>
+        </div>
+
+        <div v-if="selectedTemplate?.type === 'gif'" class="inspector-block">
+          <label class="field-label">动图选项</label>
+          <div class="option-row">
+            <span>循环播放</span>
+            <el-switch v-model="loopGif" />
+          </div>
+        </div>
+
+        <div class="inspector-actions">
+          <el-button
+            v-if="result?.resultUrl"
+            class="download-btn"
+            plain
+            @click="downloadResult"
+          >
+            <el-icon><Download /></el-icon> 下载结果
+          </el-button>
+          <el-button
+            type="primary"
+            class="generate-btn"
+            :loading="submitting"
+            :disabled="!canGenerate"
+            @click="submitGeneration"
+          >
+            {{ submitting ? '生成中…' : '生成表情包' }}
+          </el-button>
+          <div v-if="job && (job.status === 'queued' || job.status === 'processing')" class="job-progress">
+            <div class="progress-track"><i></i></div>
+            <span>{{ job.status === 'queued' ? '排队中…' : '渲染中…' }}</span>
+          </div>
+          <div v-if="job?.status === 'failed'" class="job-error">
+            <el-icon><Warning /></el-icon> {{ job.error || '生成失败' }}
+          </div>
+        </div>
+
+        <div v-if="result?.resultUrl" class="result-preview">
+          <div class="result-head">
+            <span>生成结果</span>
+            <small>{{ formatSize(result.sizeBytes) }}</small>
+          </div>
+          <img :src="result.resultUrl" :alt="`${selectedTemplate?.name || '表情包'} 生成结果`" />
+        </div>
+      </aside>
+    </main>
+
+    <el-drawer v-model="historyOpen" title="生成历史" size="420px" direction="rtl">
+      <div v-if="history.length" class="history-list">
+        <div v-for="item in history" :key="item.id" class="history-item">
+          <img v-if="item.resultUrl" :src="item.resultUrl" :alt="`${item.templateKey} 结果`" />
+          <div v-else class="history-placeholder"><el-icon><Clock /></el-icon></div>
+          <div class="history-meta">
+            <b>{{ templateName(item.templateKey) }}</b>
+            <span>{{ statusText(item.status) }} · {{ formatTime(item.createdAt) }}</span>
+          </div>
+          <el-button v-if="item.resultUrl" link type="primary" @click="download(item)">下载</el-button>
+        </div>
+      </div>
+      <el-empty v-else description="还没有生成记录" />
+    </el-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  Close,
+  Delete,
+  Download,
+  MagicStick,
+  Search,
+  UploadFilled,
+  Warning,
+} from '@element-plus/icons-vue'
+import {
+  createMemeGeneration,
+  getMemeGeneration,
+  listMemeGenerations,
+  listMemeTemplates,
+  makeMemeCaption,
+  uploadMemeAsset,
+  type MemeAsset,
+  type MemeGeneration,
+  type MemeTemplate,
+} from '@/api/meme'
+
+const router = useRouter()
+
+const templates = ref<MemeTemplate[]>([])
+const templatesLoading = ref(true)
+const templateQuery = ref('')
+const typeFilter = ref<'all' | 'static' | 'gif'>('all')
+const filters = [
+  { label: '全部', value: 'all' as const },
+  { label: '静态', value: 'static' as const },
+  { label: '动图', value: 'gif' as const },
+]
+
+const selectedKey = ref('')
+const texts = ref<string[]>([''])
+const asset = ref<MemeAsset | null>(null)
+const loopGif = ref(true)
+const submitting = ref(false)
+const captionLoading = ref(false)
+const job = ref<MemeGeneration | null>(null)
+const result = ref<MemeGeneration | null>(null)
+
+const historyOpen = ref(false)
+const history = ref<MemeGeneration[]>([])
+
+const dailyLimit = Number(import.meta.env.VITE_MEME_DAILY_LIMIT || 50)
+const dailyUsed = computed(() => history.value.filter((x) => isToday(x.createdAt)).length)
+
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let pollAttempts = 0
+
+const filteredTemplates = computed(() => {
+  const kw = templateQuery.value.trim().toLowerCase()
+  return templates.value.filter((t) => {
+    if (typeFilter.value !== 'all' && t.type !== typeFilter.value) return false
+    if (!kw) return true
+    return [t.key, t.name, t.description, ...t.tags].some((v) => String(v || '').toLowerCase().includes(kw))
+  })
+})
+
+const selectedTemplate = computed(() => templates.value.find((t) => t.key === selectedKey.value) || null)
+const textSlots = computed(() => selectedTemplate.value?.textSlots || 1)
+const normalizedTexts = computed(() => {
+  const list = texts.value.slice(0, textSlots.value)
+  while (list.length < textSlots.value) list.push('')
+  return list
+})
+const filledTextCount = computed(() => normalizedTexts.value.filter((t) => t.trim()).length)
+const assetUrl = computed(() => asset.value?.url || '')
+const canGenerate = computed(() => !!selectedTemplate.value && filledTextCount.value > 0 && !submitting.value)
+
+watch(selectedKey, () => {
+  job.value = null
+  result.value = null
+  const slots = textSlots.value
+  const next = texts.value.slice(0, slots)
+  while (next.length < slots) next.push('')
+  texts.value = next
+})
+
+onMounted(async () => {
+  await loadTemplates()
+  await loadHistory()
+})
+
+onBeforeUnmount(() => stopPolling())
+
+async function loadTemplates() {
+  templatesLoading.value = true
+  try {
+    const list = await listMemeTemplates()
+    templates.value = Array.isArray(list) ? list : []
+    if (!selectedKey.value && templates.value.length) {
+      const firstGif = templates.value.find((t) => t.type === 'gif')
+      selectTemplate(firstGif || templates.value[0])
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '模板加载失败')
+  } finally {
+    templatesLoading.value = false
+  }
+}
+
+async function loadHistory() {
+  try {
+    history.value = await listMemeGenerations(50)
+  } catch {
+    history.value = []
+  }
+}
+
+function selectTemplate(template: MemeTemplate) {
+  selectedKey.value = template.key
+}
+
+function stopPolling() {
+  if (pollTimer) clearTimeout(pollTimer)
+  pollTimer = undefined
+}
+
+function schedulePoll(id: string) {
+  stopPolling()
+  pollAttempts = 0
+  const tick = async () => {
+    pollAttempts += 1
+    try {
+      const row = await getMemeGeneration(id)
+      job.value = row
+      if (row.status === 'succeeded' || row.status === 'failed') {
+        if (row.status === 'succeeded') {
+          result.value = row
+          ElMessage.success('表情包生成好了')
+          await loadHistory()
+        } else {
+          ElMessage.error(row.error || '生成失败')
+        }
+        stopPolling()
+        return
+      }
+    } catch {
+      stopPolling()
+      return
+    }
+    if (pollAttempts < 80) pollTimer = setTimeout(tick, 1200)
+  }
+  pollTimer = setTimeout(tick, 900)
+}
+
+async function submitGeneration() {
+  if (!canGenerate.value) return
+  submitting.value = true
+  result.value = null
+  try {
+    const created = await createMemeGeneration({
+      templateKey: selectedKey.value,
+      texts: normalizedTexts.value,
+      assetIds: asset.value ? [asset.value.id] : [],
+      options: selectedTemplate.value?.type === 'gif' ? { loop: loopGif.value } : {},
+    })
+    job.value = created
+    if (created.status === 'succeeded') {
+      result.value = created
+      await loadHistory()
+    } else {
+      schedulePoll(created.id)
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '提交失败')
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function generateCaption() {
+  if (!selectedTemplate.value) return
+  captionLoading.value = true
+  try {
+    const scene = `${selectedTemplate.value.name} ${selectedTemplate.value.description || ''} ${normalizedTexts.value.join(' ')}`.trim()
+    const lines = await makeMemeCaption(scene, textSlots.value, '沙雕')
+    if (Array.isArray(lines) && lines.length) {
+      const next = normalizedTexts.value.slice()
+      lines.slice(0, next.length).forEach((line, i) => { next[i] = String(line) })
+      texts.value = next
+      ElMessage.success('文案已填好，可以直接生成')
+    }
+  } catch (error: any) {
+    const msg = String(error?.message || '')
+    if (msg.includes('未配置') || msg.includes('503')) {
+      ElMessage.warning('AI 配文未配置，先手动填文案吧')
+    } else {
+      ElMessage.error(msg || 'AI 配文失败')
+    }
+  } finally {
+    captionLoading.value = false
+  }
+}
+
+async function handleFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (file.size > 10 * 1024 * 1024) {
+    ElMessage.error('图片不能超过 10MB')
+    input.value = ''
+    return
+  }
+  try {
+    asset.value = await uploadMemeAsset(file)
+    ElMessage.success('图片上传好了')
+  } catch (error: any) {
+    ElMessage.error(error?.message || '上传失败')
+  } finally {
+    input.value = ''
+  }
+}
+
+function removeAsset() {
+  asset.value = null
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  await loadHistory()
+}
+
+function download(row: MemeGeneration) {
+  if (!row.resultUrl) return
+  const a = document.createElement('a')
+  a.href = row.resultUrl
+  a.download = `meme-${row.id}${row.mimeType?.includes('gif') ? '.gif' : '.png'}`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+function downloadResult() {
+  if (result.value) download(result.value)
+}
+
+function templateName(key: string) {
+  return templates.value.find((t) => t.key === key)?.name || key
+}
+
+function statusText(status: MemeGeneration['status']) {
+  return ({ queued: '排队中', processing: '生成中', succeeded: '已完成', failed: '失败' } as const)[status] || status
+}
+
+function isToday(value: string) {
+  const d = new Date(value)
+  const now = new Date()
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+}
+
+function formatSize(bytes: number | null) {
+  if (!bytes) return '—'
+  return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`
+}
+
+function formatTime(value: string) {
+  const d = new Date(value)
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+</script>
+
+<style scoped>
+.meme-page {
+  min-height: 100vh;
+  padding: 24px clamp(16px, 4vw, 56px) 40px;
+  background: var(--bg-color);
+  color: var(--text-primary);
+}
+
+.meme-topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 1600px;
+  margin: 0 auto 22px;
+}
+
+.meme-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--bg-card-hover);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-regular);
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease;
+}
+.meme-back:hover { background: var(--bg-card-hover); transform: translateX(-2px); }
+
+.meme-heading h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .2px; }
+.meme-heading p { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; }
+.meme-top-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.meme-quota {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.meme-shell {
+  display: grid;
+  grid-template-columns: 280px minmax(380px, 1fr) 330px;
+  gap: 18px;
+  max-width: 1600px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.meme-panel,
+.meme-stage {
+  border: 1px solid var(--bg-card-hover);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.meme-panel { padding: 18px; }
+.panel-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel-count { color: var(--text-muted); font-size: 12px; }
+.panel-sub { color: var(--text-muted); font-size: 12px; }
+
+.meme-search { margin-bottom: 12px; }
+.meme-filters { display: flex; gap: 6px; margin-bottom: 14px; }
+.meme-filter {
+  flex: 1;
+  padding: 7px 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.meme-filter.active {
+  border-color: var(--accent-color, #ec4899);
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+
+.meme-template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: calc(100vh - 250px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.meme-template-card {
+  position: relative;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.meme-template-card:hover { background: var(--bg-card-hover); transform: translateY(-2px); }
+.meme-template-card.selected { border-color: #ec4899; background: rgba(236, 72, 153, .1); }
+.meme-template-image {
+  position: relative;
+  display: block;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-input);
+}
+.meme-template-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.meme-gif-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, .7);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+.meme-selected-mark {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #ec4899;
+  color: #fff;
+}
+.meme-template-name { display: block; margin-top: 7px; font-size: 12px; font-weight: 500; }
+.meme-template-tags { display: block; margin-top: 2px; color: var(--text-muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.meme-template-skeleton { padding: 8px; border-radius: 12px; background: var(--bg-card); }
+.sk { background: var(--bg-card-hover); border-radius: 8px; animation: meme-pulse 1.4s infinite; }
+.sk-image { aspect-ratio: 1 / 1; }
+.sk-line { height: 10px; margin-top: 8px; }
+@keyframes meme-pulse { 50% { opacity: .45; } }
+
+.meme-stage { padding: 0; display: flex; flex-direction: column; min-height: 620px; }
+.stage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--bg-card-hover);
+}
+.stage-eyebrow { display: block; color: var(--text-muted); font-size: 11px; }
+.stage-toolbar strong { font-size: 14px; font-weight: 600; }
+.meme-type-tag { padding: 4px 9px; border-radius: 999px; font-size: 11px; background: var(--bg-card); color: var(--text-secondary); }
+.meme-type-tag.gif { color: #f472b6; }
+
+.stage-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 430px;
+  margin: 20px;
+  border: 1px dashed var(--bg-card-hover);
+  border-radius: 16px;
+  background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.canvas-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(45deg, var(--bg-card) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--bg-card) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--bg-card) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--bg-card) 75%);
+  background-size: 24px 24px;
+  background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  opacity: .35;
+}
+.stage-subject {
+  position: relative;
+  max-width: 74%;
+  max-height: 72%;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, .28);
+}
+.stage-placeholder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.stage-placeholder .el-icon { font-size: 34px; }
+.stage-placeholder b { color: var(--text-secondary); font-size: 13px; }
+.stage-placeholder span { font-size: 12px; }
+.stage-caption-preview {
+  position: absolute;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  width: min(80%, 420px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  pointer-events: none;
+}
+.stage-caption-line {
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, .8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-caption-line.empty { opacity: .45; font-weight: 500; }
+.stage-footnote {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.stage-bottom { padding: 0 20px 18px; }
+.stage-hint { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+
+.meme-inspector { display: flex; flex-direction: column; gap: 18px; }
+.inspector-block { display: flex; flex-direction: column; gap: 10px; }
+.field-label { display: flex; justify-content: space-between; color: var(--text-regular); font-size: 13px; font-weight: 500; }
+.field-label span { color: var(--text-muted); font-weight: 400; font-size: 11px; }
+.caption-row { display: flex; align-items: center; gap: 8px; }
+.caption-index {
+  flex: 0 0 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-card-hover);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.caption-clear { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 4px; }
+.caption-clear:hover { color: var(--text-primary); }
+.ai-caption-btn { width: 100%; }
+
+.upload-zone {
+  min-height: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--bg-card-hover);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+.upload-zone:hover { border-color: #ec4899; background: var(--bg-card-hover); }
+.upload-zone .el-icon { font-size: 26px; }
+.upload-zone b { color: var(--text-regular); font-size: 12px; }
+.upload-zone span { font-size: 11px; }
+.upload-zone.has-file { padding: 10px; }
+.upload-zone img { max-width: 100%; max-height: 92px; object-fit: contain; border-radius: 8px; }
+.upload-name { color: var(--text-secondary); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remove-asset { align-self: flex-start; border: 0; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.remove-asset:hover { color: #f472b6; }
+.option-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
+
+.inspector-actions { display: flex; flex-direction: column; gap: 10px; }
+.generate-btn { width: 100%; }
+.download-btn { width: 100%; }
+.job-progress { font-size: 11px; color: var(--text-secondary); }
+.progress-track { height: 4px; border-radius: 999px; background: var(--bg-card-hover); overflow: hidden; margin-bottom: 5px; }
+.progress-track i { display: block; width: 40%; height: 100%; background: #ec4899; animation: meme-progress 1.2s infinite ease-in-out; }
+@keyframes meme-progress { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+.job-error { display: flex; gap: 6px; color: #f87171; font-size: 11px; line-height: 1.5; }
+
+.result-preview { border-top: 1px solid var(--bg-card-hover); padding-top: 14px; }
+.result-head { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 12px; margin-bottom: 8px; }
+.result-head small { color: var(--text-muted); }
+.result-preview img { width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; background: var(--bg-input); }
+
+.history-list { display: flex; flex-direction: column; gap: 10px; }
+.history-item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--bg-card); }
+.history-item img,
+.history-placeholder { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--bg-input); display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.history-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.history-meta b { font-size: 12px; font-weight: 500; }
+.history-meta span { font-size: 10px; color: var(--text-muted); }
+
+@media (max-width: 1280px) {
+  .meme-shell { grid-template-columns: 240px minmax(320px, 1fr) 300px; gap: 12px; }
+}
+@media (max-width: 1024px) {
+  .meme-shell { grid-template-columns: 1fr 320px; }
+  .meme-templates { grid-column: 1 / -1; }
+  .meme-template-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: 260px; }
+}
+@media (max-width: 720px) {
+  .meme-page { padding: 16px 12px 32px; }
+  .meme-shell { grid-template-columns: 1fr; }
+  .meme-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .meme-stage { min-height: 460px; }
+  .meme-top-actions .meme-quota { display: none; }
+}
+</style>
