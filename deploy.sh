@@ -89,14 +89,14 @@ sync_frontend_cloud() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-backend 2>/dev/null || true) && (docker rm cdzl-backend 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build backend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d backend"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && docker compose --project-name cdzl $COMPOSE_FILE_ARG build backend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d --no-deps backend"
     log "backend 已重启"
 }
 
 deploy_frontend() {
     log "构建并重启 frontend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-frontend 2>/dev/null || true) && (docker rm cdzl-frontend 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build frontend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d frontend"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && docker compose --project-name cdzl $COMPOSE_FILE_ARG build frontend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d --no-deps frontend"
     log "frontend 已重启"
     sync_frontend_cloud
 }
@@ -104,14 +104,14 @@ deploy_frontend() {
 deploy_models() {
     log "构建并重启 models..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-models 2>/dev/null || true) && (docker rm cdzl-models 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build models && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d models"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && docker compose --project-name cdzl $COMPOSE_FILE_ARG build models && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d --no-deps models"
     log "models 已重启"
 }
 
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-metrics 2>/dev/null || true) && (docker rm cdzl-metrics 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build metrics && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d metrics"
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && docker compose --project-name cdzl $COMPOSE_FILE_ARG build metrics && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d --no-deps metrics"
     log "metrics 已重启"
 }
 
@@ -266,20 +266,6 @@ publish_announcement() {
     fi
 }
 
-# ===== Git 推送 =====
-git_push() {
-    cd "$PROJECT_DIR"
-    if [ -n "$(git status --porcelain)" ]; then
-        log "推送代码到 GitHub..."
-        git add -A
-        git commit -m "deploy: $(date '+%Y-%m-%d %H:%M')" 2>&1
-        git push 2>&1
-        log "代码已推送"
-    else
-        log "无新变更，跳过 git push"
-    fi
-}
-
 # ===== 主流程 =====
 echo ""
 echo "=============================="
@@ -323,9 +309,6 @@ case "$SERVICE" in
         ;;
     verify)
         verify
-        ;;
-    push)
-        git_push
         ;;
     cloud)
         sync_cloud_nginx

@@ -1,12 +1,12 @@
 # 超导智联 - 后端服务
 
-超导智联平台后端 API 服务，基于 NestJS + TypeScript + MySQL + Redis 构建。
+超导智联平台后端 API 服务，基于 NestJS + TypeScript + PostgreSQL 构建，默认监听 18002 端口。
 
 ## 技术栈
 
 - **框架:** NestJS 10 + TypeScript
-- **数据库:** MySQL 8.0 (TypeORM)
-- **缓存:** Redis 7
+- **数据库:** PostgreSQL (TypeORM)
+- **缓存:** Redis（按功能模块使用）
 - **认证:** OAuth 2.0 + JWT + Passport
 - **实时通信:** WebSocket (Socket.IO)
 - **API 文档:** Swagger (OpenAPI 3.0)
@@ -61,8 +61,8 @@ src/
 ### 前置要求
 
 - Node.js >= 20
-- MySQL 8.0+
-- Redis 7+
+- PostgreSQL 14+
+- Redis 7+（可选）
 - Docker & Docker Compose（可选）
 
 ### 本地开发
