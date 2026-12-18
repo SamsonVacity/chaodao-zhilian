@@ -16,6 +16,7 @@ import { RolesService } from './roles.service';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 import { AuditService } from '../audit/audit.service';
 import { pick, diffObject } from '../audit/audit-rules';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 /** 角色审计快照字段：permissions 是最关键的，权限扩容等于提权 */
 const ROLE_SNAPSHOT_FIELDS = ['name', 'displayName', 'description', 'permissions', 'sortOrder', 'isActive'];
@@ -23,6 +24,7 @@ const ROLE_SNAPSHOT_FIELDS = ['name', 'displayName', 'description', 'permissions
 @ApiTags('角色管理')
 @ApiBearerAuth()
 @Controller('admin/roles')
+@Roles('admin')
 export class RolesController {
   constructor(private svc: RolesService, private audit: AuditService) {}
 

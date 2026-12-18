@@ -9,6 +9,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { AnnouncementService } from './announcement.service';
 import { CreateAnnouncementDto } from './dto/announcement.dto';
 import { AuditService } from '../audit/audit.service';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('公告')
 @Controller('announcements')
@@ -41,6 +42,7 @@ export class AnnouncementController {
   // ========== 管理接口 ==========
 
   @Get('admin')
+  @Roles('admin', 'maintainer')
   @ApiBearerAuth()
   @ApiOperation({ summary: '管理后台：公告列表' })
   async findAll(@Query() query: { page?: number; pageSize?: number; isPublished?: boolean }) {
@@ -48,6 +50,7 @@ export class AnnouncementController {
   }
 
   @Post('admin')
+  @Roles('admin', 'maintainer')
   @ApiBearerAuth()
   @ApiOperation({ summary: '管理后台：创建公告' })
   async create(@Body() dto: CreateAnnouncementDto, @Req() req: any) {
@@ -67,6 +70,7 @@ export class AnnouncementController {
   }
 
   @Delete('admin/:id')
+  @Roles('admin', 'maintainer')
   @ApiBearerAuth()
   @ApiOperation({ summary: '管理后台：删除公告' })
   async remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {

@@ -16,10 +16,12 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@ne
 import { PermissionsService } from './permissions.service';
 import { UpsertPermissionDto, BatchUpsertPermissionDto, QueryPermissionDto } from './dto/permission.dto';
 import { AuditService } from '../audit/audit.service';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('管理后台 - 权限管理')
 @ApiBearerAuth()
 @Controller('admin/permissions')
+@Roles('admin')
 export class AdminPermissionsController {
   constructor(private svc: PermissionsService, private audit: AuditService) {}
 

@@ -19,6 +19,9 @@ export class CryptoService {
   constructor() {
     const secret = process.env.ENCRYPTION_KEY || '';
     if (secret.length < 32) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('生产环境必须设置至少 32 字符的 ENCRYPTION_KEY');
+      }
       this.logger.warn('ENCRYPTION_KEY 未设置或长度不足 32，API Key 将以明文存储');
       this.key = Buffer.alloc(32);
       this.enabled = false;

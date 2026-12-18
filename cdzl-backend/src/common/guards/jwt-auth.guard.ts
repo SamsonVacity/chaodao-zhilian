@@ -1,10 +1,11 @@
-import { Injectable, ExecutionContext, SetMetadata, Logger } from '@nestjs/common';
+import { Injectable, ExecutionContext, SetMetadata, Logger, UnauthorizedException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Reflector } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuditService } from '../../audit/audit.service';
 import { getClientIp } from '../utils/ip.util';
+import { TokenBlacklist } from '../../auth/token-blacklist';
 
 /**
  * 角色检查装饰器
@@ -20,6 +21,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
   constructor(
     private reflector: Reflector,
     private audit: AuditService,
+    private blacklist: TokenBlacklist,
   ) {
     super();
   }
@@ -34,7 +36,31 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
     }
 
+    const request = context.switchToHttp().getRequest<any>();
+    const authHeader = request?.headers?.authorization || '';
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : this.getCookieToken(request?.headers?.cookie);
+    if (token && this.blacklist.isBlacklisted(token)) {
+      throw new UnauthorizedException('令牌已吊销');
+    }
+
     return super.canActivate(context);
+  }
+
+  private getCookieToken(cookieHeader?: string): string | null {
+    if (!cookieHeader) return null;
+    for (const part of cookieHeader.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq >= 0 && part.slice(0, eq).trim() === 'auth_token') {
+        try {
+          return decodeURIComponent(part.slice(eq + 1).trim());
+        } catch {
+          return part.slice(eq + 1).trim();
+        }
+      }
+    }
+    return null;
   }
 
   /**

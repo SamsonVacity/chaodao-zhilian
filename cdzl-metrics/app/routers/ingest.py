@@ -13,6 +13,8 @@ router = APIRouter()
 
 # API Key 鉴权 — 从环境变量读取，未设置则跳过鉴权（开发模式）
 _API_KEY = os.getenv("METRICS_API_KEY", "")
+if not _API_KEY and os.getenv("ENVIRONMENT", os.getenv("NODE_ENV", "development")) == "production":
+    raise RuntimeError("METRICS_API_KEY must be configured in production")
 
 # 内存缓存（热数据，避免每次读 DB）
 _stores: dict = {
@@ -35,7 +37,7 @@ async def ingest_metrics(payload: dict = Body(...), x_api_key: Optional[str] = H
     payload 必须包含 role 字段："cloud" 或 "nas"
     """
     # API Key 鉴权
-    if _API_KEY and x_api_key != _API_KEY:
+    if not _API_KEY or x_api_key != _API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
 
     role = payload.get("role", "cloud")

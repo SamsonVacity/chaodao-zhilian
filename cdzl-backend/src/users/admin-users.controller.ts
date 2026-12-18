@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
 import { pick, diffObject } from '../audit/audit-rules';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 /** 用户审计快照字段：只留决定权限与身份的字段，password 等敏感列不落日志 */
 const USER_SNAPSHOT_FIELDS = ['username', 'nickname', 'email', 'role', 'roleId', 'isActive', 'mfaEnabled'];
@@ -28,6 +29,7 @@ const USER_SNAPSHOT_FIELDS = ['username', 'nickname', 'email', 'role', 'roleId',
 @ApiTags('管理后台 - 用户管理')
 @ApiBearerAuth()
 @Controller('admin/users')
+@Roles('admin', 'maintainer')
 export class AdminUsersController {
   private readonly logger = new Logger(AdminUsersController.name);
 

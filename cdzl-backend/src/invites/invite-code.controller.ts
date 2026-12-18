@@ -6,12 +6,14 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { InviteCodeService } from './invite-code.service';
+import { Roles } from '../common/guards/jwt-auth.guard';
 import { CreateInviteCodeDto, UpdateInviteCodeDto, ValidateInviteCodeDto } from './dto/invite-code.dto';
 import { AuditService } from '../audit/audit.service';
 
 @ApiTags('邀请码')
 @ApiBearerAuth()
 @Controller('admin/invites')
+@Roles('admin', 'maintainer')
 export class InviteCodeController {
   constructor(private svc: InviteCodeService, private audit: AuditService) {}
 

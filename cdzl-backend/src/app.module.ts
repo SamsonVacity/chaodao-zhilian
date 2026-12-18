@@ -27,6 +27,7 @@ import { DramaModule } from './drama/drama.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { MemeModule } from './meme/meme.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -50,7 +51,7 @@ import { HealthController } from './health.controller';
             type: 'better-sqlite3',
             database: config.get<string>('DB_PATH', './data/superlink.db'),
             autoLoadEntities: true,
-            synchronize: true,
+            synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
             migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
             migrationsRun: false,
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
@@ -67,9 +68,9 @@ import { HealthController } from './health.controller';
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
             autoLoadEntities: true,
-            synchronize: true,
+            synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
             migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
-            migrationsRun: false,
+            migrationsRun: config.get<string>('DB_MIGRATIONS_RUN', 'false') === 'true',
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           } as TypeOrmModuleOptions;
         }
@@ -83,7 +84,7 @@ import { HealthController } from './health.controller';
           password: config.get<string>('DB_PASSWORD', ''),
           database: config.get<string>('DB_DATABASE', 'superlink'),
           autoLoadEntities: true,
-          synchronize: true,
+          synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
           migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
           migrationsRun: false,
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
@@ -116,6 +117,10 @@ import { HealthController } from './health.controller';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
   ],
 })

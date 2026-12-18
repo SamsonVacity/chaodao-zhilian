@@ -17,10 +17,12 @@ import { Public } from '../common/decorators/public.decorator';
 import { AuditService } from '../audit/audit.service';
 import { getClientIp } from '../common/utils/ip.util';
 import { CreateServiceDto, UpdateServiceDto, UpdateServiceStatusDto } from './dto/service.dto';
+import { Roles } from '../common/guards/jwt-auth.guard';
 
 @ApiTags('管理后台 - 服务管理')
 @ApiBearerAuth()
 @Controller('admin/services')
+@Roles('admin', 'maintainer')
 export class AdminServicesController {
   constructor(private svc: ServicesService, private audit: AuditService) {}
 
