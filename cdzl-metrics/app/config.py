@@ -14,6 +14,8 @@ def _load_or_create_key(env_var: str, key_file: str) -> str:
     key = os.getenv(env_var)
     if key:
         return key
+    if os.getenv("NODE_ENV", "development") == "production":
+        raise RuntimeError(f"{env_var} environment variable is required in production")
     if os.path.exists(key_file):
         with open(key_file, "r") as f:
             return f.read().strip()

@@ -118,7 +118,8 @@ export class TokensService {
   }
 
   async incrementUsage(id: number, quota: number): Promise<void> {
-    await this.tokenRepo
+    if (!Number.isFinite(quota) || quota <= 0) return;
+    const result = await this.tokenRepo
       .createQueryBuilder()
       .update(Token)
       .set({
@@ -130,7 +131,10 @@ export class TokensService {
       })
       .setParameter('quota', quota)
       .where('id = :id', { id })
+      .andWhere('status = :enabled', { enabled: TokenStatus.ENABLED })
+      .andWhere('(unlimitedQuota = TRUE OR (remainQuota >= :quota AND (dailyQuota = 0 OR dailyUsed + :quota <= dailyQuota) AND (monthlyQuota = 0 OR monthlyUsed + :quota <= monthlyQuota)))')
       .execute();
+    if (!result.affected) throw new Error('令牌额度不足或已被禁用');
   }
 
   /** 获取配额汇总 - 使用 SQL 聚合避免全量加载 */

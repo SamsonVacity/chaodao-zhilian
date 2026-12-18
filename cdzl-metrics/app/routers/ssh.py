@@ -795,7 +795,7 @@ async def sftp_write(host_id: str, body: SftpWrite, user: dict = Depends(require
 # ========== WebSocket SSH Proxy ==========
 
 @router.websocket("/ws/ssh")
-async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Query(...)):
+async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str | None = Query(None)):
     """
     WebSocket SSH 代理
     客户端 → WS → 服务端 → SSH → 目标服务器
@@ -804,7 +804,8 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Qu
       服务端发送: {"type": "output", "data": "..."} 或 {"type": "error", "message": "..."} 或 {"type": "connected"}
     """
     # JWT 验证
-    payload = _verify_token(token)
+    cookie_token = websocket.cookies.get("auth_token")
+    payload = _verify_token(cookie_token or token or "")
     if not payload or payload.get("role") != "admin":
         await websocket.accept()
         await websocket.send_json({"type": "error", "message": "Invalid or expired token"})

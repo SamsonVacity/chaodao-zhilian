@@ -59,7 +59,9 @@ import { Webhook } from './webhooks/webhook.entity';
             password: config.get<string>('DB_PASSWORD', ''),
             database: config.get<string>('DB_DATABASE', 'superlink'),
             entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, ProviderLabel, Log, Ability, Rate, Coupon, Invite, Webhook],
-            synchronize: true,
+            synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
+            migrations: [__dirname + '/../dist/migrations/*{.js,.ts}'],
+            migrationsRun: config.get<string>('DB_MIGRATIONS_RUN', 'false') === 'true',
             logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
           };
         }
@@ -68,7 +70,7 @@ import { Webhook } from './webhooks/webhook.entity';
           type: 'better-sqlite3',
           database: config.get<string>('DB_PATH', './data/cdzl-models.db'),
           entities: [Channel, ChannelHealthLog, Token, TokenGrant, Model, CustomModel, ProviderLabel, Log, Ability, Rate, Coupon, Invite, Webhook],
-          synchronize: true,
+          synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
           logging: config.get<string>('LOG_LEVEL', 'debug') === 'debug',
         };
       },
