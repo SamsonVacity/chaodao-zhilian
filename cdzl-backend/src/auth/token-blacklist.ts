@@ -1,21 +1,29 @@
 /**
- * Token 黑名单 — 登出时将 token 加入黑名单
- * 文件存储，服务重启后保留
+ * Token blacklist persisted on disk. Only token hashes are stored so the file
+ * cannot be used as a source of bearer credentials if it is exposed.
  */
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
-import * as fs from 'fs';
-import * as path from 'path';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 const BLACKLIST_FILE = process.env.TOKEN_BLACKLIST_FILE || '/data/token-blacklist.json';
+const DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+interface RevokedToken {
+  hash: string;
+  expiresAt: number;
+}
 
 @Injectable()
 export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TokenBlacklist.name);
-  private blacklist = new Set<string>();
+  private blacklist = new Map<string, number>();
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   onModuleInit() {
     this.loadFromFile();
+    this.cleanup();
     this.cleanupTimer = setInterval(() => this.cleanup(), 60 * 60 * 1000);
   }
 
@@ -27,47 +35,100 @@ export class TokenBlacklist implements OnModuleInit, OnModuleDestroy {
   }
 
   add(token: string): void {
-    this.blacklist.add(token);
+    const expiresAt = this.getTokenExpiry(token);
+    if (expiresAt <= this.now()) return;
+
+    this.blacklist.set(this.hash(token), expiresAt);
     this.saveToFile();
   }
 
   isBlacklisted(token: string): boolean {
-    return this.blacklist.has(token);
+    const hash = this.hash(token);
+    const expiresAt = this.blacklist.get(hash);
+    if (expiresAt === undefined) return false;
+    if (expiresAt > this.now()) return true;
+
+    this.blacklist.delete(hash);
+    this.saveToFile();
+    return false;
+  }
+
+  private hash(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private now(): number {
+    return Math.floor(Date.now() / 1000);
+  }
+
+  private getTokenExpiry(token: string): number {
+    try {
+      const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+      if (Number.isFinite(payload.exp)) return Math.floor(payload.exp);
+    } catch {
+      // Legacy or malformed tokens get a bounded lifetime in the blacklist.
+    }
+    return this.now() + DEFAULT_TTL_SECONDS;
   }
 
   private loadFromFile(): void {
     try {
-      if (fs.existsSync(BLACKLIST_FILE)) {
-        const data = JSON.parse(fs.readFileSync(BLACKLIST_FILE, 'utf-8'));
-        if (Array.isArray(data)) {
-          this.blacklist = new Set(data);
-          this.logger.log(`Token 黑名单已加载，共 ${this.blacklist.size} 个`);
+      if (!fs.existsSync(BLACKLIST_FILE)) return;
+
+      const data: unknown = JSON.parse(fs.readFileSync(BLACKLIST_FILE, 'utf-8'));
+      if (!Array.isArray(data)) return;
+
+      const now = this.now();
+      for (const entry of data) {
+        if (typeof entry === 'string') {
+          // Migrate the legacy format, which stored complete JWTs in plaintext.
+          const expiresAt = this.getTokenExpiry(entry);
+          if (expiresAt > now) this.blacklist.set(this.hash(entry), expiresAt);
+          continue;
+        }
+
+        const record = entry as Partial<RevokedToken>;
+        if (typeof record.hash === 'string' && Number.isFinite(record.expiresAt) && record.expiresAt! > now) {
+          this.blacklist.set(record.hash, Math.floor(record.expiresAt!));
         }
       }
+
+      this.logger.log(`Token 黑名单已加载，共 ${this.blacklist.size} 个`);
+      this.saveToFile();
     } catch (e) {
       this.logger.warn(`加载 Token 黑名单失败: ${e}`);
     }
   }
 
   private saveToFile(): void {
+    const tempFile = `${BLACKLIST_FILE}.tmp-${process.pid}`;
     try {
       const dir = path.dirname(BLACKLIST_FILE);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      fs.writeFileSync(BLACKLIST_FILE, JSON.stringify(Array.from(this.blacklist)));
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+
+      const records: RevokedToken[] = Array.from(this.blacklist, ([hash, expiresAt]) => ({ hash, expiresAt }));
+      fs.writeFileSync(tempFile, JSON.stringify(records), { mode: 0o600 });
+      fs.renameSync(tempFile, BLACKLIST_FILE);
+      fs.chmodSync(BLACKLIST_FILE, 0o600);
     } catch (e) {
       this.logger.error(`保存 Token 黑名单失败: ${e}`);
+      try {
+        if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+      } catch {
+        // Keep the original blacklist file when cleanup of the temporary file fails.
+      }
     }
   }
 
   private cleanup(): void {
-    if (this.blacklist.size > 10000) {
-      const arr = Array.from(this.blacklist);
-      this.blacklist.clear();
-      arr.slice(Math.floor(arr.length / 2)).forEach(t => this.blacklist.add(t));
-      this.saveToFile();
-      this.logger.log(`Token 黑名单清理，剩余 ${this.blacklist.size} 个`);
+    const now = this.now();
+    let changed = false;
+    for (const [hash, expiresAt] of this.blacklist) {
+      if (expiresAt <= now) {
+        this.blacklist.delete(hash);
+        changed = true;
+      }
     }
+    if (changed) this.saveToFile();
   }
 }
