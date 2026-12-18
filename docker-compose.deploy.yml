@@ -34,7 +34,9 @@ services:
     - DB_PASSWORD=${DB_PASSWORD}
     - DB_DATABASE=${DB_DATABASE:-superlink}
     - DB_SYNCHRONIZE=false
-    - DB_MIGRATIONS_RUN=${DB_MIGRATIONS_RUN:-true}
+    # The production database predates tracked migrations and already has its
+    # schema. Keep startup migrations opt-in until the existing schema is baselined.
+    - DB_MIGRATIONS_RUN=${DB_MIGRATIONS_RUN:-false}
     - JWT_SECRET=${JWT_SECRET}
     - JWT_EXPIRES_IN=24h
     - JWT_REFRESH_EXPIRES_IN=30d
