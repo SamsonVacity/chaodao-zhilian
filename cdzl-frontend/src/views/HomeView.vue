@@ -225,7 +225,7 @@
                 <div class="hv-app-tags">
                   <span v-for="t in a.tags.slice(0, 3)" :key="t" class="hv-tag">{{ t }}</span>
                 </div>
-                <span class="live" aria-hidden="true"><i></i>在线</span>
+                <span class="live" :class="{ off: !a.online }"><i></i>{{ a.online ? '在线' : '未上线' }}</span>
                 <span class="arrow" aria-hidden="true" v-html="arrowIcon"></span>
               </button>
             </template>
@@ -323,13 +323,23 @@
             <span v-for="t in detailApp.tags" :key="t" class="hv-tag">{{ t }}</span>
           </div>
           <div class="hv-detail-meta">
-            <div><small>运行状态</small><b class="ok">在线</b></div>
+            <div>
+              <small>运行状态</small>
+              <b :class="detailApp.online ? 'ok' : 'off'">{{ detailApp.online ? '在线' : '未上线' }}</b>
+            </div>
             <div><small>入口类型</small><b>{{ detailEntryLabel(detailApp) }}</b></div>
             <div><small>访问权限</small><b>{{ detailAccessLabel(detailApp) }}</b></div>
           </div>
           <div class="hv-detail-foot">
             <button class="hv-btn hv-btn-ghost" type="button" @click="closeDetail">关闭</button>
-            <button class="hv-btn hv-btn-primary" type="button" @click="openApp(detailApp)">打开应用</button>
+            <button
+              class="hv-btn hv-btn-primary"
+              type="button"
+              :disabled="!detailApp.online"
+              @click="openApp(detailApp)"
+            >
+              {{ detailApp.online ? '打开应用' : '尚未上线' }}
+            </button>
           </div>
         </div>
       </div>
@@ -545,6 +555,11 @@ const detailAccessLabel = (s: HomeService) => {
   return '公开'
 }
 const openApp = (s: HomeService) => {
+  // 占位应用（没有实际页面/入口）不假装能打开，明确告知未上线
+  if (!s.online) {
+    showToast(`「${s.name}」尚未上线`)
+    return
+  }
   detailApp.value = null
   if (s.id === 'drama-workshop') { router.push('/drama'); return }
   if (s.id === 'webssh') { router.push('/admin/terminal'); return }
@@ -1415,6 +1430,20 @@ onBeforeUnmount(() => {
   background: var(--hv-ok);
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
 }
+/* 未上线的占位应用：灰点灰字，不再冒充「在线」 */
+.hv-app-card .live.off {
+  color: var(--hv-t3);
+  font-weight: 500;
+}
+.hv-app-card .live.off i {
+  background: var(--hv-t3);
+  box-shadow: none;
+  opacity: 0.75;
+}
+.hv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .hv-app-card:hover .live,
 .hv-app-card:focus-visible .live { opacity: 0; }
 
@@ -1647,6 +1676,7 @@ onBeforeUnmount(() => {
 .hv-detail-meta small { display: block; font-size: 10.5px; color: var(--hv-t3); }
 .hv-detail-meta b { font-size: 12.5px; font-weight: 600; }
 .hv-detail-meta b.ok { color: var(--hv-ok); }
+.hv-detail-meta b.off { color: var(--hv-t3); }
 .hv-detail-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- Toast ---------- */
