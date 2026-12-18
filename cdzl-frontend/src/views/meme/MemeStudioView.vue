@@ -82,14 +82,14 @@
 
         <div class="stage-canvas">
           <div class="canvas-grid" aria-hidden="true"></div>
-          <template v-if="assetUrl">
-            <img class="stage-subject" :src="assetUrl" alt="上传的源图" />
+          <template v-if="assets.length">
+            <img class="stage-subject" :src="assets[0]?.url" alt="上传的源图" />
           </template>
           <template v-else>
             <div class="stage-placeholder">
               <el-icon><UploadFilled /></el-icon>
               <b>还没有上传图片</b>
-              <span>在右侧上传一张头像或照片</span>
+              <span>在右侧上传头像或照片</span>
             </div>
           </template>
 
@@ -119,7 +119,11 @@
         </div>
 
         <div class="inspector-block">
-          <label class="field-label">文案 <span>{{ filledTextCount }} / {{ textSlots }}</span></label>
+          <label class="field-label">
+            文案 <span>{{ filledTextCount }} / {{ textSlots }}</span>
+            <em v-if="needsText" class="req-badge">必填 {{ selectedTemplate?.minTexts }} 段</em>
+            <em v-else-if="textSlots === 0" class="req-badge">此模板不需要文案</em>
+          </label>
           <div v-for="i in textSlots" :key="i" class="caption-row">
             <span class="caption-index">{{ i }}</span>
             <el-input
@@ -142,7 +146,7 @@
             class="ai-caption-btn"
             plain
             :loading="captionLoading"
-            :disabled="!selectedTemplate"
+            :disabled="!selectedTemplate || textSlots === 0"
             @click="generateCaption"
           >
             <el-icon><MagicStick /></el-icon>
@@ -151,31 +155,31 @@
         </div>
 
         <div class="inspector-block">
-          <label class="field-label">源图 <span>{{ asset ? '已上传' : '可选' }}</span></label>
-          <label
-            :class="['upload-zone', { 'has-file': !!assetUrl }]"
-            for="meme-asset-input"
-          >
-            <input
-              id="meme-asset-input"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              hidden
-              @change="handleFileChange"
-            />
-            <template v-if="assetUrl">
-              <img :src="assetUrl" alt="已上传源图" />
-              <span class="upload-name">{{ asset?.fileName || '已上传图片' }}</span>
-            </template>
-            <template v-else>
-              <el-icon><UploadFilled /></el-icon>
-              <b>点击上传图片</b>
-              <span>PNG / JPG / WebP / GIF，最多 10MB</span>
-            </template>
+          <label class="field-label">
+            源图 <span>{{ assets.length ? `${assets.length}/${maxImages}` : (needsImage ? '必填' : '可选') }}</span>
+            <em v-if="needsImage" class="req-badge">此模板需要 {{ selectedTemplate?.minImages }} 张图</em>
           </label>
-          <button v-if="asset" class="remove-asset" type="button" @click="removeAsset">
-            <el-icon><Delete /></el-icon> 移除图片
-          </button>
+          <div class="asset-grid">
+            <div v-for="(a, i) in assets" :key="a.id" class="asset-thumb">
+              <img :src="a.url" :alt="`源图 ${i + 1}`" />
+              <button type="button" :aria-label="`移除第 ${i + 1} 张图`" @click="removeAsset(i)">
+                <el-icon><Close /></el-icon>
+              </button>
+            </div>
+            <label v-if="assets.length < maxImages" class="upload-zone" for="meme-asset-input">
+              <input
+                id="meme-asset-input"
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                hidden
+                @change="handleFileChange"
+              />
+              <el-icon><UploadFilled /></el-icon>
+              <b>{{ assets.length ? '继续添加' : '点击上传图片' }}</b>
+              <span>PNG / JPG / WebP / GIF，最多 10MB</span>
+            </label>
+          </div>
         </div>
 
         <div v-if="selectedTemplate?.type === 'gif'" class="inspector-block">
@@ -249,7 +253,6 @@ import {
   Check,
   Clock,
   Close,
-  Delete,
   Download,
   MagicStick,
   Search,
@@ -282,7 +285,7 @@ const filters = [
 
 const selectedKey = ref('')
 const texts = ref<string[]>([''])
-const asset = ref<MemeAsset | null>(null)
+const assets = ref<MemeAsset[]>([])
 const loopGif = ref(true)
 const submitting = ref(false)
 const captionLoading = ref(false)
@@ -315,16 +318,25 @@ const normalizedTexts = computed(() => {
   return list
 })
 const filledTextCount = computed(() => normalizedTexts.value.filter((t) => t.trim()).length)
-const assetUrl = computed(() => asset.value?.url || '')
-const canGenerate = computed(() => !!selectedTemplate.value && filledTextCount.value > 0 && !submitting.value)
+const maxImages = computed(() => Math.max(1, selectedTemplate.value?.maxImages || 1))
+const needsText = computed(() => (selectedTemplate.value?.minTexts || 0) > 0)
+const needsImage = computed(() => (selectedTemplate.value?.minImages || 0) > 0)
+const canGenerate = computed(() => {
+  if (!selectedTemplate.value || submitting.value) return false
+  if (needsText.value && filledTextCount.value === 0) return false
+  if (assets.value.length < (selectedTemplate.value?.minImages || 0)) return false
+  return true
+})
 
 watch(selectedKey, () => {
   job.value = null
   result.value = null
   const slots = textSlots.value
+  const defaults = selectedTemplate.value?.defaultTexts || []
   const next = texts.value.slice(0, slots)
-  while (next.length < slots) next.push('')
+  while (next.length < slots) next.push(defaults[next.length] || '')
   texts.value = next
+  if (assets.value.length > maxImages.value) assets.value = assets.value.slice(0, maxImages.value)
 })
 
 onMounted(async () => {
@@ -403,7 +415,7 @@ async function submitGeneration() {
     const created = await createMemeGeneration({
       templateKey: selectedKey.value,
       texts: normalizedTexts.value,
-      assetIds: asset.value ? [asset.value.id] : [],
+      assetIds: assets.value.slice(0, maxImages.value).map((a) => a.id),
       options: selectedTemplate.value?.type === 'gif' ? { loop: loopGif.value } : {},
     })
     job.value = created
@@ -446,16 +458,22 @@ async function generateCaption() {
 
 async function handleFileChange(event: Event) {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  if (file.size > 10 * 1024 * 1024) {
-    ElMessage.error('图片不能超过 10MB')
-    input.value = ''
-    return
+  const files = Array.from(input.files || [])
+  if (!files.length) return
+  const room = maxImages.value - assets.value.length
+  if (files.length > room) {
+    ElMessage.warning(`这个模板最多 ${maxImages.value} 张图，只取前 ${room} 张`)
   }
   try {
-    asset.value = await uploadMemeAsset(file)
-    ElMessage.success('图片上传好了')
+    for (const file of files.slice(0, room)) {
+      if (file.size > 10 * 1024 * 1024) {
+        ElMessage.error(`${file.name} 超过 10MB，已跳过`)
+        continue
+      }
+      const uploaded = await uploadMemeAsset(file)
+      assets.value.push(uploaded)
+    }
+    if (assets.value.length) ElMessage.success('图片上传好了')
   } catch (error: any) {
     ElMessage.error(error?.message || '上传失败')
   } finally {
@@ -463,8 +481,8 @@ async function handleFileChange(event: Event) {
   }
 }
 
-function removeAsset() {
-  asset.value = null
+function removeAsset(index: number) {
+  assets.value.splice(index, 1)
 }
 
 async function openHistory() {
@@ -754,6 +772,7 @@ function formatTime(value: string) {
 .inspector-block { display: flex; flex-direction: column; gap: 10px; }
 .field-label { display: flex; justify-content: space-between; color: var(--text-regular); font-size: 13px; font-weight: 500; }
 .field-label span { color: var(--text-muted); font-weight: 400; font-size: 11px; }
+.req-badge { font-style: normal; font-size: 10px; color: var(--accent-pink, #EC4899); opacity: .85; white-space: nowrap; }
 .caption-row { display: flex; align-items: center; gap: 8px; }
 .caption-index {
   flex: 0 0 18px;
@@ -769,6 +788,13 @@ function formatTime(value: string) {
 .caption-clear { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 4px; }
 .caption-clear:hover { color: var(--text-primary); }
 .ai-caption-btn { width: 100%; }
+
+.asset-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.asset-grid .upload-zone { flex: 1 1 130px; min-width: 120px; }
+.asset-thumb { position: relative; width: 92px; height: 92px; border: 1px solid var(--bg-card-hover); border-radius: 10px; background: var(--bg-input); overflow: hidden; }
+.asset-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.asset-thumb button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; }
+.asset-thumb button:hover { background: #ec4899; }
 
 .upload-zone {
   min-height: 128px;

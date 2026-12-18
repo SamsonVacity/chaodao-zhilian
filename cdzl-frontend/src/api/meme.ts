@@ -13,6 +13,11 @@ export interface MemeTemplate {
   tags: string[]
   type: 'static' | 'gif'
   textSlots: number
+  minTexts: number
+  maxTexts: number
+  defaultTexts: string[]
+  minImages: number
+  maxImages: number
   previewUrl: string
 }
 

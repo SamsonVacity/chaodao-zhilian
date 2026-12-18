@@ -30,6 +30,11 @@ export interface MemeTemplateView {
   tags: string[];
   type: 'static' | 'gif';
   textSlots: number;
+  minTexts: number;
+  maxTexts: number;
+  defaultTexts: string[];
+  minImages: number;
+  maxImages: number;
   previewUrl: string;
 }
 
@@ -61,6 +66,7 @@ export class MemeService implements OnModuleInit {
   private readonly queue: string[] = [];
   private active = 0;
   private syncing: Promise<void> | null = null;
+  private lastSyncAt = 0;
 
   constructor(
     @InjectRepository(MemeTemplate)
@@ -91,14 +97,27 @@ export class MemeService implements OnModuleInit {
     return rows.map((row) => {
       let info: any = {};
       try { info = row.infoJson ? JSON.parse(row.infoJson) : {}; } catch { info = {}; }
-      const slots = Array.isArray(info.texts) ? info.texts.length : 1;
+      // 兼容旧缓存：优先读 params.*，旧数据里可能是平铺字段。
+      const params = info.params && typeof info.params === 'object' ? info.params : info;
+      const minTexts = Math.max(0, Number(params.minTexts ?? params.min_texts) || 0);
+      const maxTexts = Math.max(minTexts, Number(params.maxTexts ?? params.max_texts) || minTexts);
+      const defaultTexts = Array.isArray(params.defaultTexts ?? params.default_texts)
+        ? (params.defaultTexts ?? params.default_texts).map(String)
+        : [];
+      const minImages = Math.max(0, Number(params.minImages ?? params.min_images) || 0);
+      const maxImages = Math.max(minImages, Number(params.maxImages ?? params.max_images) || minImages);
       return {
         key: row.templateKey,
         name: row.name,
         description: String(info.description || ''),
         tags: Array.isArray(info.tags) ? info.tags.map(String) : [],
         type: row.type === 'gif' ? 'gif' : 'static',
-        textSlots: Math.max(1, Math.min(10, slots)),
+        textSlots: Math.min(10, maxTexts),
+        minTexts,
+        maxTexts,
+        defaultTexts,
+        minImages,
+        maxImages,
         previewUrl: `/api/v1/memes/templates/${encodeURIComponent(row.templateKey)}/preview`,
       };
     });
@@ -159,10 +178,26 @@ export class MemeService implements OnModuleInit {
       if (owned !== assetIds.length) throw new ForbiddenException('包含不属于你的素材');
     }
 
+    // 模板对文案段数和图片数有硬约束，提前拦住，别让 sidecar 报晦涩的英文错。
+    let meta: any = {};
+    try { meta = template.infoJson ? JSON.parse(template.infoJson) : {}; } catch { meta = {}; }
+    const params = meta.params && typeof meta.params === 'object' ? meta.params : meta;
+    const minTexts = Math.max(0, Number(params.minTexts ?? params.min_texts) || 0);
+    const maxTexts = Math.max(minTexts, Number(params.maxTexts ?? params.max_texts) || minTexts);
+    const minImages = Math.max(0, Number(params.minImages ?? params.min_images) || 0);
+    const texts = dto.texts || [];
+    if (texts.length < minTexts || texts.length > maxTexts) {
+      const expected = minTexts === maxTexts ? String(minTexts) : `${minTexts}-${maxTexts}`;
+      throw new BadRequestException(`该模板需要 ${expected} 段文案，当前收到 ${texts.length} 段`);
+    }
+    if (assetIds.length < minImages) {
+      throw new BadRequestException(`该模板需要上传 ${minImages} 张图片`);
+    }
+
     const row = await this.generations.save(this.generations.create({
       userId,
       templateKey: dto.templateKey,
-      textsJson: JSON.stringify(dto.texts || []),
+      textsJson: JSON.stringify(texts),
       assetIdsJson: JSON.stringify(assetIds),
       optionsJson: JSON.stringify(this.sanitizeOptions(dto.options)),
       status: 'queued',
@@ -241,8 +276,12 @@ export class MemeService implements OnModuleInit {
   }
 
   private async ensureTemplatesSynced(): Promise<void> {
+    // 300 个模板逐条 upsert 很重，Successful 后缓存 5 分钟。
+    if (this.lastSyncAt && Date.now() - this.lastSyncAt < 5 * 60 * 1000) return;
     if (this.syncing) return this.syncing;
-    this.syncing = this.syncTemplates().finally(() => { this.syncing = null; });
+    this.syncing = this.syncTemplates()
+      .then(() => { this.lastSyncAt = Date.now(); })
+      .finally(() => { this.syncing = null; });
     return this.syncing;
   }
 

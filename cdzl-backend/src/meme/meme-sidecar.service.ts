@@ -5,6 +5,7 @@
  * 这里做三件事：同步调用渲染接口、把上游错误原样透传、缓存模板元信息和预览图。
  */
 import { HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { GIF_TEMPLATE_KEYS } from './gif-templates';
 
 export interface MemeTemplateInfo {
   key: string;
@@ -12,6 +13,11 @@ export interface MemeTemplateInfo {
   description: string;
   tags: string[];
   type: 'static' | 'gif';
+  minTexts: number;
+  maxTexts: number;
+  defaultTexts: string[];
+  minImages: number;
+  maxImages: number;
 }
 
 export interface MemeImageBytes {
@@ -60,12 +66,23 @@ export class MemeSidecarService {
 
     const value = keys.map((key) => {
       const info = infoMap.get(key) || {};
+      const params = info.params && typeof info.params === 'object' ? info.params : {};
+      const minTexts = Math.max(0, Number(params.min_texts) || 0);
+      const maxTexts = Math.max(minTexts, Number(params.max_texts) || minTexts);
+      const minImages = Math.max(0, Number(params.min_images) || 0);
+      const maxImages = Math.max(minImages, Number(params.max_images) || minImages);
       return {
         key,
-        name: String(info.name || info.display_name || info.displayName || key),
+        // sidecar 没有展示名字，中文关键词比英文 key 更适合做卡片标题。
+        name: String(info.name || info.display_name || info.displayName || info.keywords?.[0] || key),
         description: String(info.description || info.brief || ''),
         tags: Array.isArray(info.tags) ? info.tags.map(String) : [],
-        type: String(info.type || '').toLowerCase().includes('gif') ? ('gif' as const) : ('static' as const),
+        type: GIF_TEMPLATE_KEYS.has(key) ? ('gif' as const) : ('static' as const),
+        minTexts,
+        maxTexts,
+        defaultTexts: Array.isArray(params.default_texts) ? params.default_texts.map(String) : [],
+        minImages,
+        maxImages,
       };
     });
 
