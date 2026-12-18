@@ -120,11 +120,16 @@ verify() {
 
     local all_ok=true
 
-    # Backend (18002)
-    local be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
-        http://127.0.0.1:18002/api/v1/auth/login \
-        -X POST -H "Content-Type: application/json" \
-        -d "{\"username\":\"$ADMIN_USERNAME\",\"password\":\"$ADMIN_PASSWORD\"}" 2>&1)
+    # Backend (18002)：Nest 冷启动常需 10s 以上，固定 sleep 3 会误报失败。
+    local be_status=""
+    for _ in $(seq 1 15); do
+        be_status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 3 \
+            http://127.0.0.1:18002/api/v1/auth/login \
+            -X POST -H "Content-Type: application/json" \
+            -d "{\"username\":\"$ADMIN_USERNAME\",\"password\":\"$ADMIN_PASSWORD\"}" 2>&1)
+        if [ "$be_status" = "200" ] || [ "$be_status" = "401" ]; then break; fi
+        sleep 2
+    done
     if [ "$be_status" = "200" ] || [ "$be_status" = "401" ]; then
         log "Backend (18002): ✅ 正常"
     else

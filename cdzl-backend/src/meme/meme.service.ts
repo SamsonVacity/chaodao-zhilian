@@ -16,7 +16,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { MemeAsset } from './entities/meme-asset.entity';
 import { MemeGeneration } from './entities/meme-generation.entity';
 import { MemeTemplate } from './entities/meme-template.entity';
