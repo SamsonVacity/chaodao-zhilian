@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
 from app.config import JWT_SECRET, JWT_ALGORITHM
-from app.auth import get_current_user
+from app.auth import require_admin
 from app.ssh_db import (
     create_host, get_host, list_hosts, update_host, delete_host,
     create_key, get_key, list_keys, delete_key,
@@ -30,6 +30,24 @@ from app.ssh_db import (
 logger = logging.getLogger("ssh")
 
 router = APIRouter()
+
+
+def _public_host(host: dict | None) -> dict | None:
+    """Remove connection secrets from host API responses."""
+    if not host:
+        return host
+    result = dict(host)
+    result.pop("password", None)
+    return result
+
+
+def _public_key(key: dict | None) -> dict | None:
+    """Remove private key material from key API responses."""
+    if not key:
+        return key
+    result = dict(key)
+    result.pop("private_key_encrypted", None)
+    return result
 
 
 # ========== JWT 验证 ==========
@@ -124,28 +142,28 @@ class KeyCreate(BaseModel):
 async def api_list_hosts(
     group: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_admin),
 ):
     hosts = list_hosts(group=group, search=search)
-    return {"data": hosts, "total": len(hosts)}
+    return {"data": [_public_host(host) for host in hosts], "total": len(hosts)}
 
 
 @router.post("/api/hosts")
-async def api_create_host(body: HostCreate, user: dict = Depends(get_current_user)):
+async def api_create_host(body: HostCreate, user: dict = Depends(require_admin)):
     host = create_host(body.model_dump(exclude_none=True))
-    return {"data": host}
+    return {"data": _public_host(host)}
 
 
 @router.put("/api/hosts/{host_id}")
-async def api_update_host(host_id: str, body: HostUpdate, user: dict = Depends(get_current_user)):
+async def api_update_host(host_id: str, body: HostUpdate, user: dict = Depends(require_admin)):
     host = update_host(host_id, body.model_dump(exclude_none=True))
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
-    return {"data": host}
+    return {"data": _public_host(host)}
 
 
 @router.delete("/api/hosts/{host_id}")
-async def api_delete_host(host_id: str, user: dict = Depends(get_current_user)):
+async def api_delete_host(host_id: str, user: dict = Depends(require_admin)):
     ok = delete_host(host_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -153,7 +171,7 @@ async def api_delete_host(host_id: str, user: dict = Depends(get_current_user)):
 
 
 @router.post("/api/hosts/{host_id}/test")
-async def api_test_host(host_id: str, user: dict = Depends(get_current_user)):
+async def api_test_host(host_id: str, user: dict = Depends(require_admin)):
     host = get_host(host_id)
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -183,7 +201,7 @@ async def api_test_host(host_id: str, user: dict = Depends(get_current_user)):
 
 
 @router.get("/api/hosts/status")
-async def api_hosts_status(user: dict = Depends(get_current_user)):
+async def api_hosts_status(user: dict = Depends(require_admin)):
     """批量检查所有主机的在线状态"""
     hosts = list_hosts()
     results = {}
@@ -230,19 +248,19 @@ async def api_hosts_status(user: dict = Depends(get_current_user)):
 # ========== Key API ==========
 
 @router.get("/api/ssh-keys")
-async def api_list_keys(user: dict = Depends(get_current_user)):
+async def api_list_keys(user: dict = Depends(require_admin)):
     keys = list_keys()
-    return {"data": keys, "total": len(keys)}
+    return {"data": [_public_key(key) for key in keys], "total": len(keys)}
 
 
 @router.post("/api/ssh-keys")
-async def api_create_key(body: KeyCreate, user: dict = Depends(get_current_user)):
+async def api_create_key(body: KeyCreate, user: dict = Depends(require_admin)):
     key = create_key(body.model_dump(exclude_none=True))
-    return {"data": key}
+    return {"data": _public_key(key)}
 
 
 @router.delete("/api/ssh-keys/{key_id}")
-async def api_delete_key(key_id: str, user: dict = Depends(get_current_user)):
+async def api_delete_key(key_id: str, user: dict = Depends(require_admin)):
     ok = delete_key(key_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Key not found")
@@ -250,7 +268,7 @@ async def api_delete_key(key_id: str, user: dict = Depends(get_current_user)):
 
 
 @router.post("/api/ssh-keys/generate")
-async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519", user: dict = Depends(get_current_user)):
+async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519", user: dict = Depends(require_admin)):
     """Generate a new key pair"""
     if key_type == "rsa":
         key = paramiko.RSAKey.generate(2048)
@@ -273,15 +291,15 @@ async def api_generate_key(name: str = "Generated Key", key_type: str = "ed25519
 # ========== Known Hosts API ==========
 
 @router.get("/api/known-hosts")
-async def api_list_known_hosts(hostname: Optional[str] = Query(None), user: dict = Depends(get_current_user)):
+async def api_list_known_hosts(hostname: Optional[str] = Query(None), user: dict = Depends(require_admin)):
     """获取已知主机列表"""
     from app.ssh_db import list_known_hosts
     hosts = list_known_hosts(hostname=hostname)
-    return {"data": hosts, "total": len(hosts)}
+    return {"data": [_public_host(host) for host in hosts], "total": len(hosts)}
 
 
 @router.delete("/api/known-hosts/{hostname}")
-async def api_delete_known_host(hostname: str, port: int = Query(22), user: dict = Depends(get_current_user)):
+async def api_delete_known_host(hostname: str, port: int = Query(22), user: dict = Depends(require_admin)):
     """删除已知主机"""
     from app.ssh_db import remove_known_host
     ok = remove_known_host(hostname, port)
@@ -293,7 +311,7 @@ async def api_delete_known_host(hostname: str, port: int = Query(22), user: dict
 # ========== SFTP Helper ==========
 
 @router.get("/api/audit-logs")
-async def api_list_audit_logs(host_id: Optional[str] = Query(None), limit: int = Query(100), user: dict = Depends(get_current_user)):
+async def api_list_audit_logs(host_id: Optional[str] = Query(None), limit: int = Query(100), user: dict = Depends(require_admin)):
     """获取审计日志"""
     logs = list_audit_logs(host_id=host_id, limit=limit)
     return {"data": logs, "total": len(logs)}
@@ -366,7 +384,7 @@ def _sanitize_path(file_path: str) -> str:
 # ========== SFTP API ==========
 
 @router.get("/api/sftp/{host_id}/list")
-async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(get_current_user)):
+async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(require_admin)):
     """列目录"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
@@ -405,7 +423,7 @@ async def sftp_list(host_id: str, path: str = "/", user: dict = Depends(get_curr
 
 
 @router.post("/api/sftp/{host_id}/upload")
-async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = File(...), user: dict = Depends(require_admin)):
     """上传文件"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
@@ -433,7 +451,7 @@ async def sftp_upload(host_id: str, path: str = Form(...), file: UploadFile = Fi
 
 
 @router.get("/api/sftp/{host_id}/download")
-async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
+async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depends(require_admin)):
     """下载文件"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
@@ -465,7 +483,7 @@ async def sftp_download(host_id: str, path: str = Query(...), user: dict = Depen
 
 
 @router.delete("/api/sftp/{host_id}/delete")
-async def sftp_delete(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
+async def sftp_delete(host_id: str, path: str = Query(...), user: dict = Depends(require_admin)):
     """删除文件或目录"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
@@ -496,7 +514,7 @@ class SftpRename(BaseModel):
     new_path: str
 
 @router.put("/api/sftp/{host_id}/rename")
-async def sftp_rename(host_id: str, body: SftpRename, user: dict = Depends(get_current_user)):
+async def sftp_rename(host_id: str, body: SftpRename, user: dict = Depends(require_admin)):
     """重命名"""
     body.old_path = _sanitize_path(body.old_path)
     body.new_path = _sanitize_path(body.new_path)
@@ -525,7 +543,7 @@ class SftpChmod(BaseModel):
     mode: int  # 八进制，如 0o755
 
 @router.put("/api/sftp/{host_id}/chmod")
-async def sftp_chmod(host_id: str, body: SftpChmod, user: dict = Depends(get_current_user)):
+async def sftp_chmod(host_id: str, body: SftpChmod, user: dict = Depends(require_admin)):
     """修改权限"""
     body.path = _sanitize_path(body.path)
     loop = asyncio.get_running_loop()
@@ -553,7 +571,7 @@ class SftpMkdir(BaseModel):
     mode: int = 0o755
 
 @router.post("/api/sftp/{host_id}/mkdir")
-async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(get_current_user)):
+async def sftp_mkdir(host_id: str, body: SftpMkdir, user: dict = Depends(require_admin)):
     """创建目录"""
     body.path = _sanitize_path(body.path)
     loop = asyncio.get_running_loop()
@@ -675,7 +693,7 @@ def _is_text_file(filename: str) -> bool:
     return ext in TEXT_EXTENSIONS
 
 @router.get("/api/sftp/{host_id}/read")
-async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(get_current_user)):
+async def sftp_read(host_id: str, path: str = Query(...), user: dict = Depends(require_admin)):
     """读取文件内容（文本文件返回内容，二进制文件返回元数据供前端预览）"""
     path = _sanitize_path(path)
     loop = asyncio.get_running_loop()
@@ -746,7 +764,7 @@ class SftpWrite(BaseModel):
     content: str
 
 @router.put("/api/sftp/{host_id}/write")
-async def sftp_write(host_id: str, body: SftpWrite, user: dict = Depends(get_current_user)):
+async def sftp_write(host_id: str, body: SftpWrite, user: dict = Depends(require_admin)):
     """写入文件内容（覆盖写入）"""
     body.path = _sanitize_path(body.path)
     loop = asyncio.get_running_loop()
@@ -787,7 +805,7 @@ async def ws_ssh(websocket: WebSocket, hostId: str = Query(...), token: str = Qu
     """
     # JWT 验证
     payload = _verify_token(token)
-    if not payload:
+    if not payload or payload.get("role") != "admin":
         await websocket.accept()
         await websocket.send_json({"type": "error", "message": "Invalid or expired token"})
         await websocket.close()
