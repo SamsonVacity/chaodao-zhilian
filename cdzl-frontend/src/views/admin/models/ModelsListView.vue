@@ -1357,7 +1357,7 @@ const handleDeleteModel = async (row: any) => {
       const chList = Array.isArray(chRes) ? chRes : (chRes?.data || [])
       const affectedChannels = chList.filter((ch: any) => {
         const chModels = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
-        return chModels.includes(row.name) || (row.supportedModels || []).some(m => chModels.includes(m))
+        return chModels.includes(row.name) || (row.supportedModels || []).some((m: string) => chModels.includes(m))
       })
       if (affectedChannels.length > 0) {
         channelWarning = `\n\n⚠️ 有 ${affectedChannels.length} 个渠道引用此模型：${affectedChannels.slice(0, 5).map((c: any) => c.name).join(', ')}${affectedChannels.length > 5 ? '...' : ''}`
@@ -1408,7 +1408,7 @@ const handleToggleStatus = async (row: any) => {
         const activeAffectedChannels = chList.filter((ch: any) => {
           if (ch.status !== 1) return false
           const chModels = typeof ch.models === 'string' ? JSON.parse(ch.models || '[]') : (ch.models || [])
-          return chModels.includes(row.name) || (row.supportedModels || []).some(m => chModels.includes(m))
+          return chModels.includes(row.name) || (row.supportedModels || []).some((m: string) => chModels.includes(m))
         })
         if (activeAffectedChannels.length > 0) {
           channelWarning = `\n\n⚠️ 有 ${activeAffectedChannels.length} 个活跃渠道使用此模型：${activeAffectedChannels.slice(0, 3).map((c: any) => c.name).join(', ')}\n禁用后这些渠道可能无法正常路由请求`

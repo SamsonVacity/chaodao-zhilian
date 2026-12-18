@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { ref, computed } from 'vue'
 
-export type ThemeMode = 'dark' | 'light'
+export type ThemeMode = 'dark' | 'light' | 'auto'
 
 export const useThemeStore = defineStore('theme', () => {
   const mode = ref<ThemeMode>((localStorage.getItem('theme') as ThemeMode) || 'dark')
@@ -17,12 +17,15 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   const applyTheme = (m: ThemeMode) => {
-    document.documentElement.setAttribute('data-theme', m)
+    const resolved = m === 'auto' ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : m
+    document.documentElement.setAttribute('data-theme', resolved)
   }
 
   const init = () => {
     applyTheme(mode.value)
   }
 
-  return { mode, setMode, toggle, init }
+  const isDark = computed(() => mode.value === 'dark' || (mode.value === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches === true))
+  const isAnchor = computed(() => false)
+  return { mode, isDark, isAnchor, setMode, setTheme: setMode, toggle, init }
 })

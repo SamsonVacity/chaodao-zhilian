@@ -12,7 +12,7 @@ import { getFriendlyMessage } from './error-messages'
 
 // Admin API 通过 /admin-api 代理到 admin-backend（端口 3100）
 // In dev, proxied via /admin-api → localhost:3100/api/v1
-const adminRequest = axios.create({
+const axiosAdminRequest = axios.create({
   baseURL: '/admin-api/api/v1',
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
@@ -28,7 +28,7 @@ const processQueue = () => {
 }
 
 // 请求拦截器 - 通过 authStore 读取 token（logout 后不会残留旧 token）
-adminRequest.interceptors.request.use((config) => {
+axiosAdminRequest.interceptors.request.use((config) => {
   try {
     const authStore = useAuthStore()
     const token = authStore.token
@@ -45,7 +45,7 @@ adminRequest.interceptors.request.use((config) => {
 })
 
 // 响应拦截器 - 401 自动 refreshToken 刷新 + 解包 TransformInterceptor
-adminRequest.interceptors.response.use(
+axiosAdminRequest.interceptors.response.use(
   (response) => {
     const body = response.data
     // 后端 TransformInterceptor 包装：{ code, message, data, timestamp }
@@ -131,6 +131,16 @@ adminRequest.interceptors.response.use(
   }
 )
 
+interface DataAdminRequest {
+  <T = any>(config: any): Promise<T>
+  get<T = any>(url: string, config?: any): Promise<T>
+  post<T = any>(url: string, data?: any, config?: any): Promise<T>
+  put<T = any>(url: string, data?: any, config?: any): Promise<T>
+  patch<T = any>(url: string, data?: any, config?: any): Promise<T>
+  delete<T = any>(url: string, config?: any): Promise<T>
+}
+
+const adminRequest = axiosAdminRequest as unknown as DataAdminRequest
 export default adminRequest
 
 // 便捷方法

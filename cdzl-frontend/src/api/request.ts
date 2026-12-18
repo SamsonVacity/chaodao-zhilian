@@ -26,7 +26,7 @@ function processQueue() {
 }
 
 // 创建 axios 实例
-const request: AxiosInstance = axios.create({
+const axiosRequest: AxiosInstance = axios.create({
   baseURL: BASE_URL,
   timeout: 15000,
   headers: {
@@ -35,7 +35,7 @@ const request: AxiosInstance = axios.create({
 })
 
 // 请求拦截器 — 自动附加 Token
-request.interceptors.request.use(
+axiosRequest.interceptors.request.use(
   (config) => {
     const authStore = useAuthStore()
     if (authStore.token) {
@@ -49,7 +49,7 @@ request.interceptors.request.use(
 )
 
 // 响应拦截器 — 统一错误处理 + 401 自动刷新
-request.interceptors.response.use(
+axiosRequest.interceptors.response.use(
   (response) => {
     return response.data
   },
@@ -129,6 +129,17 @@ request.interceptors.response.use(
   }
 )
 
+/** The interceptor returns response.data, so expose data-level promises to callers. */
+interface DataRequest {
+  <T = any>(config: any): Promise<T>
+  get<T = any>(url: string, config?: any): Promise<T>
+  post<T = any>(url: string, data?: any, config?: any): Promise<T>
+  put<T = any>(url: string, data?: any, config?: any): Promise<T>
+  patch<T = any>(url: string, data?: any, config?: any): Promise<T>
+  delete<T = any>(url: string, config?: any): Promise<T>
+}
+
+const request = axiosRequest as unknown as DataRequest
 export default request
 
 // 便捷方法 — 简化调用姿势
