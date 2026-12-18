@@ -1,6 +1,6 @@
 import { Injectable, Logger, BadRequestException, ServiceUnavailableException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { Channel, ChannelStatus } from '../channels/channel.entity';
 import { CustomModel } from '../models/custom-model.entity';
 import { Log } from '../logs/log.entity';
@@ -89,10 +89,69 @@ export class ProxyService {
       models = allowed.filter((m) => models.includes(m));
     }
 
+    // 附带「模型管理」里的元数据（类型 / 上下文 / 最大输出 / 计费 / 描述），
+    // 让下游（如墨枢 PlotPilot 的 AI 控制台）拉取模型时就能展示这些信息。
+    // 标准 OpenAI 字段（id/object/created/owned_by）保持不变，额外字段向后兼容。
+    const metaByName = await this.loadModelManagementMeta(models);
+
     res.json({
       object: 'list',
-      data: models.map((id) => ({ id, object: 'model', created: 0, owned_by: 'cdzl' })),
+      data: models.map((id) => ({
+        id,
+        object: 'model',
+        created: 0,
+        owned_by: 'cdzl',
+        ...(metaByName.get(id) || {}),
+      })),
     });
+  }
+
+  /**
+   * 读取 custom_models（模型管理唯一权威来源）里这些模型的元数据。
+   * 任何异常都只降级为「无元数据」，不影响模型 id 列表本身。
+   */
+  private async loadModelManagementMeta(
+    models: string[],
+  ): Promise<Map<string, Record<string, any>>> {
+    const out = new Map<string, Record<string, any>>();
+    if (!models.length) return out;
+
+    const num = (value: any): number => {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    try {
+      const rows = await this.customModelRepo.find({ where: { name: In(models) } });
+      for (const row of rows) {
+        const meta: Record<string, any> = {};
+        if (row.type) meta.type = row.type;
+        if (num(row.contextWindow) > 0) meta.context_window = num(row.contextWindow);
+        if (num(row.maxOutput) > 0) meta.max_output = num(row.maxOutput);
+        if (row.supportStream !== undefined && row.supportStream !== null) {
+          meta.support_stream = !!row.supportStream;
+        }
+        if (row.description) meta.description = row.description;
+
+        const pricing: Record<string, any> = {};
+        const input = num(row.cacheMissPrice); // 缓存未命中 = 常规输入价
+        const output = num(row.outputPrice);
+        const cacheHit = num(row.cacheHitPrice);
+        const image = num(row.imagePrice);
+        if (input > 0) pricing.input = input;
+        if (output > 0) pricing.output = output;
+        if (cacheHit > 0) pricing.cache_hit = cacheHit;
+        if (image > 0) pricing.image = image;
+        if (Object.keys(pricing).length > 0) {
+          pricing.currency = row.currency || 'USD';
+          meta.pricing = pricing;
+        }
+        out.set(row.name, meta);
+      }
+    } catch (e: any) {
+      this.logger.warn(`modelsList: 读取模型管理元数据失败: ${e?.message || e}`);
+    }
+    return out;
   }
 
   /**
