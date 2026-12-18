@@ -15,6 +15,15 @@ SUDO_PASSWORD="${DEPLOY_SUDO_PASSWORD:?请设置 DEPLOY_SUDO_PASSWORD 环境变�
 ADMIN_USERNAME="${ADMIN_USERNAME:-samson}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:?请设置 ADMIN_PASSWORD 环境变量或在 .env 中配置}"
 
+# 生产服务器同时存在两份 Compose：
+#   docker-compose.yml         开发用（端口映射、Swagger 开放、无生产环境变量）
+#   docker-compose.deploy.yml  生产用（host 网络、NODE_ENV=production、令牌 env_file）
+# 本脚本只做部署，必须统一走 deploy 配置，否则会把生产容器重建为开发配置。
+COMPOSE_FILE_ARG=""
+if [ -f "$PROJECT_DIR/docker-compose.deploy.yml" ]; then
+    COMPOSE_FILE_ARG="-f \"$PROJECT_DIR/docker-compose.deploy.yml\""
+fi
+
 # 颜色
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -70,14 +79,14 @@ sync_frontend_cloud() {
 deploy_backend() {
     log "构建并重启 backend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-backend 2>/dev/null || true && docker rm cdzl-backend 2>/dev/null || true && docker compose --project-name cdzl build backend && docker compose --project-name cdzl up -d backend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-backend 2>/dev/null || true) && (docker rm cdzl-backend 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build backend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d backend"
     log "backend 已重启"
 }
 
 deploy_frontend() {
     log "构建并重启 frontend..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-frontend 2>/dev/null || true && docker rm cdzl-frontend 2>/dev/null || true && docker compose --project-name cdzl build frontend && docker compose --project-name cdzl up -d frontend'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-frontend 2>/dev/null || true) && (docker rm cdzl-frontend 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build frontend && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d frontend"
     log "frontend 已重启"
     sync_frontend_cloud
 }
@@ -85,21 +94,21 @@ deploy_frontend() {
 deploy_models() {
     log "构建并重启 models..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-models 2>/dev/null || true && docker rm cdzl-models 2>/dev/null || true && docker compose --project-name cdzl build models && docker compose --project-name cdzl up -d models'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-models 2>/dev/null || true) && (docker rm cdzl-models 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build models && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d models"
     log "models 已重启"
 }
 
 deploy_metrics() {
     log "构建并重启 metrics..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker stop cdzl-metrics 2>/dev/null || true && docker rm cdzl-metrics 2>/dev/null || true && docker compose --project-name cdzl build metrics && docker compose --project-name cdzl up -d metrics'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && (docker stop cdzl-metrics 2>/dev/null || true) && (docker rm cdzl-metrics 2>/dev/null || true) && docker compose --project-name cdzl $COMPOSE_FILE_ARG build metrics && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d metrics"
     log "metrics 已重启"
 }
 
 deploy_meme() {
     log "拉取并启动表情渲染引擎..."
     cd "$PROJECT_DIR"
-    echo "$SUDO_PASSWORD" | sudo -S bash -c 'cd "'"$PROJECT_DIR"'" && docker compose --project-name cdzl pull meme && docker compose --project-name cdzl up -d --no-deps meme'
+    echo "$SUDO_PASSWORD" | sudo -S bash -c "cd '$PROJECT_DIR' && docker compose --project-name cdzl $COMPOSE_FILE_ARG pull meme && docker compose --project-name cdzl $COMPOSE_FILE_ARG up -d --no-deps meme"
     log "meme 已启动"
 }
 
