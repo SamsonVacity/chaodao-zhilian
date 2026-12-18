@@ -19,6 +19,7 @@ ADMIN_PASSWORD="${ADMIN_PASSWORD:?请设置 ADMIN_PASSWORD 环境变量或在 .e
 #   docker-compose.yml         开发用（端口映射、Swagger 开放、无生产环境变量）
 #   docker-compose.deploy.yml  生产用（host 网络、NODE_ENV=production、令牌 env_file）
 # 本脚本只做部署，必须统一走 deploy 配置，否则会把生产容器重建为开发配置。
+CLOUD_TARGET="${CLOUD_DEPLOY_HOST:-ubuntu@YOUR_DEPLOY_HOST}"
 COMPOSE_FILE_ARG=""
 if [ -f "$PROJECT_DIR/docker-compose.deploy.yml" ]; then
     COMPOSE_FILE_ARG="-f \"$PROJECT_DIR/docker-compose.deploy.yml\""
@@ -37,11 +38,16 @@ err()  { echo -e "${RED}[✗]${NC} $1"; }
 # ===== 云服务器同步 =====
 
 sync_cloud_nginx() {
+    # 未配置真实云服务器时不要拿占位符去 ssh，否则会挂住并使整个部署以 255 退出。
+    if [[ "$CLOUD_TARGET" == *YOUR_DEPLOY_HOST* ]]; then
+        warn "未配置 CLOUD_DEPLOY_HOST，跳过云服务器 nginx 同步"
+        return
+    fi
     log "同步 nginx 配置到云服务器..."
     # 提取本机 nginx.conf 中的端口映射，同步到云服务器
-    ssh ubuntu@YOUR_DEPLOY_HOST "sudo cp /etc/nginx/sites-enabled/superlink /etc/nginx/sites-enabled/superlink.bak 2>/dev/null || true"
-    scp "$PROJECT_DIR/nginx.conf" ubuntu@YOUR_DEPLOY_HOST:/tmp/cdzl-nginx.conf 2>/dev/null
-    ssh ubuntu@YOUR_DEPLOY_HOST "
+    ssh $CLOUD_TARGET "sudo cp /etc/nginx/sites-enabled/superlink /etc/nginx/sites-enabled/superlink.bak 2>/dev/null || true"
+    scp "$PROJECT_DIR/nginx.conf" $CLOUD_TARGET:/tmp/cdzl-nginx.conf 2>/dev/null
+    ssh $CLOUD_TARGET "
         # 从本机 nginx.conf 提取 models 代理端口
         MODELS_PORT=\$(grep -oP 'proxy_pass http://127.0.0.1:\K[0-9]+(?=/api/v1/models)' /tmp/cdzl-nginx.conf || echo '18003')
         # 从本机 nginx.conf 提取 ws/ssh 代理端口
@@ -57,6 +63,10 @@ sync_cloud_nginx() {
 }
 
 sync_frontend_cloud() {
+    if [[ "$CLOUD_TARGET" == *YOUR_DEPLOY_HOST* ]]; then
+        warn "未配置 CLOUD_DEPLOY_HOST，跳过云服务器前端同步"
+        return
+    fi
     log "同步前端静态文件到云服务器..."
     local TMPDIR=$(mktemp -d)
     echo "$SUDO_PASSWORD" | sudo -S docker cp cdzl-frontend:/usr/share/nginx/html/ "$TMPDIR/frontend-dist" 2>/dev/null
@@ -65,8 +75,8 @@ sync_frontend_cloud() {
         rm -rf "$TMPDIR"
         return
     fi
-    rsync -avz --no-perms --no-owner --no-group "$TMPDIR/frontend-dist/" ubuntu@YOUR_DEPLOY_HOST:/tmp/frontend-dist-new/ 2>/dev/null
-    ssh ubuntu@YOUR_DEPLOY_HOST "echo '$SUDO_PASSWORD' | sudo -S bash -c '
+    rsync -avz --no-perms --no-owner --no-group "$TMPDIR/frontend-dist/" $CLOUD_TARGET:/tmp/frontend-dist-new/ 2>/dev/null
+    ssh $CLOUD_TARGET "echo '$SUDO_PASSWORD' | sudo -S bash -c '
         rm -rf /home/ubuntu/superlink/frontend/dist/*
         cp -r /tmp/frontend-dist-new/* /home/ubuntu/superlink/frontend/dist/
         chown -R www-data:www-data /home/ubuntu/superlink/frontend/dist/
