@@ -96,7 +96,7 @@
           </p>
 
           <!-- 最近项目 -->
-          <div class="hv-recents" aria-label="最近项目">
+          <div v-if="isLoggedIn" class="hv-recents" aria-label="最近项目">
             <template v-if="isLoggedIn && projectsLoading">
               <div v-for="n in 2" :key="n" class="hv-recent-sk" aria-hidden="true">
                 <span class="sk sk-ico"></span>
@@ -132,19 +132,15 @@
               <span>暂无项目</span>
               <button type="button" @click="router.push('/drama')">前往短剧工坊 →</button>
             </div>
-            <div v-else class="hv-recent-empty">
-              <span>登录后查看你的项目</span>
-              <router-link to="/login" class="hv-recent-login">登录账号</router-link>
-            </div>
           </div>
 
           <!-- CTA -->
-          <div class="hv-hero-actions">
+          <div v-if="isLoggedIn" class="hv-hero-actions">
             <button class="hv-cta" type="button" @click="onPrimaryAction">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
-              {{ !isLoggedIn ? '登录后开始创作' : projectsFailed || projectsLoading ? '进入短剧工坊' : primaryProject ? '继续创作' : '开始创作' }}
+              {{ projectsFailed || projectsLoading ? '进入短剧工坊' : primaryProject ? '继续创作' : '开始创作' }}
             </button>
-            <button v-if="isLoggedIn" class="hv-cta-ghost" type="button" @click="router.push('/drama?view=overview')">
+            <button class="hv-cta-ghost" type="button" @click="router.push('/drama?view=overview')">
               全部项目
             </button>
           </div>
@@ -160,9 +156,9 @@
               <span class="hv-stat-num">{{ apps.length }}</span>
               <span class="hv-stat-label">全部应用</span>
             </div>
-            <div class="hv-stat-divider" aria-hidden="true"></div>
-            <div class="hv-stat-item">
-              <span class="hv-stat-num">{{ !isLoggedIn || projectsFailed || projectsLoading ? '—' : projects.length }}</span>
+            <div v-if="isLoggedIn" class="hv-stat-divider" aria-hidden="true"></div>
+            <div v-if="isLoggedIn" class="hv-stat-item">
+              <span class="hv-stat-num">{{ projectsFailed || projectsLoading ? '—' : projects.length }}</span>
               <span class="hv-stat-label">我的项目</span>
             </div>
           </div>
@@ -437,7 +433,7 @@ watch(isLoggedIn, () => { void loadProjects() })
 const filteredProjects = computed(() => projects.value.slice(0, 3))
 const primaryProject = computed(() => projects.value[0] || null)
 const projectSummaryText = computed(() => {
-  if (!isLoggedIn.value) return '登录后同步项目'
+  if (!isLoggedIn.value) return '登录后可同步最近的创作项目'
   if (projectsLoading.value) return '同步中…'
   if (projectsFailed.value) return '项目同步失败'
   return projects.value.length ? `${projects.value.length} 个项目` : '暂无项目'
@@ -467,7 +463,6 @@ const timeAgo = (iso?: string) => {
 
 const openProject = (p: DramaProjectSummary) => router.push(`/drama/${encodeURIComponent(p.id)}`)
 const onPrimaryAction = () => {
-  if (!isLoggedIn.value) { router.push('/login'); return }
   const p = primaryProject.value
   if (p) router.push(`/drama/${encodeURIComponent(p.id)}`)
   else router.push('/drama')
@@ -691,7 +686,7 @@ onBeforeUnmount(() => {
   --c-border-hi:  rgba(255,255,255,0.16);
   --c-t1: #f1f4fb;
   --c-t2: #a8b1c8;
-  --c-t3: #68738f;
+  --c-t3: #9ba8c5;
   --c-accent:  #9b7bf7;
   --c-accent2: #22d3ee;
   --c-ok:   #34d399;
@@ -734,7 +729,7 @@ onBeforeUnmount(() => {
   --c-border-hi: rgba(15,23,42,0.18);
   --c-t1: #0f172a;
   --c-t2: #475569;
-  --c-t3: #8a93a8;
+  --c-t3: #54627a;
   --c-accent:  #6d28d9;
   --c-accent2: #0891b2;
   --c-ok:   #059669;
@@ -978,12 +973,12 @@ onBeforeUnmount(() => {
   padding: 16px; border-radius: 14px;
   border: 1px dashed var(--c-border-hi); color: var(--c-t3); font-size: 13px;
 }
-.hv-recent-empty button, .hv-recent-login {
+.hv-recent-empty button {
   font-size: 12px; font-family: inherit; color: var(--c-accent);
   background: none; border: none; cursor: pointer; padding: 0; text-decoration: none;
   transition: opacity .14s;
 }
-.hv-recent-empty button:hover, .hv-recent-login:hover { opacity: .75; }
+.hv-recent-empty button:hover { opacity: .75; }
 
 /* CTA 按钮 */
 .hv-hero-actions { display: flex; align-items: center; gap: 10px; }
@@ -1056,7 +1051,7 @@ onBeforeUnmount(() => {
 /* 大卡占 2 列 */
 .hv-bcard-lg { grid-column: span 2; }
 
-.hv-bcard-off { opacity: .75; }
+.hv-bcard-off .hv-bcard-ico { filter: saturate(.55); }
 
 /* 彩色光晕背景 */
 .hv-bcard-bg {
