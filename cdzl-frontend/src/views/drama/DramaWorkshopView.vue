@@ -1613,4 +1613,29 @@ const pct = (p?: DramaProjectSummary) => {
   .dw-hero-r { flex-direction: column; align-items: stretch; }
   .dw-tpl-list { grid-template-columns: 1fr; }
 }
+
+/* 让网格轨道可以小于长标题、表单控件和工具栏的固有宽度。 */
+.dw { grid-template-columns: minmax(0, 1fr); }
+.dw-hd, .dw-body, .dw-canvas, .dw-hero-l, .dw-hero-r, .dw-card, .dw-card-bd { min-width: 0; }
+@media (max-width: 760px) {
+  .dw .dw-hd { display: flex; flex-direction: column; height: auto; align-items: stretch; padding: 10px 12px; gap: 10px; }
+  .dw .dw-hd-l, .dw .dw-hd-r { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; justify-content: space-between; }
+  .dw .dw-brand-en, .dw .dw-brand-sub, .dw .dw-health em { display: none; }
+  .dw .dw-tabs { margin: 0; }
+  .dw .dw-hero { display: block; padding: 16px; }
+  .dw .dw-hero-r { width: 100%; margin-top: 16px; }
+  .dw .dw-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .dw .dw-sec-hd { flex-wrap: wrap; gap: 10px; }
+  .dw .dw-search { width: 100%; min-width: 0; }
+  .dw .dw-search input { min-width: 0; }
+  .dw .dw-grid { grid-template-columns: minmax(0,1fr); }
+  .dw .dw-card-act-r { flex-wrap: wrap; }
+  .dw .dw-canvas { padding: 12px; }
+  .dw .studio-tools .el-select { width: 100%; }
+  .dw .studio-title { font-size: 23px; }
+  .dw .studio-rail { gap: 4px; }
+  .dw .studio-rail button { min-width: 0; padding: 7px 0; gap: 3px; }
+  .dw-scope .dw-frow, .dw-scope .dw-tpl-list { grid-template-columns: minmax(0,1fr); }
+  .dw-scope .dw-fl { min-width: 0; }
+}
 </style>
