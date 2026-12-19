@@ -361,8 +361,22 @@ export class AuthService {
   }
 
   async verifyToken(token: string) {
-    try { return this.jwtService.verify(token); }
-    catch { throw new UnauthorizedException('Token 无效或已过期'); }
+    const payload = await this.verifiedAccess(token);
+    return payload;
+  }
+
+  private async verifiedAccess(token: string) {
+    const payload = await this.jwtService.verifyAsync(token).catch(() => {
+      throw new UnauthorizedException('Token 无效或已过期');
+    });
+    if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) {
+      throw new UnauthorizedException('无效的访问令牌');
+    }
+    if (payload.sid && (this.blacklist.isFamilyRevoked(payload.sid) ||
+        await this.activity.state(payload.sub, payload.sid) === 'inactive')) {
+      throw new UnauthorizedException('登录会话已失效');
+    }
+    return payload;
   }
 
   /**
@@ -371,7 +385,7 @@ export class AuthService {
    */
   async verifyWithRefresh(token: string): Promise<{ valid: true; user: any; newToken?: string }> {
     try {
-      const payload: any = this.jwtService.verify(token);
+      const payload = await this.verifiedAccess(token);
       const now = Math.floor(Date.now() / 1000);
       const timeLeft = (payload.exp || 0) - now;
 
