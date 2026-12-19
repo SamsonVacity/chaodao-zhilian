@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
+import { AccountActivity } from './account-activity';
+import { AccountActivityReader } from './account-activity-reader';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { MfaService } from './mfa.service';
@@ -31,7 +34,19 @@ import { InviteCodeModule } from '../invites/invite-code.module';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist],
+  providers: [
+    AuthService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist,
+    {
+      provide: AccountActivity,
+      inject: [DataSource],
+      useFactory: (db: DataSource) => new AccountActivity(db),
+    },
+    {
+      provide: AccountActivityReader,
+      inject: [AccountActivity],
+      useFactory: (activity: AccountActivity) => new AccountActivityReader(activity),
+    },
+  ],
   exports: [AuthService, JwtModule, TokenBlacklist],
 })
 export class AuthModule {}
