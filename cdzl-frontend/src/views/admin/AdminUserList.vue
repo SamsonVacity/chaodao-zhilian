@@ -79,6 +79,11 @@
           <el-icon><Search /></el-icon>
           搜索
         </el-button>
+        <el-button
+          class="clear-user-filters"
+          :disabled="!filters.search && !filters.role && typeof filters.isActive !== 'boolean'"
+          @click="clearUserFilters"
+        >重置筛选</el-button>
       </div>
 
       <!-- 批量操作工具栏 -->
@@ -677,6 +682,11 @@ onMounted(() => {
 
 // 暴露方法给父组件
 defineExpose({ switchSubTab })
+
+function clearUserFilters() {
+  Object.assign(filters, { search: '', role: '', isActive: undefined })
+  handleSearch()
+}
 </script>
 
 <style lang="scss" scoped>
