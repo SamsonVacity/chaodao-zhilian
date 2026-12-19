@@ -52,13 +52,15 @@ services:
     - MEME_STORAGE_DIR=/data/meme
     - MEME_DAILY_LIMIT=${MEME_DAILY_LIMIT:-50}
     - MEME_MAX_CONCURRENT=${MEME_MAX_CONCURRENT:-2}
+    # 黑名单用临时文件 + rename 落盘，必须挂目录（单文件 bind mount 上 rename 会 EBUSY）
+    - TOKEN_BLACKLIST_FILE=/data/blacklist/token-blacklist.json
     - MODELS_SERVICE_URL=http://127.0.0.1:18003
     - MEME_AI_API_KEY=${MEME_AI_API_KEY:-}
     - MEME_AI_MODEL=${MEME_AI_MODEL:-gpt-4o-mini}
     volumes:
     - /home/samson/.openclaw/openclaw.json:/root/.openclaw/openclaw.json:ro
     - /home/samson/cdzl-meme-data:/data/meme
-    - /home/samson/cdzl-backend-data/token-blacklist.json:/data/token-blacklist.json
+    - /home/samson/cdzl-backend-data:/data/blacklist
   models:
     build:
       context: ./cdzl-models
