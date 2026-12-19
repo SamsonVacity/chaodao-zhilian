@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AccountActivity } from './account-activity';
 import { AccountActivityReader } from './account-activity-reader';
+import { AccountActivityController } from './account-activity.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { MfaService } from './mfa.service';
@@ -33,7 +34,7 @@ import { InviteCodeModule } from '../invites/invite-code.module';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, AccountActivityController],
   providers: [
     AuthService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist,
     {
