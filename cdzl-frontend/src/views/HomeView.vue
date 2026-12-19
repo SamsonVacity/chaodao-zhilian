@@ -13,7 +13,7 @@
   <div class="hv" :data-theme="theme">
 
     <!-- ===== 顶栏 ===== -->
-    <header class="hv-bar">
+    <header class="hv-bar" :inert="overlayOpen">
       <div class="hv-bar-inner">
         <!-- 品牌 -->
         <a class="hv-brand" href="/" aria-label="超导智联首页" @click.prevent="scrollTop">
@@ -75,7 +75,7 @@
     </header>
 
     <!-- ===== 主内容 ===== -->
-    <main class="hv-main">
+    <main class="hv-main" :inert="overlayOpen">
 
       <!-- ——— 两栏英雄区 ——— -->
       <section class="hv-hero-wrap" aria-label="工作台概览">
@@ -212,7 +212,7 @@
       <div v-if="paletteOpen" class="hv-scrim" @click="closePalette"></div>
     </Transition>
     <Transition name="hv-pop">
-      <div v-if="paletteOpen" class="hv-palette" role="dialog" aria-modal="true" aria-label="搜索与快速跳转">
+      <div v-if="paletteOpen" ref="paletteDialog" class="hv-palette" role="dialog" aria-modal="true" aria-label="搜索与快速跳转" @keydown.tab="cycleFocus">
         <div class="hv-pal-input">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
           <input
@@ -265,7 +265,7 @@
 
     <!-- ===== 应用详情 Sheet ===== -->
     <Transition name="hv-sheet">
-      <div v-if="sheetApp" class="hv-sheet" role="dialog" aria-modal="true" :aria-labelledby="'sheetTitle'">
+      <div v-if="sheetApp" ref="sheetDialog" class="hv-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" @keydown.tab="cycleFocus">
         <div class="hv-sheet-hd" :style="{ '--c': sheetApp.color, '--g': gradOf(sheetApp) }">
           <span class="hv-sheet-ico" v-html="appIcon(sheetApp.id)"></span>
           <div>
@@ -523,6 +523,35 @@ const paletteOpen = ref(false)
 const paletteQuery = ref('')
 const paletteIdx = ref(0)
 const paletteInputEl = ref<HTMLInputElement | null>(null)
+const paletteDialog = ref<HTMLElement | null>(null)
+const sheetDialog = ref<HTMLElement | null>(null)
+const overlayOpen = computed(() => paletteOpen.value || !!sheetApp.value)
+let opener: HTMLElement | null = null
+
+watch([paletteOpen, sheetApp], async () => {
+  if (overlayOpen.value && !opener) {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+  await nextTick()
+  if (paletteOpen.value) paletteInputEl.value?.focus()
+  else if (sheetApp.value) sheetDialog.value?.querySelector<HTMLElement>('.hv-sheet-x')?.focus()
+  else {
+    if (opener?.isConnected) opener.focus({ preventScroll: true })
+    opener = null
+  }
+})
+
+function cycleFocus(event: KeyboardEvent) {
+  const dialog = paletteOpen.value ? paletteDialog.value : sheetDialog.value
+  const controls = dialog?.querySelectorAll<HTMLElement>('input:enabled, button:enabled')
+  if (!controls?.length) return
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+  }
+}
 
 const matches = (s: HomeService, k: string) =>
   !k || [s.id, s.name, s.subtitle, s.description, ...s.tags].some(t => (t || '').toLowerCase().includes(k))
@@ -563,8 +592,8 @@ const paletteFlat = computed(() => paletteGroups.value.flatMap(g => g.items))
 watch(paletteQuery, () => { paletteIdx.value = 0 })
 
 const openPalette = (q = '') => {
+  if (sheetApp.value) return
   paletteOpen.value = true; paletteQuery.value = q; paletteIdx.value = 0
-  nextTick(() => paletteInputEl.value?.focus())
 }
 const closePalette = () => { paletteOpen.value = false }
 const movePalette = (d: number) => {
@@ -619,6 +648,7 @@ const showToast = (text: string) => {
 
 /* ===== 全局快捷键 ===== */
 const onKey = (e: KeyboardEvent) => {
+  if (e.isComposing || e.defaultPrevented) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     paletteOpen.value ? closePalette() : openPalette()

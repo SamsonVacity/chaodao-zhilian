@@ -12,6 +12,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 let animFrame: number | null = null
+let detachResize: (() => void) | undefined
 let lastTime = 0
 
 // 鼠标位置
@@ -337,9 +338,11 @@ onMounted(() => {
   animFrame = requestAnimationFrame(loop)
 
   window.addEventListener('resize', resize)
+  detachResize = () => window.removeEventListener('resize', resize)
 })
 
 onUnmounted(() => {
+  detachResize?.()
   if (animFrame !== null) cancelAnimationFrame(animFrame)
 })
 </script>
