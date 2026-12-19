@@ -19,7 +19,7 @@
       </div>
     </div>
 
-    <el-tabs v-model="activeTab" class="profile-tabs">
+    <el-tabs v-model="activeTab" class="profile-tabs" @keydown.enter="activateProfileTab">
       <!-- 基本信息 -->
       <el-tab-pane label="基本信息" name="info">
         <el-card>
@@ -245,6 +245,14 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
 const activeTab = ref('info')
+
+function activateProfileTab(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.repeat) return
+  const tab = event.target
+  if (!(tab instanceof HTMLElement) || !tab.matches('[role="tab"]') || tab.getAttribute('aria-disabled') === 'true') return
+  event.preventDefault()
+  tab.click()
+}
 
 import AccountActivityPanel from '@/components/AccountActivityPanel.vue'
 type ActivityProps = InstanceType<typeof AccountActivityPanel>['$props']
