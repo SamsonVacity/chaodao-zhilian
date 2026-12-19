@@ -120,6 +120,17 @@
           </div>
         </el-card>
       </el-tab-pane>
+      <el-tab-pane label="设备与登录" name="activity" lazy>
+        <el-card>
+          <AccountActivityPanel
+            v-if="activeTab === 'activity' && user?.id"
+            :key="user.id"
+            :read-sessions="readSessions"
+            :read-history="readHistory"
+            :revoke-session="revokeSession"
+          />
+        </el-card>
+      </el-tab-pane>
     </el-tabs>
 
     <!-- 编辑信息对话框 -->
@@ -234,6 +245,22 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
 const activeTab = ref('info')
+
+import AccountActivityPanel from '@/components/AccountActivityPanel.vue'
+type ActivityProps = InstanceType<typeof AccountActivityPanel>['$props']
+
+// Both wrapped API results and direct responses are supported by the existing client.
+function activityData<T>(response: unknown): T {
+  const data = response && typeof response === 'object' && 'data' in response ? response.data : response
+  return data as T
+}
+
+const readSessions: ActivityProps['readSessions'] = async () =>
+  activityData(await request.get('/auth/sessions'))
+const readHistory: ActivityProps['readHistory'] = async page =>
+  activityData(await request.get('/auth/login-history', { params: { page, limit: 20 } }))
+const revokeSession: ActivityProps['revokeSession'] = async id =>
+  activityData(await request.delete(`/auth/sessions/${encodeURIComponent(id)}`))
 
 // 仅展示本人资料实际提供的最近一次登录，不从管理后台请求审计记录。
 const lastLoginText = computed(() => {
