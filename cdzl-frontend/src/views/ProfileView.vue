@@ -9,8 +9,14 @@
         <el-icon><ArrowLeft /></el-icon>
         返回首页
       </el-button>
-      <h1>个人中心</h1>
-      <p class="subtitle">{{ user?.username }} · {{ user?.role === 'admin' ? '管理员' : '用户' }}</p>
+      <div class="account-banner">
+        <el-avatar :size="60" :src="user?.avatar || undefined">{{ (user?.nickname || user?.username || '我').slice(0, 1) }}</el-avatar>
+        <div class="account-name">
+          <h1>个人中心</h1>
+          <p class="subtitle">{{ user?.nickname || user?.username }} · {{ user?.role === 'admin' ? '管理员' : '用户' }}</p>
+        </div>
+        <el-button class="security-link" plain @click="activeTab = 'mfa'">管理两步验证 →</el-button>
+      </div>
     </div>
 
     <el-tabs v-model="activeTab" class="profile-tabs">
@@ -26,14 +32,12 @@
               </el-button>
             </div>
           </template>
-          <el-descriptions :column="2" border>
+          <el-descriptions :column="compactProfile ? 1 : 2" border>
             <el-descriptions-item label="用户名">{{ user?.username }}</el-descriptions-item>
             <el-descriptions-item label="邮箱">{{ user?.email || '未绑定' }}</el-descriptions-item>
             <el-descriptions-item label="昵称">{{ user?.nickname || '未设置' }}</el-descriptions-item>
             <el-descriptions-item label="手机号">{{ user?.phone || '未设置' }}</el-descriptions-item>
-            <el-descriptions-item label="所在地">{{ user?.location || '未设置' }}</el-descriptions-item>
-            <el-descriptions-item label="个人网站">{{ user?.website || '未设置' }}</el-descriptions-item>
-            <el-descriptions-item label="个人简介" :span="2">{{ user?.bio || '暂无简介' }}</el-descriptions-item>
+            <el-descriptions-item label="个人简介" :span="compactProfile ? 1 : 2">{{ user?.bio || '暂无简介' }}</el-descriptions-item>
             <el-descriptions-item label="角色">{{ user?.role === 'admin' ? '管理员' : '用户' }}</el-descriptions-item>
             <el-descriptions-item label="注册时间">{{ formatTime(user?.createdAt) || '未知' }}</el-descriptions-item>
           </el-descriptions>
@@ -48,20 +52,25 @@
             ref="passwordFormRef"
             :model="passwordForm"
             :rules="passwordRules"
-            label-width="100px"
-            style="max-width: 400px"
+            label-position="top"
+            style="max-width: 460px"
+            @submit.prevent="!passwordLoading && handleChangePassword()"
           >
             <el-form-item label="当前密码" prop="oldPassword">
-              <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入当前密码" />
+              <el-input v-model="passwordForm.oldPassword" autocomplete="current-password" type="password" show-password placeholder="请输入当前密码" />
             </el-form-item>
             <el-form-item label="新密码" prop="newPassword">
-              <el-input v-model="passwordForm.newPassword" type="password" show-password placeholder="请输入新密码" />
+              <el-input v-model="passwordForm.newPassword" autocomplete="new-password" type="password" show-password placeholder="请输入新密码" />
+              <div class="password-guide" aria-live="polite">
+                <meter v-if="passwordForm.newPassword" min="0" max="3" low="2" high="3" optimum="3" :value="profilePasswordScore(passwordForm.newPassword)" aria-label="密码强度参考" />
+                {{ ['建议使用至少 12 位、不重复的长密码', '偏弱，建议增加长度并避免重复字符', '一般，可增加长度或混合不同字符', '较强，请勿与其他账号共用'][profilePasswordScore(passwordForm.newPassword)] }}
+              </div>
             </el-form-item>
             <el-form-item label="确认密码" prop="confirmPassword">
-              <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+              <el-input v-model="passwordForm.confirmPassword" autocomplete="new-password" type="password" show-password placeholder="请再次输入新密码" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="handleChangePassword" :loading="passwordLoading">
+              <el-button type="primary" native-type="submit" :loading="passwordLoading">
                 修改密码
               </el-button>
             </el-form-item>
@@ -107,12 +116,12 @@
     </el-tabs>
 
     <!-- 编辑信息对话框 -->
-    <el-dialog v-model="editDialogVisible" title="编辑个人信息" width="560px">
+    <el-drawer v-model="editDialogVisible" title="编辑个人信息" size="min(500px, 100vw)" :close-on-click-modal="false" :close-on-press-escape="!editLoading" :show-close="!editLoading">
       <el-form
         ref="editFormRef"
         :model="editForm"
         :rules="editRules"
-        label-width="80px"
+        label-position="top"
       >
         <el-form-item label="昵称" prop="nickname">
           <el-input v-model="editForm.nickname" placeholder="请输入昵称" maxlength="100" />
@@ -123,12 +132,15 @@
         <el-form-item label="手机号" prop="phone">
           <el-input v-model="editForm.phone" placeholder="请输入手机号" maxlength="20" />
         </el-form-item>
-        <el-form-item label="所在地" prop="location">
-          <el-input v-model="editForm.location" placeholder="如：北京" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="个人网站" prop="website">
-          <el-input v-model="editForm.website" placeholder="https://..." maxlength="500" />
-        </el-form-item>
+        <details class="optional-profile">
+          <summary>更多资料 · 所在地与个人网站</summary>
+          <el-form-item label="所在地" prop="location">
+            <el-input v-model="editForm.location" placeholder="如：北京" maxlength="100" />
+          </el-form-item>
+          <el-form-item label="个人网站" prop="website">
+            <el-input v-model="editForm.website" placeholder="https://..." maxlength="500" />
+          </el-form-item>
+        </details>
         <el-form-item label="头像" prop="avatar">
           <el-input v-model="editForm.avatar" placeholder="请输入头像 URL" maxlength="500" />
           <div v-if="editForm.avatar" class="avatar-preview">
@@ -140,14 +152,14 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button :disabled="editLoading" @click="editDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSaveProfile" :loading="editLoading">
           保存
         </el-button>
       </template>
-    </el-dialog>
+    </el-drawer>
     <!-- 两步验证：绑定 -->
-    <el-dialog v-model="mfaSetupVisible" title="绑定身份验证器" width="520px" :close-on-click-modal="false">
+    <el-dialog v-model="mfaSetupVisible" title="绑定身份验证器" width="min(520px, 94vw)" :close-on-click-modal="false">
       <div v-if="mfaSetup" class="mfa-setup">
         <p class="mfa-step">1. 用手机验证器 App 扫描下面的二维码</p>
         <img v-if="mfaSetup.qrDataUrl" :src="mfaSetup.qrDataUrl" alt="两步验证二维码" class="mfa-qr" />
@@ -457,6 +469,16 @@ onMounted(async () => {
   await authStore.fetchProfile()
   await loadMfaStatus()
 })
+import { useMediaQuery } from '@vueuse/core'
+const compactProfile = useMediaQuery('(max-width: 680px)')
+
+// 仅作本地输入提示，不替代接口校验。
+function profilePasswordScore(value: string): number {
+  if (!value) return 0
+  if (value.length < 10 || new Set(value).size < 5) return 1
+  const groups = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter(re => re.test(value)).length
+  return value.length >= 16 || (value.length >= 12 && groups >= 3) ? 3 : 2
+}
 </script>
 
 <style lang="scss" scoped>
@@ -646,5 +668,30 @@ onMounted(async () => {
     tbody, tr { display: block; }
     td { display: block; width: 100% !important; padding: 8px 12px; }
   }
+}
+</style>
+
+<style scoped>
+.profile-page .account-banner {
+  display: flex; align-items: center; gap: 18px; margin: 16px 0;
+  text-align: left; padding: clamp(16px, 3vw, 30px);
+  border: 1px solid #9995ee40; border-radius: 20px;
+  background: linear-gradient(110deg, #7860ec26, #29b9d313);
+}
+.account-banner .el-avatar { flex-shrink: 0; background: linear-gradient(135deg,#7551db,#087f9b); font-size: 24px; }
+.account-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.profile-page .account-name h1 { margin: 0; font-size: 24px; }
+.profile-page .account-name .subtitle { margin: 4px 0 0; }
+.profile-page :deep(.el-descriptions__content) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.password-guide, .optional-profile summary { font-size: 13px; line-height: 1.6; color: var(--text-regular); }
+.password-guide { width: 100%; margin-top: 6px; }
+.password-guide meter { width: 100%; display: block; margin-bottom: 4px; }
+.optional-profile summary { cursor: pointer; margin-bottom: 18px; }
+@media(max-width:680px) {
+  .profile-page .account-banner { flex-wrap: wrap; gap: 12px; }
+  .account-banner .security-link { width: 100%; }
+  .profile-page :deep(.el-descriptions__table) { table-layout: fixed; }
+  .profile-page :deep(.el-descriptions__label) { width: 92px; }
+  .profile-page :deep(.el-dialog) { max-width: 94vw; }
 }
 </style>
