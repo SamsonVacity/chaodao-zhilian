@@ -80,7 +80,8 @@ function handleDashboardNavigate(target: string, payload?: Record<string, string
      .admin-content 的自动高度，长页面（如审计）会把外壳一起撑高、整页滚动、
      标签栏被滚走；固定成视口高度后，滚动统一落在 .ac-content 内部。 */
   height: calc(100vh - 56px);
-  margin: -24px;
+  margin-block: -24px;
+  min-width: 0;
 }
 
 .ac-tabs {
@@ -130,5 +131,27 @@ function handleDashboardNavigate(target: string, payload?: Record<string, string
   overflow: auto;
   /* 统一成和模型管理/终端/用户详情一样的 24px 外边距 */
   padding: 24px;
+}
+
+/* 由外壳控制宽度，不再用固定负边距抵消随屏宽变化的内边距。 */
+:global(.admin-content:has(> .admin-center)) { padding-inline: 0; }
+/* 窄屏五个等宽入口，深链与历史导航无需手动横滑。 */
+@media (max-width: 600px) {
+  .ac-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0 4px;
+  }
+  .ac-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 0;
+    min-height: 52px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .ac-tab .el-icon { font-size: 16px; }
+  .ac-content { padding: 14px 12px; }
 }
 </style>
