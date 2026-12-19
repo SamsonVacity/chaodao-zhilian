@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { DataSource, EntityManager } from 'typeorm';
 import { deviceSummary } from './device-summary';
@@ -34,6 +34,33 @@ export class AccountActivity {
         [randomUUID(), owner, family, expiresAt, ...this.metadata(context ?? { method: 'password' })]);
       if (context) await this.event(tx, owner, 'success', context);
     });
+  }
+
+  // A missing row is distinguishable from a revoked row for legacy sessions.
+  // Only a verified pre-migration credential may use the legacy enrollment path.
+  async state(owner: string, family: string): Promise<'missing' | 'active' | 'inactive'> {
+    const rows = await this.db.query(`SELECT revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP AS active
+      FROM account_browser_sessions WHERE user_id = $1 AND family_id = $2`, [owner, family]);
+    if (!rows.length) return 'missing';
+    return rows[0].active === true ? 'active' : 'inactive';
+  }
+
+  // Recheck the row in the UPDATE, not just before signing a replacement token.
+  // Never clear revoked_at or recreate a missing row from a normal rotation.
+  async renew(owner: string, family: string, expiresAt: Date): Promise<boolean> {
+    const rows = await this.db.query(`WITH renewed AS (
+      UPDATE account_browser_sessions SET last_seen_at = CURRENT_TIMESTAMP,
+        expires_at = GREATEST(expires_at, $3::timestamptz)
+      WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL
+        AND expires_at > CURRENT_TIMESTAMP RETURNING 1
+    ) SELECT 1 FROM renewed`, [owner, family, expiresAt]);
+    return rows.length === 1;
+  }
+
+  // Logout and server-side invalidation are idempotent, including expired rows.
+  async end(owner: string, family: string): Promise<void> {
+    await this.db.query(`UPDATE account_browser_sessions SET revoked_at = CURRENT_TIMESTAMP
+      WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL`, [owner, family]);
   }
 
   async history(owner: string, page: number, limit: number) {

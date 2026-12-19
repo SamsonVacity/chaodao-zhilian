@@ -44,3 +44,32 @@ test('session projection hides family, revocation requires active self and other
   assert.match(calls[1][0], /target.user_id = \$1 AND target.id = \$2 AND target.family_id <> \$3/);
   assert.match(calls[1][0], /self.user_id = \$1 AND self.family_id = \$3/);
 });
+
+test('state distinguishes unknown family, active and inactive for this owner', async () => {
+  for (const [rows, expected] of [[[], 'missing'], [[{active:true}], 'active'], [[{active:false}], 'inactive'], [[{active:null}], 'inactive']]) {
+    const {activity, calls} = fixture(rows);
+    assert.equal(await activity.state('owner', 'family'), expected);
+    assert.deepEqual(calls[0][1], ['owner','family']);
+    assert.match(calls[0][0], /revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP/);
+    assert.match(calls[0][0], /user_id = \$1 AND family_id = \$2/);
+  }
+});
+
+test('rotation only extends a live owned row, with no fallback insert or login event', async () => {
+  const expiry = new Date('2030-01-01T00:00:00Z');
+  for (const rows of [[], [{ok:1}]]) {
+    const {activity,calls} = fixture(rows);
+    assert.equal(await activity.renew('owner','family',expiry), rows.length === 1);
+    assert.equal(calls.length,1);
+    assert.deepEqual(calls[0][1],['owner','family',expiry]);
+    assert.match(calls[0][0], /user_id = \$1 AND family_id = \$2 AND revoked_at IS NULL\s+AND expires_at > CURRENT_TIMESTAMP/);
+    assert.doesNotMatch(calls[0][0], /INSERT|revoked_at\s*=|account_login_events/i);
+  }
+});
+
+test('logout only timestamps the matching non-revoked family', async () => {
+  const {activity,calls} = fixture();
+  await activity.end('owner','family');
+  assert.deepEqual(calls[0][1],['owner','family']);
+  assert.match(calls[0][0], /SET revoked_at = CURRENT_TIMESTAMP\s+WHERE user_id = \$1 AND family_id = \$2 AND revoked_at IS NULL/);
+});
