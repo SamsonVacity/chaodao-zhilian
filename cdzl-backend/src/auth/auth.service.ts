@@ -232,11 +232,16 @@ export class AuthService {
     // 将 token 加入黑名单
     if (token) {
       this.blacklist.add(token);
+      let family: string | undefined;
       try {
         const payload = this.jwtService.verify(token, { secret: process.env.JWT_SECRET });
-        if (payload?.sid) this.blacklist.revokeFamily(payload.sid);
+        if (payload?.sub === userId && payload.sid) family = payload.sid;
       } catch {
-        // The access token may have expired before logout reached the server.
+        // Expired credentials are not a trusted source of a family identifier.
+      }
+      if (family) {
+        this.blacklist.revokeFamily(family);
+        await this.activity.end(userId, family);
       }
     }
     await this.audit.log({
@@ -257,7 +262,7 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException('无效或已过期的刷新令牌');
     }
-    if (!payload?.sub || (payload.tokenUse && payload.tokenUse !== 'refresh')) {
+    if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'refresh')) {
       throw new UnauthorizedException('无效的刷新令牌');
     }
 
@@ -270,6 +275,7 @@ export class AuthService {
       // Reuse after the grace period is treated as token theft and revokes the family.
       if (!this.blacklist.wasRecentlyBlacklisted(refreshToken)) {
         this.blacklist.revokeFamilyForToken(refreshToken, familyId);
+        if (payload.sid) await this.activity.end(payload.sub, familyId);
       }
       throw new UnauthorizedException('刷新令牌已使用');
     }
@@ -282,7 +288,23 @@ export class AuthService {
     if (!user || !user.isActive) throw new UnauthorizedException('用户不存在或已被禁用');
 
     const { password: _, ...safeUser } = user;
-    return this.generateTokens(safeUser, familyId);
+    const state = await this.activity.state(user.id, familyId);
+    if (state === 'inactive' || this.blacklist.isFamilyRevoked(familyId)) {
+      throw new UnauthorizedException('刷新令牌会话已撤销');
+    }
+    const tokens = this.generateTokens(safeUser, familyId);
+    const expiresAt = this.refreshExpiry(tokens.refreshToken);
+    if (state === 'missing') {
+      // A verified legacy refresh creates a registration, not a new login event.
+      await this.activity.start(user.id, familyId, expiresAt);
+    } else if (!await this.activity.renew(user.id, familyId, expiresAt)) {
+      throw new UnauthorizedException('会话不再有效');
+    }
+    if (this.blacklist.isFamilyRevoked(familyId)) {
+      await this.activity.end(user.id, familyId);
+      throw new UnauthorizedException('会话已退出');
+    }
+    return tokens;
   }
 
   async getProfile(userId: string) {
@@ -385,11 +407,14 @@ export class AuthService {
   private async startSession(user: { id: string }, context?: Parameters<AccountActivity['start']>[3]) {
     const family = randomUUID();
     const tokens = this.generateTokens(user, family);
-    // Use the actual lifetime of the refresh credential we just issued, not a second TTL setting.
-    const exp = this.jwtService.decode(tokens.refreshToken)?.exp;
-    if (!Number.isSafeInteger(exp)) throw new Error('缺少会话截止时间');
-    await this.activity.start(user.id, family, new Date(exp * 1000), context);
+    await this.activity.start(user.id, family, this.refreshExpiry(tokens.refreshToken), context);
     return tokens;
+  }
+
+  private refreshExpiry(token: string): Date {
+    const exp = this.jwtService.decode(token)?.exp;
+    if (!Number.isSafeInteger(exp)) throw new Error('缺少会话截止时间');
+    return new Date(exp * 1000);
   }
 
   private generateTokens(user: any, familyId = randomUUID()) {

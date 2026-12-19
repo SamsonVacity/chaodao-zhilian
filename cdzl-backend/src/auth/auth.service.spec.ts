@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 
 describe('AuthService refresh-token rotation', () => {
   let usersService: { findById: jest.Mock };
-  let jwtService: { verify: jest.Mock; sign: jest.Mock };
+  let jwtService: { verify: jest.Mock; decode: jest.Mock; sign: jest.Mock };
   let blacklist: {
     isFamilyRevoked: jest.Mock;
     isBlacklisted: jest.Mock;
@@ -17,6 +17,7 @@ describe('AuthService refresh-token rotation', () => {
     usersService = { findById: jest.fn().mockResolvedValue({ id: 'user-1', username: 'sam', isActive: true }) };
     jwtService = {
       verify: jest.fn(),
+      decode: jest.fn().mockReturnValue({ exp: 4102444800 }),
       sign: jest.fn((_payload, options) => options?.expiresIn === '30d' ? 'new-refresh' : 'new-access'),
     };
     blacklist = {
@@ -34,7 +35,10 @@ describe('AuthService refresh-token rotation', () => {
       blacklist as any,
       {} as any,
       {} as any,
-      { start: jest.fn(), failure: jest.fn() } as any,
+      {
+        start: jest.fn(), failure: jest.fn(), end: jest.fn(),
+        state: jest.fn().mockResolvedValue('active'), renew: jest.fn().mockResolvedValue(true),
+      } as any,
     );
   });
 
