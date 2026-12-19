@@ -83,7 +83,8 @@
           <template #header>
             <div class="card-header">
               <span>两步验证（动态口令）</span>
-              <el-tag v-if="mfaStatus.enabled" type="success" size="small">已开启</el-tag>
+              <el-tag v-if="mfaReadState !== 'ready'" type="info" size="small">{{ mfaReadState === 'loading' ? '读取中' : '状态未知' }}</el-tag>
+              <el-tag v-else-if="mfaStatus.enabled" type="success" size="small">已开启</el-tag>
               <el-tag v-else type="info" size="small">未开启</el-tag>
             </div>
           </template>
@@ -94,12 +95,17 @@
             Microsoft Authenticator 或 1Password 等任意支持 TOTP 的 App。
           </p>
 
-          <div v-if="mfaStatus.enabled" class="mfa-block">
+          <div v-if="mfaReadState === 'loading'" class="mfa-block" role="status">正在读取两步验证状态…</div>
+          <div v-else-if="mfaReadState === 'error'" class="mfa-block" role="alert">
+            <p>无法确认两步验证是否开启，请重新读取。</p>
+            <el-button @click="loadMfaStatus">重新读取状态</el-button>
+          </div>
+          <div v-else-if="mfaStatus.enabled" class="mfa-block">
             <el-alert
               type="success"
               :closable="false"
               show-icon
-              :title="`已开启，剩余 ${mfaStatus.recoveryCodesLeft} 个备用码`"
+              :title="mfaStatus.recoveryCodesLeft === null ? '已开启，备用码数量未知' : `已开启，剩余 ${mfaStatus.recoveryCodesLeft} 个备用码`"
             />
             <div class="mfa-actions">
               <el-button @click="disableDialogVisible = true">关闭两步验证</el-button>
@@ -349,7 +355,8 @@ const handleChangePassword = async () => {
 }
 
 // ========== 两步验证 ==========
-const mfaStatus = reactive({ enabled: false, recoveryCodesLeft: 0 })
+const mfaReadState = ref<'loading' | 'ready' | 'error'>('loading')
+const mfaStatus = reactive({ enabled: false, recoveryCodesLeft: null as number | null })
 const mfaLoading = ref(false)
 const mfaSetupVisible = ref(false)
 const mfaSetup = ref<{ secret: string; otpauthUri: string; qrDataUrl: string } | null>(null)
@@ -359,13 +366,17 @@ const disableDialogVisible = ref(false)
 const disableForm = reactive({ password: '', code: '' })
 
 const loadMfaStatus = async () => {
+  mfaReadState.value = 'loading'
   try {
     const res: any = await request.get('/auth/mfa/status')
     const d = res?.data || res
-    mfaStatus.enabled = !!d?.enabled
-    mfaStatus.recoveryCodesLeft = d?.recoveryCodesLeft || 0
+    if (typeof d?.enabled !== 'boolean') throw new Error('两步验证状态格式异常')
+    mfaStatus.enabled = d.enabled
+    const count = d.recoveryCodesLeft
+    mfaStatus.recoveryCodesLeft = Number.isSafeInteger(count) && count >= 0 ? count : null
+    mfaReadState.value = 'ready'
   } catch {
-    // 静默：不影响个人中心其它功能
+    mfaReadState.value = 'error'
   }
 }
 
@@ -466,8 +477,7 @@ const formatTime = (dateStr?: string | null) => {
 }
 
 onMounted(async () => {
-  await authStore.fetchProfile()
-  await loadMfaStatus()
+  await Promise.allSettled([authStore.fetchProfile(), loadMfaStatus()])
 })
 import { useMediaQuery } from '@vueuse/core'
 const compactProfile = useMediaQuery('(max-width: 680px)')
