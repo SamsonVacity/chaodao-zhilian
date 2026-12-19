@@ -39,6 +39,7 @@
             <el-descriptions-item label="手机号">{{ user?.phone || '未设置' }}</el-descriptions-item>
             <el-descriptions-item label="个人简介" :span="compactProfile ? 1 : 2">{{ user?.bio || '暂无简介' }}</el-descriptions-item>
             <el-descriptions-item label="角色">{{ user?.role === 'admin' ? '管理员' : '用户' }}</el-descriptions-item>
+            <el-descriptions-item v-if="lastLoginText" label="最近登录">{{ lastLoginText }}</el-descriptions-item>
             <el-descriptions-item label="注册时间">{{ formatTime(user?.createdAt) || '未知' }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -233,6 +234,15 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
 const activeTab = ref('info')
+
+// 仅展示本人资料实际提供的最近一次登录，不从管理后台请求审计记录。
+const lastLoginText = computed(() => {
+  const profile = user.value
+  if (!profile || !('lastLoginAt' in profile)) return ''
+  const value: unknown = profile.lastLoginAt
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return ''
+  return formatTime(value)
+})
 
 // ========== 编辑信息 ==========
 const editDialogVisible = ref(false)
