@@ -165,7 +165,9 @@
 
           <el-table-column label="IP" min-width="125">
             <template #default="{ row }">
-              <code class="ip-text">{{ row.ip || '—' }}</code>
+              <button v-if="row.ip" type="button" class="audit-source" :title="`用 ${row.ip} 搜索日志`"
+                @click.stop="searchAuditSource(row.ip)">{{ row.ip }}</button>
+              <span v-else>—</span>
             </template>
           </el-table-column>
 
@@ -241,7 +243,9 @@
             <div class="rank-list">
               <div v-for="(u, i) in stats?.byIp || []" :key="u.ip" class="rank-item">
                 <span class="rank-no" :class="{ top: i < 3 }">{{ i + 1 }}</span>
-                <span class="rank-name mono">{{ u.ip }}</span>
+                <button v-if="u.ip" type="button" class="rank-name mono audit-source"
+                  :title="`用 ${u.ip} 搜索日志`" @click="searchAuditSource(u.ip)">{{ u.ip }}</button>
+                <span v-else class="rank-name">—</span>
                 <span class="rank-count">{{ u.count }}</span>
               </div>
               <div v-if="!stats?.byIp?.length" class="rank-empty">暂无数据</div>
@@ -831,6 +835,13 @@ onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
   Object.values(charts).forEach((c: any) => c?.dispose())
 })
+
+// 复用关键词查询，不引入仅过滤当前页的第二套筛选逻辑。
+function searchAuditSource(ip: string) {
+  filters.keyword = ip
+  activeTab.value = 'logs'
+  handleSearch()
+}
 </script>
 
 <style lang="scss" scoped>
@@ -1448,4 +1459,22 @@ onBeforeUnmount(() => {
     .el-button { min-height: 40px; }
   }
 }
+
+.audit-page button.audit-source {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #a5b4fc;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.audit-page button.audit-source:hover { color: #67e8f9; }
+.audit-page button.audit-source:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
 </style>
