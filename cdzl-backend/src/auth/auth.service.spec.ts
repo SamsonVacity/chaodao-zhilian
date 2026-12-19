@@ -34,6 +34,7 @@ describe('AuthService refresh-token rotation', () => {
       blacklist as any,
       {} as any,
       {} as any,
+      { start: jest.fn(), failure: jest.fn() } as any,
     );
   });
 

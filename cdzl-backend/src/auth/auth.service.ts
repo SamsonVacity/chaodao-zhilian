@@ -16,6 +16,7 @@ import { LoginRateLimiter } from './rate-limiter';
 import { validatePassword } from './password-validator';
 import { TokenBlacklist } from './token-blacklist';
 import { MfaService } from './mfa.service';
+import { AccountActivity } from './account-activity';
 
 @Injectable()
 export class AuthService {
@@ -29,6 +30,7 @@ export class AuthService {
     private blacklist: TokenBlacklist,
     private inviteCodeService: InviteCodeService,
     private mfaService: MfaService,
+    private readonly activity: AccountActivity,
   ) {}
 
   async validateUser(username: string, password: string): Promise<any> {
@@ -74,7 +76,7 @@ export class AuthService {
     });
 
     const { password: _, ...result } = user;
-    return this.generateTokens(result);
+    return this.startSession(result);
   }
 
   async login(dto: LoginDto, ip?: string, userAgent?: string) {
@@ -95,6 +97,7 @@ export class AuthService {
     const ok = verifyPassword(dto.password, user.password);
     if (!ok) {
       await this.rateLimiter.recordFailure(clientIp, dto.username);
+      await this.recordRejectedLogin(user.id, 'password', ip, userAgent);
       throw new UnauthorizedException('用户名或密码错误');
     }
 
@@ -165,6 +168,9 @@ export class AuthService {
       await this.mfaService.consume(user.id, code);
     } catch (e) {
       await this.rateLimiter.recordFailure(clientIp, mfaKey);
+      if (e instanceof UnauthorizedException) {
+        await this.recordRejectedLogin(user.id, 'mfa', ip, userAgent);
+      }
       throw e;
     }
     await this.rateLimiter.recordSuccess(clientIp, mfaKey);
@@ -219,7 +225,7 @@ export class AuthService {
     }).catch(() => {});
 
     const { password: _, mfaSecret: __, mfaRecoveryCodes: ___, ...safeUser } = user;
-    return this.generateTokens(safeUser);
+    return this.startSession(safeUser, { method: viaMfa ? 'mfa' : 'password', ip, userAgent });
   }
 
   async logout(userId: string, ip?: string, userAgent?: string, token?: string) {
@@ -365,6 +371,25 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException('Token 无效或已过期');
     }
+  }
+
+  private async recordRejectedLogin(owner: string, method: 'password' | 'mfa', ip?: string, userAgent?: string) {
+    try {
+      await this.activity.failure(owner, { method, ip, userAgent });
+    } catch {
+      // History storage must not change the authentication error or disclose account existence.
+      this.logger.warn('登录失败记录暂时无法写入');
+    }
+  }
+
+  private async startSession(user: { id: string }, context?: Parameters<AccountActivity['start']>[3]) {
+    const family = randomUUID();
+    const tokens = this.generateTokens(user, family);
+    // Use the actual lifetime of the refresh credential we just issued, not a second TTL setting.
+    const exp = this.jwtService.decode(tokens.refreshToken)?.exp;
+    if (!Number.isSafeInteger(exp)) throw new Error('缺少会话截止时间');
+    await this.activity.start(user.id, family, new Date(exp * 1000), context);
+    return tokens;
   }
 
   private generateTokens(user: any, familyId = randomUUID()) {
