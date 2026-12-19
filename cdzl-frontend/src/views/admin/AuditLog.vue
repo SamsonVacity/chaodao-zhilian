@@ -1434,14 +1434,18 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .page-header { flex-direction: column; }
   .header-actions { flex-wrap: wrap; }
-  .filter-bar {
-    flex-direction: column;
+  .audit-page .filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
     align-items: stretch;
 
-    .filter-keyword,
-    .filter-date,
-    .filter-select,
-    .filter-select-sm { width: 100%; }
+    > * { min-width: 0; width: 100%; margin: 0; }
+    .filter-keyword, .filter-date { grid-column: 1 / -1; }
+    .filter-date { box-sizing: border-box; }
+    :deep(.el-range-input) { min-width: 0; flex: 1; }
+    :deep(.el-range-separator) { padding: 0 4px; flex: none; }
+    .el-button { min-height: 40px; }
   }
 }
 </style>
