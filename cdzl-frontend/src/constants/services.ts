@@ -23,16 +23,12 @@ export interface HomeService {
   tags: string[]
   /** 入口地址（外链或站内路径）；为空时走 /star/:id 详情页 */
   url: string
-  /**
-   * 是否真实可用（在线）。
-   * 首页不再给 8 张卡无脑标「在线」：只有已接入、点得开的应用才为 true；
-   * 其余概念占位卡标「未上线」，详情里也不允许打开。
-   */
-  online?: boolean
+  /** 是否已接入可打开的入口，不代表服务的实时健康状态 */
+  available?: boolean
 }
 
-/** 目前真正可用的应用（与路由/入口一致）：短剧工坊、远程终端、墨枢 */
-const LIVE_SERVICE_IDS = new Set(['drama-workshop', 'webssh', 'moshu', 'meme-studio'])
+/** 当前已接入实际入口：短剧工坊、远程终端、表情工坊、墨枢 */
+const AVAILABLE_SERVICE_IDS = new Set(['drama-workshop', 'webssh', 'moshu', 'meme-studio'])
 
 export const defaultServices: HomeService[] = [
   {
@@ -89,7 +85,7 @@ export const defaultServices: HomeService[] = [
     description: 'AI 配文 + 模板合成，填上文案就能出图，支持静态表情和 GIF 动图。',
     tags: ['AI配文', '模板合成', 'GIF动图', '一键出图'],
     url: '',
-    online: true,
+    available: true,
   },
   {
     id: 'webssh',
@@ -101,7 +97,7 @@ export const defaultServices: HomeService[] = [
     description: '浏览器内 SSH 终端——连接服务器、执行命令、管理部署，无需安装客户端。',
     tags: ['SSH', '终端', '远程管理', '运维'],
     url: '',
-    online: true,
+    available: true,
   },
   {
     id: 'drama-workshop',
@@ -113,7 +109,7 @@ export const defaultServices: HomeService[] = [
     description: 'AI 短剧漫剧创作工坊——从剧本到分镜到视频，一站式自动化生产。',
     tags: ['AI短剧', '分镜生成', '视频制作', '自动化'],
     url: '',
-    online: true,
+    available: true,
   },
   {
     id: 'moshu',
@@ -125,7 +121,7 @@ export const defaultServices: HomeService[] = [
     description: 'AI 小说创作引擎——世界观、人物、剧情、章节一站式生成。',
     tags: ['AI创作', '小说', '世界观', '叙事引擎'],
     url: '',
-    online: true,
+    available: true,
   },
 ]
 
@@ -148,7 +144,7 @@ export async function loadHomeServices(): Promise<HomeService[]> {
         description: s.description || fb?.description || '',
         tags: fb?.tags || [],
         url: s.url || '',
-        online: LIVE_SERVICE_IDS.has(id),
+        available: AVAILABLE_SERVICE_IDS.has(id),
       }
     })
   } catch {
