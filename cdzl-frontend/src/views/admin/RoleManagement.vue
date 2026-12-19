@@ -5,13 +5,14 @@
         <h2><el-icon><User /></el-icon>角色管理</h2>
         <p class="subtitle">管理系统角色和权限配置</p>
       </div>
-      <el-button circle :icon="Refresh" :loading="loading" @click="fetchRoles" />
+      <el-button circle aria-label="刷新角色列表" :icon="Refresh" :loading="loading" @click="fetchRoles" />
       <el-button type="primary" @click="openCreateDialog">
         <el-icon><Plus /></el-icon>创建角色
       </el-button>
     </div>
 
-    <el-tabs v-model="activeTab" class="page-tabs">
+    <el-alert v-if="rolesFailed" type="error" :closable="false" show-icon title="无法读取角色配置，请刷新重试。" />
+    <el-tabs v-else v-model="activeTab" class="page-tabs">
       <el-tab-pane label="角色列表" name="roles">
         <el-table v-loading="loading" :data="roles" class="role-table" empty-text="暂无角色数据" stripe>
           <el-table-column label="角色" min-width="180">
@@ -57,7 +58,8 @@
       </el-tab-pane>
 
       <el-tab-pane label="权限矩阵" name="matrix">
-        <div class="permission-matrix" v-if="roles.length > 0 && allPermissions.length > 0">
+        <div v-if="loading" class="empty-matrix" role="status">正在读取权限配置…</div>
+        <div class="permission-matrix" v-else-if="roles.length > 0 && allPermissions.length > 0">
           <div class="matrix-tools">
             <el-input v-model="permissionQuery" clearable aria-label="筛选权限" placeholder="搜索权限名称或标识" />
             <el-checkbox v-model="differencesOnly">只看配置差异</el-checkbox>
@@ -246,15 +248,28 @@ const formatTime = (dateStr: string) => {
   return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
+const rolesFailed = ref(false)
+let latestRead = 0
 const fetchRoles = async () => {
+  const current = ++latestRead
   loading.value = true
+  rolesFailed.value = false
   try {
-    const res = await getRoles() as any
-    roles.value = Array.isArray(res) ? res : (res.data || [])
-  } catch (err) {
-    console.error('获取角色列表失败', err)
+    const res: unknown = await getRoles()
+    if (current !== latestRead) return
+    const list = res && typeof res === 'object' && 'data' in res ? res.data : res
+    if (!Array.isArray(list) || !list.every(role => role && typeof role === 'object' &&
+      role.id != null && (role.permissions == null || (Array.isArray(role.permissions) &&
+        role.permissions.every((item: unknown) => typeof item === 'string'))))) {
+      throw new Error('角色配置格式异常')
+    }
+    roles.value = list
+  } catch {
+    if (current !== latestRead) return
+    roles.value = []
+    rolesFailed.value = true
   } finally {
-    loading.value = false
+    if (current === latestRead) loading.value = false
   }
 }
 
