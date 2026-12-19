@@ -7,19 +7,28 @@
     <div class="page-header">
       <div class="header-left">
         <h2 class="page-title">服务管理</h2>
-        <span class="service-count">共 {{ services.length }} 个服务</span>
+        <span class="service-count">显示 {{ visibleServices.length }} / {{ services.length }} 项</span>
       </div>
       <div class="header-actions">
-        <el-button circle :icon="Refresh" :loading="loading" @click="fetchServices" />
+        <el-button circle aria-label="刷新服务列表" :icon="Refresh" :loading="loading" @click="fetchServices" />
       </div>
     </div>
 
+    <div class="service-filters">
+      <el-input v-model="keyword" clearable aria-label="搜索服务" placeholder="搜索名称、标识或描述" />
+      <el-select v-model="statusFilter" clearable placeholder="全部状态" aria-label="按登记状态筛选">
+        <el-option v-for="key in statuses" :key="key" :value="key" :label="statusLabel(key)" />
+      </el-select>
+      <el-button :disabled="!keyword && !statusFilter" @click="keyword = ''; statusFilter = ''">重置</el-button>
+    </div>
+    <p v-if="loadFailed" class="service-error" role="alert">服务列表加载失败，请刷新重试。</p>
+    <p v-else class="service-note">登记状态可手动调整，不代表实时健康检查结果。</p>
     <!-- 服务表格 -->
     <el-table
       v-loading="loading"
-      :data="services"
+      :data="visibleServices"
       class="service-table"
-      empty-text="暂无服务数据"
+      :empty-text="loadFailed ? '未能获取服务' : services.length ? '没有匹配的服务，请调整筛选条件' : '暂无服务数据'"
       stripe
     >
       <el-table-column label="服务名称" min-width="200">
@@ -53,7 +62,7 @@
 
       <el-table-column label="访问地址" min-width="200">
         <template #default="{ row }">
-          <a v-if="row.url" :href="row.url" target="_blank" class="url-link">
+          <a v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" class="url-link">
             <el-icon><Link /></el-icon>
             {{ row.url }}
           </a>
@@ -61,7 +70,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="205" :fixed="compact ? false : 'right'">
         <template #default="{ row }">
           <div class="action-cell">
             <el-button text size="small" @click="openEditDialog(row)">
@@ -88,9 +97,9 @@
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-popconfirm title="确定要删除该服务吗？" confirm-button-text="删除" cancel-button-text="取消" confirm-button-type="danger" @confirm="handleDelete(row)">
+            <el-popconfirm :title="`确定要删除服务「${row.displayName || row.name}」吗？`" confirm-button-text="删除" cancel-button-text="取消" confirm-button-type="danger" @confirm="handleDelete(row)">
               <template #reference>
-                <el-button text size="small" type="danger">
+                <el-button text size="small" type="danger" :aria-label="`删除服务 ${row.displayName || row.name}`">
                   <el-icon><Delete /></el-icon>
                 </el-button>
               </template>
@@ -101,8 +110,8 @@
     </el-table>
 
     <!-- 编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" title="编辑服务" width="560px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
+    <el-dialog v-model="dialogVisible" title="编辑服务" width="min(560px, 96vw)" :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="rules" :disabled="saving" label-position="top">
         <el-form-item label="服务标识" prop="name">
           <el-input v-model="form.name" disabled />
         </el-form-item>
@@ -123,7 +132,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
@@ -131,7 +140,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import type { FormInstance } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { Edit, Delete, Monitor, Refresh, Link, Switch } from '@element-plus/icons-vue'
 import { getAdminServices, updateService, updateServiceStatus, deleteService, type AdminService } from '@/api/admin'
@@ -139,6 +150,19 @@ import { getAdminServices, updateService, updateServiceStatus, deleteService, ty
 const loading = ref(false)
 const saving = ref(false)
 const services = ref<AdminService[]>([])
+const compact = useMediaQuery('(max-width: 767px)')
+const formRef = ref<FormInstance>()
+const keyword = ref('')
+const statusFilter = ref('')
+const loadFailed = ref(false)
+const statuses = ['active', 'inactive', 'maintenance', 'error']
+const visibleServices = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return services.value.filter(service =>
+    (!statusFilter.value || service.status === statusFilter.value) &&
+    (!term || [service.name, service.displayName, service.description].some(value => value?.toLowerCase().includes(term))),
+  )
+})
 const dialogVisible = ref(false)
 const editingId = ref('')
 
@@ -162,11 +186,13 @@ const statusLabel = (status: string) => {
 
 const fetchServices = async () => {
   loading.value = true
+  loadFailed.value = false
   try {
     const res = await getAdminServices() as any
     services.value = Array.isArray(res) ? res : (res.data || [])
   } catch (err) {
-    console.error('获取服务列表失败', err)
+    services.value = []
+    loadFailed.value = true
   } finally {
     loading.value = false
   }
@@ -186,6 +212,9 @@ const openEditDialog = (service: AdminService) => {
 }
 
 const handleSave = async () => {
+  if (saving.value || !formRef.value) return
+  form.url = (form.url || '').trim()
+  if (!await formRef.value.validate().catch(() => false) || saving.value) return
   saving.value = true
   try {
     await updateService(editingId.value, {
@@ -206,6 +235,7 @@ const handleSave = async () => {
 }
 
 const handleStatusChange = async (service: AdminService, status: string) => {
+  if (status === service.status) return
   try {
     await updateServiceStatus(service.id, status)
     ElMessage.success('状态已更新')
@@ -454,5 +484,20 @@ onMounted(fetchServices)
     align-items: flex-start;
     gap: 12px;
   }
+}
+.service-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) 150px auto;
+  justify-content: start;
+  gap: 10px;
+}
+.service-note, .service-error { margin: 10px 0 18px; font-size: 13px; color: #adb9d2; }
+.service-error { color: #fda4af; }
+.service-name, .service-key, .url-link { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .service-management .page-header { flex-direction: row; align-items: center; }
+  .page-header .header-left { flex-wrap: wrap; gap: 6px; }
+  .service-filters { grid-template-columns: minmax(0,1fr) auto; }
+  .service-filters > :first-child { grid-column: 1 / -1; }
 }
 </style>
