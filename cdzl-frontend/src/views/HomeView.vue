@@ -65,7 +65,7 @@
                 <el-icon><MagicStick/></el-icon>Hermes
               </el-dropdown-item>
               <el-dropdown-item command="profile"><el-icon><User/></el-icon>个人中心</el-dropdown-item>
-              <el-dropdown-item command="settings"><el-icon><Setting/></el-icon>管理后台</el-dropdown-item>
+              <el-dropdown-item v-if="isAdmin" command="settings"><el-icon><Setting/></el-icon>管理后台</el-dropdown-item>
               <el-dropdown-item divided command="logout"><el-icon><SwitchButton/></el-icon>退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -87,7 +87,7 @@
             <span>超导智联 · 统一工作台</span>
           </div>
           <h1 class="hv-hero-title">
-            {{ greeting }}，<span class="hv-hi">{{ displayName }}</span>
+            {{ greeting }}，<span class="hv-hi" :title="displayName">{{ displayName }}</span>
           </h1>
           <p class="hv-hero-meta">
             <span>{{ dateText }}</span>
@@ -104,6 +104,10 @@
                 <span class="sk sk-line" style="width: 30%"></span>
               </div>
             </template>
+            <div v-else-if="isLoggedIn && projectsFailed" class="hv-recent-empty" role="status">
+              <span>未能读取最近项目，请检查网络后重试。</span>
+              <button type="button" @click="loadProjects">重新加载项目</button>
+            </div>
             <template v-else-if="isLoggedIn && filteredProjects.length">
               <button
                 v-for="p in filteredProjects"
@@ -138,7 +142,7 @@
           <div class="hv-hero-actions">
             <button class="hv-cta" type="button" @click="onPrimaryAction">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
-              {{ !isLoggedIn ? '登录后开始创作' : primaryProject ? '继续创作' : '开始创作' }}
+              {{ !isLoggedIn ? '登录后开始创作' : projectsFailed || projectsLoading ? '进入短剧工坊' : primaryProject ? '继续创作' : '开始创作' }}
             </button>
             <button v-if="isLoggedIn" class="hv-cta-ghost" type="button" @click="router.push('/drama?view=overview')">
               全部项目
@@ -158,7 +162,7 @@
             </div>
             <div class="hv-stat-divider" aria-hidden="true"></div>
             <div class="hv-stat-item">
-              <span class="hv-stat-num">{{ projects.length }}</span>
+              <span class="hv-stat-num">{{ !isLoggedIn || projectsFailed || projectsLoading ? '—' : projects.length }}</span>
               <span class="hv-stat-label">我的项目</span>
             </div>
           </div>
@@ -377,7 +381,9 @@ watch(availableCount, (target) => {
 }, { immediate: true })
 
 /* ===== Bento 布局（大-小-小-大-小-小-大-小 循环）===== */
-const bentoApps = computed(() => apps.value)
+// 同一组内保留后台配置的顺序，需管理员权限的入口不排在普通用户常用工具之前。
+const appRank = (s: HomeService) => !s.available ? 2 : s.id === 'webssh' && !isAdmin.value ? 1 : 0
+const bentoApps = computed(() => [...apps.value].sort((a, b) => appRank(a) - appRank(b)))
 const bentoSize = (i: number): 'lg' | 'sm' => {
   // pattern: lg sm sm lg sm sm lg sm
   const pattern = [0, 3, 6]
@@ -405,22 +411,35 @@ const gradOf = (s: HomeService) => `linear-gradient(135deg, ${s.color || '#8b5cf
 /* ===== 最近项目 ===== */
 const projects = ref<DramaProjectSummary[]>([])
 const projectsLoading = ref(false)
+const projectsFailed = ref(false)
+let projectRequest = 0
 const loadProjects = async () => {
+  const request = ++projectRequest
+  projectsFailed.value = false
   if (!authStore.isLoggedIn) { projects.value = []; projectsLoading.value = false; return }
   projectsLoading.value = true
   try {
     const res = await listDramaProjects()
-    const list = (res?.projects || []).slice()
+    if (request !== projectRequest) return
+    if (!Array.isArray(res?.projects)) throw new Error('项目列表格式错误')
+    const list = res.projects.slice()
     list.sort((a: DramaProjectSummary, b: DramaProjectSummary) => String(b.updated || '').localeCompare(String(a.updated || '')))
     projects.value = list
-  } catch { projects.value = [] } finally { projectsLoading.value = false }
+  } catch {
+    if (request !== projectRequest) return
+    projects.value = []
+    projectsFailed.value = true
+  } finally {
+    if (request === projectRequest) projectsLoading.value = false
+  }
 }
-watch(isLoggedIn, (v) => { if (v) loadProjects(); else { projects.value = []; projectsLoading.value = false } })
+watch(isLoggedIn, () => { void loadProjects() })
 const filteredProjects = computed(() => projects.value.slice(0, 3))
 const primaryProject = computed(() => projects.value[0] || null)
 const projectSummaryText = computed(() => {
   if (!isLoggedIn.value) return '登录后同步项目'
   if (projectsLoading.value) return '同步中…'
+  if (projectsFailed.value) return '项目同步失败'
   return projects.value.length ? `${projects.value.length} 个项目` : '暂无项目'
 })
 const projStep = (p: DramaProjectSummary) => {
@@ -523,7 +542,7 @@ const quickActions = computed<PalItem[]>(() => {
 const paletteGroups = computed<PalGroup[]>(() => {
   const k = paletteQuery.value.trim().toLowerCase()
   const q = quickActions.value.filter(x => !k || `${x.name} ${x.sub}`.toLowerCase().includes(k))
-  const a: PalItem[] = apps.value.filter(s => matches(s, k)).map(s => ({
+  const a: PalItem[] = bentoApps.value.filter(s => matches(s, k)).map(s => ({
     kind: 'app', key: `a-${s.id}`, name: s.name, sub: s.subtitle,
     icon: appIcon(s.id), grad: gradOf(s), app: s,
   }))
@@ -565,6 +584,7 @@ const runPalette = (it?: PalItem) => {
   if (it.app) onCardClick(it.app)
 }
 const onPaletteKey = (e: KeyboardEvent) => {
+  if (e.isComposing) return
   if (e.key === 'ArrowDown') { e.preventDefault(); movePalette(1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); movePalette(-1) }
   else if (e.key === 'Enter') { e.preventDefault(); runPalette(paletteFlat.value[paletteIdx.value]) }
@@ -620,6 +640,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKey)
 })
 onBeforeUnmount(() => {
+  projectRequest++
   if (toastTimer) clearTimeout(toastTimer)
   if (countTimer) clearInterval(countTimer)
   window.removeEventListener('keydown', onKey)
@@ -830,6 +851,7 @@ onBeforeUnmount(() => {
 
 /* ——— 左：Hero ——— */
 .hv-hero {
+  min-width: 0;
   display: flex; flex-direction: column; gap: clamp(16px,2.2vh,22px);
   position: sticky; top: calc(58px + clamp(20px,3vh,36px));
 }
@@ -852,6 +874,11 @@ onBeforeUnmount(() => {
 }
 
 .hv-hero-title {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin: 0;
   font-size: clamp(28px,3.2vw,42px);
   font-weight: 800; letter-spacing: -.02em; line-height: 1.15;
@@ -974,6 +1001,7 @@ onBeforeUnmount(() => {
    Bento 应用网格
    ========================================================= */
 .hv-bento {
+  min-width: 0;
   display: grid;
   /* 自动适配：大卡 2 格宽，小卡 1 格；基础列宽 ~180px，自动填满容器 */
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -1247,7 +1275,7 @@ onBeforeUnmount(() => {
    ========================================================= */
 /* 平板竖屏：单栏 */
 @media (max-width: 1024px) {
-  .hv-hero-wrap { grid-template-columns: 1fr; }
+  .hv-hero-wrap { grid-template-columns: minmax(0, 1fr); }
   .hv-hero { position: static; }
   .hv-bcard-lg { grid-column: span 2; }
 }
