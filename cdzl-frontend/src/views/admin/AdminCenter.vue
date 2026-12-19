@@ -5,8 +5,10 @@
 -->
 <template>
   <div class="admin-center">
-    <div class="ac-tabs">
-      <div
+    <nav class="ac-tabs" aria-label="管理模块">
+      <button
+        type="button"
+        :aria-current="activeView === tab.key ? 'page' : undefined"
         v-for="tab in viewTabs"
         :key="tab.key"
         class="ac-tab"
@@ -15,8 +17,8 @@
       >
         <el-icon><component :is="tab.icon" /></el-icon>
         <span>{{ tab.label }}</span>
-      </div>
-    </div>
+      </button>
+    </nav>
 
     <div class="ac-content">
       <AdminDashboard
@@ -25,7 +27,7 @@
       />
       <AdminUserList
         v-if="activeView === 'users'"
-        ref="userListRef"
+        :key="userAction || 'list'"
         :initial-action="userAction"
       />
       <RoleManagement v-if="activeView === 'roles'" />
@@ -36,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Odometer, User, UserFilled, Monitor, Document } from '@element-plus/icons-vue'
 import AdminDashboard from './AdminDashboard.vue'
@@ -56,36 +58,18 @@ const viewTabs = [
   { key: 'audit', label: '审计', icon: Document },
 ]
 
-const activeView = ref('dashboard')
-const userAction = ref<string | null>(null)
-const userListRef = ref<InstanceType<typeof AdminUserList> | null>(null)
+const activeView = computed(() => viewTabs.find(t => t.key === route.query.tab)?.key ?? 'dashboard')
+const userAction = computed(() => activeView.value === 'users' && typeof route.query.action === 'string'
+  ? route.query.action : null)
 
-const switchView = (key: string) => {
-  activeView.value = key
-  userAction.value = null
-  router.replace({ query: { tab: key } })
+function switchView(key: string, action?: string) {
+  if (!viewTabs.some(t => t.key === key)) return
+  void router.push({ query: { ...route.query, tab: key, action: key === 'users' ? action : undefined } })
 }
 
-// 处理仪表盘导航事件
-const handleDashboardNavigate = (target: string, payload?: Record<string, string>) => {
-  if (target === 'users') {
-    activeView.value = 'users'
-    userAction.value = payload?.action || null
-    router.replace({ query: { tab: 'users' } })
-  } else if (target === 'audit' || target === 'services') {
-    activeView.value = target
-    router.replace({ query: { tab: target } })
-  }
+function handleDashboardNavigate(target: string, payload?: Record<string, string>) {
+  switchView(target, payload?.action)
 }
-
-onMounted(() => {
-  const tab = route.query.tab as string
-  if (tab && viewTabs.some(t => t.key === tab)) {
-    activeView.value = tab
-    const action = route.query.action as string
-    if (action) userAction.value = action
-  }
-})
 </script>
 
 <style lang="scss" scoped>
@@ -101,6 +85,8 @@ onMounted(() => {
 
 .ac-tabs {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 0;
   background: rgba(0, 0, 0, 0.3);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -110,6 +96,11 @@ onMounted(() => {
 }
 
 .ac-tab {
+  flex: none;
+  background: transparent;
+  border: 0;
+  font-family: inherit;
+  &:focus-visible { outline: 2px solid #a5b4fc; outline-offset: -3px; }
   display: flex;
   align-items: center;
   gap: 6px;
@@ -117,7 +108,7 @@ onMounted(() => {
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.72);
   border-bottom: 2px solid transparent;
   transition: all 0.2s;
 
@@ -127,6 +118,7 @@ onMounted(() => {
   }
 
   &.active {
+    background: linear-gradient(0deg, #7860ec26, transparent);
     color: #A5B4FC;
     border-bottom-color: #6366F1;
   }
