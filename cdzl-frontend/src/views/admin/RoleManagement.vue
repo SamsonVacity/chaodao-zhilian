@@ -58,18 +58,29 @@
 
       <el-tab-pane label="权限矩阵" name="matrix">
         <div class="permission-matrix" v-if="roles.length > 0 && allPermissions.length > 0">
-          <div class="matrix-table-wrap">
+          <div class="matrix-tools">
+            <el-input v-model="permissionQuery" clearable aria-label="筛选权限" placeholder="搜索权限名称或标识" />
+            <el-checkbox v-model="differencesOnly">只看配置差异</el-checkbox>
+            <span role="status">{{ visiblePermissions.length }} / {{ allPermissions.length }} 项</span>
+          </div>
+          <p class="matrix-note">仅对比角色直接配置的权限标识。通配符 * 单独列出，不推算实际访问权限。</p>
+          <div v-if="visiblePermissions.length" class="matrix-table-wrap" tabindex="0" role="region" aria-label="角色权限对照表">
             <table class="matrix-table">
               <thead>
                 <tr>
-                  <th>权限</th>
-                  <th v-for="role in roles" :key="role.id">{{ role.displayName }}</th>
+                  <th scope="col">权限</th>
+                  <th v-for="role in roles" :key="role.id" scope="col">
+                    <button class="matrix-edit" type="button" :aria-label="`编辑角色 ${role.displayName}`" @click="openEditDialog(role)">
+                      {{ role.displayName }} <el-icon><Edit /></el-icon>
+                    </button>
+                    <small v-if="!role.isActive">已禁用</small>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="perm in allPermissions" :key="perm">
-                  <td class="perm-name" :title="perm">{{ permLabel(perm) }}</td>
-                  <td v-for="role in roles" :key="role.id" class="perm-check">
+                <tr v-for="perm in visiblePermissions" :key="perm">
+                  <th scope="row" class="perm-name">{{ permLabel(perm) }}<code v-if="permLabel(perm) !== perm">{{ perm }}</code></th>
+                  <td v-for="role in roles" :key="role.id" class="perm-check" :aria-label="role.permissions?.includes(perm) ? '已配置' : '未配置'">
                     <el-icon v-if="role.permissions?.includes(perm)" class="check-icon"><Check /></el-icon>
                     <span v-else class="no-check">—</span>
                   </td>
@@ -77,13 +88,16 @@
               </tbody>
             </table>
           </div>
+          <div v-else class="empty-matrix">没有符合条件的权限
+            <el-button link type="primary" @click="permissionQuery = ''; differencesOnly = false">清除筛选</el-button>
+          </div>
         </div>
         <div v-else class="empty-matrix">暂无权限数据</div>
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑角色' : '创建角色'" width="560px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
+    <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑角色' : '创建角色'" width="min(560px, 96vw)" destroy-on-close :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving">
+      <el-form ref="formRef" :disabled="saving" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="角色标识" prop="name">
           <el-input v-model="form.name" placeholder="英文标识，如 editor" :disabled="isEditing" />
         </el-form-item>
@@ -113,7 +127,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="handleSave">{{ isEditing ? '保存' : '创建' }}</el-button>
       </template>
     </el-dialog>
@@ -134,6 +148,9 @@ const dialogVisible = ref(false)
 const isEditing = ref(false)
 const editingId = ref('')
 const newPerm = ref('')
+const formRef = ref<import('element-plus').FormInstance>()
+const permissionQuery = ref('')
+const differencesOnly = ref(false)
 
 const form = reactive({
   name: '',
@@ -214,6 +231,16 @@ const allPermissions = computed(() => {
   return Array.from(perms).sort()
 })
 
+const visiblePermissions = computed(() => {
+  const term = permissionQuery.value.trim().toLowerCase()
+  return allPermissions.value.filter(perm => {
+    if (term && !`${perm} ${permLabel(perm)}`.toLowerCase().includes(term)) return false
+    if (!differencesOnly.value) return true
+    const first = !!roles.value[0]?.permissions?.includes(perm)
+    return roles.value.some(role => !!role.permissions?.includes(perm) !== first)
+  })
+})
+
 const formatTime = (dateStr: string) => {
   if (!dateStr) return ''
   return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -235,6 +262,7 @@ const openCreateDialog = () => {
   isEditing.value = false
   editingId.value = ''
   Object.assign(form, { name: '', displayName: '', description: '', permissions: [], sortOrder: 0, isActive: true })
+  newPerm.value = ''
   dialogVisible.value = true
 }
 
@@ -249,6 +277,7 @@ const openEditDialog = (role: Role) => {
     sortOrder: role.sortOrder,
     isActive: role.isActive,
   })
+  newPerm.value = ''
   dialogVisible.value = true
 }
 
@@ -261,6 +290,12 @@ const addPerm = () => {
 }
 
 const handleSave = async () => {
+  if (saving.value || !formRef.value) return
+  if (newPerm.value.trim()) {
+    ElMessage.warning('请先添加或清空尚未确认的权限标识')
+    return
+  }
+  if (!await formRef.value.validate().catch(() => false) || saving.value) return
   saving.value = true
   try {
     if (isEditing.value) {
@@ -365,4 +400,28 @@ onMounted(fetchRoles)
   .page-header { flex-direction: column; align-items: flex-start; gap: 12px; }
   .role-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
+
+.matrix-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  .el-input { width: min(100%, 320px); }
+  .el-checkbox { margin: 0; color: #c5cee4; }
+  [role=status] { margin-left: auto; font-size: 13px; color: #a5b4fc; font-variant-numeric: tabular-nums; }
+}
+.matrix-note { margin: 8px 0 16px; color: #acb6d0; font-size: 13px; line-height: 1.6; }
+.permission-matrix {
+  .matrix-table-wrap { max-height: 58vh; overflow: auto; }
+  .matrix-table {
+    border-collapse: separate; border-spacing: 0;
+    th { position: sticky; background: #171b31; z-index: 1; }
+    thead th { top: 0; }
+    th:first-child { left: 0; }
+    thead th:first-child { z-index: 2; }
+    .perm-name { white-space: normal; overflow-wrap: anywhere; min-width: 112px; max-width: 38vw; background: #13172b; }
+    .perm-name code { display: block; margin-top: 4px; color: #abb6d0; font-size: 11px; }
+    tbody tr:hover td { background: #818cf818; }
+    small { display: block; color: #f6bc80; }
+  }
+}
+.matrix-edit { font: inherit; color: #c4ccff; cursor: pointer; background: none; border: none; padding: 6px 0; }
+.matrix-edit:hover { text-decoration: underline; }
 </style>
