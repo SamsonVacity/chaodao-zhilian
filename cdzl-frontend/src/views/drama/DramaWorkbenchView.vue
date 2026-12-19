@@ -166,6 +166,8 @@ const proj = ref<DramaProjectDetail | null>(null)
 /** 初始分集可来自 URL（从「全部项目」矩阵点进来时带 ?ep=EP003） */
 const ep = ref(String(route.query.ep || ''))
 const stageId = ref('')
+let initialStage = typeof route.query.stage === 'string' ? route.query.stage : ''
+
 
 /** 当前阶段的文档 */
 const docText = ref('')
@@ -277,9 +279,15 @@ const loadProject = async () => {
   err.value = ''
   try {
     const d = await getDramaProject(pid.value, ep.value || undefined)
+    const previousStage = stageId.value
     proj.value = d
     if (!ep.value || !d.episodes.includes(ep.value)) {
       ep.value = d.episode || d.episodes[0] || ''
+    }
+    if (initialStage) {
+      if (d.stages.some(s => s.id === initialStage)) stageId.value = initialStage
+      else msg.warning('此项目没有该阶段，已打开默认阶段')
+      initialStage = ''
     }
     // 默认落在第一个可做（或第一个有内容）的阶段
     if (!stageId.value || !d.stages.some((s) => s.id === stageId.value)) {
@@ -289,7 +297,7 @@ const loadProject = async () => {
         d.stages[0]
       stageId.value = pick?.id || ''
     }
-    await loadDoc()
+    if (previousStage === stageId.value) await loadDoc()
   } catch (e: any) {
     const m = e?.response?.data?.message || e?.message || '项目加载失败'
     // 已经有内容时不再用整屏横幅顶掉正在看的文档（横幅会多占一行栅格，
@@ -316,7 +324,13 @@ const loadDoc = async () => {
   }
 }
 
-watch([pid, ep], () => {
+watch([pid, ep], ([id, episode], [oldId, oldEp]) => {
+  // 首次回填默认集不应覆盖从工坊指定的阶段，也无需重复请求项目。
+  if (id === oldId && !oldEp && episode && episode === (proj.value?.episode || proj.value?.episodes[0])) {
+    void loadPipeline()
+    void loadInject()
+    return
+  }
   stageId.value = ''
   void loadPipeline()
   loadProject()

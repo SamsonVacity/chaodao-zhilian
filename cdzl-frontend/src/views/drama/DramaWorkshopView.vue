@@ -13,20 +13,9 @@
  *   - 首页加主视觉带（价值主张 + 十阶段流水线 + 项目指标）与全新项目卡
  *   - 修复主站星尘 canvas 盖在面板上的穿透问题（.dw 需要自己的层叠上下文）
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  NButton,
-  NConfigProvider,
-  NDrawer,
-  NDrawerContent,
-  NInput,
-  NInputNumber,
-  NModal,
-  NSelect,
-  createDiscreteApi,
-  darkTheme,
-} from 'naive-ui'
+import { ElMessage as msg } from 'element-plus'
 import {
   createDramaProject,
   deleteDramaProject,
@@ -43,16 +32,19 @@ import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import { directorHint } from '@/constants/directorStyles'
-import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
+const DirectorStyleGuide = defineAsyncComponent(() => import('@/components/drama/DirectorStyleGuide.vue'))
 
-const { message: msg } = createDiscreteApi(['message'])
+import { DIRECTOR_STYLES } from '@/constants/directorStyles'
 const route = useRoute()
 const router = useRouter()
 const { theme } = useDramaTheme()
 
-/** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
-const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
-
+const selectedProject = ref('')
+const focusProject = computed(() => sortedProjects.value.find(p => p.id === selectedProject.value) ?? sortedProjects.value[0])
+const jumpTo = (stage: string) => {
+  const p = focusProject.value
+  if (p) void router.push({ name: 'DramaWorkbench', params: { id: p.id }, query: { tab: 'pipeline', stage } })
+}
 // ---------- 工坊页签：项目 / 总览（原 /drama/all 并入这里） ----------
 
 type WorkshopView = 'projects' | 'overview'
@@ -92,7 +84,7 @@ const form = reactive({
   logline: '',
   language: 'zh-CN',
   aspect_ratio: '9:16',
-  // 数字输入用 n-input-number（v-model 是 number | null，清空时给 null）；
+  // 数字输入用 el-input-number（v-model 是 number | null，清空时给 null）；
   // 提交时 Number() 归一，null → 0 → undefined（见 buildBrief）。
   episode_count: 12 as number | null,
   target_seconds: 60 as number | null,
@@ -176,7 +168,7 @@ const applyTemplate = (t: (typeof TEMPLATES)[number]) => {
   form.aspect_ratio = t.brief.aspect_ratio
   form.episode_count = t.brief.episode_count
   form.target_seconds = t.brief.target_seconds
-  form.director_style = t.brief.director_style
+  // 故事模板不覆盖已选导演风格。
 }
 
 const totalEpisodes = computed(() =>
@@ -192,11 +184,10 @@ const overallPct = computed(() =>
   totalStages.value ? Math.round((totalPassed.value / totalStages.value) * 100) : 0,
 )
 
+const sortedProjects = computed(() => [...projects.value].sort((a,b) => String(b.updated || b.created || '').localeCompare(String(a.updated || a.created || ''))))
 const filteredProjects = computed(() => {
   const kw = search.value.trim().toLowerCase()
-  const list = [...projects.value].sort((a, b) =>
-    String(b.updated || b.created || '').localeCompare(String(a.updated || a.created || '')),
-  )
+  const list = sortedProjects.value
   if (!kw) return list
   return list.filter((p) =>
     `${p.title || ''} ${p.brief?.logline || ''}`.toLowerCase().includes(kw),
@@ -219,12 +210,12 @@ const coverClass = (id: string) => {
   for (const ch of id || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return `dw-cover-${h % 6}`
 }
-const stageDots = (p: DramaProjectSummary) => {
-  const total = p.progress?.total || 10
-  const passed = p.progress?.passed || 0
-  return Array.from({ length: total }, (_, i) => i < passed)
+const duplicateSettings = (p: DramaProjectSummary) => {
+  openEdit(p)
+  mode.value = 'create'
+  target.value = null
+  form.title = `${p.title.slice(0, 115)} · 副本`
 }
-
 // ---------- 载入 ----------
 
 const load = async () => {
@@ -248,11 +239,19 @@ const loadHealth = async () => {
   }
 }
 
+const trashBusy = ref(false)
+const trashError = ref(false)
 const loadTrash = async () => {
+  if (trashBusy.value) return
+  trashBusy.value = true
+  trashError.value = false
+  trash.value = []
   try {
     trash.value = (await getDramaTrash()).trash || []
   } catch (e: any) {
-    msg.error('回收站读取失败：' + (e?.message || e))
+    trashError.value = true
+  } finally {
+    trashBusy.value = false
   }
 }
 
@@ -301,15 +300,20 @@ const buildBrief = (): DramaBrief => {
     episode_count: Number(form.episode_count) || undefined,
     target_seconds: Number(form.target_seconds) || undefined,
   }
-  if (form.logline.trim()) b.logline = form.logline.trim()
-  if (form.director_style) b.director_style = form.director_style
-  if (form.director_notes.trim()) b.director_notes = form.director_notes.trim()
+  if (form.logline.trim() || mode.value === 'edit') b.logline = form.logline.trim()
+  if (form.director_style || mode.value === 'edit') b.director_style = form.director_style.trim()
+  if (form.director_notes.trim() || mode.value === 'edit') b.director_notes = form.director_notes.trim()
   return b
 }
 
 const submit = async () => {
   if (!form.title.trim()) {
     msg.warning('剧名不能为空')
+    return
+  }
+  if (saving.value) return
+  if (!form.episode_count || !form.target_seconds) {
+    msg.warning('请填写计划集数和单集时长')
     return
   }
   saving.value = true
@@ -345,7 +349,7 @@ const openDelete = (p: DramaProjectSummary) => {
 }
 
 const doDelete = async () => {
-  if (!delTarget.value) return
+  if (!delTarget.value || delBusy.value) return
   delBusy.value = true
   try {
     await deleteDramaProject(delTarget.value.id)
@@ -373,7 +377,7 @@ const pct = (p?: DramaProjectSummary) => {
 </script>
 
 <template>
-  <n-config-provider :theme="naiveTheme">
+
     <div class="dw drama-root" :data-drama-theme="theme">
       <!-- ---------- 公共顶栏：项目 / 总览 共用 ---------- -->
       <header class="dw-hd">
@@ -426,7 +430,7 @@ const pct = (p?: DramaProjectSummary) => {
             <span class="dw-health-t">AI 就绪</span>
             <em>{{ health.config.llm_model }}</em>
           </span>
-          <span v-else class="dw-health">
+          <span v-else-if="health" class="dw-health">
             <i class="bad" /><span class="dw-health-t">未接入模型</span>
           </span>
           <DramaThemeToggle />
@@ -446,34 +450,26 @@ const pct = (p?: DramaProjectSummary) => {
         <div v-if="view === 'projects'" class="dw-canvas">
           <section class="dw-hero">
             <div class="dw-hero-l">
-              <span class="dw-eyebrow">AI SHORT DRAMA WORKSPACE</span>
-              <h2>把一部小说，<br /><span>变成一整部短剧。</span></h2>
-              <p class="dw-hero-p">
-                从原著导入、逐章拆解到分镜与成片审查，十个阶段门禁把关；
-                每一次生成与修改都留在项目里，随时回看、对比、回滚。
-              </p>
-              <div class="dw-flow" aria-label="创作流水线十阶段">
-                <template v-for="(s, i) in STAGE_FLOW" :key="s.id">
-                  <span class="dw-flow-i">
-                    <i>{{ String(i + 1).padStart(2, '0') }}</i>{{ s.name }}
-                  </span>
-                  <span v-if="i < STAGE_FLOW.length - 1" class="dw-flow-sep" aria-hidden="true" />
-                </template>
-              </div>
-              <div class="dw-hero-act">
-                <button class="dw-cta" type="button" @click="openCreate">
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                  新建项目
-                </button>
-                <button class="dw-btn-ghost" type="button" @click="setView('overview')">
-                  查看总览矩阵
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12h14" /><path d="M13 6l6 6-6 6" />
-                  </svg>
-                </button>
-              </div>
+              <span class="dw-eyebrow">DIRECTOR’S DESK　 /　 导演工作台</span>
+              <template v-if="focusProject">
+                <h2 class="studio-title">{{ focusProject.title }}</h2>
+                <div class="studio-tools">
+                  <el-select v-if="projects.length > 1" :model-value="focusProject.id" aria-label="切换目标项目" filterable @change="selectedProject = $event">
+                    <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.title" />
+                  </el-select>
+                  <button type="button" class="dw-cta" @click="router.push({name:'DramaWorkbench',params:{id:focusProject.id}})">继续创作 →</button>
+                </div>
+                <nav class="studio-rail" aria-label="跳到项目阶段">
+                  <button v-for="(s,i) in STAGE_FLOW" :key="s.id" type="button" @click="jumpTo(s.id)">
+                    <small>{{ String(i+1).padStart(2,'0') }}</small>{{ s.name }}
+                  </button>
+                </nav>
+              </template>
+              <template v-else>
+                <h2>{{ loading ? '正在整理项目…' : err ? '未能载入项目' : '从一句话开始创作' }}</h2>
+                <button v-if="err" type="button" class="dw-btn-ghost" @click="load">重新加载</button>
+                <p v-else-if="!loading" class="dw-hero-p">新建项目后，可从这里直接进入剧本、分镜或审查阶段。</p>
+              </template>
             </div>
             <div class="dw-hero-r">
               <div class="dw-metrics">
@@ -523,7 +519,7 @@ const pct = (p?: DramaProjectSummary) => {
 
             <div v-if="loading" class="dw-loading"><i />载入项目…</div>
 
-            <div v-else-if="!projects.length" class="dw-empty">
+            <div v-else-if="!projects.length && !err" class="dw-empty">
               <span class="dw-empty-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M4 9h16v9.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
@@ -535,7 +531,7 @@ const pct = (p?: DramaProjectSummary) => {
               <p>点上方「新建项目」，从一句话故事开始，建完直接进工作台。</p>
             </div>
 
-            <div v-else-if="!filteredProjects.length" class="dw-empty sm">
+            <div v-else-if="!filteredProjects.length && !err" class="dw-empty sm">
               <p>没有匹配「{{ search }}」的项目，点搜索框右侧 × 清空重试</p>
             </div>
 
@@ -562,7 +558,7 @@ const pct = (p?: DramaProjectSummary) => {
                   </p>
 
                   <div class="dw-dots" :title="`${p.progress?.passed || 0}/${p.progress?.total || 0} 阶段通过`">
-                    <i v-for="(on, i) in stageDots(p)" :key="i" :class="{ on }" />
+                    <i class="on" :style="{flex:'none',width:Math.min(100,pct(p))+'%'}" />
                   </div>
 
                   <div class="dw-card-meta">
@@ -585,7 +581,8 @@ const pct = (p?: DramaProjectSummary) => {
                     </button>
                     <span class="dw-card-act-r">
                       <button class="dw-icon-btn" type="button" title="编辑项目信息" @click="openEdit(p)">编辑</button>
-                      <button class="dw-icon-btn danger" type="button" title="移入回收站（可恢复）" @click="openDelete(p)">删除</button>
+                      <button class="dw-icon-btn" type="button" title="只复制故事和制作设定，不复制分集、素材或进度" @click="duplicateSettings(p)">复用设定</button>
+                      <button class="dw-icon-btn danger" type="button" @click="openDelete(p)">删除</button>
                     </span>
                   </div>
                 </div>
@@ -601,13 +598,7 @@ const pct = (p?: DramaProjectSummary) => {
       </div>
 
       <!-- ---------- 新建 / 编辑 ---------- -->
-      <n-modal
-        v-model:show="modalOpen"
-        preset="card"
-        :title="mode === 'create' ? '新建短剧项目' : '编辑项目'"
-        style="max-width: 600px; width: 94vw"
-        :mask-closable="!saving"
-      >
+      <el-dialog v-model="modalOpen" :title="mode === 'create' ? '新建短剧项目' : '编辑项目'" width="min(600px,94vw)" top="5vh" :close-on-click-modal="false" :close-on-press-escape="!saving && !styleGuideOpen" :show-close="!saving">
         <div class="dw-scope drama-root" :data-drama-theme="theme">
           <div v-if="mode === 'create'" class="dw-tpl">
             <span class="dw-tpl-hd">从模板开始</span>
@@ -630,12 +621,12 @@ const pct = (p?: DramaProjectSummary) => {
             <div class="dw-form-sec">基础设定</div>
             <label class="dw-fl">
               <span>剧名 <i>*</i></span>
-              <n-input v-model:value="form.title" placeholder="例如：重生之我在末世开超市" maxlength="120" />
+              <el-input v-model="form.title" placeholder="例如：重生之我在末世开超市" maxlength="120" />
             </label>
             <label class="dw-fl">
               <span>一句话故事</span>
-              <n-input
-                v-model:value="form.logline"
+              <el-input
+                v-model="form.logline"
                 type="textarea"
                 :rows="3"
                 placeholder="给 AI 的一句话种子，越具体产出越准"
@@ -646,43 +637,28 @@ const pct = (p?: DramaProjectSummary) => {
             <div class="dw-frow">
               <label class="dw-fl">
                 <span>语言</span>
-                <n-select v-model:value="form.language" :options="LANG_OPTIONS" />
+                <el-select v-model="form.language"><el-option v-for="o in LANG_OPTIONS" :key="o.value" v-bind="o" /></el-select>
               </label>
-              <label class="dw-fl">
-                <span>画幅</span>
-                <n-select v-model:value="form.aspect_ratio" :options="RATIO_OPTIONS" />
+              <label class="dw-fl"><span>画幅</span>
+                <el-select v-model="form.aspect_ratio"><el-option v-for="o in RATIO_OPTIONS" :key="o.value" v-bind="o" /></el-select>
               </label>
             </div>
             <div class="dw-frow">
-              <label class="dw-fl">
-                <span>计划集数</span>
-                <!--
-                  原来写的是 n-input type="number"：naive-ui 的 NInput 类型定义只列了
-                  text/textarea/password，但运行时会透传给底层 <input>，所以数字过滤是生效的，
-                  只是类型报错。换成 n-input-number（项目里已有 6 处在用），语义与类型都对。
-                -->
-                <n-input-number v-model:value="form.episode_count" :min="1" />
-              </label>
-              <label class="dw-fl">
-                <span>单集时长（秒）</span>
-                <n-input-number v-model:value="form.target_seconds" :min="1" />
-              </label>
+              <label class="dw-fl"><span>计划集数</span><el-input-number v-model="form.episode_count" :precision="0" :min="1" /></label>
+              <label class="dw-fl"><span>单集时长（秒）</span><el-input-number v-model="form.target_seconds" :precision="0" :min="1" /></label>
             </div>
-            <p class="dw-fhint">语言使用 BCP-47 标签（如 zh-CN），官方建项目工具会校验，写「中文」会被拒。</p>
-
             <div class="dw-form-sec">导演风格</div>
             <div class="dw-fl">
-              <span>选用风格（可稍后在项目工作台修改）</span>
-              <button type="button" class="dw-style-pick" @click="styleGuideOpen = true">
-                <span>{{ styleLabel(form.director_style) }}</span>
-                <em>风格选择 →</em>
-              </button>
+              <el-select v-model="form.director_style" placeholder="自动选择 · 可搜索或输入自定义风格后按回车" filterable allow-create default-first-option clearable :value-on-clear="''" aria-label="导演风格">
+                <el-option v-for="s in DIRECTOR_STYLES.filter(x => x.value)" :key="s.value" :label="s.label" :value="s.value" />
+              </el-select>
+              <button type="button" class="dw-style-pick" @click="styleGuideOpen = true">查看风格图鉴 →</button>
               <span class="dw-style-hint">{{ directorHint(form.director_style) }}</span>
             </div>
             <label class="dw-fl">
               <span>导演要求（可选）</span>
-              <n-input
-                v-model:value="form.director_notes"
+              <el-input
+                v-model="form.director_notes"
                 type="textarea"
                 :rows="2"
                 placeholder="例如：全片固定机位、冷灰色调、不要配乐"
@@ -692,16 +668,16 @@ const pct = (p?: DramaProjectSummary) => {
         </div>
         <template #footer>
           <div class="dw-modal-foot">
-            <n-button size="small" quaternary @click="modalOpen = false">取消</n-button>
-            <n-button size="small" type="primary" :loading="saving" @click="submit">
+            <el-button size="small" text :disabled="saving" @click="modalOpen = false">取消</el-button>
+            <el-button size="small" type="primary" :loading="saving" @click="submit">
               {{ mode === 'create' ? '创建并进入' : '保存' }}
-            </n-button>
+            </el-button>
           </div>
         </template>
-      </n-modal>
+      </el-dialog>
 
       <!-- ---------- 删除确认 ---------- -->
-      <n-modal v-model:show="delOpen" preset="card" title="删除项目" style="max-width: 430px">
+      <el-dialog v-model="delOpen" title="删除项目" width="min(430px,94vw)" :close-on-click-modal="false" :show-close="!delBusy" :close-on-press-escape="!delBusy">
         <div class="dw-scope drama-root" :data-drama-theme="theme">
           <p class="dw-del-txt">
             确定删除《<b>{{ delTarget?.title }}</b>》吗？项目的剧集、文档、素材会整体移入回收站，
@@ -710,42 +686,52 @@ const pct = (p?: DramaProjectSummary) => {
         </div>
         <template #footer>
           <div class="dw-modal-foot">
-            <n-button size="small" quaternary @click="delOpen = false">取消</n-button>
-            <n-button size="small" type="error" :loading="delBusy" @click="doDelete">
+            <el-button size="small" text :disabled="delBusy" @click="delOpen = false">取消</el-button>
+            <el-button size="small" type="danger" :loading="delBusy" @click="doDelete">
               移入回收站
-            </n-button>
+            </el-button>
           </div>
         </template>
-      </n-modal>
+      </el-dialog>
 
       <!-- ---------- 导演风格说明 ---------- -->
-      <DirectorStyleGuide
+      <DirectorStyleGuide v-if="styleGuideOpen"
         v-model:show="styleGuideOpen"
         :current="form.director_style || ''"
         @select="(v: string) => (form.director_style = v)"
       />
 
       <!-- ---------- 回收站 ---------- -->
-      <n-drawer v-model:show="trashOpen" :width="460" placement="right">
-        <n-drawer-content title="回收站" closable>
+      <el-drawer v-model="trashOpen" size="min(460px,100vw)" title="回收站">
           <div class="dw-scope drama-root" :data-drama-theme="theme">
             <p class="dw-trash-hint">
               删除的项目 / 分集 / 文档都在这里，文件还在服务器上，需要恢复请联系管理员从
               <code>/home/samson/drama-workspace/trash</code> 移回。
             </p>
-            <div v-if="!trash.length" class="dw-empty sm">回收站是空的</div>
+            <div v-if="trashBusy" role="status">正在读取…</div>
+            <el-button v-else-if="trashError" @click="loadTrash">读取失败，点击重试</el-button>
+            <div v-else-if="!trash.length" class="dw-empty sm">回收站是空的</div>
             <div v-for="t in trash" :key="t.name" class="dw-trash-item">
               <div class="dw-trash-n">{{ t.name }}</div>
               <div class="dw-trash-m">{{ t.files }} 个文件 · {{ (t.bytes / 1024).toFixed(1) }} KB · {{ t.mtime }}</div>
             </div>
           </div>
-        </n-drawer-content>
-      </n-drawer>
+      </el-drawer>
     </div>
-  </n-config-provider>
 </template>
 
 <style scoped>
+.dw .studio-title { overflow-wrap:anywhere; font-size:clamp(24px,3vw,40px); margin:10px 0 18px }
+.studio-tools { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+.studio-tools .el-select { width:min(260px,100%) }
+.studio-rail { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-top:20px }
+.studio-rail button { display:flex; gap:6px; align-items:center; justify-content:center; font:inherit; font-size:13px; color:var(--dw-t1); background:var(--dr-bg); border:1px solid var(--dw-line-2); border-radius:9px; padding:10px 2px; cursor:pointer }
+.studio-rail small { font:11px monospace; color:var(--dw-accent) }
+.studio-rail button:is(:hover,:focus-visible) { border-color:var(--dw-accent); background:var(--dr-sel-ring) }
+.dw .dw-card-act { flex-wrap:wrap; gap:8px }
+.dw .dw-dots { display:flex; overflow:hidden; background:var(--dw-line); border-radius:4px }
+.dw-scope :deep(.el-input-number) { width:100% }
+@media(max-width:650px){.studio-rail button{flex-direction:column;font-size:12px}.dw .dw-hero-l{min-width:0}}
 /* ============================================================
    公共外壳（项目/总览共用）
    ============================================================ */
