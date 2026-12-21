@@ -6,7 +6,10 @@ type State = 'reserved' | 'settled' | 'released';
 type Port = Pick<EntityManager, 'query'>;
 
 function validate(key: ResourceKey, amount: number) {
-  if (!key.owner?.trim() || !key.operation?.trim() || !Number.isSafeInteger(amount) || amount < 0) {
+  if (typeof key?.owner !== 'string' || !key.owner.trim() || key.owner !== key.owner.trim() ||
+      typeof key.operation !== 'string' || !key.operation.trim() || key.operation !== key.operation.trim() ||
+      !['meme_generation', 'drama_video', 'storage_bytes'].includes(key.resource) ||
+      !Number.isSafeInteger(amount) || amount < 0) {
     throw new BadRequestException('Invalid resource operation');
   }
 }
@@ -14,7 +17,8 @@ function validate(key: ResourceKey, amount: number) {
 /** Caller owns the READ COMMITTED transaction. All changes lock the same owner/resource budget first. */
 export async function changeResource(tx: Port, key: ResourceKey, target: State, amount: number) {
   validate(key, amount);
-  if ((target === 'reserved' && amount === 0) || (target === 'released' && amount !== 0)) {
+  if (!['reserved', 'settled', 'released'].includes(target) ||
+      (target === 'reserved' && amount === 0) || (target === 'released' && amount !== 0)) {
     throw new BadRequestException('Invalid reservation amount');
   }
   const scope = [key.owner, key.resource];
