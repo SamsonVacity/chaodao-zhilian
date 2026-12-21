@@ -247,6 +247,7 @@
                 class="hv-pal-item"
                 type="button"
                 role="option"
+                :aria-disabled="it.app ? blockedApp(it.app.id) : undefined"
                 :aria-selected="it.idx === paletteIdx"
                 @mouseenter="paletteIdx = it.idx ?? 0"
                 @click="runPalette(it)"
@@ -254,7 +255,7 @@
                 <span class="hv-pal-ico" :style="{ background: it.grad }" v-html="it.icon"></span>
                 <span class="hv-pal-txt">
                   <b>{{ it.name }}</b>
-                  <small>{{ it.sub }}</small>
+                  <small>{{ (it.app && homeAccessLabel(it.app.id)) || it.sub }}</small>
                 </span>
                 <svg class="hv-pal-arr" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
               </button>
@@ -291,7 +292,7 @@
             <span v-for="t in sheetApp.tags" :key="t">{{ t }}</span>
           </div>
           <div class="hv-sheet-meta">
-            <div><small>状态</small><b :class="sheetApp.available ? 'ok' : 'off'">{{ sheetApp.available ? '可使用' : '筹备中' }}</b></div>
+            <div><small>状态</small><b :class="sheetApp.available && !blockedApp(sheetApp.id) ? 'ok' : 'off'">{{ cardStatus(sheetApp) }}</b></div>
             <div><small>类型</small><b>{{ sheetEntryType(sheetApp) }}</b></div>
             <div><small>权限</small><b>{{ sheetAccessLevel(sheetApp) }}</b></div>
           </div>
@@ -492,8 +493,12 @@ const timeAgo = (iso?: string) => {
   return d < 7 ? `${d}天前` : new Date(iso).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-const openProject = (p: DramaProjectSummary) => router.push(`/drama/${encodeURIComponent(p.id)}`)
+const openProject = (p: DramaProjectSummary) => {
+  if (!dramaReadable.value || !projects.value.includes(p)) return
+  return router.push(`/drama/${encodeURIComponent(p.id)}`)
+}
 const onPrimaryAction = () => {
+  if (!dramaReadable.value) return
   const p = primaryProject.value
   if (p) router.push(`/drama/${encodeURIComponent(p.id)}`)
   else router.push('/drama')
