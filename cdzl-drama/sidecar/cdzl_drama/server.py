@@ -319,7 +319,7 @@ class Handler(WorkspaceHTTPHandler):
                     )
                 if len(seg) == 2:
                     return self._json({
-                        "projects": scan.scan_all(),
+                        "projects": scan.scan_all(root=projects_dir()) if projects_dir().is_dir() else [],
                         "stages": scan.stage_defs(),
                         "root": "projects",
                         "root_exists": projects_dir().is_dir(),
