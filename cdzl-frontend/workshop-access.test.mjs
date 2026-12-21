@@ -46,3 +46,24 @@ test('superseded access responses cannot restore stale grants after switching or
   requests[2].reject(new Error('offline'))
   assert.deepEqual(await third,{drama:'unavailable',meme:'unavailable'})
 })
+
+test('admin changes send only explicit grades and verify effective grants without optimistic success', async () => {
+  const { adminWorkshopClient } = await import('./src/api/workshop-access.ts')
+  const user='30000000-1234-4000-8000-123456789abc'
+  const calls=[]
+  const pending=Promise.withResolvers()
+  const api=adminWorkshopClient({
+    get:async url=>{assert.equal(url,`/admin/workshop-access/${user}`);return [drama,meme]},
+    put:async(url,body)=>{calls.push([url,body]);return pending.promise},
+  })
+  assert.equal((await api.inspect(user)).drama,'read')
+  await assert.rejects(api.inspect(''),TypeError)
+  await assert.rejects(api.change(user,'meme',undefined),TypeError)
+  await assert.rejects(api.change(user,'other',null),TypeError)
+  const first=api.change(user,'meme',null)
+  await assert.rejects(api.change(user,'meme','write'),/正在保存/)
+  pending.resolve({data:[drama,{...meme,level:null,canRead:false,canWrite:false}]})
+  assert.equal((await first).effective,true)
+  assert.equal((await api.change(user,'meme','admin')).effective,false)
+  assert.deepEqual(calls,[[`/admin/workshop-access/${user}/meme`,{level:null}],[`/admin/workshop-access/${user}/meme`,{level:'admin'}]])
+})

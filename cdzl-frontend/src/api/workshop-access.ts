@@ -73,3 +73,43 @@ export function createWorkshopAccessReader(load = fetchWorkshopAccess) {
   }
   return { read, clear }
 }
+
+export type WorkshopGrant = 'read' | 'write' | 'admin' | null
+
+/** Send only the new level. The authenticated server supplies the operator and service ID. */
+export function adminWorkshopClient(client: {
+  get: (url: string, options: { signal?: AbortSignal }) => Promise<unknown>
+  put: (url: string, body: { level: WorkshopGrant }) => Promise<unknown>
+}) {
+  function path(userId: string) {
+    if (typeof userId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId)) {
+      throw new TypeError('请选择有效的用户')
+    }
+    return `/admin/workshop-access/${userId}`
+  }
+  const saving = new Set<string>()
+  return {
+    async inspect(userId: string, signal?: AbortSignal) {
+      signal?.throwIfAborted()
+      const raw = await client.get(path(userId), { signal })
+      signal?.throwIfAborted()
+      return parseWorkshopAccess(raw)
+    },
+    async change(userId: string, app: Workshop, level: WorkshopGrant) {
+      if (app !== 'drama' && app !== 'meme') throw new TypeError('未知工坊')
+      if (level !== null && level !== 'read' && level !== 'write' && level !== 'admin') {
+        throw new TypeError('请选择授权等级或明确撤销')
+      }
+      const url = `${path(userId)}/${app}`
+      if (saving.has(url)) throw new Error('正在保存该工坊授权')
+      saving.add(url)
+      try {
+        const summary = parseWorkshopAccess(await client.put(url, { level }))
+        // A disabled account or changed configuration can make the effective grant differ.
+        return { summary, effective: summary[app] === (level ?? 'denied') }
+      } finally {
+        saving.delete(url)
+      }
+    },
+  }
+}
