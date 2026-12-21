@@ -125,6 +125,21 @@ try {
   assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice')),'0')
   assert.equal(writes,2)
   console.log('stale cloud read after local tab update PASS')
+  await page.evaluate(()=>localStorage.setItem('cdzl:meme:loop:alice:pending','0'))
+  await page.reload({waitUntil:'networkidle'})
+  cloudLoop=null
+  const adopt=page.getByRole('button',{name:'改用云端设置'})
+  await adopt.click()
+  await page.getByText(/云端尚无设置/).waitFor()
+  assert.equal(await loop.isChecked(),false)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice:pending')),'0')
+  cloudLoop=true
+  await adopt.click()
+  await adopt.waitFor({state:'detached'})
+  assert.equal(await loop.isChecked(),true)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice:pending')),null)
+  assert.equal(writes,2)
+  console.log('explicit cloud recovery without a write PASS')
   cloudLoop=null
   await page.getByText('今日 52 / 60 · 剩余 8').waitFor()
   await page.getByRole('button',{name:'生成历史'}).click()

@@ -199,6 +199,7 @@
           <small role="status" class="loop-sync">
             {{ loopMessage }}
             <button v-if="loopDirty && !savingLoop" type="button" @click="saveLoop">重试同步</button>
+            <button v-if="loopDirty && !savingLoop" type="button" @click="readLoop(true)">改用云端设置</button>
           </small>
         </div>
 
@@ -317,16 +318,30 @@ let loopRevision = 0
 let loopSession = 0
 let loopAbort = new AbortController()
 const loopEndpoint = '/memes/preferences/loop'
-async function readLoop() {
+async function readLoop(useCloud = false) {
   const key = loopKey.value
-  if (!key || loopDirty.value || savingLoop.value) return
+  if (!key || (loopDirty.value && !useCloud) || savingLoop.value) return
   const version = ++loopRevision
+  const localValue = loopGif.value
   try {
     const res = await request.get(loopEndpoint, { signal: loopAbort.signal })
     if (version !== loopRevision) return
     const value = (res.data ?? res).loopGif
-    if (value === null) { loopMessage.value = '尚未设置云端偏好'; return }
+    if (value === null) {
+      loopMessage.value = useCloud ? '云端尚无设置，已保留本机修改' : '尚未设置云端偏好'
+      return
+    }
     if (typeof value !== 'boolean') throw new Error('Invalid preference')
+    if (useCloud) {
+      const pendingKey = `${key}:pending`
+      const pending = localStorage.getItem(pendingKey)
+      if (pending !== null && pending !== (localValue ? '1' : '0')) {
+        loopMessage.value = '其他标签页有新修改，请刷新后核对'
+        return
+      }
+      localStorage.removeItem(pendingKey)
+      loopDirty.value = false
+    }
     applyingPreference = true
     try {
       loopGif.value = value
@@ -339,6 +354,7 @@ async function readLoop() {
 }
 async function saveLoop() {
   if (!loopKey.value || savingLoop.value || !loopDirty.value) return
+  loopRevision++
   const active = loopSession
   savingLoop.value = true
   loopMessage.value = '正在同步…'
