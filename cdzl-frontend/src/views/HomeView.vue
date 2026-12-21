@@ -340,13 +340,18 @@ const avatarChar = computed(() => (displayName.value || '访').slice(0, 1))
 /* ===== 主题 ===== */
 type Theme = 'dark' | 'light'
 const theme = ref<Theme>('dark')
-try {
-  const s = localStorage.getItem('cdzl-home-theme')
-  if (s === 'light' || s === 'dark') theme.value = s
-} catch { /* ignore */ }
+const themeKey = computed(() => isLoggedIn.value && user.value?.id
+  ? `cdzl-home-theme:account:${encodeURIComponent(String(user.value.id))}`
+  : 'cdzl-home-theme')
+watch(themeKey, key => {
+  theme.value = 'dark'
+  try {
+    if (localStorage.getItem(key) === 'light') theme.value = 'light'
+  } catch { /* Storage may be unavailable in a private window. */ }
+}, { immediate: true, flush: 'sync' })
 const toggleTheme = () => {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
-  try { localStorage.setItem('cdzl-home-theme', theme.value) } catch { /* ignore */ }
+  try { localStorage.setItem(themeKey.value, theme.value) } catch { /* ignore */ }
 }
 
 /* ===== 应用列表 ===== */
