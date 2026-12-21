@@ -1,6 +1,6 @@
 ﻿<template>
   <section class="grants" aria-label="工坊授权" :aria-busy="busy">
-    <header><strong>工坊授权 · {{ displayName }}</strong><el-button :disabled="busy" @click="reload">刷新</el-button></header>
+    <header><strong>工坊授权 · {{ displayName }}</strong><el-button :disabled="busy || !!changed || !!pending" @click="reload">刷新</el-button></header>
     <small>仅调整应用使用权限，不授予查看他人私人作品的权限。</small>
     <p role="status" aria-live="polite">{{ message }}</p>
     <small v-if="changed && !pending">请先保存或放弃「{{ names[changed] }}」的修改，再调整另一个工坊。</small>
@@ -71,6 +71,14 @@ async function save() {
   busy.value = true
   message.value = '正在保存…'
   try {
+    // Recheck the confirmed snapshot before saving; another operator may have changed it.
+    const current = await api.inspect(props.userId)
+    if (seq !== revision) return
+    if (current[app] !== summary.value[app]) {
+      apply(current)
+      message.value = '权限已变化，本次未提交。请核对最新权限后重新调整。'
+      return
+    }
     const result = await api.change(props.userId, app, next === 'denied' ? null : next)
     if (seq !== revision) return
     apply(result.summary)

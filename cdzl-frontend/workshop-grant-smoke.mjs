@@ -17,13 +17,14 @@ try {
   const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:800}})
   page.setDefaultTimeout(5000)
   const base=server.resolvedUrls.local[0], writes=[]
+  let firstLevel='read'
   await page.route('**/*',route=>{
     const r=route.request(),u=new URL(r.url())
     if(u.origin!==new URL(base).origin)return route.abort()
     if(r.method()==='GET'&&(u.pathname==='/'||u.pathname.startsWith('/assets/')))return route.continue()
     if(!u.pathname.startsWith('/api/v1/admin/workshop-access/'))return route.abort()
     if(r.method()==='PUT')writes.push([u.pathname,r.postDataJSON()])
-    const level=r.method()==='PUT'?r.postDataJSON().level:u.pathname.endsWith(first)?'read':'write'
+    const level=r.method()==='PUT'?r.postDataJSON().level:u.pathname.endsWith(first)?firstLevel:'write'
     return route.fulfill({json:{code:200,data:[{app:'drama',configured:true,level,canRead:!!level,canWrite:level==='write'},{app:'meme',configured:false,level:null,canRead:false,canWrite:false}]}})
   })
   await page.goto(base,{waitUntil:'networkidle'})
@@ -36,6 +37,17 @@ try {
   assert.equal(writes.length,0)
   await picker.selectOption('write');await page.getByText('调整',{exact:true}).first().click()
   await page.getByText('取消',{exact:true}).click()
+  assert(await page.getByRole('button',{name:'刷新'}).isDisabled())
+  await page.getByText('调整',{exact:true}).first().click()
+  firstLevel=null
+  await page.getByText('确认变更').click()
+  await page.getByText(/权限已变化，本次未提交/).waitFor()
+  assert.equal(writes.length,0)
+  assert.equal(await picker.inputValue(),'denied')
+  firstLevel='read'
+  await page.getByRole('button',{name:'刷新'}).click()
+  await page.getByText('当前：仅可查看').waitFor()
+  await picker.selectOption('write')
   await page.getByText('调整',{exact:true}).first().click()
   await page.evaluate(id=>window.selectTarget(id),second)
   await page.getByText('当前：可创作').waitFor()
