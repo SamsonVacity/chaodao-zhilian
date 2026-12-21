@@ -19,7 +19,7 @@ test('admin status route protects last admin and does not restore renewal on rea
   const repo={findOne:async({where})=>{assert.equal(where.id,target);return {...row}},
     createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]}),
     count:async()=>admins,save:async value=>{writes++;return Object.assign(row,value)}};
-  repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
+  repo.manager={transaction:async(_,run)=>run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})};
   const audit={log:async()=>({})};
   const service=new UsersService(repo,audit);
   const providers=Reflect.getMetadata('design:paramtypes',AdminUsersController).map(provide=>({provide,useValue:provide===UsersService?service:audit}));

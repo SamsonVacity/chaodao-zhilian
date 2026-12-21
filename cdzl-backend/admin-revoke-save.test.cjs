@@ -8,7 +8,7 @@ test('partial account edits preserve locked fields, while suspension overrides s
     createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]}),
     findOne:async()=>({...row}),save:async value=>Object.assign(row,value),
   };
-  repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
+  repo.manager={transaction:async(_,run)=>run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})};
   const service=new UsersService(repo,{});
   await service.update('member',{nickname:'updated',isActive:undefined,role:undefined,roleId:undefined});
   assert.equal(row.nickname,'updated');assert.equal(row.role,'user');assert.equal(row.roleId,'original');

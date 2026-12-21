@@ -17,7 +17,7 @@ test('a disable and a concurrent deletion serialize before reading active admini
       count:async()=>{assert(locked);return [...rows.values()].filter(r=>r.isActive).length},
       save:async row=>rows.set(row.id,row),softRemove:async row=>rows.delete(row.id),
     };
-    try{return await run({getRepository:()=>tx})}finally{release?.()}
+    try{return await run({getRepository:()=>Object.assign(tx,{query:async()=>[]})})}finally{release?.()}
   }};
   const service=new UsersService({manager},{});
   const result=await Promise.allSettled([service.updateStatus('a',false),service.remove('b')]);
@@ -41,7 +41,7 @@ test('target row lock precedes profile and lifecycle writes; missing targets nev
       save:async row=>{assert.ok(locked);events.push('save');return Object.assign(state,row)},
       softRemove:async()=>{assert.ok(locked);events.push('remove')},
     };
-    return run({getRepository:()=>tx});
+    return run({getRepository:()=>Object.assign(tx,{query:async()=>[]})});
   }};
   const service=new UsersService({manager,findOne:assert.fail,save:assert.fail},{});
   for(const action of ['disable','enable','changeRole','delete']){
@@ -60,7 +60,7 @@ test('a delayed profile edit cannot acquire new role or status changes after val
   const stored={id:'target',role:'admin',isActive:true,nickname:'initial'};
   const gate=Promise.withResolvers();
   const repo={findOne:async()=>({...stored}),save:async row=>Object.assign(stored,row)};
-  const manager={transaction:async(_,run)=>{await gate.promise;return run({getRepository:()=>repo})}};
+  const manager={transaction:async(_,run)=>{await gate.promise;return run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})}};
   const service=new UsersService({manager},{});
   const edit={nickname:'updated'};
   const pending=service.update('target',edit);

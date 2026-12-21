@@ -9,7 +9,7 @@ test('reactivation clears legacy renewal state even if the field is not selected
     findOne:async({where})=>{const {refreshToken,...visible}=rows.get(where.id);return visible},
     save:async data=>Object.assign(rows.get(data.id),data),
   };
-  const svc=new UsersService({manager:{transaction:async(_,run)=>run({getRepository:()=>tx})}},{});
+  const svc=new UsersService({manager:{transaction:async(_,run)=>run({getRepository:()=>Object.assign(tx,{query:async()=>[]})})}},{});
   await svc.updateStatus('direct',true);
   await svc.update('generic',{isActive:true});
   const batch=await svc.batchAction(['batch','active'],'enable');

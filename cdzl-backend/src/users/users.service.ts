@@ -9,6 +9,7 @@ import { Repository, In } from 'typeorm';
 import { User, UserRole } from './entities/user.entity';
 
 import { hashPassword } from '../auth/password-utils';
+import { AccountActivity } from '../auth/account-activity';
 import { AuditService } from '../audit/audit.service';
 
 /**
@@ -217,7 +218,9 @@ export class UsersService {
       Object.assign(user, { refreshToken: null });
     }
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
-    return this.accountView(await repo.save(user));
+    const saved = await repo.save(user);
+    if (invalidateRenewal) await AccountActivity.revokeAll(repo, id);
+    return this.accountView(saved);
   }
 
   /** 修改用户角色 */
@@ -251,6 +254,7 @@ export class UsersService {
       // renewal in this transaction so restoring the row cannot restore login.
       Object.assign(user, { isActive: false, refreshToken: null });
       await repo.save(user);
+      await AccountActivity.revokeAll(repo, id);
       await repo.softRemove(user);
       return { deleted: true };
     });

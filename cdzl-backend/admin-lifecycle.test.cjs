@@ -14,7 +14,7 @@ test('non-admin lifecycle remains unchanged',async()=>{
 });
 
 function withTransaction(repo) {
-  repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
+  repo.manager={transaction:async(_,run)=>run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})};
   repo.createQueryBuilder=()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]});
   return repo;
 }

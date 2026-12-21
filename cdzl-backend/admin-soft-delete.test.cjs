@@ -20,7 +20,7 @@ test('soft deletion suspends the account and clears renewal inside the removal t
         row.deletedAt=new Date();
       },
     };
-    const result=await run({getRepository:()=>repo});
+    const result=await run({getRepository:()=>Object.assign(repo,{query:async()=>[]})});
     stored=row;
     return result;
   }};

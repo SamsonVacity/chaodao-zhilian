@@ -9,7 +9,7 @@ test('account edits redact internal fields without mutating persistence or hidin
     createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]}),
     findOne:async()=>({...state}),save:async row=>Object.assign(state,row),
   };
-  repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
+  repo.manager={transaction:async(_,run)=>run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})};
   const svc=new UsersService(repo,{});
   const profile=await svc.update('fixture',{nickname:'after'});
   assert.equal(profile.nickname,'after');

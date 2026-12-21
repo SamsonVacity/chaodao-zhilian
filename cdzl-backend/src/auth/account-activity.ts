@@ -57,6 +57,13 @@ export class AccountActivity {
     return rows.length === 1;
   }
 
+  /** Use the caller's transaction so account changes and session revocation commit together. */
+  static async revokeAll(tx: QueryPort, owner: string): Promise<void> {
+    if (!owner?.trim()) throw new Error('Missing session owner');
+    await tx.query(`UPDATE account_browser_sessions SET revoked_at = CURRENT_TIMESTAMP
+      WHERE user_id = $1 AND revoked_at IS NULL`, [owner]);
+  }
+
   // Logout and server-side invalidation are idempotent, including expired rows.
   async end(owner: string, family: string): Promise<void> {
     await this.db.query(`UPDATE account_browser_sessions SET revoked_at = CURRENT_TIMESTAMP

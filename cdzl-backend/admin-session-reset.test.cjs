@@ -14,7 +14,7 @@ test('reset clears hidden renewal state in the same user save without changing a
     },
     save:async row=>{writes++;return Object.assign(rows.get(row.id),row)},
   };
-  const service=new UsersService({manager:{transaction:async(_,run)=>run({getRepository:()=>repo})}},{});
+  const service=new UsersService({manager:{transaction:async(_,run)=>run({getRepository:()=>Object.assign(repo,{query:async()=>[]})})}},{});
   const fixture='a'.repeat(32)+':'+ 'b'.repeat(128);
   await service.update('alice',{password:fixture});
   assert.equal(writes,1);
