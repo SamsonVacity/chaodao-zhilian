@@ -83,7 +83,7 @@
         <div class="stage-canvas">
           <div class="canvas-grid" aria-hidden="true"></div>
           <template v-if="assets.length">
-            <img class="stage-subject" :src="assets[0]?.url" alt="上传的源图" />
+            <PrivateMemeImage class="stage-subject" :owner="owner" :url="assets[0]?.url" alt="上传的源图" />
           </template>
           <template v-else>
             <div class="stage-placeholder">
@@ -161,7 +161,7 @@
           </label>
           <div class="asset-grid">
             <div v-for="(a, i) in assets" :key="a.id" class="asset-thumb">
-              <img :src="a.url" :alt="`源图 ${i + 1}`" />
+              <PrivateMemeImage :owner="owner" :url="a.url" :alt="`源图 ${i + 1}`" />
               <button type="button" :aria-label="`移除第 ${i + 1} 张图`" @click="removeAsset(i)">
                 <el-icon><Close /></el-icon>
               </button>
@@ -192,14 +192,6 @@
 
         <div class="inspector-actions">
           <el-button
-            v-if="result?.resultUrl"
-            class="download-btn"
-            plain
-            @click="downloadResult"
-          >
-            <el-icon><Download /></el-icon> 下载结果
-          </el-button>
-          <el-button
             type="primary"
             class="generate-btn"
             :loading="submitting"
@@ -222,21 +214,20 @@
             <span>生成结果</span>
             <small>{{ formatSize(result.sizeBytes) }}</small>
           </div>
-          <img :src="result.resultUrl" :alt="`${selectedTemplate?.name || '表情包'} 生成结果`" />
+          <PrivateMemeImage :owner="owner" :url="result.resultUrl" :alt="`${selectedTemplate?.name || '表情包'} 生成结果`" download />
         </div>
       </aside>
     </main>
 
-    <el-drawer v-model="historyOpen" title="生成历史" size="420px" direction="rtl">
+    <el-drawer v-model="historyOpen" title="生成历史" size="min(420px, 100vw)" direction="rtl" destroy-on-close>
       <div v-if="history.length" class="history-list">
         <div v-for="item in history" :key="item.id" class="history-item">
-          <img v-if="item.resultUrl" :src="item.resultUrl" :alt="`${item.templateKey} 结果`" />
+          <PrivateMemeImage v-if="item.resultUrl" :owner="owner" :url="item.resultUrl" :alt="`${item.templateKey} 结果`" download />
           <div v-else class="history-placeholder"><el-icon><Clock /></el-icon></div>
           <div class="history-meta">
             <b>{{ templateName(item.templateKey) }}</b>
             <span>{{ statusText(item.status) }} · {{ formatTime(item.createdAt) }}</span>
           </div>
-          <el-button v-if="item.resultUrl" link type="primary" @click="download(item)">下载</el-button>
         </div>
       </div>
       <el-empty v-else description="还没有生成记录" />
@@ -247,13 +238,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import PrivateMemeImage from '@/components/PrivateMemeImage.vue'
 import { ElMessage } from 'element-plus'
 import {
   ArrowLeft,
   Check,
   Clock,
   Close,
-  Download,
   MagicStick,
   Search,
   UploadFilled,
@@ -272,6 +264,9 @@ import {
 } from '@/api/meme'
 
 const router = useRouter()
+const auth = useAuthStore()
+const owner = computed(() => auth.isLoggedIn && auth.user?.id ? String(auth.user.id) : null)
+let epoch = 0
 
 const templates = ref<MemeTemplate[]>([])
 const templatesLoading = ref(true)
@@ -344,7 +339,23 @@ onMounted(async () => {
   await loadHistory()
 })
 
-onBeforeUnmount(() => stopPolling())
+watch(owner, id => {
+  epoch++
+  stopPolling()
+  assets.value = []
+  history.value = []
+  historyOpen.value = false
+  texts.value = ['']
+  templateQuery.value = ''
+  job.value = result.value = null
+  submitting.value = captionLoading.value = false
+  if (id) void loadHistory()
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => {
+  epoch++
+  stopPolling()
+})
 
 async function loadTemplates() {
   templatesLoading.value = true
@@ -363,10 +374,13 @@ async function loadTemplates() {
 }
 
 async function loadHistory() {
+  if (!owner.value) return
+  const active = epoch
   try {
-    history.value = await listMemeGenerations(50)
+    const rows = await listMemeGenerations(50)
+    if (active === epoch) history.value = rows
   } catch {
-    history.value = []
+    if (active === epoch) history.value = []
   }
 }
 
@@ -380,12 +394,14 @@ function stopPolling() {
 }
 
 function schedulePoll(id: string) {
+  const active = epoch
   stopPolling()
   pollAttempts = 0
   const tick = async () => {
     pollAttempts += 1
     try {
       const row = await getMemeGeneration(id)
+      if (active !== epoch) return
       job.value = row
       if (row.status === 'succeeded' || row.status === 'failed') {
         if (row.status === 'succeeded') {
@@ -395,11 +411,11 @@ function schedulePoll(id: string) {
         } else {
           ElMessage.error(row.error || '生成失败')
         }
-        stopPolling()
+        if (active === epoch) stopPolling()
         return
       }
     } catch {
-      stopPolling()
+      if (active === epoch) stopPolling()
       return
     }
     if (pollAttempts < 80) pollTimer = setTimeout(tick, 1200)
@@ -408,7 +424,8 @@ function schedulePoll(id: string) {
 }
 
 async function submitGeneration() {
-  if (!canGenerate.value) return
+  if (!owner.value || !canGenerate.value) return
+  const active = epoch
   submitting.value = true
   result.value = null
   try {
@@ -418,6 +435,7 @@ async function submitGeneration() {
       assetIds: assets.value.slice(0, maxImages.value).map((a) => a.id),
       options: selectedTemplate.value?.type === 'gif' ? { loop: loopGif.value } : {},
     })
+    if (active !== epoch) return
     job.value = created
     if (created.status === 'succeeded') {
       result.value = created
@@ -426,18 +444,20 @@ async function submitGeneration() {
       schedulePoll(created.id)
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '提交失败')
+    if (active === epoch) ElMessage.error(error?.message || '提交失败')
   } finally {
-    submitting.value = false
+    if (active === epoch) submitting.value = false
   }
 }
 
 async function generateCaption() {
-  if (!selectedTemplate.value) return
+  if (!owner.value || !selectedTemplate.value) return
+  const active = epoch
   captionLoading.value = true
   try {
     const scene = `${selectedTemplate.value.name} ${selectedTemplate.value.description || ''} ${normalizedTexts.value.join(' ')}`.trim()
     const lines = await makeMemeCaption(scene, textSlots.value, '沙雕')
+    if (active !== epoch) return
     if (Array.isArray(lines) && lines.length) {
       const next = normalizedTexts.value.slice()
       lines.slice(0, next.length).forEach((line, i) => { next[i] = String(line) })
@@ -452,11 +472,13 @@ async function generateCaption() {
       ElMessage.error(msg || 'AI 配文失败')
     }
   } finally {
-    captionLoading.value = false
+    if (active === epoch) captionLoading.value = false
   }
 }
 
 async function handleFileChange(event: Event) {
+  if (!owner.value) return
+  const active = epoch
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   if (!files.length) return
@@ -471,6 +493,7 @@ async function handleFileChange(event: Event) {
         continue
       }
       const uploaded = await uploadMemeAsset(file)
+      if (active !== epoch) return
       assets.value.push(uploaded)
     }
     if (assets.value.length) ElMessage.success('图片上传好了')
