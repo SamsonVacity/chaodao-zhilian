@@ -55,3 +55,17 @@ test('target row lock precedes profile and lifecycle writes; missing targets nev
   await service.remove('member');
   assert.deepEqual(events,['admins','target','save','target','save','admins','target','save','remove']);
 });
+
+test('a delayed profile edit cannot acquire new role or status changes after validation',async()=>{
+  const stored={id:'target',role:'admin',isActive:true,nickname:'initial'};
+  const gate=Promise.withResolvers();
+  const repo={findOne:async()=>({...stored}),save:async row=>Object.assign(stored,row)};
+  const manager={transaction:async(_,run)=>{await gate.promise;return run({getRepository:()=>repo})}};
+  const service=new UsersService({manager},{});
+  const edit={nickname:'updated'};
+  const pending=service.update('target',edit);
+  edit.role='user';edit.isActive=false;edit.nickname='late';
+  gate.resolve();
+  await pending;
+  assert.deepEqual(stored,{id:'target',role:'admin',isActive:true,nickname:'updated'});
+});

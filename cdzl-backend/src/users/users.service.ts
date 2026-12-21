@@ -182,6 +182,8 @@ export class UsersService {
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
     this.requireAccountId(id);
+    // Persist the same scalar lifecycle fields that were validated before waiting for locks.
+    data = { ...data };
     if (data.role !== undefined && !Object.values(UserRole).some(value => value === data.role)) {
       throw new ConflictException('无效的用户角色');
     }
