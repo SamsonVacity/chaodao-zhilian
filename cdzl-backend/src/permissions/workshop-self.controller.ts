@@ -59,21 +59,29 @@ export class WorkshopAdminController {
     }
     // The global request interceptor passes these annotations to AuditService.persistFromRequest.
     const ctx = auditAls.getStore();
-    const previous = ctx ? await this.permissions.storedLevel(userId, serviceId) : null;
-    const annotate = (saved: boolean) => {
+    let previous: PermissionLevel | null = null;
+    const annotate = (outcome: 'snapshot_error' | 'write_error' | 'write_completed') => {
       if (!ctx) return;
       ctx.meta = {
         ...ctx.meta, userId: actor, resource: 'permission', resourceId: userId, targetName: app,
-        action: level === null ? 'revoke' : previous === null ? 'create' : 'update',
-        before: { level: previous },
-        after: saved ? { level } : null,
+        action: level === null ? 'revoke' : outcome !== 'snapshot_error' && previous === null ? 'create' : 'update',
+        before: outcome === 'snapshot_error' ? null : { level: previous },
+        after: outcome === 'write_completed' ? { level } : null,
         details: {
           app, serviceId, targetUserId: userId, requestedLevel: level,
-          outcome: saved ? 'write_completed' : 'write_error',
+          outcome,
         },
       };
       ctx.hasBusinessLog = true;
     };
+    if (ctx) {
+      try {
+        previous = await this.permissions.storedLevel(userId, serviceId);
+      } catch {
+        annotate('snapshot_error');
+        throw new ServiceUnavailableException('无法核对原授权，本次未提交');
+      }
+    }
     const event = { action: level === null ? 'workshop.revoke' : 'workshop.grant', actor, userId, app, serviceId, level };
     try {
       if (level === null) {
@@ -82,12 +90,12 @@ export class WorkshopAdminController {
         await this.permissions.upsert(userId, serviceId, level, actor);
       }
     } catch (error) {
-      annotate(false);
+      annotate('write_error');
       this.audit.warn({ ...event, outcome: 'write_error' });
       throw error;
     }
     // Record the write even if the subsequent effective-access read fails.
-    annotate(true);
+    annotate('write_completed');
     this.audit.log({ ...event, outcome: 'write_completed' });
     return workshopSummary(this.permissions, userId);
   }

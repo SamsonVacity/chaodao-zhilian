@@ -31,3 +31,21 @@ test('grant changes carry the stored prior level and actual write outcome into a
   }
   assert.equal(saved.length,4);
 });
+
+test('failed grant snapshot prevents mutation and records an unknown prior state, not an empty grant',async()=>{
+  process.env.DRAMA_PERMISSION_SERVICE_ID='10000000-1234-4000-8000-123456789abc';
+  delete process.env.MEME_PERMISSION_SERVICE_ID;
+  const controller=new WorkshopAdminController({storedLevel:async()=>{throw Error('synthetic repository diagnostic')},upsert:assert.fail,revoke:assert.fail});
+  for(const level of ['write',null]){
+    const ctx={requestId:'fixture',startAt:Date.now(),meta:{}};
+    await assert.rejects(auditAls.run(ctx,()=>controller.setAccess('target','drama',{level},{user:{id:'operator'}})),{status:503});
+    assert.equal(ctx.hasBusinessLog,true);
+    assert.equal(ctx.meta.details.outcome,'snapshot_error');
+    assert.equal(ctx.meta.details.requestedLevel,level);
+    assert.equal(ctx.meta.userId,'operator');
+    assert.equal(ctx.meta.resourceId,'target');
+    assert.equal(ctx.meta.before,null);
+    assert.equal(ctx.meta.after,null);
+    assert.doesNotMatch(JSON.stringify(ctx.meta),/repository diagnostic/);
+  }
+});
