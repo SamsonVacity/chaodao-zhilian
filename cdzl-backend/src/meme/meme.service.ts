@@ -65,6 +65,8 @@ export class MemeService implements OnModuleInit {
   private readonly dailyLimit = Number(process.env.MEME_DAILY_LIMIT || 50);
   private readonly maxConcurrent = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT || 2));
   private readonly queue: string[] = [];
+  // Serialize count + insert per owner in the same process as the in-memory queue.
+  private readonly admissions = new Map<string, Promise<void>>();
   private active = 0;
   private syncing: Promise<void> | null = null;
   private lastSyncAt = 0;
@@ -188,8 +190,6 @@ export class MemeService implements OnModuleInit {
     const template = await this.templates.findOne({ where: { templateKey: dto.templateKey, enabled: true } });
     if (!template) throw new BadRequestException('模板不存在或已停用');
 
-    const { remaining, limit } = await this.dailyUsage(userId);
-    if (!remaining) throw new ForbiddenException(`今日生成次数已达上限（${limit} 次）`);
 
     const distinctIds = [...new Set(assetIds)];
     if (distinctIds.length) {
@@ -213,6 +213,24 @@ export class MemeService implements OnModuleInit {
       throw new BadRequestException(`该模板需要上传 ${minImages} 张图片`);
     }
 
+    const previous = this.admissions.get(userId);
+    let release!: () => void;
+    const turn = new Promise<void>(resolve => { release = resolve; });
+    this.admissions.set(userId, turn);
+    try {
+      await previous;
+      const { remaining, limit } = await this.dailyUsage(userId);
+      if (!remaining) throw new ForbiddenException(`今日生成次数已达上限（${limit} 次）`);
+      return await this.enqueueGeneration(userId, dto, texts, assetIds);
+    } finally {
+      release();
+      if (this.admissions.get(userId) === turn) this.admissions.delete(userId);
+    }
+  }
+
+  private async enqueueGeneration(
+    userId: string, dto: CreateGenerationDto, texts: string[], assetIds: string[],
+  ): Promise<MemeGenerationView> {
     const row = await this.generations.save(this.generations.create({
       userId,
       templateKey: dto.templateKey,
