@@ -129,7 +129,8 @@ export class DramaController {
           data: null,
         });
       } else {
-        res.end();
+        // Never signal a clean end of a partial, unknown-length media response.
+        res.destroy();
       }
     });
     upstream.end();
