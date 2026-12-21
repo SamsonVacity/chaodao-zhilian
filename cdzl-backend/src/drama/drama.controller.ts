@@ -73,6 +73,16 @@ export class DramaController {
     const headers: Record<string, string> = {};
     // Range 必须透传，否则 <video> 只能从头播、不能拖
     if (typeof req.headers.range === 'string') headers.range = req.headers.range;
+    // sidecar 要求每个请求都带上已认证用户的工作空间身份头（外部地址如 SPTP 不加）
+    try {
+      Object.assign(headers, this.svc.upstreamAuthHeaders(url));
+    } catch (e: any) {
+      const status = typeof e?.getStatus === 'function' ? e.getStatus() : 503;
+      if (!res.headersSent) {
+        res.status(status).json({ code: status, message: e?.message || '短剧服务身份不可用', data: null });
+      }
+      return;
+    }
 
     const upstream = http.request(
       {

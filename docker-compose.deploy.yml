@@ -50,6 +50,9 @@ services:
     - OPENCLAW_CONFIG_PATH=/root/.openclaw/openclaw.json
     - MEME_BASE_URL=http://127.0.0.1:18005
     - MEME_STORAGE_DIR=/data/meme
+    # 主后端 → cdzl-drama sidecar 的独立服务身份：必须与 sidecar 的 drama-service.env 一致；
+    # 缺失/不合规时短剧请求一律 503「短剧服务身份配置不可用」。
+    - DRAMA_SERVICE_KEY=${DRAMA_SERVICE_KEY:-}
     - MEME_DAILY_LIMIT=${MEME_DAILY_LIMIT:-50}
     - MEME_MAX_CONCURRENT=${MEME_MAX_CONCURRENT:-2}
     # 黑名单用临时文件 + rename 落盘，必须挂目录（单文件 bind mount 上 rename 会 EBUSY）

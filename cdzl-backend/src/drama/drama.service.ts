@@ -29,6 +29,16 @@ export class DramaService {
 
   constructor(@Inject(REQUEST) private readonly request: { user: { id: string } }) {}
 
+  /**
+   * 原生 HTTP 透传（图片 / 视频 / 文件直链）用的身份头。
+   * 只对短剧服务本身返回凭据；同源校验失败或指向外部地址（如 SPTP）时返回空对象，
+   * 避免把服务密钥带给第三方端口。
+   */
+  upstreamAuthHeaders(target: URL): Record<string, string> {
+    if (target.origin !== new URL(this.base).origin) return {};
+    return this.ownerHeaders(target);
+  }
+
   private ownerHeaders(url: URL) {
     const scope = personalScope(this.request.user);
     const key = process.env.DRAMA_SERVICE_KEY;
