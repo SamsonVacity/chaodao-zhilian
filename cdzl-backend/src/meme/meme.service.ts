@@ -20,6 +20,7 @@ import { promises as fs } from 'fs';
 import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import { changeResource } from '../resources/ledger';
+import { admitResourceTask } from '../resources/admission';
 import { MemeAsset } from './entities/meme-asset.entity';
 import { MemeGeneration } from './entities/meme-generation.entity';
 import { MemeTemplate } from './entities/meme-template.entity';
@@ -354,14 +355,27 @@ export class MemeService implements OnModuleInit {
   private async enqueueGeneration(
     userId: string, dto: CreateGenerationDto, texts: string[], assetIds: string[],
   ): Promise<MemeGenerationView> {
-    const row = await this.generations.save(this.generations.create({
+    const draft = this.generations.create({
       userId,
       templateKey: dto.templateKey,
       textsJson: JSON.stringify(texts),
       assetIdsJson: JSON.stringify(assetIds),
       optionsJson: JSON.stringify(this.sanitizeOptions(dto.options)),
       status: 'queued',
-    }));
+    });
+    let row: MemeGeneration;
+    if (process.env.MEME_GENERATION_LEDGER === 'enabled') {
+      const operation = randomUUID();
+      const admitted = await admitResourceTask(this.generations.manager,
+        { owner: userId, resource: 'meme_generation', operation }, 1,
+        async tx => {
+          const tasks = tx.getRepository(MemeGeneration);
+          await tasks.insert({ ...draft, id: operation });
+          return tasks.findOneByOrFail({ id: operation, userId });
+        });
+      if (!admitted.created) throw new ConflictException('任务已受理');
+      row = admitted.task;
+    } else row = await this.generations.save(draft);
     this.queueTask(row.id, userId);
     void this.pump();
     return this.toView(row);
@@ -581,13 +595,21 @@ export class MemeService implements OnModuleInit {
       }
 
       const fileName = `result-${randomUUID()}.${ext}`;
-      if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
+      const meterStorage = process.env.MEME_STORAGE_LEDGER === 'enabled';
+      const meterTask = process.env.MEME_GENERATION_LEDGER === 'enabled';
+      if (meterStorage || meterTask) {
         const key = { owner: row.userId, resource: 'storage_bytes', operation: `output:${id}` } as const;
         const destination = path.join(this.storageDir, fileName);
         const bytes = result.buffer.length;
         await this.generations.manager.transaction('READ COMMITTED', async tx => {
-          const reservation = await changeResource(tx, key, 'reserved', bytes);
-          if (!reservation.applied) throw new BadRequestException('该成品已有存储预留');
+          if (meterTask) {
+            const event = await changeResource(tx, { owner: row.userId, resource: 'meme_generation', operation: id }, 'settled', 1);
+            if (!event.applied) return;
+          }
+          if (meterStorage) {
+            const reservation = await changeResource(tx, key, 'reserved', bytes);
+            if (!reservation.applied) throw new BadRequestException('该成品已有存储预留');
+          }
           const handle = await fs.open(destination, 'wx');
           try {
             try {
@@ -601,7 +623,7 @@ export class MemeService implements OnModuleInit {
                 frames: typeof options.frames === 'number' ? Math.floor(options.frames) : null, error: null },
             );
             if (saved.affected !== 1) throw new BadRequestException('任务状态已变化');
-            await changeResource(tx, key, 'settled', bytes);
+            if (meterStorage) await changeResource(tx, key, 'settled', bytes);
           } catch (error) {
             await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
             throw error;
@@ -621,6 +643,18 @@ export class MemeService implements OnModuleInit {
       this.logger.warn(`generation ${id} failed: ${error?.message || error}`);
       row.status = 'failed';
       row.error = String(error?.message || error).slice(0, 1000);
+      if (process.env.MEME_GENERATION_LEDGER === 'enabled') {
+        await this.generations.manager.transaction('READ COMMITTED', async tx => {
+          const event = await changeResource(tx, { owner: row.userId, resource: 'meme_generation', operation: id }, 'released', 0);
+          if (!event.applied) return;
+          const updated = await tx.getRepository(MemeGeneration).update(
+            { id, userId: row.userId, status: 'processing' },
+            { status: 'failed', error: error instanceof ForbiddenException ? '存储额度不足或未配置' : '生成或保存失败' },
+          );
+          if (updated.affected !== 1) throw new ConflictException('任务状态已变化');
+        });
+        return;
+      }
       if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
         // Never overwrite another worker's committed output, including after uncertain commit.
         await this.generations.update({ id, userId: row.userId, status: 'processing' }, {
