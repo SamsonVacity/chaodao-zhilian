@@ -451,6 +451,10 @@ class Handler(WorkspaceHTTPHandler):
             return self._err(500, str(e))
 
     def do_POST(self):
+        if urllib.parse.urlsplit(self.path).path == '/api/renders/reconcile':
+            from .render_routes import reconcile_render
+            return reconcile_render(self, self._body(), config.video_subdir_prefix, config.comfy_url)
+
         parsed = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(parsed.query)
         seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]

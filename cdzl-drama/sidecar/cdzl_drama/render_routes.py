@@ -37,3 +37,36 @@ def render_request(handler, query, prefix, *, playback=False):
     except OSError:
         return handler._err(503, 'Render storage unavailable')
     return handler._stream_render(location, download == '1')
+
+
+def reconcile_render(handler, payload, prefix, base):
+    """Explicitly collect one previously acknowledged job; never submit a new job."""
+    from .render_adapter import RenderSubmission
+    from .render_checkpoint import submission_state
+    from urllib.error import URLError
+
+    if not isinstance(payload, dict) or set(payload) != {'projectId', 'ep', 'taskId'}:
+        return handler._err(400, 'Expected projectId, ep and taskId')
+    try:
+        key = RenderKey(payload['projectId'], payload['ep'], payload['taskId'])
+    except ValueError:
+        return handler._err(400, 'Invalid render parameters')
+    try:
+        if submission_state(key, prefix, base.rstrip('/')) == 'unconfirmed':
+            return handler._json({'state': 'unconfirmed', 'items': []})
+        job = RenderSubmission.resume(key, prefix, base)
+    except FileNotFoundError:
+        return handler._err(404, 'Unknown render task')
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return handler._err(409, 'Cannot verify render checkpoint')
+    except OSError:
+        return handler._err(503, 'Render storage unavailable')
+    try:
+        result = job.collect()
+    except (URLError, TimeoutError, ConnectionError):
+        return handler._err(502, 'Renderer history unavailable')
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return handler._err(409, 'Cannot verify render result')
+    except OSError:
+        return handler._err(503, 'Render storage unavailable')
+    return handler._json(result)
