@@ -74,7 +74,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('登录会话已撤销');
     }
 
-    if (payload.sid && await this.activity.state(payload.sub, payload.sid) === 'inactive') {
+    // A session-bound access request must resolve to a live device record.
+    // Legacy enrollment belongs to the verified renewal flow, not ordinary requests.
+    if (payload.sid && await this.activity.state(payload.sub, payload.sid) !== 'active') {
       throw new UnauthorizedException('登录会话已失效');
     }
     const user = await this.usersService.findById(payload.sub);
