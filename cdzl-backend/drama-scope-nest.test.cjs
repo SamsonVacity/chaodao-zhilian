@@ -1,5 +1,7 @@
 ﻿const { test } = require('node:test');
 const assert = require('node:assert/strict');
+process.env.DRAMA_BASE_URL = 'http://127.0.0.1:8790';
+process.env.DRAMA_SERVICE_KEY = require('node:crypto').randomUUID();
 require('reflect-metadata');
 const { Module, UnauthorizedException } = require('@nestjs/common');
 const { NestFactory, ContextIdFactory } = require('@nestjs/core');

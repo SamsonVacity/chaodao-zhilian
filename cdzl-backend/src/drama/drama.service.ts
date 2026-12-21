@@ -29,9 +29,20 @@ export class DramaService {
 
   constructor(@Inject(REQUEST) private readonly request: { user: { id: string } }) {}
 
-  private ownerHeaders() {
+  private ownerHeaders(url: URL) {
     const scope = personalScope(this.request.user);
-    return { 'X-CDZL-Owner': Buffer.from(scope.ownerId, 'utf8').toString('base64url') };
+    const key = process.env.DRAMA_SERVICE_KEY;
+    if (!key || !/^[!-~]{32,256}$/.test(key)) {
+      throw new ServiceUnavailableException('短剧服务身份配置不可用');
+    }
+    if (url.origin !== new URL(this.base).origin || url.username || url.password ||
+        !['http:', 'https:'].includes(url.protocol)) {
+      throw new ServiceUnavailableException('短剧服务目标地址不匹配');
+    }
+    return {
+      'X-CDZL-Owner': Buffer.from(scope.ownerId, 'utf8').toString('base64url'),
+      'X-CDZL-Service-Key': key,
+    };
   }
 
   /** sidecar 地址：默认本机 8790，可用 DRAMA_BASE_URL 覆盖 */
@@ -53,7 +64,7 @@ export class DramaService {
     const init: any = {
       method,
       redirect: 'error',
-      headers: this.ownerHeaders(),
+      headers: this.ownerHeaders(url),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 30000),
     };
     if (method !== 'GET' && opts.body !== undefined) {
@@ -102,7 +113,7 @@ export class DramaService {
     timeoutMs = 900000,
   ): Promise<void> {
     const url = new URL(path, this.base);
-    const owner = this.ownerHeaders();
+    const owner = this.ownerHeaders(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     res.on('close', () => controller.abort());
