@@ -3,13 +3,15 @@
     <header><strong>工坊授权 · {{ displayName }}</strong><el-button :disabled="busy" @click="reload">刷新</el-button></header>
     <small>仅调整应用使用权限，不授予查看他人私人作品的权限。</small>
     <p role="status" aria-live="polite">{{ message }}</p>
+    <small v-if="changed && !pending">请先保存或放弃「{{ names[changed] }}」的修改，再调整另一个工坊。</small>
     <div v-for="app in apps" :key="app" class="grant">
       <div><b>{{ names[app] }}</b><div>当前：{{ accessLabel[summary[app]] }}</div></div>
-      <select v-model="draft[app]" :aria-label="names[app] + '权限'" :disabled="busy || !editable(app) || !!pending">
+      <select v-model="draft[app]" :aria-label="names[app] + '权限'" :disabled="busy || !editable(app) || !!pending || (!!changed && changed !== app)" @change="message = ''">
         <option value="denied">撤销授权</option><option value="read">仅可查看</option>
         <option value="write">可创作</option><option value="admin">应用管理</option>
       </select>
       <el-button :disabled="busy || !!pending || !editable(app) || draft[app] === summary[app]" @click="pending = app">调整</el-button>
+      <el-button v-if="changed === app && !pending" link :disabled="busy" @click="apply(summary)">放弃修改</el-button>
     </div>
     <div v-if="pending" class="confirm" role="group" aria-label="确认授权变更">
       <p>确认将 {{ displayName }}（{{ userId }}）的{{ names[pending] }}权限从「{{ accessLabel[summary[pending]] }}」调整为「{{ draft[pending] === 'denied' ? '撤销授权' : accessLabel[draft[pending]] }}」？</p>
@@ -19,7 +21,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import request from '@/api/request'
 import { adminWorkshopClient, accessLabel, parseWorkshopAccess, type Workshop, type WorkshopGrant, type WorkshopAccess } from '@/api/workshop-access'
 const props = defineProps<{ userId: string; displayName: string }>()
@@ -29,6 +31,7 @@ const names = {drama:'短剧工坊',meme:'表情工坊'}
 const summary = ref<WorkshopAccess>(parseWorkshopAccess(null))
 const draft = ref<Record<Workshop, Exclude<WorkshopGrant, null> | 'denied'>>({drama:'denied',meme:'denied'})
 const pending = ref<Workshop | null>(null)
+const changed = computed(() => apps.find(app => editable(app) && draft.value[app] !== summary.value[app]))
 const busy = ref(false)
 const message = ref('')
 let revision = 0
