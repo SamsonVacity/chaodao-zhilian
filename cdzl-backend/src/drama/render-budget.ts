@@ -35,6 +35,12 @@ export async function bindRender(manager: Manager, scope: RenderScope, operation
 export async function closeRender(manager: Manager, scope: RenderScope, taskId: string, phase: 'settled'|'released') {
   const { owner, project, episode } = scope;
   return manager.transaction('READ COMMITTED', async tx => {
+    // Admission locks the budget before inserting into the pending episode index.
+    // Use the same order here, before locking the request or changing index membership.
+    // A concurrent retry must read the committed phase after waiting for the budget.
+    await tx.query(`SELECT owner_id FROM resource_budgets
+      WHERE owner_id=$1 AND resource='drama_video' FOR UPDATE`, [owner]);
+
     const [request] = await tx.query(`SELECT operation_id,phase FROM resource_render_requests
       WHERE owner_id=$1 AND project_id=$2 AND episode=$3 AND task_id=$4 FOR UPDATE`,[owner,project,episode,taskId]);
     if (!request || request.phase === phase) return false;
