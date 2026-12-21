@@ -20,3 +20,23 @@ for (const owner of ['fixture-a','fixture-b']) {
     assert.deepEqual(calls,[{userId:owner,id}]);
   });
 }
+
+test('matching generation ID resolves only for its owner; unassigned records remain invisible',async()=>{
+  const records = [
+    {id:'a',userId:'alice'}, {id:'b',userId:'bob'}, {id:'old',userId:null},
+  ];
+  const select = where => records.find(row=>Object.entries(where).every(([key,value])=>row[key]===value)) ?? null;
+  const repo = {findOne:async ({where})=>select(where),findOneBy:async where=>select(where)};
+  const service = new MemeService(repo,repo,repo,{});
+  service.toView = row => ({id:row.id});
+  for(const owner of ['alice','bob']) {
+    for(const row of records) {
+      if(row.userId===owner) {
+        const detail=await service.getGeneration(owner,row.id);
+        assert.equal(detail.id,row.id);
+      } else {
+        await assert.rejects(service.getGeneration(owner,row.id),{status:404});
+      }
+    }
+  }
+});
