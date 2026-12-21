@@ -208,12 +208,12 @@ export class UsersService {
     const roleBindingChanged = data.roleId !== undefined && data.roleId !== user.roleId;
     const roleChanged = data.role !== undefined && data.role !== user.role;
     const reactivating = !user.isActive && data.isActive === true;
-    const invalidateRenewal = data.isActive === false || !user.isActive || reactivating ||
+    const invalidateRenewal = data.isActive === false || reactivating ||
       roleChanged || roleBindingChanged || data.password !== undefined;
     await this.ensureAdminContinuity(repo, user, data.role, roleBindingChanged ? false : data.isActive);
     // An omitted field must never overwrite a locked account snapshot with undefined.
     Object.assign(user, Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
-    if (invalidateRenewal) {
+    if (invalidateRenewal || !user.isActive) {
       // Resetting a password must not retain a previous device's renewal state.
       Object.assign(user, { refreshToken: null });
     }

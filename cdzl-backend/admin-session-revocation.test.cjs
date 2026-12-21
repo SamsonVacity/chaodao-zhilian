@@ -39,3 +39,13 @@ test('a session write failure aborts the enclosing account transaction',async()=
   await assert.rejects(svc.updateStatus('alice',false),/fixture unavailable/);
   assert.equal(committed,false);
 });
+
+test('ordinary suspended profile edits keep renewal disabled without a repeated session write',async()=>{
+  const row={id:'fixture',isActive:false,role:'user',refreshToken:'synthetic'};
+  const tx={findOne:async()=>({...row}),save:async data=>Object.assign(row,data),query:assert.fail};
+  const svc=new UsersService({manager:{transaction:async(_,run)=>run({getRepository:()=>tx})}},{});
+  await svc.update('fixture',{nickname:'updated'});
+  assert.equal(row.nickname,'updated');
+  assert.equal(row.isActive,false);
+  assert.equal(row.refreshToken,null);
+});
