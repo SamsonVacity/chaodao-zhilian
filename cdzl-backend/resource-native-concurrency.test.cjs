@@ -74,4 +74,36 @@ test('two PostgreSQL workers share the last generation unit and one terminal tra
   assert.deepEqual(replay.map(r=>r.created).sort(),[false,true]);
   assert.deepEqual(await db.query(`SELECT sum(delta)::int AS used,count(*)::int AS events,
     (SELECT count(*)::int FROM fixture_jobs) AS jobs FROM resource_events`),[{used:1,events:3,jobs:2}]);
+
+  await t.test('a concurrent episode retry waits for release before reserving the returned video unit',async()=>{
+    const {reserveRender,bindRender,closeRender}=require('./src/drama/render-budget');
+    for(const name of ['ledger-integrity','render-budget']){
+      await db.query(fs.readFileSync(join(__dirname,'src/resources',name+'.sql'),'utf8'));
+    }
+    await db.query(`INSERT INTO resource_budgets VALUES ($1,'drama_video',1)`,[owner]);
+    const scope={owner,project:'fixture',episode:'EP01'};
+    const first=await reserveRender(db.manager,scope);
+    const task=randomUUID().replaceAll('-','');
+    await bindRender(db.manager,scope,first,task,'acknowledged');
+    const [{pid}]=await other.query('SELECT pg_backend_pid() AS pid');
+    let retry;
+    await db.transaction('READ COMMITTED',async tx=>{
+      await tx.query(`SELECT owner_id FROM resource_budgets WHERE owner_id=$1 AND resource='drama_video' FOR UPDATE`,[owner]);
+      retry=reserveRender(other.manager,scope);
+      retry.catch(()=>{});
+      const deadline=Date.now()+3000;
+      let blocked=false;
+      while(!blocked && Date.now()<deadline){
+        [{blocked}]=await tx.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1::int)) AS blocked',[pid]);
+        if(!blocked)await new Promise(resolve=>setTimeout(resolve,20));
+      }
+      assert.ok(blocked,'second connection must wait on the locked budget');
+      assert.equal(await closeRender(tx,scope,task,'released'),true);
+    });
+    const next=await retry;
+    assert.notEqual(next,first);
+    assert.equal(await closeRender(other.manager,scope,task,'released'),false);
+    const rows=await db.query(`SELECT state,operation_id FROM resource_events WHERE owner_id=$1 AND resource='drama_video' ORDER BY seq`,[owner]);
+    assert.deepEqual(rows.map(r=>[r.state,r.operation_id]),[['reserved',first],['released',first],['reserved',next]]);
+  });
 });
