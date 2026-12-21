@@ -103,9 +103,10 @@ export class MemeController {
   }
 
   @Post('caption')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'AI 生成配文（需要配置 MEME_AI_API_KEY）' })
-  caption(@Body() body: CaptionDto) {
+  caption(@Body() body: CaptionDto, @Req() req: { user?: { id: string } }) {
     if (!body?.scene?.trim()) throw new BadRequestException('场景描述不能为空');
-    return this.svc.makeCaption(body.scene.trim(), body.count || 1, body.tone || '沙雕');
+    return this.svc.makeCaption(req.user?.id ?? '', body.scene.trim(), body.count || 1, body.tone || '沙雕');
   }
 }

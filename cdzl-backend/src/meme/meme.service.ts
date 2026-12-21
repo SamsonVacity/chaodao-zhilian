@@ -337,7 +337,8 @@ export class MemeService implements OnModuleInit {
   }
 
   /** AI 配文：走 cdzl-models 的 OpenAI 兼容接口，未配置令牌时明确报不可用。 */
-  async makeCaption(scene: string, count = 1, tone = '沙雕'): Promise<string[]> {
+  async makeCaption(userId: string, scene: string, count = 1, tone = '沙雕'): Promise<string[]> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少配文任务归属');
     const key = process.env.MEME_AI_API_KEY;
     if (!key) throw new ServiceUnavailableException('AI 配文未配置（缺少 MEME_AI_API_KEY）');
     const modelsUrl = (process.env.MODELS_SERVICE_URL || 'http://127.0.0.1:18003').replace(/\/+$/, '');
@@ -358,8 +359,8 @@ export class MemeService implements OnModuleInit {
       signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ServiceUnavailableException(`AI 配文失败：${text.slice(0, 300) || response.status}`);
+      await response.body?.cancel().catch(() => undefined);
+      throw new ServiceUnavailableException(`AI 配文失败：${response.status}`);
     }
     const data: any = await response.json();
     const content = String(data?.choices?.[0]?.message?.content || '').trim();
