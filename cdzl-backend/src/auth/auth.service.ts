@@ -262,11 +262,12 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException('无效或已过期的刷新令牌');
     }
-    if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'refresh')) {
+    if (!payload?.sub || payload.purpose || payload.tokenUse !== 'refresh' ||
+        typeof payload.sid !== 'string' || !payload.sid.trim()) {
       throw new UnauthorizedException('无效的刷新令牌');
     }
 
-    const familyId = payload.sid || randomUUID();
+    const familyId = payload.sid;
     if (this.blacklist.isFamilyRevoked(familyId)) {
       throw new UnauthorizedException('刷新令牌会话已撤销');
     }
@@ -289,15 +290,13 @@ export class AuthService {
 
     const { password: _, ...safeUser } = user;
     const state = await this.activity.state(user.id, familyId);
-    if (state === 'inactive' || this.blacklist.isFamilyRevoked(familyId)) {
+    if (state !== 'active' || this.blacklist.isFamilyRevoked(familyId)) {
       throw new UnauthorizedException('刷新令牌会话已撤销');
     }
     const tokens = this.generateTokens(safeUser, familyId);
     const expiresAt = this.refreshExpiry(tokens.refreshToken);
-    if (state === 'missing') {
-      // A verified legacy refresh creates a registration, not a new login event.
-      await this.activity.start(user.id, familyId, expiresAt);
-    } else if (!await this.activity.renew(user.id, familyId, expiresAt)) {
+    // Enrollment requires a fresh login. Rotation must never recreate an absent device.
+    if (!await this.activity.renew(user.id, familyId, expiresAt)) {
       throw new UnauthorizedException('会话不再有效');
     }
     if (this.blacklist.isFamilyRevoked(familyId)) {
@@ -372,11 +371,16 @@ export class AuthService {
     if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) {
       throw new UnauthorizedException('无效的访问令牌');
     }
-    if (payload.sid && (this.blacklist.isFamilyRevoked(payload.sid) ||
-        await this.activity.state(payload.sub, payload.sid) === 'inactive')) {
+    if (typeof payload.sid !== 'string' || !payload.sid.trim() ||
+        this.blacklist.isFamilyRevoked(payload.sid) ||
+        await this.activity.state(payload.sub, payload.sid) !== 'active') {
       throw new UnauthorizedException('登录会话已失效');
     }
-    return payload;
+    const user = await this.usersService.findById(payload.sub);
+    if (!user || !user.isActive || user.id !== payload.sub) {
+      throw new UnauthorizedException('账号不存在或已被禁用');
+    }
+    return { ...payload, username: user.username, role: user.role, roleId: user.roleId ?? null };
   }
 
   /**
