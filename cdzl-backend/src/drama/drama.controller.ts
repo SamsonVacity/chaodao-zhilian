@@ -14,6 +14,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode, BadGatewayException,
   Post,
   Put,
   Patch,
@@ -144,6 +145,28 @@ export class DramaController {
   @ApiOperation({ summary: '当前项目分集的成片清单' })
   renders(@Query() query: Record<string, unknown>) {
     return this.json('/api/renders', { query: this.renderQuery(query, false) });
+  }
+
+  @Post('renders/submit')
+  @HttpCode(202)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '确认提交当前分集已批准的视频工作流' })
+  async submitRender(@Body() input: Record<string, unknown>) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).sort().join(',') !== 'confirm,ep,projectId' || input.confirm !== true ||
+        typeof input.projectId !== 'string' || !input.projectId.trim() || input.projectId.length > 160 ||
+        typeof input.ep !== 'string' || !/^EP[0-9A-Za-z_-]{1,64}$/.test(input.ep)) {
+      throw new BadRequestException('请明确确认项目和分集后再提交');
+    }
+    const result = await this.json('/api/renders/submit', {
+      method: 'POST', timeoutMs: 35000,
+      body: { projectId: input.projectId, ep: input.ep, confirm: true },
+    });
+    if (typeof result?.taskId !== 'string' || !/^[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}$/.test(result.taskId) ||
+        !['acknowledged', 'unconfirmed'].includes(result.state)) {
+      throw new BadGatewayException('无法确认提交状态，请核对任务后再操作');
+    }
+    return { taskId: result.taskId, state: result.state };
   }
 
   @Post('renders/reconcile')
