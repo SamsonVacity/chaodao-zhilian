@@ -75,6 +75,9 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
       if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) return;
       if (!payload.sid || !Number.isFinite(payload.exp)) return;
       const { sub, sid, exp } = payload;
+      // Use the verified expiry as an independent deadline, even while a query is pending.
+      const expires = exp * 1000;
+      if (!Number.isSafeInteger(expires) || expires <= Date.now()) { client.disconnect(true); return; }
       const active = () => this.deviceActive(sub, sid, exp * 1000);
       if (!(await active())) {
         client.disconnect(true);
@@ -84,9 +87,13 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
       const room = `user:${payload.sub}`;
       await client.join(room);
       if (!client.connected) return;
+      if (Date.now() >= expires) {
+        client.disconnect(true);
+        return;
+      }
       (client as any).cdzlUserId = payload.sub;
       const schedule = () => {
-        const delay = Math.max(0, Math.min(this.checkIntervalMs, exp * 1000 - Date.now()));
+        const delay = Math.max(0, Math.min(this.checkIntervalMs, expires - Date.now()));
         const timer = setTimeout(async () => {
           if (!client.connected) return;
           try {

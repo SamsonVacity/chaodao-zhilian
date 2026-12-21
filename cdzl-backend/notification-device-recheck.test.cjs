@@ -58,3 +58,17 @@ test('a stalled session check closes a live notification socket and late complet
   assert.equal(gateway.checks.has(socket),false);
   assert.equal(server.sockets.adapter.rooms.has('user:fixture'),false);
 });
+
+test('expiry during room join closes the connection without scheduling another check',async t=>{
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const gateway=new NotificationGateway({verify:()=>({sub:'fixture',sid:'device',exp:101,tokenUse:'access'})},
+    {query:async()=>[{active:true}]});
+  let disconnected=0;
+  const socket={connected:true,handshake:{auth:{token:'fixture'}},
+    async join(){now=101000},disconnect(){this.connected=false;disconnected++}};
+  await gateway.handleConnection(socket);
+  assert.equal(disconnected,1);
+  assert.equal(socket.cdzlUserId,undefined);
+  assert.equal(gateway.checks.has(socket),false);
+});
