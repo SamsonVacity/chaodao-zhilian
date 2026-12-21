@@ -1,9 +1,10 @@
 ﻿import { Controller, Get, Header, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { Param, ParseUUIDPipe } from '@nestjs/common';
+import { BadRequestException, Body, Param, ParseUUIDPipe, Put, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { Roles } from '../common/guards/jwt-auth.guard';
 import { PermissionsService } from './permissions.service';
-import { workshopSummary } from './workshop-access.guard';
+import { PermissionLevel } from './entities/service-permission.entity';
+import { workshopServiceId, workshopSummary } from './workshop-access.guard';
 
 @ApiBearerAuth()
 @Controller('permissions/me')
@@ -29,6 +30,29 @@ export class WorkshopAdminController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '核对指定账号当前生效的工坊权限' })
   async workshops(@Param('userId', new ParseUUIDPipe()) userId: string) {
+    return workshopSummary(this.permissions, userId);
+  }
+
+  @Put(':userId/:app')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '调整工坊授权，显式传入 null 撤销' })
+  async setAccess(
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Param('app') app: string,
+    @Body() body: { level?: PermissionLevel | null },
+    @Req() req: { user?: { id?: string } },
+  ) {
+    const actor = req.user?.id;
+    if (typeof actor !== 'string' || !actor.trim()) throw new UnauthorizedException('请先登录');
+    if (app !== 'drama' && app !== 'meme') throw new BadRequestException('未知工坊');
+    if (!body || Object.keys(body).length !== 1 || !Object.prototype.hasOwnProperty.call(body, 'level')) {
+      throw new BadRequestException('请明确指定授权等级或撤销');
+    }
+    const serviceId = workshopServiceId(app);
+    if (!serviceId) throw new ServiceUnavailableException('工坊授权服务编号未配置或配置冲突');
+    if (body.level === null) await this.permissions.revoke(userId, serviceId);
+    else if (body.level !== undefined) await this.permissions.upsert(userId, serviceId, body.level, actor);
+    else throw new BadRequestException('无效的权限等级');
     return workshopSummary(this.permissions, userId);
   }
 }
