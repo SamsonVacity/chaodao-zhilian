@@ -44,6 +44,13 @@
           </el-descriptions>
         </el-card>
       </el-tab-pane>
+      <el-tab-pane label="资源额度" name="resources" lazy>
+        <ResourceBalances
+          v-if="activeTab === 'resources' && user?.id"
+          :key="user.id"
+          :owner="String(user.id)"
+        />
+      </el-tab-pane>
 
       <!-- 修改密码 -->
       <el-tab-pane label="修改密码" name="password">
@@ -234,6 +241,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceBalances from '@/components/ResourceBalances.vue'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
