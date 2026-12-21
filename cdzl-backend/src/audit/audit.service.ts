@@ -73,6 +73,32 @@ export class AuditService {
     private auditGateway: AuditGateway,
   ) {}
 
+  /** The audit userId is the operator; resourceId identifies the affected account. */
+  async workshopChanges(targetId: string) {
+    if (typeof targetId !== 'string' || !targetId.trim()) throw new BadRequestException('缺少目标用户');
+    const rows = await this.repo.find({
+      where: {
+        resource: 'permission', resourceId: targetId,
+        targetName: In(['drama', 'meme']), action: In(['create', 'update', 'revoke']),
+      },
+      select: ['id', 'createdAt', 'userId', 'operatorName', 'targetName', 'action', 'status', 'before', 'after', 'details'],
+      order: { createdAt: 'DESC', id: 'DESC' }, take: 30,
+    });
+    const level = (value: unknown) => value === 'read' || value === 'write' || value === 'admin' ? value : null;
+    return rows.map(row => {
+      const details = row.details as Record<string, unknown> | null;
+      const outcome = details?.outcome;
+      return {
+        id: row.id, createdAt: row.createdAt, actorId: row.userId, operatorName: row.operatorName,
+        targetUserId: targetId, app: row.targetName, action: row.action, status: row.status,
+        before: row.before ? { level: level((row.before as Record<string, unknown>).level) } : null,
+        after: row.after ? { level: level((row.after as Record<string, unknown>).level) } : null,
+        requestedLevel: level(details?.requestedLevel),
+        outcome: outcome === 'write_completed' || outcome === 'write_error' || outcome === 'snapshot_error' ? outcome : null,
+      };
+    });
+  }
+
   /** 该库是否支持链式完整性（只有 PostgreSQL 有 advisory lock） */
   private get supportsChain(): boolean {
     return this.dataSource?.options?.type === 'postgres';

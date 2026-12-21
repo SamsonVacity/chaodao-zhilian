@@ -16,6 +16,8 @@
 import {
   Controller,
   Get,
+  Header,
+  ParseUUIDPipe,
   Post,
   Query,
   Param,
@@ -56,6 +58,14 @@ export class AuditController {
       query.userId = req.user?.id;
     }
     return this.svc.findAll(query);
+  }
+
+  @Get('workshops/:targetId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '指定用户最近的工坊授权变更' })
+  async workshopChanges(@Req() req: any, @Param('targetId', new ParseUUIDPipe()) targetId: string) {
+    if (!this.isAdmin(req)) throw new ForbiddenException('仅平台管理员可查看工坊授权变更');
+    return this.svc.workshopChanges(targetId);
   }
 
   /** 统计聚合 */
