@@ -72,3 +72,17 @@ test('expiry during room join closes the connection without scheduling another c
   assert.equal(socket.cdzlUserId,undefined);
   assert.equal(gateway.checks.has(socket),false);
 });
+
+test('signed but non-device notification handshakes close without joining rooms or querying storage',async()=>{
+  const jwt=new JwtService({secret:randomBytes(48).toString('hex')});
+  const gateway=new NotificationGateway(jwt,{query:assert.fail});
+  for(const fields of [{},{sid:' '},{sid:randomUUID(),purpose:'mfa'},{sid:randomUUID(),tokenUse:'refresh'}]){
+    const token=jwt.sign({sub:'fixture',...fields},{expiresIn:60});
+    let closed=false;
+    const socket={connected:true,handshake:{auth:{token}},join:assert.fail,
+      disconnect(force){closed=force;this.connected=false}};
+    await gateway.handleConnection(socket);
+    assert.equal(closed,true);
+    assert.equal(gateway.checks.has(socket),false);
+  }
+});

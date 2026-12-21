@@ -72,13 +72,16 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
     try {
       const payload: any = this.jwtService.verify(token);
       // purpose 票据（MFA 临时票）不是会话凭证，不能拿来收私人推送
-      if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) return;
-      if (!payload.sid || !Number.isFinite(payload.exp)) return;
+      if (typeof payload?.sub !== 'string' || !payload.sub.trim() || payload.purpose ||
+          (payload.tokenUse && payload.tokenUse !== 'access') ||
+          typeof payload.sid !== 'string' || !payload.sid.trim() || !Number.isFinite(payload.exp)) {
+        client.disconnect(true);
+        return;
+      }
       const { sub, sid, exp } = payload;
-      // Use the verified expiry as an independent deadline, even while a query is pending.
       const expires = exp * 1000;
       if (!Number.isSafeInteger(expires) || expires <= Date.now()) { client.disconnect(true); return; }
-      const active = () => this.deviceActive(sub, sid, exp * 1000);
+      const active = () => this.deviceActive(sub, sid, expires);
       if (!(await active())) {
         client.disconnect(true);
         return;
