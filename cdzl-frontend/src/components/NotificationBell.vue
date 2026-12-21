@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElNotification } from 'element-plus'
 import { Bell } from '@element-plus/icons-vue'
@@ -101,52 +101,66 @@ const authStore = useAuthStore()
 const popVisible = ref(false)
 const tasks = ref<NotificationItem[]>([])
 const taskUnread = ref(0)
+const owner = computed(() => authStore.isLoggedIn ? authStore.user?.id : undefined)
+let session = 0
+let revision = 0
 
 // ── 任务 ──
 async function fetchTasks() {
-  if (!authStore.isLoggedIn) return
+  if (!owner.value) return
+  const request = ++revision
   try {
-    const { items } = await fetchNotifications({ pageSize: 30 })
+    const [{ items }, count] = await Promise.all([
+      fetchNotifications({ pageSize: 30 }), fetchUnreadCount(),
+    ])
+    if (request !== revision) return
     tasks.value = items
-    taskUnread.value = await fetchUnreadCount()
+    taskUnread.value = count
   } catch {
     // 静默失败：角标晚一点亮没关系，不打扰用户
   }
 }
 
 async function openTask(item: NotificationItem) {
+  const active = session
   if (!item.readAt) {
+    revision++
     item.readAt = new Date().toISOString()
     taskUnread.value = Math.max(0, taskUnread.value - 1)
-    markRead(item.id).catch(() => {})
+    markRead(item.id).catch(() => { if (active === session) void fetchTasks() })
   }
   popVisible.value = false
   if (item.link) router.push(item.link)
 }
 
 async function removeTask(item: NotificationItem) {
+  const active = session
   try {
     await removeNotification(item.id)
+    if (active !== session) return
+    revision++
     tasks.value = tasks.value.filter((t) => t.id !== item.id)
-    if (!item.readAt) taskUnread.value = Math.max(0, taskUnread.value - 1)
+    void fetchTasks()
   } catch {
-    ElMessage.error('删除失败')
+    if (active === session) ElMessage.error('删除失败')
   }
 }
 
 async function markAllTasksRead() {
+  const active = session
   try {
     await markAllRead()
-    tasks.value.forEach((t) => { t.readAt = t.readAt || new Date().toISOString() })
-    taskUnread.value = 0
+    if (active !== session) return
+    void fetchTasks()
     ElMessage.success('已全部标记为已读')
   } catch {
-    ElMessage.error('操作失败')
+    if (active === session) ElMessage.error('操作失败')
   }
 }
 
 // ── 实时推送（socket.io，后端按用户房间投递） ──
-let socket: Socket | null = null
+let detach: (() => void) | undefined
+const notices = new Set<{ close: () => void }>()
 
 function notifType(level: string): 'success' | 'warning' | 'error' | 'info' {
   if (level === 'success' || level === 'warning' || level === 'error') return level
@@ -154,34 +168,36 @@ function notifType(level: string): 'success' | 'warning' | 'error' | 'info' {
 }
 
 function connectSocket() {
-  if (socket || !authStore.token) return
-  const s = wsManager.connect('', authStore.token)
-  s.off('notification')
-  s.on('notification', (item: NotificationItem) => {
-    if (!item || item.id == null) return
+  if (detach || !owner.value || !authStore.token) return
+  const active = session
+  const s: Socket = wsManager.connect('', authStore.token)
+  const sync = () => { if (active === session) void fetchTasks() }
+  const receive = (item: NotificationItem) => {
+    if (active !== session || !item || item.id == null) return
     // 可能刚刚拉过列表已经拿到同一条，去重
     if (tasks.value.some((t) => t.id === item.id)) return
     tasks.value.unshift(item)
-    taskUnread.value += 1
+    if (!item.readAt) taskUnread.value += 1
+    sync()
     // 到达即弹 toast；点 toast 直接跳到事发地
-    ElNotification({
+    const notice = ElNotification({
       title: item.title,
       message: item.body || '',
       type: notifType(item.level),
       duration: 6000,
+      onClose: () => { notices.delete(notice) },
       onClick: () => {
-        if (item.link) router.push(item.link)
+        if (active === session && item.link) router.push(item.link)
       },
     })
-  })
-  socket = s
-}
-
-function disconnectSocket() {
-  if (socket) {
-    socket.off('notification')
+    notices.add(notice)
+  }
+  s.on('notification', receive)
+  s.on('connect', sync)
+  detach = () => {
+    s.off('notification', receive)
+    s.off('connect', sync)
     wsManager.disconnect('')
-    socket = null
   }
 }
 
@@ -206,28 +222,26 @@ function onVisibleChange(visible: boolean) {
 }
 
 // ── 生命周期：登录态变化时接/断推送 ──
-watch(() => authStore.isLoggedIn, (loggedIn) => {
-  if (loggedIn) {
-    disconnectSocket() // 用最新令牌重连（令牌可能已静默换发）
-    connectSocket()
-    fetchTasks()
-  } else {
-    disconnectSocket()
-    tasks.value = []
-    taskUnread.value = 0
-  }
-})
+function resetSession() {
+  session++
+  revision++
+  detach?.()
+  detach = undefined
+  for (const notice of notices) notice.close()
+  notices.clear()
+  popVisible.value = false
+  tasks.value = []
+  taskUnread.value = 0
+}
 
-onMounted(() => {
-  if (authStore.isLoggedIn) {
-    connectSocket()
-    fetchTasks()
-  }
-})
+watch([owner, () => authStore.token], ([id, token]) => {
+  resetSession()
+  if (!id || !token) return
+  connectSocket()
+  void fetchTasks()
+}, { immediate: true })
 
-onUnmounted(() => {
-  disconnectSocket()
-})
+onBeforeUnmount(resetSession)
 </script>
 
 <style scoped>
