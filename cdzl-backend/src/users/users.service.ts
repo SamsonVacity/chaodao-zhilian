@@ -219,6 +219,10 @@ export class UsersService {
       const user = await repo.findOne({ where: { id } });
       if (!user) throw new NotFoundException('用户不存在');
       await this.ensureAdminContinuity(repo, user, undefined, false);
+      // softRemove only sets the deletion timestamp. Persist suspension and clear
+      // renewal in this transaction so restoring the row cannot restore login.
+      Object.assign(user, { isActive: false, refreshToken: null });
+      await repo.save(user);
       await repo.softRemove(user);
       return { deleted: true };
     });

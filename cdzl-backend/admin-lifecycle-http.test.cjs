@@ -18,6 +18,7 @@ test('real account deletion endpoint rejects the last active admin before soft r
   let admins=1;
   const repo={findOne:async({where})=>{assert.equal(where.id,target);return {id:target,role:'admin',isActive:true,username:'fixture'}},
     createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]}),
+    save:async row=>{assert.equal(row.isActive,false);assert.equal(row.refreshToken,null);return row},
     count:async()=>admins,softRemove:async row=>removed.push(row.id)};
   repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
   const audit={log:async()=>({})};
