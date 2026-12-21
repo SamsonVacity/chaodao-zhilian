@@ -41,9 +41,10 @@ export class AdminPermissionsController {
   @ApiOperation({ summary: '设置权限' })
   @ApiResponse({ status: 201, description: '设置成功' })
   async upsert(@Body() body: UpsertPermissionDto, @Req() req: any) {
+    const actor = typeof req?.user?.id === 'string' ? req.user.id : undefined;
     // 先查旧的授权级别，才能看出是「提权」还是「降权」
     const before = await this.svc.findOne(body.userId, body.serviceId).catch(() => null);
-    const result = await this.svc.upsert(body.userId, body.serviceId, body.level, body.grantedBy);
+    const result = await this.svc.upsert(body.userId, body.serviceId, body.level, actor);
     await this.audit.log({
       action: before ? 'update' : 'create',
       resource: 'permission',
@@ -52,7 +53,7 @@ export class AdminPermissionsController {
       severity: 'high',
       before: before ? { level: (before as any).level } : null,
       after: { level: body.level },
-      details: { userId: body.userId, serviceId: body.serviceId, level: body.level },
+      details: { userId: body.userId, serviceId: body.serviceId, level: body.level, actor },
     }).catch(() => {});
     return result;
   }
@@ -61,13 +62,14 @@ export class AdminPermissionsController {
   @ApiOperation({ summary: '批量设置权限' })
   @ApiResponse({ status: 201, description: '批量设置成功' })
   async batch(@Body() body: BatchUpsertPermissionDto, @Req() req: any) {
-    const result = await this.svc.batchUpsertItems(body.items, body.grantedBy);
+    const actor = typeof req?.user?.id === 'string' ? req.user.id : undefined;
+    const result = await this.svc.batchUpsertItems(body.items, actor);
     await this.audit.log({
       action: 'batch',
       resource: 'permission',
       severity: 'critical',
       targetName: `批量授权 ${body.items?.length || 0} 项`,
-      details: { count: body.items?.length || 0, items: body.items },
+      details: { count: body.items?.length || 0, items: body.items, actor },
     }).catch(() => {});
     return result;
   }
