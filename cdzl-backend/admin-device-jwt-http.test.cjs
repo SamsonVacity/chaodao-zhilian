@@ -19,6 +19,7 @@ test('signed loopback HTTP access checks device revocation after suspension, res
     createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]}),
     findOne:async({where})=>({...users.get(where.id)}),
     save:async row=>{users.set(row.id,row);return row},
+    softRemove:async row=>{users.delete(row.id)},
     query:async(sql,[id,family])=>{
       if(sql.startsWith('UPDATE account_browser_sessions')){
         for(const device of devices.values())if(device.id===id)device.active=false;
@@ -66,5 +67,24 @@ test('signed loopback HTTP access checks device revocation after suspension, res
   const fresh=issue('alice');await check(fresh,200);
   await accounts.updateRole('alice','maintainer');
   await check(fresh,401);await check(peer,200);
-  assert.equal((await check(issue('alice'),200)).role,'maintainer');
+  const promoted=issue('alice');
+  assert.equal((await check(promoted,200)).role,'maintainer');
+  const laptop=issue('alice');
+  await accounts.updateRoleByRoleId('alice',randomUUID());
+  await check(promoted,401);await check(laptop,401);
+  const beforeReset=issue('alice');
+  await check(beforeReset,200);
+  await accounts.update('alice',{password:'a'.repeat(32)+':'+'b'.repeat(128)});
+  await check(beforeReset,401);await check(peer,200);
+  const beforeDelete=issue('alice');
+  await accounts.update('alice',{nickname:'profile edit'});
+  await check(beforeDelete,200);
+  const restored={...users.get('alice')};
+  await accounts.remove('alice');
+  assert.equal(users.has('alice'),false);
+  await check(beforeDelete,401);
+  // Even a restored active profile cannot reactivate the old device families.
+  users.set('alice',restored);
+  for(const old of [first,second,fresh,promoted,laptop,beforeReset,beforeDelete])await check(old,401);
+  await check(issue('alice'),200);await check(peer,200);
 });
