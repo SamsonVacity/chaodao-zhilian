@@ -3,6 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ServicePermission, PermissionLevel } from './entities/service-permission.entity';
 
+// This ordering only applies to a single application, never to resource ownership.
+const serviceRank: Record<PermissionLevel, number> = {
+  [PermissionLevel.READ]: 1,
+  [PermissionLevel.WRITE]: 2,
+  [PermissionLevel.ADMIN]: 3,
+};
+
 @Injectable()
 export class PermissionsService {
   constructor(
@@ -69,9 +76,14 @@ export class PermissionsService {
   }
 
   /** 检查用户对指定服务的权限级别 */
-  async check(userId: string, serviceId: string): Promise<{ hasAccess: boolean; level: PermissionLevel | null }> {
+  async check(
+    userId: string,
+    serviceId: string,
+    required: PermissionLevel = PermissionLevel.READ,
+  ): Promise<{ hasAccess: boolean; level: PermissionLevel | null }> {
+    if (!this.validLevel(required)) return { hasAccess: false, level: null };
     const level = await this.getUserPermissionForService(userId, serviceId);
-    return { hasAccess: level !== null, level };
+    return { hasAccess: level !== null && serviceRank[level] >= serviceRank[required], level };
   }
 
   /** 获取用户对服务的权限级别 */
