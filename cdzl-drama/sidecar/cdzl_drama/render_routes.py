@@ -17,7 +17,13 @@ def render_request(handler, query, prefix, *, playback=False):
         project = _parameter(query, 'projectId')
         episode = _parameter(query, 'ep')
         if not playback:
-            return handler._json(list_videos(project, episode, prefix))
+            catalog = list_videos(project, episode, prefix)
+            if query.get('includeJobs') == ['1']:
+                from .config import config
+                from .render_pending import pending_jobs
+                published = {item['taskId'] for item in catalog['items']}
+                catalog.update(pending_jobs(project, episode, prefix, config.comfy_url, published))
+            return handler._json(catalog)
         key = RenderKey(project, episode, _parameter(query, 'taskId'))
         name = _parameter(query, 'name')
         download = _parameter(query, 'download') if 'download' in query else '0'
