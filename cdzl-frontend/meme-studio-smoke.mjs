@@ -50,6 +50,7 @@ try {
   let cloudLoop=null
   let writes=0
   let holdRead=false, releaseRead
+  let storage={assets:{files:2,bytes:512,unknown:1},outputs:{files:1,bytes:1024,unknown:0},knownBytes:1536}
   await page.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===new URL(base).origin && u.pathname==='/api/v1/memes/preferences/loop'){
@@ -65,6 +66,7 @@ try {
       return route.fulfill({json:{code:200,data:{loopGif:cloudLoop}}})
     }
     if(req.method()!=='GET'||u.origin!==new URL(base).origin)return route.abort()
+    if(u.pathname==='/api/v1/memes/usage/storage')return route.fulfill({json:{code:200,data:storage}})
     if(u.pathname==='/api/v1/memes/usage/daily')return route.fulfill({json:{code:200,data:usage}})
     if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return route.continue()
     if(u.pathname==='/public.gif'||u.pathname.startsWith('/api/v1/memes/assets/'))return route.fulfill({contentType:'image/gif',body:gif})
@@ -143,6 +145,11 @@ try {
   cloudLoop=null
   await page.getByText('今日 52 / 60 · 剩余 8').waitFor()
   await page.getByRole('button',{name:'生成历史'}).click()
+  await page.getByText('素材 2 个 · 成品 1 个').waitFor()
+  await page.getByText(/其中 1 个文件大小未知/).waitFor()
+  storage={...storage,knownBytes:-1}
+  await page.getByRole('button',{name:'刷新用量'}).click()
+  await page.getByText(/存储用量暂不可用/).waitFor()
   await page.getByText('重新加载',{exact:true}).click()
   await page.locator('.history-item a').waitFor()
   await page.evaluate(()=>window.late())
@@ -186,7 +193,9 @@ try {
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
   assert.equal(await page.getByText('old-upload-error').count(),0)
   assert.equal(await page.locator('.asset-thumb').count(),0)
+  storage={assets:{files:0,bytes:0,unknown:0},outputs:{files:0,bytes:0,unknown:0},knownBytes:0}
   await page.getByRole('button',{name:'生成历史'}).click()
+  await page.getByText('素材 0 个 · 成品 0 个').waitFor()
   await page.getByText('还没有生成记录').waitFor()
   assert.deepEqual(errors,[])
   console.log('Studio history retry, stale reply, upload, result download and account reset PASS')

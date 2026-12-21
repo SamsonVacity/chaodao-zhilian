@@ -233,6 +233,17 @@
     </main>
 
     <el-drawer v-model="historyOpen" title="生成历史" size="min(420px, 100vw)" direction="rtl" destroy-on-close>
+      <section aria-label="个人表情存储" class="storage-summary">
+        <strong>我的表情存储</strong>
+        <el-button link type="primary" :disabled="storageBusy" @click="loadStorage">刷新用量</el-button>
+        <p v-if="storageBusy" role="status">正在读取存储用量…</p>
+        <template v-else-if="storage">
+          <p>已登记 {{ storage.knownBytes.toLocaleString() }} 字节</p>
+          <p>素材 {{ storage.assets.files }} 个 · 成品 {{ storage.outputs.files }} 个</p>
+          <small v-if="storage.assets.unknown + storage.outputs.unknown">其中 {{ storage.assets.unknown + storage.outputs.unknown }} 个文件大小未知，未计入容量。</small>
+        </template>
+        <p v-else role="status">存储用量暂不可用，请刷新用量。</p>
+      </section>
       <p v-if="historyFailed" role="alert">生成历史加载失败。<button type="button" @click="loadHistory">重新加载</button></p>
       <div v-else-if="history.length" class="history-list">
         <div v-for="item in history" :key="item.id" class="history-item">
@@ -429,6 +440,35 @@ const job = ref<MemeGeneration | null>(null)
 const result = ref<MemeGeneration | null>(null)
 
 const historyOpen = ref(false)
+type StorageGroup = { files: number; bytes: number; unknown: number }
+const storage = ref<{ assets: StorageGroup; outputs: StorageGroup; knownBytes: number } | null>(null)
+const storageBusy = ref(false)
+let storageRequest = 0
+async function loadStorage() {
+  if (!owner.value || !historyOpen.value) return
+  const active = epoch
+  const seq = ++storageRequest
+  storageBusy.value = true
+  try {
+    const res = await request.get('/memes/usage/storage')
+    if (active !== epoch || seq !== storageRequest) return
+    const data = res.data ?? res
+    for (const group of [data.assets, data.outputs]) {
+      if (!group || ![group.files, group.bytes, group.unknown].every(n => Number.isSafeInteger(n) && n >= 0)
+          || group.unknown > group.files) throw new Error('Invalid storage count')
+    }
+    if (!Number.isSafeInteger(data.knownBytes) || data.knownBytes !== data.assets.bytes + data.outputs.bytes) throw new Error('Invalid storage total')
+    storage.value = data
+  } catch {
+    if (active === epoch && seq === storageRequest) storage.value = null
+  } finally {
+    if (active === epoch && seq === storageRequest) storageBusy.value = false
+  }
+}
+watch(historyOpen, open => {
+  if (open) void loadStorage()
+  else { storageRequest++; storage.value = null; storageBusy.value = false }
+}, { flush: 'sync' })
 const historyFailed = ref(false)
 let historyRequest = 0
 const history = ref<MemeGeneration[]>([])
