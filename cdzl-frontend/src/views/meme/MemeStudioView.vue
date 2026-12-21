@@ -176,6 +176,7 @@
             <label v-if="assets.length < maxImages" class="upload-zone" for="meme-asset-input">
               <input
                 id="meme-asset-input"
+                :disabled="uploading"
                 type="file"
                 multiple
                 accept="image/png,image/jpeg,image/webp,image/gif"
@@ -389,7 +390,11 @@ const canGenerate = computed(() => {
   return true
 })
 
+let editVersion = 0
+const uploading = ref(false)
 watch(selectedKey, () => {
+  editVersion++
+  uploading.value = captionLoading.value = false
   stopPolling()
   submitting.value = false
   job.value = null
@@ -410,6 +415,7 @@ onMounted(async () => {
 
 watch(owner, id => {
   epoch++
+  uploading.value = false
   usage.value = null
   usageLoading.value = false
   if (id) void loadUsage()
@@ -538,11 +544,12 @@ async function submitGeneration() {
 async function generateCaption() {
   if (!owner.value || !selectedTemplate.value) return
   const active = epoch
+  const version = editVersion
   captionLoading.value = true
   try {
     const scene = `${selectedTemplate.value.name} ${selectedTemplate.value.description || ''} ${normalizedTexts.value.join(' ')}`.trim()
     const lines = await makeMemeCaption(scene, textSlots.value, '沙雕')
-    if (active !== epoch) return
+    if (active !== epoch || version !== editVersion) return
     if (Array.isArray(lines) && lines.length) {
       const next = normalizedTexts.value.slice()
       lines.slice(0, next.length).forEach((line, i) => { next[i] = String(line) })
@@ -550,7 +557,7 @@ async function generateCaption() {
       ElMessage.success('文案已填好，可以直接生成')
     }
   } catch (error: any) {
-    if (active !== epoch) return
+    if (active !== epoch || version !== editVersion) return
     const msg = String(error?.message || '')
     if (msg.includes('未配置') || msg.includes('503')) {
       ElMessage.warning('AI 配文未配置，先手动填文案吧')
@@ -558,18 +565,20 @@ async function generateCaption() {
       ElMessage.error(msg || 'AI 配文失败')
     }
   } finally {
-    if (active === epoch) captionLoading.value = false
+    if (active === epoch && version === editVersion) captionLoading.value = false
   }
 }
 
 async function handleFileChange(event: Event) {
   if (!owner.value) return
   const active = epoch
+  const version = editVersion
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   // Release the selection immediately; a previous upload must not clear a new account's input.
   input.value = ''
-  if (!files.length) return
+  if (!files.length || uploading.value) return
+  uploading.value = true
   const room = maxImages.value - assets.value.length
   if (files.length > room) {
     ElMessage.warning(`这个模板最多 ${maxImages.value} 张图，只取前 ${room} 张`)
@@ -581,12 +590,14 @@ async function handleFileChange(event: Event) {
         continue
       }
       const uploaded = await uploadMemeAsset(file)
-      if (active !== epoch) return
+      if (active !== epoch || version !== editVersion) return
       assets.value.push(uploaded)
     }
     if (assets.value.length) ElMessage.success('图片上传好了')
   } catch (error: any) {
-    if (active === epoch) ElMessage.error(error?.message || '上传失败')
+    if (active === epoch && version === editVersion) ElMessage.error(error?.message || '上传失败')
+  } finally {
+    if (active === epoch && version === editVersion) uploading.value = false
   }
 }
 
