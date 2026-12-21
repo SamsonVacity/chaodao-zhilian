@@ -154,6 +154,12 @@ export class UsersService {
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
+    const nextRole = data.role === undefined ? user.role : data.role;
+    if (!Object.values(UserRole).includes(nextRole as UserRole)) {
+      throw new ConflictException('无效的用户角色');
+    }
+    await this.ensureAdminContinuity(user, nextRole as UserRole, data.isActive);
+    if (data.isActive === false) (data as any).refreshToken = null;
     Object.assign(user, data);
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return this.repo.save(user);
