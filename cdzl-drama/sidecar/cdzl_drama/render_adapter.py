@@ -5,6 +5,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .render_manifest import record_outputs
+from .render_checkpoint import checkpoint, read_checkpoint
+from .output_key import RenderKey
 from .render_workflow import prepare_video_workflow
 from .workspace_scope import current_workspace
 
@@ -43,7 +45,23 @@ class RenderSubmission:
         if not isinstance(prompt_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', prompt_id):
             raise ValueError('Missing or invalid ComfyUI job identifier')
         self._prompt_id = prompt_id
+        checkpoint(self.key, self._prefix, self._base, self._graph, prompt_id)
         return self.key
+
+    @classmethod
+    def resume(cls, key: RenderKey, prefix: str, comfy_url: str):
+        """Restore only collection capability, never resubmit the workflow."""
+        base = comfy_url.rstrip('/')
+        prompt_id, writers = read_checkpoint(key, prefix, base)
+        job = cls.__new__(cls)
+        job.key = key
+        job._owner = current_workspace().owner
+        job._prefix = prefix
+        job._base = base
+        job._graph = writers
+        job._prompt_id = prompt_id
+        job._attempted = True
+        return job
 
     def collect(self):
         self._check_owner()
