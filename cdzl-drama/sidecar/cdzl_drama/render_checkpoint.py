@@ -32,6 +32,38 @@ def _writer_map(graph, directory):
     return writers
 
 
+def reserve_submission(key: RenderKey, prefix: str, base: str, graph: dict):
+    """Write an exclusive intent before contacting the renderer. Never retry on uncertainty."""
+    path = _path(key)
+    record = {'version': 1, 'endpoint': sha256(base.encode()).hexdigest(),
+              'writers': _writer_map(graph, key.directory(prefix))}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() or path.is_symlink():
+        raise FileExistsError('Render already acknowledged')
+    with path.with_suffix('.intent').open('x', encoding='utf8') as stream:
+        json.dump(record, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def submission_state(key: RenderKey, prefix: str, base: str) -> str:
+    """A checkpoint takes precedence; an intent alone is not proof of acceptance."""
+    path = _path(key)
+    if path.exists() or path.is_symlink():
+        read_checkpoint(key, prefix, base)
+        return 'acknowledged'
+    intent = path.with_suffix('.intent')
+    if intent.is_symlink() or not intent.is_file():
+        raise FileNotFoundError('Unknown render job')
+    data = json.loads(intent.read_text(encoding='utf8'))
+    if (not isinstance(data, dict) or data.get('version') != 1
+            or data.get('endpoint') != sha256(base.encode()).hexdigest()
+            or not isinstance(data.get('writers'), dict)):
+        raise ValueError('Invalid render intent')
+    _writer_map(data['writers'], key.directory(prefix))
+    return 'unconfirmed'
+
+
 def checkpoint(key: RenderKey, prefix: str, base: str, graph: dict, prompt_id: str):
     path = _path(key)
     record = {'version': 1, 'endpoint': sha256(base.encode()).hexdigest(), 'prompt_id': prompt_id,

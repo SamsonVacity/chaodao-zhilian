@@ -1,11 +1,11 @@
-﻿"""Server-side bridge for approved ComfyUI API templates, never a browser graph endpoint."""
+"""Server-side bridge for approved ComfyUI API templates, never a browser graph endpoint."""
 import json
 import re
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .render_manifest import record_outputs
-from .render_checkpoint import checkpoint, read_checkpoint
+from .render_checkpoint import checkpoint, read_checkpoint, reserve_submission
 from .output_key import RenderKey
 from .render_workflow import prepare_video_workflow
 from .workspace_scope import current_workspace
@@ -39,6 +39,7 @@ class RenderSubmission:
         self._check_owner()
         if self._attempted:
             raise RuntimeError('Submission already attempted; reconcile before retrying')
+        reserve_submission(self.key, self._prefix, self._base, self._graph)
         self._attempted = True
         result = self._request('/prompt', {'prompt': self._graph, 'client_id': self.key.task_id})
         prompt_id = result.get('prompt_id')
