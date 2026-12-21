@@ -383,6 +383,12 @@ def plan(proj_dir: pathlib.Path, body: dict) -> dict:
 
 def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
     """开一轮后台拆解。同一项目同时只跑一轮。"""
+    from .workspace_scope import bind_job, current_workspace
+    from .project import project_dir
+    if proj_dir.resolve() != project_dir(pid) or not proj_dir.is_dir():
+        raise FileNotFoundError('项目不存在')
+    owner = current_workspace().owner
+    worker = bind_job(_worker)
     with _runs_lock:
         if pid in _runs:
             raise SourceExtractError(409, "这个项目已经有一轮拆解在跑，先停止或等它跑完")
@@ -409,12 +415,12 @@ def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
         "max_tokens": config.max_tokens_for(EXTRACT_STAGE),
         "started_at": _now(),
         "total": len(planned["queue"]),
-        # 发起人（后端从 JWT 里取出来带过来的）：拆完/拆砸了要通知他
-        "user_id": body.get("user_id") or None,
+        # 通知接收者只取自经过验证的工作空间。
+        "user_id": owner,
     })
     _save(proj_dir, state)
     threading.Thread(
-        target=_worker, args=(pid, proj_dir, planned["queue"], stop_ev),
+        target=worker, args=(pid, proj_dir, planned["queue"], stop_ev),
         daemon=True, name=f"extract-{pid}",
     ).start()
     return status(pid, proj_dir)
