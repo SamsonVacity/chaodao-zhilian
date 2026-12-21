@@ -185,9 +185,10 @@ export class UsersService {
     if (!user) throw new NotFoundException('用户不存在');
     const roleBindingChanged = data.roleId !== undefined && data.roleId !== user.roleId;
     const roleChanged = data.role !== undefined && data.role !== user.role;
+    const reactivating = !user.isActive && data.isActive === true;
     await this.ensureAdminContinuity(repo, user, data.role, roleBindingChanged ? false : data.isActive);
     Object.assign(user, data);
-    if (!user.isActive || roleChanged || roleBindingChanged) Object.assign(user, { refreshToken: null });
+    if (!user.isActive || reactivating || roleChanged || roleBindingChanged) Object.assign(user, { refreshToken: null });
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return repo.save(user);
   }
