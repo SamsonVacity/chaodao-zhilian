@@ -7,6 +7,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -337,8 +338,20 @@ export class MemeService implements OnModuleInit {
   }
 
   /** AI 配文：走 cdzl-models 的 OpenAI 兼容接口，未配置令牌时明确报不可用。 */
+  private readonly activeCaptions = new Set<string>();
+
   async makeCaption(userId: string, scene: string, count = 1, tone = '沙雕'): Promise<string[]> {
     if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少配文任务归属');
+    if (this.activeCaptions.has(userId)) throw new ConflictException('已有配文任务进行中，请稍后再试');
+    this.activeCaptions.add(userId);
+    try {
+      return await this.requestCaption(scene, count, tone);
+    } finally {
+      this.activeCaptions.delete(userId);
+    }
+  }
+
+  private async requestCaption(scene: string, count: number, tone: string): Promise<string[]> {
     const key = process.env.MEME_AI_API_KEY;
     if (!key) throw new ServiceUnavailableException('AI 配文未配置（缺少 MEME_AI_API_KEY）');
     const modelsUrl = (process.env.MODELS_SERVICE_URL || 'http://127.0.0.1:18003').replace(/\/+$/, '');
