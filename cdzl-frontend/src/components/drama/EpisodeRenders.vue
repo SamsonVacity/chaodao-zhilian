@@ -2,8 +2,19 @@
   <section class="renders" aria-label="本集成片">
     <header>
       <strong>本集成片 · {{ episode }}</strong>
-      <button type="button" :disabled="loading || !!checking" @click="notice = ''; refresh()">刷新</button>
+      <button type="button" :disabled="loading || !!checking || submitting" @click="notice = ''; refresh()">刷新</button>
     </header>
+    <div v-if="catalog && !loading && !failed" class="job-list">
+      <p v-if="uncertain || catalog.unreadableJobs || catalog.jobs?.length">本集有未核清的任务，请先核对记录，避免重复生成。</p>
+      <template v-else-if="confirming">
+        <p>即将为 {{ episode }} 提交一次视频生成，使用本集已批准的工作流，可能消耗算力或产生费用。是否继续？</p>
+        <button type="button" :disabled="submitting" @click="confirming = false">取消</button>
+        <button type="button" :disabled="submitting" @click="submitRender">
+          {{ submitting ? '正在提交…' : '确认提交一次' }}
+        </button>
+      </template>
+      <button v-else type="button" :disabled="!!checking || submitting" @click="confirming = true">生成本集视频</button>
+    </div>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="loading" role="status">正在读取成片…</p>
     <p v-else-if="failed" role="alert">成片列表暂时无法读取，请刷新重试。</p>
@@ -54,6 +65,39 @@ const props = defineProps<{
 const catalog = ref<RenderCatalog>()
 const checking = ref('')
 const notice = ref('')
+const confirming = ref(false)
+const submitting = ref(false)
+const uncertain = ref(false)
+let submission: AbortController | undefined
+
+async function submitRender() {
+  if (!confirming.value || submitting.value || loading.value || checking.value || uncertain.value ||
+      !catalog.value || catalog.value.jobs?.length || catalog.value.unreadableJobs) return
+  const controller = new AbortController()
+  submission = controller
+  submitting.value = true
+  notice.value = ''
+  try {
+    const raw: unknown = await request.post('/drama/renders/submit', {
+      projectId: props.projectId, ep: props.episode, confirm: true,
+    }, { signal: controller.signal, timeout: 40000 })
+    if (controller.signal.aborted) return
+    const data = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw
+    if (!data || typeof data !== 'object' || !('state' in data) || !('taskId' in data) ||
+        typeof data.taskId !== 'string' || !/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(data.taskId)) throw new Error()
+    uncertain.value = true
+    notice.value = data.state === 'acknowledged' ? '已收到回执，请稍后核对生成结果。' : '未确认是否提交成功，请勿重复生成。'
+    await refresh()
+    if (!controller.signal.aborted && catalog.value?.items.some(item => item.taskId === data.taskId)) uncertain.value = false
+  } catch (err: unknown) {
+    if (controller.signal.aborted) return
+    const status = (err as { response?: { status?: number } })?.response?.status
+    uncertain.value = ![400, 404, 422].includes(status ?? 0)
+    notice.value = uncertain.value ? '提交结果不确定，请刷新核对，不要重复提交。' : '无法提交，请检查本集工作流和配置。'
+  } finally {
+    if (submission === controller) submitting.value = confirming.value = false
+  }
+}
 let check: AbortController | undefined
 
 async function reconcile(taskId: string) {
@@ -71,6 +115,7 @@ async function reconcile(taskId: string) {
     const state = data && typeof data === 'object' && 'state' in data ? data.state : null
     if (state === 'registered') {
       await refresh()
+      if (!controller.signal.aborted && catalog.value?.items.some(item => item.taskId === taskId)) uncertain.value = false
       if (!controller.signal.aborted) notice.value = catalog.value?.items.some(item => item.taskId === taskId)
         ? '成片已登记，可在下方选择批次。' : '结果已登记，请刷新列表确认。'
     } else if (state === 'pending') notice.value = '暂未取得成片，请稍后再次核对。'
@@ -124,11 +169,14 @@ async function refresh() {
   }
 }
 watch(() => [props.projectId, props.episode], () => {
+  submission?.abort()
+  submission = undefined
+  confirming.value = submitting.value = uncertain.value = false
   check?.abort()
   checking.value = notice.value = ''
   void refresh()
 }, { immediate: true })
-onBeforeUnmount(() => { check?.abort(); pending?.abort() })
+onBeforeUnmount(() => { submission?.abort(); check?.abort(); pending?.abort() })
 </script>
 
 <style scoped>
