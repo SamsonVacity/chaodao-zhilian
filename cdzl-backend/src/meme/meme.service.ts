@@ -416,9 +416,21 @@ export class MemeService implements OnModuleInit {
         }
         inputs.push(asset);
       }
+      // Check the entire batch on disk before uploading the first slot. Keep reads sequential.
+      for (const asset of inputs) {
+        const stat = await fs.lstat(path.join(this.storageDir, asset.fileName)).catch(() => null);
+        if (!stat?.isFile() || stat.size === 0 || stat.size > this.maxAssetBytes) {
+          throw new BadRequestException('素材文件不可用，请重新上传');
+        }
+      }
       const images: Array<{ name: string; id: string }> = [];
       for (const [index, asset] of inputs.entries()) {
-        const buffer = await fs.readFile(path.join(this.storageDir, asset.fileName));
+        const buffer = await fs.readFile(path.join(this.storageDir, asset.fileName)).catch(() => {
+          throw new BadRequestException('素材读取失败，请重新上传');
+        });
+        if (!buffer.length || buffer.length > this.maxAssetBytes) {
+          throw new BadRequestException('素材文件不可用，请重新上传');
+        }
         const sidecarId = await this.sidecar.uploadImage(buffer, asset.fileName, asset.mimeType);
         images.push({ name: `image${index}`, id: sidecarId });
       }
