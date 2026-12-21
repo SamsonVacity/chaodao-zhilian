@@ -4,16 +4,22 @@
     <p v-if="loading" role="status">正在读取授权记录…</p>
     <p v-else-if="failed" role="alert">授权记录暂不可用，请刷新记录重试。</p>
     <p v-else-if="!rows.length">暂无工坊授权变更记录</p>
-    <article v-for="row in rows" :key="row.id">
+    <label v-if="rows.length">筛选最近记录
+      <select v-model="filter" aria-label="筛选授权记录">
+        <option value="all">全部工坊</option><option value="drama">短剧工坊</option><option value="meme">表情工坊</option><option value="errors">异常记录</option>
+      </select>
+    </label>
+    <p v-if="rows.length && !visible.length">最近记录中没有符合条件的变更</p>
+    <article v-for="row in visible" :key="row.id">
       <strong>{{ row.app === 'drama' ? '短剧工坊' : '表情工坊' }} · {{ actions[row.action] }}</strong>
-      <span>{{ row.operatorName || row.actorId || '未知操作人' }} · {{ new Date(row.createdAt).toLocaleString('zh-CN') }}</span>
+      <span>{{ row.operatorName || '未知操作人' }}<template v-if="row.actorId">（{{ row.actorId }}）</template> · {{ new Date(row.createdAt).toLocaleString('zh-CN') }}</span>
       <span>变更前：{{ describe(row.before) }} · {{ row.outcome === 'write_completed' ? '变更后：' + describe(row.after) : '申请：' + describe({level:row.requestedLevel}) }}</span>
       <small>{{ outcomes[row.outcome] || '写入状态未知' }}{{ row.status === 'failure' ? ' · 请求失败' : '' }}</small>
     </article>
   </section>
 </template>
 <script setup lang="ts">
-import {ref, watch, onBeforeUnmount} from 'vue'
+import {computed, ref, watch, onBeforeUnmount} from 'vue'
 import request from '@/api/request'
 import {accessLabel, type WorkshopGrant} from '@/api/workshop-access'
 const props=defineProps<{userId:string}>()
@@ -29,6 +35,10 @@ function describe(snapshot:Snapshot) {
   return snapshot.level === null ? '未授权' : accessLabel[snapshot.level] || '未知'
 }
 const rows=ref<Entry[]>([])
+const filter=ref('all')
+const visible=computed(()=>rows.value.filter(row=>filter.value==='errors'
+  ? row.status==='failure'||row.outcome!=='write_completed'
+  : filter.value==='all'||row.app===filter.value))
 const loading=ref(false), failed=ref(false)
 let pending:AbortController|undefined
 async function reload(){
@@ -49,7 +59,7 @@ async function reload(){
     if(!controller.signal.aborted)failed.value=true
   } finally {if(!controller.signal.aborted)loading.value=false}
 }
-watch(()=>props.userId,reload,{immediate:true,flush:'sync'})
+watch(()=>props.userId,()=>{filter.value='all';void reload()},{immediate:true,flush:'sync'})
 onBeforeUnmount(()=>pending?.abort())
 </script>
 <style scoped>

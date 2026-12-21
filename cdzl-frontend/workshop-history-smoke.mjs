@@ -27,6 +27,12 @@ try {
   })
   await page.goto(base)
   await page.getByText(/变更前：仅可查看 · 变更后：可创作/).waitFor()
+  const filter=page.getByLabel('筛选授权记录')
+  await filter.selectOption('meme')
+  await page.getByText('最近记录中没有符合条件的变更').waitFor()
+  await filter.selectOption('drama')
+  assert.equal(await page.locator('article').count(),1)
+  await filter.selectOption('errors')
   await page.evaluate(()=>window.select('bob'))
   await page.getByRole('alert').waitFor()
   assert.equal(await page.locator('article').count(),0)
@@ -37,6 +43,9 @@ try {
   data=[{...row,targetUserId:'bob',action:'revoke',requestedLevel:null,after:null,status:'failure',outcome:'write_error'}]
   await refresh.click()
   await page.getByText('写入失败 · 请求失败',{exact:true}).waitFor()
+  assert.equal(await filter.inputValue(),'all')
+  await filter.selectOption('errors')
+  assert.equal(await page.locator('article').count(),1)
   assert.equal(await page.getByText(/变更后：/).count(),0)
   console.log('grant history, target isolation, retry, empty and failed writes PASS')
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
