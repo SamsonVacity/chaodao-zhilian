@@ -1,6 +1,8 @@
 <!-- 超导智联 · 星环首页 -->
 <template>
-  <div class="hv" :data-theme="theme">
+  <div class="hv" :class="{ 'auth-open': authIntent !== null, 'member-home': isLoggedIn }" :data-theme="theme">
+    <HomeAuthPanel v-if="authIntent !== null" :theme="theme" :title="authTitles[authIntent]"
+      @close="finishAuth(false)" @success="finishAuth(true)" />
 
     <!-- ===== 顶栏 ===== -->
     <header class="hv-bar" :inert="overlayOpen">
@@ -61,7 +63,7 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <router-link v-else class="hv-login-btn" to="/login">登录</router-link>
+        <button v-else class="hv-login-btn" type="button" aria-haspopup="dialog" @click="beginAuth('home')">登录</button>
       </div>
     </header>
 
@@ -108,9 +110,13 @@
           <div class="intro">
             <span class="edition">CDZL　 /　 AI CREATIVE STUDIO</span>
             <h1 class="hv-hero-title" aria-label="超导智联">超导智联</h1>
-            <p>写一个故事，拍一部短剧，做一张会动的表情。</p>
+            <template v-if="!isLoggedIn">
+              <p class="mission">让想象，成为作品。</p>
+              <p>从文字到影像，从灵感到创作，探索 AI 的无限可能。</p>
+            </template>
+            <p v-else>{{ displayName }}，欢迎回来</p>
             <div class="launch">
-              <button type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : router.push('/drama')">{{ isLoggedIn && primaryProject ? '继续创作' : '进入短剧工坊' }} <span aria-hidden="true">→</span></button>
+              <button type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : beginAuth('drama')">{{ isLoggedIn && primaryProject ? '继续创作' : '开始创作' }} <span aria-hidden="true">→</span></button>
               <a href="#studio-apps">浏览应用 ↓</a>
             </div>
           </div>
@@ -301,6 +307,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import HomeAuthPanel from '@/components/HomeAuthPanel.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick, Setting, SwitchButton, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -442,6 +449,10 @@ const onCardClick = (s: HomeService) => {
   sheetApp.value = s
 }
 const openApp = (s: HomeService) => {
+  if (!isLoggedIn.value && s.available && (s.id === 'drama-workshop' || s.id === 'meme-studio')) {
+    beginAuth(s.id === 'drama-workshop' ? 'drama' : 'meme')
+    return
+  }
   if (!s.available) { showToast(`「${s.name}」尚未上线`); return }
   sheetApp.value = null
   if (s.id === 'drama-workshop') { router.push('/drama'); return }
@@ -468,7 +479,35 @@ const paletteIdx = ref(0)
 const paletteInputEl = ref<HTMLInputElement | null>(null)
 const paletteDialog = ref<HTMLElement | null>(null)
 const sheetDialog = ref<HTMLElement | null>(null)
-const overlayOpen = computed(() => paletteOpen.value || !!sheetApp.value)
+const authTitles = {
+  home: '欢迎回来', drama: '登录后开始短剧创作', meme: '登录后制作表情', profile: '登录后管理你的账号',
+}
+type Intent = keyof typeof authTitles
+const authIntent = ref<Intent | null>(null)
+const overlayOpen = computed(() => paletteOpen.value || !!sheetApp.value || authIntent.value !== null)
+let authOpener: HTMLElement | null = null
+function beginAuth(intent: Intent) {
+  if (authIntent.value !== null) return
+  authOpener = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  paletteOpen.value = false
+  sheetApp.value = null
+  authIntent.value = intent
+}
+function finishAuth(success: boolean) {
+  const intent = authIntent.value
+  authIntent.value = null
+  const target = authOpener
+  authOpener = null
+  if (success && intent && intent !== 'home') {
+    const destinations = { drama: '/drama', meme: '/meme', profile: '/profile' }
+    void router.push(destinations[intent])
+    return
+  }
+  nextTick(() => {
+    const el = target?.isConnected ? target : document.querySelector<HTMLElement>('.hv-user-pill')
+    el?.focus({ preventScroll: true })
+  })
+}
 let opener: HTMLElement | null = null
 
 watch([paletteOpen, sheetApp], async () => {
@@ -591,6 +630,7 @@ const showToast = (text: string) => {
 
 /* ===== 全局快捷键 ===== */
 const onKey = (e: KeyboardEvent) => {
+  if (authIntent.value !== null) return
   if (e.isComposing || e.defaultPrevented) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
@@ -1260,6 +1300,15 @@ onBeforeUnmount(() => {
   .intro .hv-hero-title { margin: 4px 0; }
 }
 
+.hv-login-btn { cursor:pointer; border:0; font-family:inherit; }
+.intro .mission { color:var(--c-t1); font-weight:600; margin-bottom:6px; font-size:clamp(18px,1.55vw,25px); }
+.intro .hv-hero-title { display:flex; width:fit-content; }
+@media(max-width:760px) { .intro .hv-hero-title { margin-inline:auto; } }
+@media(prefers-reduced-motion:no-preference) {
+  .field { transition:translate .56s cubic-bezier(.2,.7,.2,1),scale .56s ease; }
+  .auth-open .orbit-light ellipse { animation-play-state:paused; }
+  @media(min-width:761px) { .auth-open .field { translate:-23% 0; scale:.86; } }
+}
 /* 减少动效 */
 @media (prefers-reduced-motion: reduce) {
   .hv *, .hv *::before, .hv *::after {
