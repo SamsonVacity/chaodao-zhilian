@@ -67,6 +67,9 @@
               :key="`${grantOperator.user.id}:${user.id}`"
               :user-id="String(user.id)"
               :display-name="user.nickname ? `${user.nickname} · ${user.username}` : user.username" />
+            <WorkshopGrantHistory v-if="activeTab === 'workshop-access' && !userLoading && user.id && String(user.id) === String(grantRoute.params.id)"
+              :key="`${grantOperator.user.id}:${user.id}:history`"
+              :user-id="String(user.id)" />
           </div>
         </el-tab-pane>
         <!-- Token 列表 -->
@@ -224,6 +227,7 @@
 
 <script setup lang="ts">
 import WorkshopGrantPanel from '@/components/WorkshopGrantPanel.vue'
+import WorkshopGrantHistory from '@/components/WorkshopGrantHistory.vue'
 import { useAuthStore as useGrantOperator } from '@/stores/auth'
 import { useRoute as useGrantRoute } from 'vue-router'
 const grantOperator = useGrantOperator()
