@@ -67,6 +67,34 @@ export class MemeService implements OnModuleInit {
   private readonly dailyLimit = Number(process.env.MEME_DAILY_LIMIT || 50);
   private readonly maxConcurrent = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT || 2));
   private readonly queue: string[] = [];
+  private readonly queueOwners = new Map<string, string>();
+  private readonly waitingOwners: string[] = [];
+  private lastDispatched?: string;
+
+  private queueTask(id: string, owner: string) {
+    if (this.queueOwners.has(id)) return;
+    this.queueOwners.set(id, owner);
+    this.queue.push(id);
+    if (!this.waitingOwners.includes(owner)) this.waitingOwners.push(owner);
+  }
+
+  /** Rotate owners while preserving each owner's submission order. */
+  private nextTask(): string {
+    if (this.waitingOwners.length > 1 && this.waitingOwners[0] === this.lastDispatched) {
+      this.waitingOwners.push(this.waitingOwners.shift()!);
+    }
+    const owner = this.waitingOwners.shift()!;
+    const index = this.queue.findIndex(id => this.queueOwners.get(id) === owner);
+    if (index < 0) throw new Error('Inconsistent meme queue');
+    const [id] = this.queue.splice(index, 1);
+    this.queueOwners.delete(id);
+    if (this.queue.some(task => this.queueOwners.get(task) === owner)) {
+      this.waitingOwners.push(owner);
+    }
+    this.lastDispatched = owner;
+    return id;
+  }
+
   // Serialize count + insert per owner in the same process as the in-memory queue.
   private readonly admissions = new Map<string, Promise<void>>();
   private active = 0;
@@ -95,7 +123,7 @@ export class MemeService implements OnModuleInit {
       }
       row.status = 'queued';
       await this.generations.save(row);
-      this.queue.push(row.id);
+      this.queueTask(row.id, row.userId);
     }
     if (this.queue.length) void this.pump();
   }
@@ -334,7 +362,7 @@ export class MemeService implements OnModuleInit {
       optionsJson: JSON.stringify(this.sanitizeOptions(dto.options)),
       status: 'queued',
     }));
-    this.queue.push(row.id);
+    this.queueTask(row.id, userId);
     void this.pump();
     return this.toView(row);
   }
@@ -486,7 +514,7 @@ export class MemeService implements OnModuleInit {
 
   private pump(): void {
     while (this.active < this.maxConcurrent && this.queue.length) {
-      const id = this.queue.shift()!;
+      const id = this.nextTask();
       this.active += 1;
       void this.runGeneration(id).finally(() => {
         this.active -= 1;
