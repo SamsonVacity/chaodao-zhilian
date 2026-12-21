@@ -31,6 +31,9 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import * as http from 'http';
+import { Optional, UnauthorizedException, ServiceUnavailableException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { reserveRender, bindRender, closeRender } from './render-budget';
 import * as https from 'https';
 import { AuditService } from '../audit/audit.service';
 import { WorkshopAccess, WorkshopMinimum } from '../permissions/workshop-access.guard';
@@ -56,7 +59,16 @@ export class DramaController {
   constructor(
     private readonly svc: DramaService,
     private readonly audit: AuditService,
+    @Optional() private readonly renderDb?: DataSource,
   ) {}
+
+  private renderBudget(req: Request | undefined, project: string, episode: string) {
+    if (process.env.DRAMA_VIDEO_LEDGER !== 'enabled') return null;
+    const owner = (req?.user as { id?: string } | undefined)?.id;
+    if (!owner) throw new UnauthorizedException();
+    if (!this.renderDb) throw new ServiceUnavailableException('视频额度服务不可用');
+    return { manager: this.renderDb.manager, scope: { owner, project, episode } };
+  }
 
   /** 调 sidecar 的 JSON 接口 */
   private json(path: string, opts?: any): Promise<any> {
@@ -178,13 +190,15 @@ export class DramaController {
   @HttpCode(202)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '确认提交当前分集已批准的视频工作流' })
-  async submitRender(@Body() input: Record<string, unknown>) {
+  async submitRender(@Body() input: Record<string, unknown>, @Req() req?: Request) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         Object.keys(input).sort().join(',') !== 'confirm,ep,projectId' || input.confirm !== true ||
         typeof input.projectId !== 'string' || !input.projectId.trim() || input.projectId.length > 160 ||
         typeof input.ep !== 'string' || !/^EP[0-9A-Za-z_-]{1,64}$/.test(input.ep)) {
       throw new BadRequestException('请明确确认项目和分集后再提交');
     }
+    const budget = this.renderBudget(req, input.projectId, input.ep);
+    const operation = budget ? await reserveRender(budget.manager, budget.scope) : null;
     const result = await this.json('/api/renders/submit', {
       method: 'POST', timeoutMs: 35000,
       body: { projectId: input.projectId, ep: input.ep, confirm: true },
@@ -193,13 +207,14 @@ export class DramaController {
         !['acknowledged', 'unconfirmed'].includes(result.state)) {
       throw new BadGatewayException('无法确认提交状态，请核对任务后再操作');
     }
+    if (budget && operation) await bindRender(budget.manager, budget.scope, operation, result.taskId, result.state);
     return { taskId: result.taskId, state: result.state };
   }
 
   @Post('renders/reconcile')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '核对本人已提交任务的结果，不重新生成' })
-  reconcileRender(@Body() input: Record<string, unknown>) {
+  async reconcileRender(@Body() input: Record<string, unknown>, @Req() req?: Request) {
     const fields = ['projectId', 'ep', 'taskId'];
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         Object.keys(input).length !== fields.length || fields.some(field => {
@@ -208,7 +223,16 @@ export class DramaController {
             typeof value !== 'string' || !value.trim() || value.length > 255;
         })) throw new BadRequestException('Invalid render task');
     const { projectId, ep, taskId } = input;
-    return this.json('/api/renders/reconcile', { method: 'POST', body: { projectId, ep, taskId }, timeoutMs: 35000 });
+    const budget = this.renderBudget(req, String(projectId), String(ep));
+    const result = await this.json('/api/renders/reconcile', { method: 'POST', body: { projectId, ep, taskId }, timeoutMs: 35000 });
+    if (budget && Array.isArray(result?.items)) {
+      if (result.state === 'registered' && result.items.length > 0) {
+        await closeRender(budget.manager, budget.scope, String(taskId), 'settled');
+      } else if (result.state === 'failed' && result.items.length === 0) {
+        await closeRender(budget.manager, budget.scope, String(taskId), 'released');
+      }
+    }
+    return result;
   }
 
   @Get('renders/video')
