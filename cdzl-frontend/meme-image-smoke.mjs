@@ -31,7 +31,8 @@ try {
     if(req.method()!=='GET'||u.origin!==new URL(base).origin)return route.abort()
     if(u.pathname==='/api/v1/memes/assets/demo.gif'){
       calls++
-      return calls===1 ? route.fulfill({contentType:'image/gif',body:bytes}) : route.fulfill({status:404,contentType:'application/json',body:'{}'})
+      if(calls===3)return route.fulfill({contentType:'image/gif',body:'invalid-image'})
+      return calls===2 ? route.fulfill({status:404,contentType:'application/json',body:'{}'}) : route.fulfill({contentType:'image/gif',body:bytes})
     }
     if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return route.continue()
     return route.abort()
@@ -47,9 +48,15 @@ try {
   await page.evaluate(()=>window.change('bob'))
   await page.getByText('图片不可用').waitFor()
   assert.equal(await page.locator('#app img,#app a').count(),0)
+  const retry=page.getByRole('button',{name:'重试加载'})
+  await retry.click()
+  await retry.waitFor()
+  assert.equal(await page.locator('#app a').count(),0)
+  await retry.click()
+  await page.getByText('下载图片').waitFor()
   await page.evaluate(()=>window.change(null))
   await page.getByText('暂无图片').waitFor()
-  assert.equal(calls,2)
+  assert.equal(calls,4)
   console.log('private GIF decode, download, account change and logout PASS')
 } finally {
   await browser?.close();server.httpServer.closeAllConnections();await server.close()

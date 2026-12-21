@@ -1,7 +1,10 @@
 ﻿<template>
-  <img v-if="src && !decodeFailed" v-bind="$attrs" :src="src" :key="src" :alt="alt" @error="decodeFailed = true" />
-  <span v-else role="status" class="meme-image-status">{{ loading ? '图片加载中…' : failed || decodeFailed ? '图片不可用' : '暂无图片' }}</span>
-  <a v-if="download && src && !decodeFailed" :href="src" :download="fileName">下载图片</a>
+  <img v-if="src && !decodeFailed" v-bind="$attrs" :src="src" :key="src" :alt="alt" @load="onDecode" @error="onDecode" />
+  <span v-else role="status" class="meme-image-status">
+    {{ loading ? '图片加载中…' : failed || decodeFailed ? '图片不可用' : '暂无图片' }}
+    <button v-if="failed || decodeFailed" type="button" @click.stop="retry++">重试加载</button>
+  </span>
+  <a v-if="download && src && decoded" :href="src" :download="fileName">下载图片</a>
 </template>
 
 <script setup lang="ts">
@@ -11,8 +14,15 @@ import { useMemePreview } from '@/api/meme-preview'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{ owner: string | null | undefined; url: string | null | undefined; alt: string; download?: boolean }>()
-const { src, loading, failed } = useMemePreview(() => props.owner, () => props.url, loadMemeMedia)
+const retry = ref(0)
+const { src, loading, failed } = useMemePreview(() => props.owner, () => props.url, loadMemeMedia, () => retry.value)
 const fileName = computed(() => props.url?.split('/').pop() || 'meme')
 const decodeFailed = ref(false)
-watch(src, () => { decodeFailed.value = false }, { flush: 'sync' })
+const decoded = ref(false)
+function onDecode(event: Event) {
+  if ((event.currentTarget as HTMLImageElement).getAttribute('src') !== src.value) return
+  decoded.value = event.type === 'load'
+  decodeFailed.value = !decoded.value
+}
+watch(src, () => { decoded.value = false; decodeFailed.value = false }, { flush: 'sync' })
 </script>

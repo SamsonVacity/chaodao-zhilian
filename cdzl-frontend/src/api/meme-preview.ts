@@ -5,11 +5,12 @@ export function useMemePreview(
   owner: () => string | undefined | null,
   source: () => string | undefined | null,
   load: (url: string, signal: AbortSignal) => Promise<Blob>,
+  retry: () => number = () => 0,
 ) {
   const src = ref('')
   const failed = ref(false)
   const loading = ref(false)
-  watch([owner, source], async ([id, url], _, onCleanup) => {
+  watch([owner, source, retry] as const, async ([id, url], _, onCleanup) => {
     failed.value = false
     if (!id?.trim() || !url) return
     const controller = new AbortController()
