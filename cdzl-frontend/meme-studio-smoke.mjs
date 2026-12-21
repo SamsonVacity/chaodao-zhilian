@@ -21,7 +21,9 @@ const item={id:'job',templateKey:'demo',resultUrl:'/api/v1/memes/assets/out.gif'
 export const listMemeTemplates=async()=>[{key:'demo',name:'示例',tags:[],type:'gif',minImages:1,maxImages:1,textSlots:1,defaultTexts:[],previewUrl:'/public.gif'}]
 let calls=0
 export const listMemeGenerations=async()=>{calls++;if(calls===1)return new Promise(r=>window.late=()=>r([]));if(calls===2)throw Error('offline');return window.identity.user.id==='alice'?[item]:[]}
-export const uploadMemeAsset=async()=>({id:'source',url:'/api/v1/memes/assets/source.gif'})
+export const uploadMemeAsset=async()=>window.delayUpload
+  ?new Promise((_,reject)=>window.rejectUpload=()=>reject(new Error('old-upload-error')))
+  :({id:'source',url:'/api/v1/memes/assets/source.gif'})
 export const createMemeGeneration=async data=>{window.submitted=data;return window.queueOld?{id:'old',status:'queued'}:item}
 export const getMemeGeneration=async()=>new Promise(resolve=>window.finishOld=()=>resolve({...item,id:'old',resultUrl:'/api/v1/memes/assets/old.gif'}))
 export const makeMemeCaption=async()=>[]`
@@ -72,8 +74,16 @@ try {
   const saved=page.waitForEvent('download')
   await page.locator('.result-preview a').click()
   assert.deepEqual(await readFile(await (await saved).path()),gif)
+  await page.locator('.asset-thumb button').click()
+  await page.evaluate(()=>window.delayUpload=true)
+  await page.locator('#meme-asset-input').setInputFiles({name:'late.gif',mimeType:'image/gif',buffer:gif})
+  await page.waitForFunction(()=>!!window.rejectUpload)
+  assert.equal(await page.locator('#meme-asset-input').inputValue(),'')
   await page.evaluate(()=>window.identity.user={id:'bob'})
   await page.locator('.result-preview').waitFor({state:'detached'})
+  await page.evaluate(()=>window.rejectUpload())
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await page.getByText('old-upload-error').count(),0)
   assert.equal(await page.locator('.asset-thumb').count(),0)
   await page.locator('.meme-top-actions button').click()
   await page.getByText('还没有生成记录').waitFor()

@@ -482,6 +482,7 @@ async function generateCaption() {
       ElMessage.success('文案已填好，可以直接生成')
     }
   } catch (error: any) {
+    if (active !== epoch) return
     const msg = String(error?.message || '')
     if (msg.includes('未配置') || msg.includes('503')) {
       ElMessage.warning('AI 配文未配置，先手动填文案吧')
@@ -498,6 +499,8 @@ async function handleFileChange(event: Event) {
   const active = epoch
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
+  // Release the selection immediately; a previous upload must not clear a new account's input.
+  input.value = ''
   if (!files.length) return
   const room = maxImages.value - assets.value.length
   if (files.length > room) {
@@ -515,9 +518,7 @@ async function handleFileChange(event: Event) {
     }
     if (assets.value.length) ElMessage.success('图片上传好了')
   } catch (error: any) {
-    ElMessage.error(error?.message || '上传失败')
-  } finally {
-    input.value = ''
+    if (active === epoch) ElMessage.error(error?.message || '上传失败')
   }
 }
 
