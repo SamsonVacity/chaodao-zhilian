@@ -58,6 +58,12 @@ try {
     const generate=page.getByRole('button',{name:'生成本集视频'})
     const confirm=page.getByRole('button',{name:'确认提交一次'})
     await page.goto(base,{waitUntil:'networkidle'})
+    await generate.click()
+    await confirm.waitFor()
+    await page.getByRole('button',{name:'刷新',exact:true}).click()
+    await generate.waitFor()
+    assert.equal(await confirm.count(),0)
+    assert.equal(await page.evaluate(()=>window.calls.length),0)
     for (const [status, hint] of [['disabled','生成尚未配置'],['missing','尚未配置已批准'],['incompatible','输出节点不兼容'],['unavailable','无法确认工作流'],['unknown','无法确认工作流']]) {
       await page.evaluate(value=>{window.templateStatus=value},status)
       await page.getByRole('button',{name:'刷新',exact:true}).click()

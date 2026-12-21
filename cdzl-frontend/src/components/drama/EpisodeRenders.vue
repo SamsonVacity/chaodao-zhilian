@@ -162,6 +162,8 @@ function onVideoReady(event: Event) {
 }
 watch(preview, () => { mediaFailed.value = false })
 async function refresh() {
+  // A refreshed catalog may refer to a different approved workflow.
+  confirming.value = false
   pending?.abort()
   const controller = new AbortController()
   pending = controller
