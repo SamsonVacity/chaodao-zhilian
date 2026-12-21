@@ -10,7 +10,7 @@
       </div>
       <div class="meme-top-actions">
         <el-button plain :loading="checkingAccess" @click="refreshAccess">{{ accessLabel[access] }}</el-button>
-        <button type="button" class="meme-quota" :disabled="usageLoading || !owner" @click="loadUsage" title="刷新今日生成额度">
+        <button v-if="canOpen(access)" type="button" class="meme-quota" :disabled="usageLoading || !owner" @click="loadUsage" title="刷新今日生成额度">
           <template v-if="usage">今日 {{ usage.used }} / {{ usage.limit }} · 剩余 {{ usage.remaining }}</template>
           <template v-else>{{ usageLoading ? '读取用量中…' : '用量暂不可用 · 重试' }}</template>
         </button>
@@ -311,9 +311,20 @@ async function refreshAccess() {
   if (!id) return
   const summary = await reader.read(id)
   if (!summary || id !== owner.value) return
+  const previouslyOpen = canOpen(access.value)
   access.value = summary.meme
   checkingAccess.value = false
+  if (!previouslyOpen && canOpen(access.value)) {
+    void loadUsage()
+    void readLoop()
+    void loadTemplates()
+    void loadHistory()
+  }
   if (!canOpen(access.value)) {
+    loopRevision++
+    loopSession++
+    loopAbort.abort()
+    loopAbort = new AbortController()
     // Invalidate pending editor requests and release all private image components.
     epoch++
     editVersion++
@@ -370,6 +381,7 @@ let loopSession = 0
 let loopAbort = new AbortController()
 const loopEndpoint = '/memes/preferences/loop'
 async function readLoop(useCloud = false) {
+  if (!canOpen(access.value)) return
   const key = loopKey.value
   if (!key || (loopDirty.value && !useCloud) || savingLoop.value) return
   const version = ++loopRevision
@@ -517,7 +529,7 @@ const usage = ref<{ used: number; limit: number; remaining: number } | null>(nul
 const usageLoading = ref(false)
 let usageRequest = 0
 async function loadUsage() {
-  if (!owner.value) return
+  if (!owner.value || !canOpen(access.value)) return
   const active = epoch
   const sequence = ++usageRequest
   usageLoading.value = true
@@ -596,12 +608,6 @@ watch(selectedKey, () => {
   if (assets.value.length > maxImages.value) assets.value = assets.value.slice(0, maxImages.value)
 })
 
-onMounted(async () => {
-  void loadUsage()
-  await loadTemplates()
-  await loadHistory()
-})
-
 watch(owner, id => {
   epoch++
   uploading.value = false
@@ -626,23 +632,25 @@ onBeforeUnmount(() => {
 })
 
 async function loadTemplates() {
+  const active = epoch
   templatesLoading.value = true
   try {
     const list = await listMemeTemplates()
+    if (active !== epoch) return
     templates.value = Array.isArray(list) ? list : []
     if (!selectedKey.value && templates.value.length) {
       const firstGif = templates.value.find((t) => t.type === 'gif')
       selectTemplate(firstGif || templates.value[0])
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '模板加载失败')
+    if (active === epoch) ElMessage.error(error?.message || '模板加载失败')
   } finally {
-    templatesLoading.value = false
+    if (active === epoch) templatesLoading.value = false
   }
 }
 
 async function loadHistory() {
-  if (!owner.value) return
+  if (!owner.value || !canOpen(access.value)) return
   const active = epoch
   const sequence = ++historyRequest
   try {
