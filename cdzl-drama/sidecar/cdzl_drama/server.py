@@ -36,7 +36,10 @@ def _trash_list() -> list:
     for child in sorted(root.iterdir(), reverse=True):
         if child.is_symlink() or not child.is_dir():
             continue
-        files = [p for p in child.rglob("*") if p.is_file()]
+        files = [
+            p for p in child.rglob("*")
+            if not p.is_symlink() and p.resolve() == p and p.is_file()
+        ]
         out.append({
             "name": child.name,
             "files": len(files),
@@ -114,7 +117,14 @@ class Handler(WorkspaceHTTPHandler):
         浏览器拖进度条和 iOS Safari 播视频都依赖 206，只返回整文件会退化成
         「先下完再播」。这里只支持单区间 bytes=start-end，够用且不会写错。
         """
-        if not path.is_file():
+        # Only plain files below this account's project tree may be streamed.
+        # Refuse linked components even if they point into another owned project.
+        try:
+            resolved = path.resolve(strict=True)
+            resolved.relative_to(projects_dir())
+        except (OSError, RuntimeError, ValueError):
+            return self._err(404, "文件不存在")
+        if resolved != path or not resolved.is_file():
             return self._err(404, "文件不存在")
         size = path.stat().st_size
         ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
