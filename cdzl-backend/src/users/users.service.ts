@@ -140,7 +140,16 @@ export class UsersService {
     if (exists) throw new ConflictException('用户名或邮箱已存在');
     const user = this.repo.create(data);
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
-    return this.repo.save(user);
+    return this.accountView(await this.repo.save(user));
+  }
+
+  /** TypeORM save returns the input fields, including columns excluded from normal reads. */
+  private accountView(saved: User): User {
+    const view = Object.assign(new User(), saved);
+    for (const field of ['password', 'refreshToken', 'mfaSecret', 'mfaRecoveryCodes', 'mfaLastStep'] as const) {
+      Object.defineProperty(view, field, { enumerable: false, value: undefined });
+    }
+    return view;
   }
 
   private async lifecycle<T>(operation: (repo: Repository<User>) => Promise<T>): Promise<T> {
@@ -206,14 +215,7 @@ export class UsersService {
       Object.assign(user, { refreshToken: null });
     }
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
-    const saved = await repo.save(user);
-    // select:false applies to reads, not the entity returned by save().
-    // Keep the persisted entity intact and omit internal fields from JSON responses.
-    const view = Object.assign(new User(), saved);
-    for (const field of ['password', 'refreshToken', 'mfaSecret', 'mfaRecoveryCodes', 'mfaLastStep'] as const) {
-      Object.defineProperty(view, field, { enumerable: false, value: undefined });
-    }
-    return view;
+    return this.accountView(await repo.save(user));
   }
 
   /** 修改用户角色 */

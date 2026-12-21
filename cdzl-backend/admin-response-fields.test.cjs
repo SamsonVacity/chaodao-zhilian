@@ -33,3 +33,16 @@ test('account edits redact internal fields without mutating persistence or hidin
     }
   }
 });
+
+test('account creation returns profile fields only and leaves stored authentication data intact',async()=>{
+  let saved;
+  const service=new UsersService({findOne:async()=>null,create:row=>({...row}),save:async row=>{saved={...row,id:'new-account'};return saved}},{});
+  const fixture='a'.repeat(32)+':'+ 'b'.repeat(128);
+  const created=await service.create({username:'fixture',email:'fixture@example.invalid',password:fixture,role:'user',isActive:true,mfaEnabled:false});
+  assert.equal(created.id,'new-account');
+  assert.equal(created.username,'fixture');
+  assert.equal(created.isActive,true);
+  assert.equal(created.password,undefined);
+  assert.equal(Object.hasOwn(JSON.parse(JSON.stringify(created)),'password'),false);
+  assert.equal(saved.password,fixture);
+});
