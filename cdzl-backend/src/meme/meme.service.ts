@@ -19,6 +19,7 @@ import { Repository } from 'typeorm';
 import { promises as fs } from 'fs';
 import { randomUUID } from 'node:crypto';
 import * as path from 'path';
+import { changeResource } from '../resources/ledger';
 import { MemeAsset } from './entities/meme-asset.entity';
 import { MemeGeneration } from './entities/meme-generation.entity';
 import { MemeTemplate } from './entities/meme-template.entity';
@@ -152,15 +153,43 @@ export class MemeService implements OnModuleInit {
     const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
     // Ownership is recorded in the asset row, never encoded in the storage name.
     const fileName = `asset-${randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(this.storageDir, fileName), file.buffer, { flag: 'wx' });
-
-    const asset = await this.assets.save(this.assets.create({
+    const destination = path.join(this.storageDir, fileName);
+    const input = this.assets.create({
       userId,
       fileName,
       originalName: String(file.originalname || '').slice(0, 255),
       mimeType,
       sizeBytes,
-    }));
+    });
+    let created = false;
+    const store = async (repo: Repository<MemeAsset>) => {
+      const handle = await fs.open(destination, 'wx');
+      created = true;
+      try {
+        await handle.writeFile(file.buffer);
+      } finally {
+        await handle.close();
+      }
+      return repo.save(input);
+    };
+    let asset: MemeAsset;
+    if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
+      const key = { owner: userId, resource: 'storage_bytes', operation: fileName } as const;
+      asset = await this.assets.manager.transaction('READ COMMITTED', async tx => {
+        await changeResource(tx, key, 'reserved', sizeBytes);
+        try {
+          const saved = await store(tx.getRepository(MemeAsset));
+          await changeResource(tx, key, 'settled', sizeBytes);
+          return saved;
+        } catch (error) {
+          // Only compensate our own exclusive create, never an uncertain COMMIT.
+          if (created) await fs.unlink(destination).catch(() => this.logger.warn('素材暂存文件待核对'));
+          throw error;
+        }
+      });
+    } else {
+      asset = await store(this.assets);
+    }
     return {
       id: asset.id,
       fileName: asset.fileName,
