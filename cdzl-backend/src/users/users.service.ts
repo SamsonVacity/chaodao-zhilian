@@ -182,7 +182,8 @@ export class UsersService {
     if ((data.id !== undefined && data.id !== id) || data.deletedAt !== undefined || data.roleRef !== undefined) {
       throw new ConflictException('请使用专用的账号管理操作');
     }
-    const sensitive = data.role !== undefined || data.roleId !== undefined || data.isActive !== undefined;
+    const sensitive = data.role !== undefined || data.roleId !== undefined || data.isActive !== undefined
+      || data.password !== undefined;
     if (sensitive) return this.lifecycle(repo => this.saveUpdate(repo, id, data));
     // Lock only the target for profile edits so stale saves cannot undo a suspension.
     return this.repo.manager.transaction('READ COMMITTED', manager =>
@@ -197,7 +198,10 @@ export class UsersService {
     const reactivating = !user.isActive && data.isActive === true;
     await this.ensureAdminContinuity(repo, user, data.role, roleBindingChanged ? false : data.isActive);
     Object.assign(user, data);
-    if (!user.isActive || reactivating || roleChanged || roleBindingChanged) Object.assign(user, { refreshToken: null });
+    if (!user.isActive || reactivating || roleChanged || roleBindingChanged || data.password !== undefined) {
+      // Resetting a password must not retain a previous device's renewal state.
+      Object.assign(user, { refreshToken: null });
+    }
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return repo.save(user);
   }
