@@ -265,20 +265,35 @@ const rendersOpen = ref(false)
 const workshopAuth = useWorkshopAuth()
 const renderReader = createWorkshopAccessReader()
 const renderAccess = ref<AccessState>('unavailable')
+const checkingRenderAccess = ref(false)
 const renderOwner = computed(() => workshopAuth.isLoggedIn && workshopAuth.user?.id ? String(workshopAuth.user.id) : null)
 async function openRenders() {
   const owner = renderOwner.value
+  if (!owner) return
+  checkingRenderAccess.value = true
   rendersOpen.value = true
-  renderAccess.value = 'unavailable'
   const summary = await renderReader.read(owner)
-  if (summary && owner === renderOwner.value) renderAccess.value = summary.drama
+  if (!summary || owner !== renderOwner.value || !rendersOpen.value) return
+  renderAccess.value = summary.drama
+  checkingRenderAccess.value = false
 }
-watch(renderOwner, () => {
+function clearRenderAccess() {
   renderReader.clear()
-  rendersOpen.value = false
+  checkingRenderAccess.value = false
   renderAccess.value = 'unavailable'
-}, { flush: 'sync' })
-onAccessCleanup(() => renderReader.clear())
+}
+function recheckVisibleRenders() {
+  if (rendersOpen.value && document.visibilityState === 'visible') void openRenders()
+}
+watch(renderOwner, () => { rendersOpen.value = false; clearRenderAccess() }, { flush: 'sync' })
+watch(rendersOpen, open => { if (!open) clearRenderAccess() }, { flush: 'sync' })
+document.addEventListener('visibilitychange', recheckVisibleRenders)
+window.addEventListener('online', recheckVisibleRenders)
+onAccessCleanup(() => {
+  document.removeEventListener('visibilitychange', recheckVisibleRenders)
+  window.removeEventListener('online', recheckVisibleRenders)
+  clearRenderAccess()
+})
 const readRenderCatalog = (projectId: string, episode: string, signal: AbortSignal) =>
   renderRequest.get('/drama/renders', { params: { projectId, ep: episode, includeJobs: '1' }, signal })
 
@@ -1755,10 +1770,10 @@ watch(pipeRunning, (now, before) => {
                 <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
                   append-to-body destroy-on-close @close="rendersOpen = false">
                   <div class="drama-root" :data-drama-theme="theme">
-                    <div role="status">{{ accessLabel[renderAccess] }}
-                      <el-button link type="primary" @click="openRenders">刷新权限</el-button>
+                    <div role="status">{{ checkingRenderAccess ? '正在核对成片权限…' : accessLabel[renderAccess] }}
+                      <el-button link type="primary" :disabled="checkingRenderAccess" @click="openRenders">刷新权限</el-button>
                     </div>
-                    <EpisodeRenders v-if="rendersOpen && ep && pid && canOpen(renderAccess)" :key="`${pid}:${ep}`" :writable="canCreate(renderAccess)"
+                    <EpisodeRenders v-if="rendersOpen && ep && pid && canOpen(renderAccess)" :key="`${pid}:${ep}`" :writable="!checkingRenderAccess && canCreate(renderAccess)"
                       :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
                   </div>
                 </el-dialog>
