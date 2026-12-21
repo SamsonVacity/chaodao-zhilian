@@ -159,7 +159,10 @@ class Handler(WorkspaceHTTPHandler):
         if not re.match(r"^[\w\u4e00-\u9fa5.\-]+$", name or "") or ".." in name:
             return self._err(400, "非法的文件名")
 
-        subdir = f"{config.video_subdir_prefix}/{ep}"
+        # Never fall back to the unassigned legacy output directory.
+        from .workspace_scope import current_workspace
+        account = current_workspace().root.name
+        subdir = f"{config.video_subdir_prefix}/accounts/{account}/{ep}"
         url = f"{config.comfy_url}/view?{urllib.parse.urlencode({'filename': name, 'subfolder': subdir, 'type': 'output'})}"
         req = urllib.request.Request(url)
         rng = self.headers.get("Range")
@@ -181,7 +184,7 @@ class Handler(WorkspaceHTTPHandler):
                 if v:
                     self.send_header(h, v)
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Cache-Control", "private, max-age=60")
+            self.send_header("Cache-Control", "private, no-store")
             self.end_headers()
             while True:
                 chunk = resp.read(256 * 1024)

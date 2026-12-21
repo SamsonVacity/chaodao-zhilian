@@ -1,0 +1,32 @@
+﻿import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from unittest.mock import Mock, patch
+
+from cdzl_drama.server import Handler
+from cdzl_drama.config import config
+from cdzl_drama.workspace_scope import bind_workspace
+
+
+class RemoteOutputScope(unittest.TestCase):
+    def test_identical_video_names_use_distinct_account_directories(self):
+        destinations = []
+        with tempfile.TemporaryDirectory() as temp, patch.object(config, 'comfy_url', 'http://example.invalid'), \
+                patch.object(config, 'video_subdir_prefix', 'fixture'), \
+                patch('cdzl_drama.server.urllib.request.urlopen') as upstream:
+            upstream.return_value = Mock(status=200, headers={}, read=Mock(return_value=b''))
+            with self.assertRaises(PermissionError):
+                Handler._serve_remote_video(Mock(headers={}), 'EP001', 'sample.mp4')
+            upstream.assert_not_called()
+            for owner in ('YWxpY2U', 'Ym9i'):
+                with bind_workspace(Path(temp), owner) as ws:
+                    handler = Mock(headers={})
+                    Handler._serve_remote_video(handler, 'EP001', 'sample.mp4')
+                    request = upstream.call_args.args[0]
+                    subdir = parse_qs(urlsplit(request.full_url).query)['subfolder'][0]
+                    self.assertEqual(subdir, f'fixture/accounts/{ws.root.name}/EP001')
+                    destinations.append(subdir)
+                    handler.send_header.assert_any_call('Cache-Control', 'private, no-store')
+            self.assertNotEqual(*destinations)
+            self.assertEqual(upstream.call_count, 2)
