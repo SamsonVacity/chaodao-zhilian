@@ -13,7 +13,7 @@
     <article v-for="row in visible" :key="row.id">
       <strong>{{ row.app === 'drama' ? '短剧工坊' : '表情工坊' }} · {{ actions[row.action] }}</strong>
       <span>{{ row.operatorName || '未知操作人' }}<template v-if="row.actorId">（{{ row.actorId }}）</template> · {{ new Date(row.createdAt).toLocaleString('zh-CN') }}</span>
-      <span>变更前：{{ describe(row.before) }} · {{ row.outcome === 'write_completed' ? '变更后：' + describe(row.after) : '申请：' + describe({level:row.requestedLevel}) }}</span>
+      <span>变更前：{{ describe(row.before) }} · {{ row.outcome === 'write_completed' ? '变更后：' + describe(row.after) : '申请：' + requested(row) }}</span>
       <small>{{ outcomes[row.outcome] || '写入状态未知' }}{{ row.status === 'failure' ? ' · 请求失败' : '' }}</small>
     </article>
   </section>
@@ -28,7 +28,12 @@ const outcomes={write_completed:'已写入',write_error:'写入失败',snapshot_
 type Snapshot={level:WorkshopGrant}|null
 interface Entry {
   id:string; targetUserId:string; app:'drama'|'meme'; actorId:string; operatorName:string; createdAt:string
-  action:keyof typeof actions; outcome:keyof typeof outcomes; status:string; before:Snapshot; after:Snapshot; requestedLevel:WorkshopGrant
+  action:keyof typeof actions; outcome:keyof typeof outcomes; status:string; before:Snapshot; after:Snapshot; requestedLevel:WorkshopGrant | 'unknown'
+}
+function requested(row: Entry) {
+  if (row.requestedLevel === null) return row.action === 'revoke' ? '撤销授权' : '未知'
+  if (row.requestedLevel === 'unknown') return '未知'
+  return describe({level:row.requestedLevel})
 }
 function describe(snapshot:Snapshot) {
   if (!snapshot) return '未知'

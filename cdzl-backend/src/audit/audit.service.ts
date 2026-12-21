@@ -84,15 +84,20 @@ export class AuditService {
       select: ['id', 'createdAt', 'userId', 'operatorName', 'targetName', 'action', 'status', 'before', 'after', 'details'],
       order: { createdAt: 'DESC', id: 'DESC' }, take: 30,
     });
-    const level = (value: unknown) => value === 'read' || value === 'write' || value === 'admin' ? value : null;
+    const level = (value: unknown) => value === 'read' || value === 'write' || value === 'admin' || value === null ? value : 'unknown';
+    const snapshot = (raw: unknown) => {
+      if (!raw || typeof raw !== 'object' || !('level' in raw)) return null;
+      const grant = level(raw.level);
+      return grant === 'unknown' ? null : { level: grant };
+    };
     return rows.map(row => {
       const details = row.details as Record<string, unknown> | null;
       const outcome = details?.outcome;
       return {
         id: row.id, createdAt: row.createdAt, actorId: row.userId, operatorName: row.operatorName,
         targetUserId: targetId, app: row.targetName, action: row.action, status: row.status,
-        before: row.before ? { level: level((row.before as Record<string, unknown>).level) } : null,
-        after: row.after ? { level: level((row.after as Record<string, unknown>).level) } : null,
+        before: snapshot(row.before),
+        after: outcome === 'write_completed' ? snapshot(row.after) : null,
         requestedLevel: level(details?.requestedLevel),
         outcome: outcome === 'write_completed' || outcome === 'write_error' || outcome === 'snapshot_error' ? outcome : null,
       };

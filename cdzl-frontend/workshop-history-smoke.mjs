@@ -46,6 +46,12 @@ try {
   assert.equal(await filter.inputValue(),'all')
   await filter.selectOption('errors')
   assert.equal(await page.locator('article').count(),1)
+  await page.getByText(/申请：撤销授权/).waitFor()
+  data=[{...row,targetUserId:'bob',requestedLevel:'unknown',before:null,after:null,status:'failure',outcome:'snapshot_error'}]
+  await refresh.click()
+  await page.getByText('变更前：未知 · 申请：未知',{exact:true}).waitFor()
+  assert.equal(await page.getByText(/未授权/).count(),0)
+  console.log('unknown grant and explicit revocation remain distinct PASS')
   assert.equal(await page.getByText(/变更后：/).count(),0)
   console.log('grant history, target isolation, retry, empty and failed writes PASS')
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
