@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ServicePermission, PermissionLevel } from './entities/service-permission.entity';
@@ -10,6 +10,13 @@ export class PermissionsService {
     private readonly permRepo: Repository<ServicePermission>,
   ) {}
 
+  private validId(value: unknown): boolean {
+    return typeof value === 'string' && value.length > 0 && value.trim() === value;
+  }
+
+  private requireIds(...values: unknown[]) {
+    if (!values.every(value => this.validId(value))) throw new BadRequestException('授权对象编号无效');
+  }
   /** 查询权限列表（可按用户、服务筛选，支持分页） */
   async findAll(query?: { page?: number; limit?: number; userId?: string; serviceId?: string }) {
     const page = query?.page || 1;
@@ -26,6 +33,7 @@ export class PermissionsService {
 
   /** 按用户查询权限 */
   async findByUser(userId: string): Promise<ServicePermission[]> {
+    this.requireIds(userId);
     return this.permRepo.find({
       where: { userId },
       relations: ['service'],
@@ -35,6 +43,7 @@ export class PermissionsService {
 
   /** 按服务查询权限 */
   async findByService(serviceId: string): Promise<ServicePermission[]> {
+    this.requireIds(serviceId);
     return this.permRepo.find({
       where: { serviceId },
       relations: ['user'],
@@ -44,6 +53,7 @@ export class PermissionsService {
 
   /** 查询单个权限 */
   async findOne(userId: string, serviceId: string): Promise<ServicePermission | null> {
+    this.requireIds(userId, serviceId);
     return this.permRepo.findOne({
       where: { userId, serviceId },
       relations: ['user', 'service'],
@@ -52,18 +62,21 @@ export class PermissionsService {
 
   /** 检查用户对指定服务的权限级别 */
   async check(userId: string, serviceId: string): Promise<{ hasAccess: boolean; level: PermissionLevel | null }> {
-    const p = await this.permRepo.findOne({ where: { userId, serviceId } });
-    return { hasAccess: !!p, level: p?.level || null };
+    const level = await this.getUserPermissionForService(userId, serviceId);
+    return { hasAccess: level !== null, level };
   }
 
   /** 获取用户对服务的权限级别 */
   async getUserPermissionForService(userId: string, serviceId: string): Promise<PermissionLevel | null> {
+    if (!this.validId(userId) || !this.validId(serviceId)) return null;
     const perm = await this.permRepo.findOne({ where: { userId, serviceId } });
-    return perm?.level ?? null;
+    if (!perm || perm.userId !== userId || perm.serviceId !== serviceId) return null;
+    return perm.level ?? null;
   }
 
   /** 设置权限（已存在则更新，不存在则创建） */
   async upsert(userId: string, serviceId: string, level: PermissionLevel, grantedBy?: string): Promise<ServicePermission> {
+    this.requireIds(userId, serviceId);
     let p = await this.permRepo.findOne({ where: { userId, serviceId } });
     if (p) {
       p.level = level;
@@ -80,6 +93,8 @@ export class PermissionsService {
     permissions: { serviceId: string; level: PermissionLevel }[],
     grantedBy?: string,
   ): Promise<ServicePermission[]> {
+    this.requireIds(userId);
+    for (const item of permissions) this.requireIds(item?.serviceId);
     const results: ServicePermission[] = [];
     for (const p of permissions) {
       results.push(await this.upsert(userId, p.serviceId, p.level, grantedBy));
@@ -92,6 +107,7 @@ export class PermissionsService {
     items: { userId: string; serviceId: string; level: PermissionLevel }[],
     grantedBy?: string,
   ): Promise<ServicePermission[]> {
+    for (const item of items) this.requireIds(item?.userId, item?.serviceId);
     const results: ServicePermission[] = [];
     for (const item of items) {
       results.push(await this.upsert(item.userId, item.serviceId, item.level, grantedBy));
@@ -101,6 +117,7 @@ export class PermissionsService {
 
   /** 删除权限记录 */
   async remove(id: string): Promise<{ deleted: boolean }> {
+    this.requireIds(id);
     const result = await this.permRepo.delete(id);
     if (result.affected === 0) throw new NotFoundException('权限记录不存在');
     return { deleted: true };
@@ -108,12 +125,14 @@ export class PermissionsService {
 
   /** 撤销用户对指定服务的权限 */
   async revoke(userId: string, serviceId: string): Promise<{ revoked: boolean }> {
+    this.requireIds(userId, serviceId);
     await this.permRepo.delete({ userId, serviceId });
     return { revoked: true };
   }
 
   /** 移除用户对服务的权限（别名） */
   async removeByUserAndService(userId: string, serviceId: string): Promise<void> {
+    this.requireIds(userId, serviceId);
     await this.permRepo.delete({ userId, serviceId });
   }
 }
