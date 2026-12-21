@@ -1,0 +1,27 @@
+﻿const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const {changeResource}=require('./src/resources/ledger');
+const prefix=process.env.CDZL_PG_FIXTURE;
+test('reserve, settle, release and retry use separate account balances',{skip:!prefix},async t=>{
+  const {PGlite}=require(require.resolve('@electric-sql/pglite',{paths:[prefix]}));
+  const db=new PGlite('memory://');t.after(()=>db.close());
+  await db.exec(readFileSync(join(__dirname,'src/resources/ledger.sql'),'utf8'));
+  const a=randomUUID(),b=randomUUID(),resource='drama_video';
+  for(const owner of [a,b])await db.query('INSERT INTO resource_budgets VALUES ($1,$2,10)',[owner,resource]);
+  const apply=(owner,operation,state,units)=>db.transaction(tx=>changeResource({query:async(sql,args)=>(await tx.query(sql,args)).rows},{owner,resource,operation},state,units));
+  await apply(a,'one','reserved',8);
+  assert.equal((await apply(a,'one','reserved',8)).applied,false);
+  await assert.rejects(apply(a,'two','reserved',3),{status:403});
+  await apply(b,'one','reserved',10);
+  await apply(a,'one','settled',5);
+  assert.equal((await apply(a,'one','settled',5)).applied,false);
+  await assert.rejects(apply(a,'one','released',0),{status:409});
+  await apply(a,'two','reserved',5);
+  await apply(a,'two','released',0);
+  assert.equal((await apply(a,'two','released',0)).applied,false);
+  const used=async owner=>Number((await db.query('SELECT sum(delta) AS n FROM resource_events WHERE owner_id=$1',[owner])).rows[0].n);
+  assert.equal(await used(a),5);assert.equal(await used(b),10);
+});
