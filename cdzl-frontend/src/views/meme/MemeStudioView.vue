@@ -9,7 +9,10 @@
         <p>挑个模板，填几句话，静态表情和 GIF 都能出</p>
       </div>
       <div class="meme-top-actions">
-        <span class="meme-quota">今日 {{ dailyUsed }} / {{ dailyLimit }}</span>
+        <button type="button" class="meme-quota" :disabled="usageLoading || !owner" @click="loadUsage" title="刷新今日生成额度">
+          <template v-if="usage">今日 {{ usage.used }} / {{ usage.limit }} · 剩余 {{ usage.remaining }}</template>
+          <template v-else>{{ usageLoading ? '读取用量中…' : '用量暂不可用 · 重试' }}</template>
+        </button>
         <el-button plain @click="openHistory">
           <el-icon><Clock /></el-icon>
           生成历史
@@ -239,6 +242,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import request from '@/api/request'
 import { useAuthStore } from '@/stores/auth'
 import PrivateMemeImage from '@/components/PrivateMemeImage.vue'
 import { ElMessage } from 'element-plus'
@@ -293,8 +297,28 @@ const historyFailed = ref(false)
 let historyRequest = 0
 const history = ref<MemeGeneration[]>([])
 
-const dailyLimit = Number(import.meta.env.VITE_MEME_DAILY_LIMIT || 50)
-const dailyUsed = computed(() => history.value.filter((x) => isToday(x.createdAt)).length)
+const usage = ref<{ used: number; limit: number; remaining: number } | null>(null)
+const usageLoading = ref(false)
+let usageRequest = 0
+async function loadUsage() {
+  if (!owner.value) return
+  const active = epoch
+  const sequence = ++usageRequest
+  usageLoading.value = true
+  try {
+    const response = await request.get('/memes/usage/daily')
+    if (active !== epoch || sequence !== usageRequest) return
+    const { used, limit, remaining } = response.data ?? response
+    if (![used, limit, remaining].every(v => Number.isSafeInteger(v) && v >= 0) ||
+        remaining !== Math.max(0, limit - used)) throw new Error('Invalid usage')
+    usage.value = { used, limit, remaining }
+  } catch {
+    if (active === epoch && sequence === usageRequest) usage.value = null
+  } finally {
+    if (active === epoch && sequence === usageRequest) usageLoading.value = false
+  }
+}
+watch(owner, () => { usage.value = null; usageLoading.value = false; void loadUsage() }, { immediate: true })
 
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollAttempts = 0
@@ -320,7 +344,7 @@ const maxImages = computed(() => Math.max(1, selectedTemplate.value?.maxImages |
 const needsText = computed(() => (selectedTemplate.value?.minTexts || 0) > 0)
 const needsImage = computed(() => (selectedTemplate.value?.minImages || 0) > 0)
 const canGenerate = computed(() => {
-  if (!selectedTemplate.value || submitting.value) return false
+  if (!owner.value || !selectedTemplate.value || submitting.value || usage.value?.remaining === 0) return false
   if (needsText.value && filledTextCount.value === 0) return false
   if (assets.value.length < (selectedTemplate.value?.minImages || 0)) return false
   return true
@@ -463,6 +487,7 @@ async function submitGeneration() {
   } catch (error: any) {
     if (active === epoch && version === pollVersion) ElMessage.error(error?.message || '提交失败')
   } finally {
+    if (active === epoch) void loadUsage()
     if (active === epoch && version === pollVersion) submitting.value = false
   }
 }
