@@ -18,12 +18,14 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
+import { PublicWorkshopPreview, WorkshopAccess } from '../permissions/workshop-access.guard';
 import { CaptionDto, CreateGenerationDto } from './dto/create-generation.dto';
 import { MemeService } from './meme.service';
 
 @ApiTags('表情工坊')
 @ApiBearerAuth()
 @Controller('memes')
+@WorkshopAccess('meme')
 export class MemeController {
   constructor(private readonly svc: MemeService) {}
 
@@ -34,6 +36,7 @@ export class MemeController {
   }
 
   @Get('templates/:key/preview')
+  @PublicWorkshopPreview()
   @Public()
   @ApiOperation({ summary: '模板预览图（公开，供 img 标签直接使用）' })
   async preview(@Param('key') key: string, @Res() res: Response) {

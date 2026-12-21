@@ -33,8 +33,7 @@ import type { Request, Response } from 'express';
 import * as http from 'http';
 import * as https from 'https';
 import { AuditService } from '../audit/audit.service';
-import { Public } from '../common/decorators/public.decorator';
-import { WorkshopMinimum } from '../permissions/workshop-access.guard';
+import { WorkshopAccess, WorkshopMinimum } from '../permissions/workshop-access.guard';
 import { PermissionLevel } from '../permissions/entities/service-permission.entity';
 import { DramaService } from './drama.service';
 import {
@@ -50,6 +49,7 @@ import {
 @ApiTags('短剧工坊')
 @ApiBearerAuth()
 @Controller('drama')
+@WorkshopAccess('drama')
 export class DramaController {
   private readonly logger = new Logger('Drama');
 
@@ -224,7 +224,6 @@ export class DramaController {
   // 所以走后端同源转发；文件始终留在台式机，这里只做流式搬运（Range 原样透传）。
 
   @Get(['sptp', 'sptp/*path'])
-  @Public()
   @SkipThrottle()
   @ApiOperation({ summary: '制作成果：SPTP 目录服务同源代理（索引 / 图片 / 视频 / 文档）' })
   sptp(@Req() req: Request, @Res() res: Response): void {
