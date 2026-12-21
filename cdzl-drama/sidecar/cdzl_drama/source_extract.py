@@ -50,7 +50,12 @@ _P_LINE = re.compile(r"^P([0-9]+) (.*)$")
 _HEAD = re.compile(r"^# ch-(\d+)(?:\s|$)")
 _TABLE_RULE = re.compile(r"\|[\s:\-|]+\|?")
 
-_runs: Dict[str, threading.Event] = {}
+def _run_key(pid: str):
+    from .workspace_scope import current_workspace
+    return (current_workspace().owner, pid)
+
+
+_runs: Dict[tuple, threading.Event] = {}
 _runs_lock = threading.Lock()
 
 
@@ -156,13 +161,13 @@ def _notify(pid: str, state: dict, type_: str, title: str, message: str, level: 
 
 def is_running(pid: str) -> bool:
     with _runs_lock:
-        return pid in _runs
+        return _run_key(pid) in _runs
 
 
 def stop(pid: str) -> bool:
     """请求停止。返回是否真有在跑的任务（没在跑就别谎报成功）。"""
     with _runs_lock:
-        ev = _runs.get(pid)
+        ev = _runs.get(_run_key(pid))
     if ev is None:
         return False
     ev.set()
@@ -389,12 +394,13 @@ def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
         raise FileNotFoundError('项目不存在')
     owner = current_workspace().owner
     worker = bind_job(_worker)
+    key = _run_key(pid)
     with _runs_lock:
-        if pid in _runs:
+        if key in _runs:
             raise SourceExtractError(409, "这个项目已经有一轮拆解在跑，先停止或等它跑完")
         planned = plan(proj_dir, body)
         stop_ev = threading.Event()
-        _runs[pid] = stop_ev
+        _runs[key] = stop_ev
     try:
         skill = skills.load(EXTRACT_STAGE.skill)
         if skill is None:
@@ -403,7 +409,7 @@ def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
             )
     except Exception:
         with _runs_lock:
-            _runs.pop(pid, None)
+            _runs.pop(key, None)
         raise
     state = _default_state()
     state.update({
@@ -441,7 +447,7 @@ def _worker(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Ev
         _notify(pid, state, "extract_failed", "原著拆解中断", state.get("message", ""), "error")
     finally:
         with _runs_lock:
-            _runs.pop(pid, None)
+            _runs.pop(_run_key(pid), None)
 
 
 def _run(pid: str, proj_dir: pathlib.Path, queue: list, stop_ev: threading.Event) -> None:
