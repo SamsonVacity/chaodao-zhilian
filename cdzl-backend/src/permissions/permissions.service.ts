@@ -98,6 +98,14 @@ export class PermissionsService {
     return this.validLevel(perm.level) ? perm.level : null;
   }
 
+  /** Read the stored grant, not its effective value for a disabled account. */
+  async storedLevel(userId: string, serviceId: string): Promise<PermissionLevel | null> {
+    this.requireIds(userId, serviceId);
+    const row = await this.permRepo.findOne({
+      where: { userId, serviceId }, select: { level: true },
+    });
+    return row?.level ?? null;
+  }
   /** 设置权限（已存在则更新，不存在则创建） */
   async upsert(userId: string, serviceId: string, level: PermissionLevel, grantedBy?: string): Promise<ServicePermission> {
     this.requireIds(userId, serviceId);

@@ -1,5 +1,6 @@
 ﻿import { Controller, Get, Header, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { auditAls } from '../audit/audit-context';
 import { Logger } from '@nestjs/common';
 import { BadRequestException, Body, Param, ParseUUIDPipe, Put, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { Roles } from '../common/guards/jwt-auth.guard';
@@ -56,6 +57,23 @@ export class WorkshopAdminController {
     if (level !== null && (level === undefined || !Object.values(PermissionLevel).includes(level))) {
       throw new BadRequestException('无效的权限等级');
     }
+    // The global request interceptor passes these annotations to AuditService.persistFromRequest.
+    const ctx = auditAls.getStore();
+    const previous = ctx ? await this.permissions.storedLevel(userId, serviceId) : null;
+    const annotate = (saved: boolean) => {
+      if (!ctx) return;
+      ctx.meta = {
+        ...ctx.meta, userId: actor, resource: 'permission', resourceId: userId, targetName: app,
+        action: level === null ? 'revoke' : previous === null ? 'create' : 'update',
+        before: { level: previous },
+        after: saved ? { level } : null,
+        details: {
+          app, serviceId, targetUserId: userId, requestedLevel: level,
+          outcome: saved ? 'write_completed' : 'write_error',
+        },
+      };
+      ctx.hasBusinessLog = true;
+    };
     const event = { action: level === null ? 'workshop.revoke' : 'workshop.grant', actor, userId, app, serviceId, level };
     try {
       if (level === null) {
@@ -64,10 +82,12 @@ export class WorkshopAdminController {
         await this.permissions.upsert(userId, serviceId, level, actor);
       }
     } catch (error) {
+      annotate(false);
       this.audit.warn({ ...event, outcome: 'write_error' });
       throw error;
     }
     // Record the write even if the subsequent effective-access read fails.
+    annotate(true);
     this.audit.log({ ...event, outcome: 'write_completed' });
     return workshopSummary(this.permissions, userId);
   }
