@@ -58,6 +58,17 @@
     <!-- Tab 切换 -->
     <div class="detail-tabs">
       <el-tabs v-model="activeTab" class="dark-tabs">
+        <el-tab-pane v-if="grantOperator.user?.role === 'admin' && grantOperator.isLoggedIn" label="工坊授权" name="workshop-access" lazy>
+          <div class="tab-content">
+            <p v-if="userLoading" role="status">正在加载目标账号…</p>
+            <p v-else-if="!user.id || String(user.id) !== String(grantRoute.params.id)" role="alert">无法确认目标账号，请返回用户列表重新选择。</p>
+            <p v-else-if="!user.isActive" role="status">账号已停用，现有授权暂不生效。请先核实账号状态。</p>
+            <WorkshopGrantPanel v-else-if="activeTab === 'workshop-access'"
+              :key="`${grantOperator.user.id}:${user.id}`"
+              :user-id="String(user.id)"
+              :display-name="user.nickname ? `${user.nickname} · ${user.username}` : user.username" />
+          </div>
+        </el-tab-pane>
         <!-- Token 列表 -->
         <el-tab-pane label="关联 Token" name="tokens">
           <div class="tab-content">
@@ -212,6 +223,11 @@
 </template>
 
 <script setup lang="ts">
+import WorkshopGrantPanel from '@/components/WorkshopGrantPanel.vue'
+import { useAuthStore as useGrantOperator } from '@/stores/auth'
+import { useRoute as useGrantRoute } from 'vue-router'
+const grantOperator = useGrantOperator()
+const grantRoute = useGrantRoute()
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
