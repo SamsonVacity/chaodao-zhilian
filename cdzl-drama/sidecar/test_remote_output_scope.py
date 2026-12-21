@@ -22,6 +22,7 @@ class RemoteOutputScope(unittest.TestCase):
             for owner in ('YWxpY2U', 'Ym9i'):
                 with bind_workspace(Path(temp), owner) as ws:
                     handler = Mock(headers={})
+                    handler._stream_render = Handler._stream_render.__get__(handler)
                     Handler._serve_remote_video(handler, 'EP001', 'sample.mp4')
                     request = upstream.call_args.args[0]
                     subdir = parse_qs(urlsplit(request.full_url).query)['subfolder'][0]
@@ -40,6 +41,7 @@ class RemoteOutputScope(unittest.TestCase):
                 patch('cdzl_drama.server.urllib.request.urlopen') as upstream:
             upstream.side_effect = HTTPError('http://example.invalid/view', 404, 'fixture', {}, None)
             handler = Mock(headers={'Range': 'bytes=0-15'})
+            handler._stream_render = Handler._stream_render.__get__(handler)
             Handler._serve_remote_video(handler, 'EP002', 'clip.mp4')
             upstream.assert_called_once()
             request = upstream.call_args.args[0]

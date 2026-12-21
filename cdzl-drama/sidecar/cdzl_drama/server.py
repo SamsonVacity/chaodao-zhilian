@@ -166,7 +166,11 @@ class Handler(WorkspaceHTTPHandler):
             subdir = current_workspace().video_directory(config.video_subdir_prefix, ep)
         except ValueError:
             return self._err(400, "成片目录配置或集号无效")
-        url = f"{config.comfy_url}/view?{urllib.parse.urlencode({'filename': name, 'subfolder': subdir, 'type': 'output'})}"
+        return self._stream_render({'filename': name, 'subfolder': subdir, 'type': 'output'}, False)
+
+    def _stream_render(self, location: dict, download: bool):
+        name = location['filename']
+        url = f"{config.comfy_url}/view?{urllib.parse.urlencode(location)}"
         req = urllib.request.Request(url)
         rng = self.headers.get("Range")
         if rng:
@@ -182,6 +186,11 @@ class Handler(WorkspaceHTTPHandler):
         try:
             self.send_response(resp.status)
             self.send_header("Content-Type", resp.headers.get("Content-Type") or "video/mp4")
+            if download:
+                self.send_header('Content-Disposition', f'attachment; filename="{name}"')
+            if not resp.headers.get('Content-Length'):
+                self.close_connection = True
+                self.send_header('Connection', 'close')
             for h in ("Content-Length", "Content-Range"):
                 v = resp.headers.get(h)
                 if v:
@@ -298,6 +307,12 @@ class Handler(WorkspaceHTTPHandler):
     # ---------- 路由 ----------
 
     def do_GET(self):
+        target = urllib.parse.urlsplit(self.path)
+        if target.path in ('/api/renders', '/api/renders/video'):
+            from .render_routes import render_request
+            params = urllib.parse.parse_qs(target.query, keep_blank_values=True)
+            return render_request(self, params, config.video_subdir_prefix,
+                                  playback=target.path == '/api/renders/video')
         parsed = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(parsed.query)
         path = parsed.path
