@@ -200,7 +200,9 @@ try {
   await page.getByRole('button',{name:'可创作'}).click()
   await page.getByRole('button',{name:'尚未授权'}).waitFor()
   assert.equal(await page.locator('.asset-thumb,.result-preview').count(),0)
-  assert(await page.locator('.generate-btn').isDisabled())
+  assert.equal(await page.locator('.meme-shell,.generate-btn').count(),0)
+  assert(await page.getByRole('button',{name:'生成历史'}).isDisabled())
+  await page.getByText('请联系管理员申请表情工坊访问权限。').waitFor()
   grant='write'
   await page.getByRole('button',{name:'尚未授权'}).click()
   await page.getByRole('button',{name:'可创作'}).waitFor()

@@ -14,14 +14,18 @@
           <template v-if="usage">今日 {{ usage.used }} / {{ usage.limit }} · 剩余 {{ usage.remaining }}</template>
           <template v-else>{{ usageLoading ? '读取用量中…' : '用量暂不可用 · 重试' }}</template>
         </button>
-        <el-button plain @click="openHistory">
+        <el-button plain :disabled="!canOpen(access)" @click="openHistory">
           <el-icon><Clock /></el-icon>
           生成历史
         </el-button>
       </div>
     </header>
 
-    <main class="meme-shell">
+    <main v-if="!canOpen(access)" class="meme-panel" role="status">
+      <h2>{{ checkingAccess ? '正在核对表情工坊权限…' : accessLabel[access] }}</h2>
+      <p v-if="!checkingAccess">{{ access === 'denied' ? '请联系管理员申请表情工坊访问权限。' : '请稍后点击顶部权限按钮重新检查。' }}</p>
+    </main>
+    <main v-else class="meme-shell">
       <!-- 模板库 -->
       <section class="meme-panel meme-templates" aria-label="模板库">
         <div class="panel-head">
@@ -265,7 +269,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
-import { accessLabel, canCreate, createWorkshopAccessReader, type AccessState } from '@/api/workshop-access'
+import { accessLabel, canOpen, canCreate, createWorkshopAccessReader, type AccessState } from '@/api/workshop-access'
 import { useAuthStore } from '@/stores/auth'
 import PrivateMemeImage from '@/components/PrivateMemeImage.vue'
 import { ElMessage } from 'element-plus'
@@ -298,18 +302,18 @@ let epoch = 0
 const reader = createWorkshopAccessReader()
 const access = ref<AccessState>('unavailable')
 const checkingAccess = ref(false)
-const writable = computed(() => !!owner.value && canCreate(access.value))
+const writable = computed(() => !!owner.value && !checkingAccess.value && canCreate(access.value))
 async function refreshAccess() {
   const id = owner.value
   reader.clear()
-  access.value = 'unavailable'
+  if (!id) access.value = 'unavailable'
   checkingAccess.value = !!id
   if (!id) return
   const summary = await reader.read(id)
   if (!summary || id !== owner.value) return
   access.value = summary.meme
   checkingAccess.value = false
-  if (access.value === 'denied' || access.value === 'unconfigured') {
+  if (!canOpen(access.value)) {
     // Invalidate pending editor requests and release all private image components.
     epoch++
     editVersion++
@@ -324,7 +328,10 @@ async function refreshAccess() {
     uploading.value = submitting.value = captionLoading.value = false
   }
 }
-watch(owner, refreshAccess, { immediate: true, flush: 'sync' })
+watch(owner, () => {
+  access.value = 'unavailable'
+  void refreshAccess()
+}, { immediate: true, flush: 'sync' })
 onBeforeUnmount(() => reader.clear())
 
 const templates = ref<MemeTemplate[]>([])
