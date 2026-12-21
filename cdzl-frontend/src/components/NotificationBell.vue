@@ -42,7 +42,11 @@
         </div>
 
         <div class="notify-list">
-          <div v-if="tasks.length === 0" class="empty-state">
+          <div v-if="syncFailed" role="alert">
+            通知同步失败，当前内容可能不是最新的。
+            <el-button link type="primary" @click="fetchTasks">重新同步</el-button>
+          </div>
+          <div v-if="!syncFailed && tasks.length === 0" class="empty-state">
             <el-icon :size="32"><Bell /></el-icon>
             <div class="empty-text">暂无任务动态</div>
           </div>
@@ -101,6 +105,7 @@ const authStore = useAuthStore()
 const popVisible = ref(false)
 const tasks = ref<NotificationItem[]>([])
 const taskUnread = ref(0)
+const syncFailed = ref(false)
 const owner = computed(() => authStore.isLoggedIn ? authStore.user?.id : undefined)
 let session = 0
 let revision = 0
@@ -116,8 +121,9 @@ async function fetchTasks() {
     if (request !== revision) return
     tasks.value = items
     taskUnread.value = count
+    syncFailed.value = false
   } catch {
-    // 静默失败：角标晚一点亮没关系，不打扰用户
+    if (request === revision) syncFailed.value = true
   }
 }
 
@@ -229,6 +235,7 @@ function resetSession() {
   detach = undefined
   for (const notice of notices) notice.close()
   notices.clear()
+  syncFailed.value = false
   popVisible.value = false
   tasks.value = []
   taskUnread.value = 0
