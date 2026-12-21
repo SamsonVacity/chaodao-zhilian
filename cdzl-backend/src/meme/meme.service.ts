@@ -189,6 +189,31 @@ export class MemeService implements OnModuleInit {
     }
   }
 
+  /** Registered sizes, not a disk scan. Keep missing historical sizes visible. */
+  async storageUsage(userId: string) {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少用量归属');
+    const aggregate = async (kind: 'assets' | 'generations') => {
+      const query = this[kind].createQueryBuilder('m')
+        .select('COUNT(*)', 'files')
+        .addSelect('COALESCE(SUM(m.sizeBytes), 0)', 'bytes')
+        .addSelect('COUNT(*) - COUNT(m.sizeBytes)', 'unknown')
+        .where('m.userId = :userId', { userId })
+        .andWhere('m.fileName IS NOT NULL');
+      if (kind === 'generations') query.andWhere('m.status = :status', { status: 'succeeded' });
+      const row = await query.getRawOne();
+      const count = (raw: unknown) => {
+        if ((typeof raw !== 'string' && typeof raw !== 'number') || !/^\d+$/.test(String(raw)) ||
+            !Number.isSafeInteger(Number(raw))) throw new ServiceUnavailableException('存储用量暂不可用');
+        return Number(raw);
+      };
+      return { files: count(row?.files), bytes: count(row?.bytes), unknown: count(row?.unknown) };
+    };
+    const [assets, outputs] = await Promise.all([aggregate('assets'), aggregate('generations')]);
+    const knownBytes = assets.bytes + outputs.bytes;
+    if (!Number.isSafeInteger(knownBytes)) throw new ServiceUnavailableException('存储用量暂不可用');
+    return { assets, outputs, knownBytes };
+  }
+
   async dailyUsage(userId: string) {
     if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
     if (!Number.isSafeInteger(this.dailyLimit) || this.dailyLimit < 0) {

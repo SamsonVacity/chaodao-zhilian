@@ -72,6 +72,13 @@ export class MemeController {
     return this.svc.loopPreference(req.user?.id ?? '', body.loopGif);
   }
 
+  @Get('usage/storage')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '本人表情素材及成功作品的登记字节数' })
+  storageUsage(@Req() req: { user?: { id: string } }) {
+    return this.svc.storageUsage(req.user?.id ?? '');
+  }
+
   @Get('usage/daily')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '本人今日表情任务用量与剩余额度' })
