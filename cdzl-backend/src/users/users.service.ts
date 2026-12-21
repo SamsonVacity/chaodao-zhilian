@@ -143,7 +143,8 @@ export class UsersService {
     return this.repo.save(user);
   }
 
-  private async ensureAdminContinuity(user: User, nextRole?: UserRole, nextActive?: boolean): Promise<void> {
+  private async ensureAdminContinuity(user: User, nextRole?: User['role'], nextActive?: boolean): Promise<void> {
+    if (!user.isActive) return;
     const remainsAdmin = (nextRole ?? user.role) === UserRole.ADMIN;
     const remainsActive = nextActive ?? user.isActive;
     if (user.role !== UserRole.ADMIN || (remainsAdmin && remainsActive)) return;
@@ -154,41 +155,37 @@ export class UsersService {
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
-    const nextRole = data.role === undefined ? user.role : data.role;
-    if (!Object.values(UserRole).includes(nextRole as UserRole)) {
+    if (data.role !== undefined && !Object.values(UserRole).some(value => value === data.role)) {
       throw new ConflictException('无效的用户角色');
     }
-    await this.ensureAdminContinuity(user, nextRole as UserRole, data.isActive);
-    if (data.isActive === false) (data as any).refreshToken = null;
+    if (data.isActive !== undefined && typeof data.isActive !== 'boolean') {
+      throw new ConflictException('无效的账号状态');
+    }
+    if ((data.id !== undefined && data.id !== id) || data.deletedAt !== undefined || data.roleRef !== undefined) {
+      throw new ConflictException('请使用专用的账号管理操作');
+    }
+    const roleBindingChanged = data.roleId !== undefined && data.roleId !== user.roleId;
+    const roleChanged = data.role !== undefined && data.role !== user.role;
+    await this.ensureAdminContinuity(user, data.role, roleBindingChanged ? false : data.isActive);
     Object.assign(user, data);
+    if (!user.isActive || roleChanged || roleBindingChanged) Object.assign(user, { refreshToken: null });
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
     return this.repo.save(user);
   }
 
   /** 修改用户角色 */
   async updateRole(id: string, role: UserRole) {
-    const user = await this.findOne(id);
-    await this.ensureAdminContinuity(user, role);
-    user.role = role;
-    return this.repo.save(user);
+    return this.update(id, { role });
   }
 
   /** 修改用户角色 (by roleId) */
   async updateRoleByRoleId(id: string, roleId: string) {
-    const user = await this.findOne(id);
-    if (user.role === UserRole.ADMIN) await this.ensureAdminContinuity(user, undefined, false);
-    user.roleId = roleId;
-    return this.repo.save(user);
+    return this.update(id, { roleId });
   }
 
   /** 启用/禁用用户 */
   async updateStatus(id: string, isActive: boolean) {
-    const user = await this.findOne(id);
-    await this.ensureAdminContinuity(user, undefined, isActive);
-    user.isActive = isActive;
-    // 【安全加固】禁用即吊销 refreshToken，避免旧设备继续续期
-    if (!isActive) (user as any).refreshToken = null;
-    return this.repo.save(user);
+    return this.update(id, { isActive });
   }
 
   /** 更新最后登录时间 */
