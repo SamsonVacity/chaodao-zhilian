@@ -22,6 +22,14 @@ class Workspace:
     def trash(self) -> Path:
         return self.root / 'trash'
 
+    def video_directory(self, prefix: str, episode: str) -> str:
+        """POSIX storage key shared by render jobs and the video reader."""
+        if not re.fullmatch(r'EP[0-9A-Za-z_-]+', episode or ''):
+            raise ValueError('Invalid episode')
+        if not prefix or any(s in ('', '.', '..') or '\\' in s for s in prefix.split('/')):
+            raise ValueError('Invalid video output prefix')
+        return f'{prefix}/accounts/{self.root.name}/{episode}'
+
 
 _current = ContextVar('drama_workspace', default=None)
 
