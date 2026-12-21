@@ -86,11 +86,16 @@ export class MemeService implements OnModuleInit {
     // 重启后把未完成的 task 重新入队，避免卡在 queued/processing 永不结束。
     const pending = await this.generations.find({ where: [{ status: 'queued' }, { status: 'processing' }] });
     for (const row of pending) {
+      // Leave unassigned history untouched, including its pre-restart status.
+      if (typeof row.userId !== 'string' || !row.userId.trim() || typeof row.id !== 'string' || !row.id.trim()) {
+        this.logger.warn('跳过归属或编号缺失的历史表情任务');
+        continue;
+      }
       row.status = 'queued';
       await this.generations.save(row);
       this.queue.push(row.id);
     }
-    if (pending.length) void this.pump();
+    if (this.queue.length) void this.pump();
   }
 
   /** 模板列表：sidecar 是源，白名单落库后再交给前端。 */
