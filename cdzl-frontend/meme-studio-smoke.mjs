@@ -51,6 +51,7 @@ try {
   let writes=0
   let holdRead=false, releaseRead
   let storage={assets:{files:2,bytes:512,unknown:1},outputs:{files:1,bytes:1024,unknown:0},knownBytes:1536}
+  let grant='write'
   await page.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===new URL(base).origin && u.pathname==='/api/v1/memes/preferences/loop'){
@@ -66,6 +67,9 @@ try {
       return route.fulfill({json:{code:200,data:{loopGif:cloudLoop}}})
     }
     if(req.method()!=='GET'||u.origin!==new URL(base).origin)return route.abort()
+    if(u.pathname==='/api/v1/permissions/me/workshops')return route.fulfill({json:{code:200,data:[{
+      app:'meme',configured:true,level:grant,canRead:!!grant,canWrite:grant==='write'
+    }]}})
     if(u.pathname==='/api/v1/memes/usage/storage')return route.fulfill({json:{code:200,data:storage}})
     if(u.pathname==='/api/v1/memes/usage/daily')return route.fulfill({json:{code:200,data:usage}})
     if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return route.continue()
@@ -82,6 +86,16 @@ try {
   await captions.first().fill('第一行')
   assert(await page.locator('.generate-btn').isDisabled())
   await captions.last().fill('第二行')
+  await page.getByRole('button',{name:'可创作'}).waitFor()
+  grant='read'
+  await page.getByRole('button',{name:'可创作'}).click()
+  await page.getByRole('button',{name:'仅可查看'}).waitFor()
+  assert(await page.locator('.generate-btn').isDisabled())
+  assert(await page.locator('.ai-caption-btn').isDisabled())
+  grant='write'
+  await page.getByRole('button',{name:'仅可查看'}).click()
+  await page.getByRole('button',{name:'可创作'}).waitFor()
+  console.log('workshop write downgrade and restoration PASS')
   assert(await page.locator('.generate-btn').isEnabled())
   await page.locator('.meme-template-card').filter({hasText:'示例'}).click()
   assert.equal(await captions.count(),0)

@@ -9,6 +9,7 @@
         <p>挑个模板，填几句话，静态表情和 GIF 都能出</p>
       </div>
       <div class="meme-top-actions">
+        <el-button plain :loading="checkingAccess" @click="refreshAccess">{{ accessLabel[access] }}</el-button>
         <button type="button" class="meme-quota" :disabled="usageLoading || !owner" @click="loadUsage" title="刷新今日生成额度">
           <template v-if="usage">今日 {{ usage.used }} / {{ usage.limit }} · 剩余 {{ usage.remaining }}</template>
           <template v-else>{{ usageLoading ? '读取用量中…' : '用量暂不可用 · 重试' }}</template>
@@ -153,7 +154,7 @@
             class="ai-caption-btn"
             plain
             :loading="captionLoading"
-            :disabled="!selectedTemplate || textSlots === 0"
+            :disabled="!writable || !selectedTemplate || textSlots === 0"
             @click="generateCaption"
           >
             <el-icon><MagicStick /></el-icon>
@@ -176,7 +177,7 @@
             <label v-if="assets.length < maxImages" class="upload-zone" for="meme-asset-input">
               <input
                 id="meme-asset-input"
-                :disabled="uploading"
+                :disabled="uploading || !writable"
                 type="file"
                 multiple
                 accept="image/png,image/jpeg,image/webp,image/gif"
@@ -194,11 +195,11 @@
           <label class="field-label">动图选项</label>
           <div class="option-row">
             <span>循环播放</span>
-            <el-switch v-model="loopGif" :disabled="!owner" />
+            <el-switch v-model="loopGif" :disabled="!writable" />
           </div>
           <small role="status" class="loop-sync">
             {{ loopMessage }}
-            <button v-if="loopDirty && !savingLoop" type="button" @click="saveLoop">重试同步</button>
+            <button v-if="loopDirty && !savingLoop && writable" type="button" @click="saveLoop">重试同步</button>
             <button v-if="loopDirty && !savingLoop" type="button" @click="readLoop(true)">改用云端设置</button>
           </small>
         </div>
@@ -264,6 +265,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
+import { accessLabel, canCreate, createWorkshopAccessReader, type AccessState } from '@/api/workshop-access'
 import { useAuthStore } from '@/stores/auth'
 import PrivateMemeImage from '@/components/PrivateMemeImage.vue'
 import { ElMessage } from 'element-plus'
@@ -293,6 +295,23 @@ const router = useRouter()
 const auth = useAuthStore()
 const owner = computed(() => auth.isLoggedIn && auth.user?.id ? String(auth.user.id) : null)
 let epoch = 0
+const reader = createWorkshopAccessReader()
+const access = ref<AccessState>('unavailable')
+const checkingAccess = ref(false)
+const writable = computed(() => !!owner.value && canCreate(access.value))
+async function refreshAccess() {
+  const id = owner.value
+  reader.clear()
+  access.value = 'unavailable'
+  checkingAccess.value = !!id
+  if (!id) return
+  const summary = await reader.read(id)
+  if (!summary || id !== owner.value) return
+  access.value = summary.meme
+  checkingAccess.value = false
+}
+watch(owner, refreshAccess, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => reader.clear())
 
 const templates = ref<MemeTemplate[]>([])
 const templatesLoading = ref(true)
@@ -364,7 +383,7 @@ async function readLoop(useCloud = false) {
   }
 }
 async function saveLoop() {
-  if (!loopKey.value || savingLoop.value || !loopDirty.value) return
+  if (!writable.value || !loopKey.value || savingLoop.value || !loopDirty.value) return
   loopRevision++
   const active = loopSession
   savingLoop.value = true
@@ -495,6 +514,7 @@ async function loadUsage() {
   }
 }
 function refreshVisibleUsage() {
+  if (document.visibilityState === 'visible') void refreshAccess()
   if (document.visibilityState === 'visible') void readLoop()
   if (document.visibilityState === 'visible' && historyOpen.value && !storageBusy.value) void loadStorage()
   if (owner.value && document.visibilityState === 'visible' && !usageLoading.value) void loadUsage()
@@ -532,7 +552,7 @@ const maxImages = computed(() => Math.max(0, selectedTemplate.value?.maxImages ?
 const needsText = computed(() => (selectedTemplate.value?.minTexts || 0) > 0)
 const needsImage = computed(() => (selectedTemplate.value?.minImages || 0) > 0)
 const canGenerate = computed(() => {
-  if (!owner.value || !selectedTemplate.value || submitting.value || usage.value?.remaining === 0) return false
+  if (!writable.value || !selectedTemplate.value || submitting.value || usage.value?.remaining === 0) return false
   if (filledTextCount.value < (selectedTemplate.value?.minTexts ?? 0)) return false
   if (assets.value.length < (selectedTemplate.value?.minImages || 0)) return false
   return true
@@ -692,7 +712,7 @@ async function submitGeneration() {
 }
 
 async function generateCaption() {
-  if (!owner.value || !selectedTemplate.value) return
+  if (!writable.value || !selectedTemplate.value) return
   const active = epoch
   const version = editVersion
   captionLoading.value = true
@@ -720,7 +740,7 @@ async function generateCaption() {
 }
 
 async function handleFileChange(event: Event) {
-  if (!owner.value) return
+  if (!writable.value) return
   const active = epoch
   const version = editVersion
   const input = event.target as HTMLInputElement
