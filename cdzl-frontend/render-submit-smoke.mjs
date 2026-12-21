@@ -21,6 +21,10 @@ axios.defaults.adapter=config=>new Promise((resolve,reject)=>{
   window.calls.push([config.method,config.url,JSON.parse(config.data)])
   window.reply=value=>{
     if(value==='timeout') return reject(new Error('offline'))
+    if(value==='conflict') {
+      state='acknowledged'
+      return reject({config,response:{status:409,data:{message:'existing task'}}})
+    }
     state=value==='failed'?'':value
     const status=config.url.endsWith('/reconcile')?200:202
     resolve({config,headers:{},status,statusText:'OK',data:{code:200,data:{taskId,state:value}}})
@@ -53,7 +57,7 @@ try {
     })
     const generate=page.getByRole('button',{name:'生成本集视频'})
     const confirm=page.getByRole('button',{name:'确认提交一次'})
-    for(const state of ['acknowledged','unconfirmed','timeout','switch']) {
+    for(const state of ['acknowledged','unconfirmed','timeout','switch','conflict']) {
       await page.goto(base,{waitUntil:'networkidle'})
       await generate.click()
       await confirm.waitFor()
@@ -73,7 +77,8 @@ try {
       } else {
         await page.getByText(/本集有未核清的任务/).waitFor()
         assert.equal(await generate.count(),0)
-        assert.equal(await page.getByRole('button',{name:/核对生成结果/}).count(),state==='acknowledged'?1:0)
+        assert.equal(await page.getByRole('button',{name:/核对生成结果/}).count(),['acknowledged','conflict'].includes(state)?1:0)
+        if(state==='conflict')await page.getByText(/已拦截重复请求/).waitFor()
         if(state==='timeout')await page.getByText(/提交结果不确定/).waitFor()
       }
       assert.deepEqual(await page.evaluate(()=>window.calls),[['post','/drama/renders/submit',{projectId:'demo',ep:'EP001',confirm:true}]])

@@ -92,6 +92,12 @@ async function submitRender() {
   } catch (err: unknown) {
     if (controller.signal.aborted) return
     const status = (err as { response?: { status?: number } })?.response?.status
+    if (status === 409) {
+      uncertain.value = true
+      notice.value = '本集已有任务正在提交或等待核对。已拦截重复请求，请查看任务记录。'
+      await refresh()
+      return
+    }
     uncertain.value = ![400, 404, 422].includes(status ?? 0)
     notice.value = uncertain.value ? '提交结果不确定，请刷新核对，不要重复提交。' : '无法提交，请检查本集工作流和配置。'
   } finally {
