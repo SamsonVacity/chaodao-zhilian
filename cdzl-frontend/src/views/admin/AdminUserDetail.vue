@@ -66,9 +66,10 @@
             <WorkshopGrantPanel v-else-if="activeTab === 'workshop-access'"
               :key="`${grantOperator.user.id}:${user.id}`"
               :user-id="String(user.id)"
+              @write-settled="grantHistoryRevision++"
               :display-name="user.nickname ? `${user.nickname} · ${user.username}` : user.username" />
             <WorkshopGrantHistory v-if="activeTab === 'workshop-access' && !userLoading && user.id && String(user.id) === String(grantRoute.params.id)"
-              :key="`${grantOperator.user.id}:${user.id}:history`"
+              :key="`${grantOperator.user.id}:${user.id}:history:${grantHistoryRevision}`"
               :user-id="String(user.id)" />
           </div>
         </el-tab-pane>
@@ -228,6 +229,8 @@
 <script setup lang="ts">
 import WorkshopGrantPanel from '@/components/WorkshopGrantPanel.vue'
 import WorkshopGrantHistory from '@/components/WorkshopGrantHistory.vue'
+import { ref as grantRef } from 'vue'
+const grantHistoryRevision = grantRef(0)
 import { useAuthStore as useGrantOperator } from '@/stores/auth'
 import { useRoute as useGrantRoute } from 'vue-router'
 const grantOperator = useGrantOperator()

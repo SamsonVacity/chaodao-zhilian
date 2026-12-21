@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url)
 const {chromium}=require(require.resolve('playwright-core',{paths:[process.env.PW_HOME||process.cwd()]}))
 const outDir=await mkdtemp(join(tmpdir(),'grant-panel-'))
 const first='30000000-1234-4000-8000-123456789abc',second='40000000-1234-4000-8000-123456789abc'
-const entry=`import {createApp,ref,h} from 'vue';import {createPinia} from 'pinia';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Panel from './components/WorkshopGrantPanel.vue';const id=ref('${first}');window.selectTarget=x=>id.value=x;createApp({render:()=>h(Panel,{userId:id.value,displayName:'同名'})}).use(createPinia()).use(ElementPlus).mount('#app')`
+const entry=`import {createApp,ref,h} from 'vue';import {createPinia} from 'pinia';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Panel from './components/WorkshopGrantPanel.vue';const id=ref('${first}');window.selectTarget=x=>id.value=x;window.refreshes=0;createApp({render:()=>h(Panel,{userId:id.value,displayName:'同名',onWriteSettled:()=>window.refreshes++})}).use(createPinia()).use(ElementPlus).mount('#app')`
 await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'grant-panel',enforce:'pre',transform(_,id){if(id.replaceAll('\\','/').endsWith('/src/main.ts'))return entry}}]})
 const server=await preview({build:{outDir},preview:{host:'127.0.0.1',port:0,open:false,proxy:{}}})
 let browser
@@ -56,5 +56,6 @@ try {
   await picker.selectOption('denied');await page.getByText('调整',{exact:true}).first().click()
   await page.getByText('确认变更').click();await page.getByText('当前：尚未授权').waitFor()
   assert.deepEqual(writes,[[`/api/v1/admin/workshop-access/${second}/drama`,{level:null}]])
+  assert.equal(await page.evaluate(()=>window.refreshes),1)
   console.log('target change cancels confirmation, unconfigured app disabled, explicit revoke PASS')
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}

@@ -25,6 +25,7 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import request from '@/api/request'
 import { adminWorkshopClient, accessLabel, parseWorkshopAccess, type Workshop, type WorkshopGrant, type WorkshopAccess } from '@/api/workshop-access'
 const props = defineProps<{ userId: string; displayName: string }>()
+const emit = defineEmits<{ (event: 'writeSettled'): void }>()
 const api = adminWorkshopClient(request)
 const apps = ['drama','meme'] as const
 const names = {drama:'短剧工坊',meme:'表情工坊'}
@@ -70,6 +71,7 @@ async function save() {
   const next = draft.value[app]
   busy.value = true
   message.value = '正在保存…'
+  let attempted = false
   try {
     // Recheck the confirmed snapshot before saving; another operator may have changed it.
     const current = await api.inspect(props.userId)
@@ -79,6 +81,7 @@ async function save() {
       message.value = '权限已变化，本次未提交。请核对最新权限后重新调整。'
       return
     }
+    attempted = true
     const result = await api.change(props.userId, app, next === 'denied' ? null : next)
     if (seq !== revision) return
     apply(result.summary)
@@ -88,7 +91,13 @@ async function save() {
       apply(parseWorkshopAccess(null))
       message.value = '未能确认变更结果，请先刷新核对。'
     }
-  } finally { if (seq === revision) { busy.value = false; pending.value = null } }
+  } finally {
+    if (seq === revision) {
+      busy.value = false
+      pending.value = null
+      if (attempted) emit('writeSettled')
+    }
+  }
 }
 watch(() => props.userId, reload, {immediate:true,flush:'sync'})
 onBeforeUnmount(() => { revision++; read?.abort() })
