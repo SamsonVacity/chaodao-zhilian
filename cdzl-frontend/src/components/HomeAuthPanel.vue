@@ -97,6 +97,17 @@ async function submit() {
   if (busy.value || disposed || leaving.value || accepted.value) return
   error.value = notice.value = ''
   if (!username.value) { error.value = '请填写用户名'; return }
+  if (step.value === 'signup') {
+    if (username.value.length < 3 || username.value.length > 20) {
+      error.value = '用户名长度为 3-20 个字符'
+      return
+    }
+    if (password.value.length < 6) {
+      error.value = '密码至少 6 个字符'
+      return
+    }
+    if (invite.value.length < 4) { error.value = '邀请码格式不正确'; return }
+  }
   if (step.value === 'signup' && password.value !== repeat.value) { error.value = '两次输入的密码不一致'; return }
   if (step.value === 'signup' && !invite.value) { error.value = '请填写邀请码'; return }
   if (step.value === 'mfa' && !code.value) { error.value = '请填写动态码或备用码'; return }
