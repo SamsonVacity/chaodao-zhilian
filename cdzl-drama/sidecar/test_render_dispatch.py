@@ -45,6 +45,13 @@ class DispatchTests(TestCase):
                 task = RenderKey('demo', 'EP001', result['taskId'])
                 self.assertEqual(api.call_args.args[1]['prompt']['1']['inputs']['filename_prefix'],
                                  task.directory('drama') + '/clip-01')
+                from cdzl_drama.render_dispatch import RenderBusy
+                from cdzl_drama.render_checkpoint import mark_failed
+                with self.assertRaises(RenderBusy):
+                    dispatch_episode(*args)
+                api.assert_called_once()
+                # Only a terminal result permits a new explicit attempt.
+                mark_failed(task, 'drama', args[-1], 'fixture')
                 api.side_effect = TimeoutError()
                 self.assertEqual(dispatch_episode(*args)['state'], 'unconfirmed')
                 self.assertEqual(api.call_count, 2)

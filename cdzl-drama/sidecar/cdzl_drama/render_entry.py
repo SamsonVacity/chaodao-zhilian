@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from .output_key import RenderKey
-from .render_dispatch import dispatch_episode
+from .render_dispatch import RenderBusy, dispatch_episode
 
 
 def request_render(handler, payload, *, template_root, prefix, base):
@@ -18,6 +18,8 @@ def request_render(handler, payload, *, template_root, prefix, base):
         return handler._err(503, 'Video generation is not configured')
     try:
         result = dispatch_episode(payload['projectId'], payload['ep'], Path(template_root), prefix, base)
+    except RenderBusy:
+        return handler._err(409, 'Check existing render tasks before submitting again')
     except FileNotFoundError:
         return handler._err(404, 'Project, episode or approved workflow unavailable')
     except (ValueError, TypeError, KeyError, AttributeError):

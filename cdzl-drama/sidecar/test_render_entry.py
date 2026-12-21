@@ -58,6 +58,8 @@ class EntryTests(unittest.TestCase):
                     api.return_value = {'prompt_id':'fixture'}
                     ack = post('submit', args, 202)
                     self.assertEqual(ack['state'], 'acknowledged')
+                    post('submit', args, 409)
+                    api.assert_called_once()
                     self.assertEqual(set(ack), {'state','taskId'})
                     path = api.call_args.args[1]['prompt']['1']['inputs']['filename_prefix']
                     folder, stem = path.rsplit('/', 1)
