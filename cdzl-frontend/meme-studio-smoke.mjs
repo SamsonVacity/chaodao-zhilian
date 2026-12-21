@@ -196,6 +196,16 @@ try {
   const saved=page.waitForEvent('download')
   await page.locator('.result-preview a').click()
   assert.deepEqual(await readFile(await (await saved).path()),gif)
+  grant=null
+  await page.getByRole('button',{name:'可创作'}).click()
+  await page.getByRole('button',{name:'尚未授权'}).waitFor()
+  assert.equal(await page.locator('.asset-thumb,.result-preview').count(),0)
+  assert(await page.locator('.generate-btn').isDisabled())
+  grant='write'
+  await page.getByRole('button',{name:'尚未授权'}).click()
+  await page.getByRole('button',{name:'可创作'}).waitFor()
+  await page.locator('#meme-asset-input').setInputFiles({name:'fixture.gif',mimeType:'image/gif',buffer:gif})
+  await page.locator('.asset-thumb img').waitFor()
   await page.locator('.asset-thumb button').click()
   await page.evaluate(()=>window.delayUpload=true)
   await page.locator('#meme-asset-input').setInputFiles({name:'late.gif',mimeType:'image/gif',buffer:gif})

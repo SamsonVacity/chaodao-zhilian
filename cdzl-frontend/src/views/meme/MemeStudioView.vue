@@ -309,6 +309,20 @@ async function refreshAccess() {
   if (!summary || id !== owner.value) return
   access.value = summary.meme
   checkingAccess.value = false
+  if (access.value === 'denied' || access.value === 'unconfigured') {
+    // Invalidate pending editor requests and release all private image components.
+    epoch++
+    editVersion++
+    stopPolling()
+    historyOpen.value = false
+    history.value = []
+    assets.value = []
+    job.value = result.value = null
+    texts.value = ['']
+    usage.value = null
+    usageLoading.value = false
+    uploading.value = submitting.value = captionLoading.value = false
+  }
 }
 watch(owner, refreshAccess, { immediate: true, flush: 'sync' })
 onBeforeUnmount(() => reader.clear())
