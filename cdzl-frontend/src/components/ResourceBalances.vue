@@ -23,6 +23,17 @@ type Balance={resource:keyof typeof names}&Record<Field,string>
 const rows=ref<Balance[]>([])
 const loading=ref(false),failed=ref(false)
 const format=(row:Balance,field:Field)=>BigInt(row[field]).toLocaleString('zh-CN')
+function validBalance(value: unknown): value is Balance {
+  if (!value || typeof value !== 'object') return false
+  const row=value as Record<string,unknown>
+  if (typeof row.resource !== 'string' || !Object.prototype.hasOwnProperty.call(names,row.resource)) return false
+  for (const {key} of fields) {
+    const amount=row[key]
+    if (typeof amount !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(amount)) return false
+  }
+  const free=BigInt(String(row.capacity))-BigInt(String(row.reserved))-BigInt(String(row.settled))
+  return BigInt(String(row.remaining)) === (free>0n ? free : 0n)
+}
 let pending:AbortController|undefined
 async function reload(){
   pending?.abort()
@@ -37,8 +48,7 @@ async function reload(){
     const result=await request.get('/resources/me/balances',{signal:controller.signal})
     if(controller.signal.aborted)return
     const data=result.data??result
-    if(!Array.isArray(data)||data.some(row=>!row||!Object.prototype.hasOwnProperty.call(names,row.resource)||
-      fields.some(({key})=>typeof row[key]!=='string'||!/^\d+$/.test(row[key])))||
+    if(!Array.isArray(data)||!data.every(validBalance)||
       new Set(data.map(row=>row.resource)).size!==data.length)throw Error('Invalid balances')
     rows.value=data
   } catch {
