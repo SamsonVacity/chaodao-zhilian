@@ -8,7 +8,16 @@
     <p v-else-if="failed" role="alert">成片列表暂时无法读取，请刷新重试。</p>
     <template v-else-if="catalog">
       <p v-if="catalog.unavailable" role="status">有 {{ catalog.unavailable }} 份清单不可用。</p>
-      <p v-if="!catalog.items.length && !catalog.unavailable">本集还没有已登记的成片。</p>
+      <p v-if="catalog.unreadableJobs" role="alert">有 {{ catalog.unreadableJobs }} 条任务记录无法读取，请先核对再生成。</p>
+      <div v-if="catalog.jobs?.length" class="job-list" role="status">
+        <strong>尚未登记成片的任务 · {{ catalog.jobs.length }}</strong>
+        <p v-for="job in catalog.jobs" :key="job.taskId">
+          <code :title="job.taskId">{{ job.taskId.slice(0, 8) }}</code> ·
+          {{ job.state === 'unconfirmed' ? '未收到回执，可能已提交，请勿重复生成' : '已收到回执，生成结果待核对' }}
+        </p>
+        <p>刷新只读取本地记录，不会重新提交生成任务。</p>
+      </div>
+      <p v-if="!catalog.items.length && !catalog.unavailable && !catalog.jobs?.length && !catalog.unreadableJobs">本集还没有已登记的成片。</p>
       <template v-if="selected">
         <label>选择生成批次
           <select v-model="index" aria-label="选择生成批次">
@@ -90,5 +99,7 @@ video { width:100%; max-height:48vh; border-radius:14px; background:#080e1b; }
 a { text-align:center; color:var(--dr-accent); text-decoration:none; }
 p,label { margin:0; font-size:13px; line-height:1.6; color:var(--dr-text-2); }
 [role=alert] { color:var(--dr-bad-text); }
+.job-list { padding:12px; border:1px solid var(--dr-line-2); border-radius:12px; font-size:13px; }
+.job-list code { color:var(--dr-accent); }
 button:disabled { opacity:.65; cursor:wait; }
 </style>

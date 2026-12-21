@@ -260,7 +260,7 @@ import renderRequest from '@/api/request'
 
 const rendersOpen = ref(false)
 const readRenderCatalog = (projectId: string, episode: string, signal: AbortSignal) =>
-  renderRequest.get('/drama/renders', { params: { projectId, ep: episode }, signal })
+  renderRequest.get('/drama/renders', { params: { projectId, ep: episode, includeJobs: '1' }, signal })
 
 watch([pid, ep], () => {
   // Never retain a player from a previously selected project or episode.

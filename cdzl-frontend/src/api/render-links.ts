@@ -9,6 +9,8 @@ export interface RenderRecord {
 export interface RenderCatalog {
   items: RenderRecord[]
   unavailable: number
+  jobs?: Array<{ taskId: string; state: 'unconfirmed' | 'acknowledged' }>
+  unreadableJobs?: number
 }
 
 export function renderVideoUrl(record: RenderRecord, download = false): string {

@@ -126,6 +126,10 @@ export class DramaController {
       }
       params[field] = value;
     }
+    if (!video && query.includeJobs !== undefined) {
+      if (query.includeJobs !== '1' && query.includeJobs !== '0') throw new BadRequestException('Invalid job option');
+      params.includeJobs = query.includeJobs;
+    }
     if (video && query.download !== undefined) {
       if (query.download !== '0' && query.download !== '1') {
         throw new BadRequestException('Invalid download mode');

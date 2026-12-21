@@ -21,5 +21,22 @@ export function parseRenderCatalog(raw: unknown, projectId: string, episode: str
     seen.add(key)
     items.push({ projectId, episode, taskId: row.taskId, name: row.name })
   }
-  return { items, unavailable: data.unavailable }
+  const catalog: RenderCatalog = { items, unavailable: data.unavailable }
+  if ('jobs' in data || 'unreadableJobs' in data) {
+    if (!('jobs' in data) || !Array.isArray(data.jobs) || !('unreadableJobs' in data) ||
+        typeof data.unreadableJobs !== 'number' || !Number.isSafeInteger(data.unreadableJobs) || data.unreadableJobs < 0) {
+      throw new Error('任务记录格式异常')
+    }
+    catalog.unreadableJobs = data.unreadableJobs
+    const known = new Set(items.map(item => item.taskId))
+    catalog.jobs = []
+    for (const job of data.jobs) {
+      if (!job || typeof job.taskId !== 'string' || !/^[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}$/.test(job.taskId)
+          || !['unconfirmed', 'acknowledged'].includes(job.state)) throw new Error('未知任务记录')
+      if (known.has(job.taskId)) continue
+      known.add(job.taskId)
+      catalog.jobs.push({ taskId: job.taskId, state: job.state })
+    }
+  }
+  return catalog
 }
