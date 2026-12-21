@@ -27,3 +27,28 @@ class ExtractOwnerOverlap(unittest.TestCase):
             events = [call.kwargs['args'][-1] for call in thread.call_args_list]
             self.assertIsNot(events[0], events[1])
             self.assertFalse(any(event.is_set() for event in events))
+
+    def test_failed_skill_lookup_allows_retry_and_only_owner_can_stop(self):
+        # Exercise startup cleanup after a missing skill,
+        # without starting model calls or contacting a notification service.
+        queue = {'from': 1, 'to': 1, 'overwrite': False, 'queue': []}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(extract, '_runs', {}), \
+                patch.object(extract, '_save'), patch.object(extract, 'status'), \
+                patch.object(extract.skills, 'load', side_effect=[None, object()]), \
+                patch.object(extract, 'plan', return_value=queue), \
+                patch.object(extract, 'config'), patch.object(threading, 'Thread') as thread:
+            with bind_workspace(Path(tmp), 'YWxpY2U') as alice:
+                project = alice.projects / 'same'
+                project.mkdir(parents=True)
+                with self.assertRaises(FileNotFoundError):
+                    extract.start('same', project, {})
+                self.assertFalse(extract.stop('same'))
+                thread.assert_not_called()
+                extract.start('same', project, {})
+                event = thread.call_args.kwargs['args'][-1]
+            with bind_workspace(Path(tmp), 'Ym9i'):
+                self.assertFalse(extract.stop('same'))
+                self.assertFalse(event.is_set())
+            with bind_workspace(Path(tmp), 'YWxpY2U'):
+                self.assertTrue(extract.stop('same'))
+                self.assertTrue(event.is_set())
