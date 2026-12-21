@@ -33,3 +33,18 @@ class PersonalMedia(unittest.TestCase):
                         Handler._serve_media(denied, path)
                         self.assertEqual(denied._err.call_args.args[0], 404)
                         denied._bytes.assert_not_called()
+
+    def test_full_and_partial_media_responses_forbid_account_switch_cache_reuse(self):
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as tmp, bind_workspace(Path(tmp), 'YWxpY2U') as ws:
+            media = ws.projects / 'fixture' / 'frame.png'
+            media.parent.mkdir(parents=True)
+            media.write_bytes(b'fixture')
+            for headers, code, payload in (({}, 200, b'fixture'), ({'Range': 'bytes=1-3'}, 206, b'ixt')):
+                handler = Mock(headers=headers, wfile=BytesIO())
+                handler._bytes = Handler._bytes.__get__(handler)
+                Handler._serve_media(handler, media)
+                handler.send_response.assert_called_once_with(code)
+                handler.send_header.assert_any_call('Cache-Control', 'private, no-store')
+                handler.send_header.assert_any_call('Content-Length', str(len(payload)))
+                self.assertEqual(handler.wfile.getvalue(), payload)

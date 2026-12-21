@@ -104,6 +104,7 @@ class Handler(WorkspaceHTTPHandler):
 
     def _bytes(self, data: bytes, ctype: str, code: int = 200, extra=None):
         self.send_response(code)
+        self.send_header("Cache-Control", "private, no-store")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         for k, v in (extra or {}).items():
