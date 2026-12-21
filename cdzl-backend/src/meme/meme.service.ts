@@ -236,7 +236,20 @@ export class MemeService implements OnModuleInit {
     return rows.map((row) => this.toView(row));
   }
 
-  /** 读取已生成文件，供公开下载接口使用。 */
+  /** Authorize stored inputs and completed outputs from ownership rows, not name prefixes. */
+  async readOwnedFile(userId: string, fileName: string): Promise<{ buffer: Buffer; contentType: string }> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少文件归属');
+    if (typeof fileName !== 'string' || !SAFE_NAME.test(fileName)) throw new BadRequestException('非法文件名');
+    const where = { userId, fileName };
+    const asset = await this.assets.findOne({ where });
+    if (!asset) {
+      const output = await this.generations.findOne({ where: { ...where, status: 'succeeded' } });
+      if (!output) throw new NotFoundException('文件不存在');
+    }
+    return this.readStoredFile(fileName);
+  }
+
+  /** Read bytes after the caller resolves the file. */
   async readStoredFile(fileName: string): Promise<{ buffer: Buffer; contentType: string }> {
     if (!SAFE_NAME.test(fileName)) throw new BadRequestException('非法文件名');
     const full = path.join(this.storageDir, fileName);
