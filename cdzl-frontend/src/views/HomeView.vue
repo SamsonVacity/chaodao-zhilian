@@ -1283,7 +1283,7 @@ onBeforeUnmount(() => {
   .intro .hv-hero-title { display: flex; width: fit-content; font-size: min(6vw,10vh,120px); margin: 8px 0; }
   .intro p { max-width: 37vw; }
   .launch { margin-top: 2vh; }
-  .launch a { display: none; }
+  .launch a[href="#studio-apps"] { display: none; }
   .hv-hero-wrap:has(.resume) .intro p { max-width: 26vw; }
   .hv-hero-wrap:has(.resume) .field { width: 56%; }
   .resume { min-width: 0; align-self: center; padding-block: 10px; }
