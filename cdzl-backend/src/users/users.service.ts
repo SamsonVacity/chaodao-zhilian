@@ -206,7 +206,14 @@ export class UsersService {
       Object.assign(user, { refreshToken: null });
     }
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
-    return repo.save(user);
+    const saved = await repo.save(user);
+    // select:false applies to reads, not the entity returned by save().
+    // Keep the persisted entity intact and omit internal fields from JSON responses.
+    const view = Object.assign(new User(), saved);
+    for (const field of ['password', 'refreshToken', 'mfaSecret', 'mfaRecoveryCodes', 'mfaLastStep'] as const) {
+      Object.defineProperty(view, field, { enumerable: false, value: undefined });
+    }
+    return view;
   }
 
   /** 修改用户角色 */
