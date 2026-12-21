@@ -3,12 +3,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { PermissionsController } from './permissions.controller';
 import { AdminPermissionsController } from './admin-permissions.controller';
 import { PermissionsService } from './permissions.service';
+import { WorkshopSelfController } from './workshop-self.controller';
 import { ServicePermission } from './entities/service-permission.entity';
 import { AuditModule } from '../audit/audit.module';
 
 @Module({
   imports: [TypeOrmModule.forFeature([ServicePermission]), AuditModule],
-  controllers: [PermissionsController, AdminPermissionsController],
+  controllers: [WorkshopSelfController, PermissionsController, AdminPermissionsController],
   providers: [PermissionsService],
   exports: [PermissionsService],
 })
