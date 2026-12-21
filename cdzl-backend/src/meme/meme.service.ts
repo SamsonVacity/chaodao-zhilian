@@ -163,6 +163,13 @@ export class MemeService implements OnModuleInit {
   }
 
   async createGeneration(userId: string, dto: CreateGenerationDto): Promise<MemeGenerationView> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
+    const submitted = dto.assetIds ?? [];
+    if (!Array.isArray(submitted) || submitted.some(id => typeof id !== 'string' || !id.trim())) {
+      throw new BadRequestException('素材编号无效');
+    }
+    // Keep the same ordered slots from ownership check through queue persistence.
+    const assetIds = [...submitted];
     await this.ensureTemplatesSynced();
     const template = await this.templates.findOne({ where: { templateKey: dto.templateKey, enabled: true } });
     if (!template) throw new BadRequestException('模板不存在或已停用');
@@ -176,10 +183,10 @@ export class MemeService implements OnModuleInit {
       .getCount();
     if (used >= this.dailyLimit) throw new ForbiddenException(`今日生成次数已达上限（${this.dailyLimit} 次）`);
 
-    const assetIds = dto.assetIds || [];
-    if (assetIds.length) {
-      const owned = await this.assets.count({ where: assetIds.map((id) => ({ id, userId })) });
-      if (owned !== assetIds.length) throw new ForbiddenException('包含不属于你的素材');
+    const distinctIds = [...new Set(assetIds)];
+    if (distinctIds.length) {
+      const owned = await this.assets.count({ where: distinctIds.map((id) => ({ id, userId })) });
+      if (owned !== distinctIds.length) throw new ForbiddenException('包含不属于你的素材');
     }
 
     // 模板对文案段数和图片数有硬约束，提前拦住，别让 sidecar 报晦涩的英文错。
