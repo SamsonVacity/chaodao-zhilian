@@ -51,7 +51,7 @@ try {
     await page.goto(base, {waitUntil:'networkidle'})
     const reply = async (i, items) => {
       await page.waitForFunction(n => !!window.pending[n], i)
-      await page.evaluate(([n, data]) => window.pending[n].resolve({items:data,unavailable:0,templateStatus:'compatible'}), [i,items])
+      await page.evaluate(([n, data]) => window.pending[n].resolve({items:data,unavailable:0,templateStatus:'compatible',jobs:[],unreadableJobs:0}), [i,items])
     }
     await reply(0, records)
     const picker = page.locator('.renders select'), player = page.locator('.renders video')

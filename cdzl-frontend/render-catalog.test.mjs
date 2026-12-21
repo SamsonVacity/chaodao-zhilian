@@ -21,3 +21,10 @@ test('wrong scope and malformed entries are not treated as an empty list', () =>
   for (const response of [null, {}, {items:[],unavailable:-1}, {items:[],unavailable:0.5}]) assert.throws(() => parse(response))
   assert.deepEqual(parse({items:[],unavailable:0}), {items:[],unavailable:0})
 })
+
+test('template compatibility without job inventory cannot enable a new submission', () => {
+  const partial = {items:[row], unavailable:0, templateStatus:'compatible'}
+  assert.equal(parse(partial).templateStatus, 'unavailable')
+  assert.deepEqual(parse(partial).items, [row])
+  assert.equal(parse({...partial, jobs:[], unreadableJobs:0}).templateStatus, 'compatible')
+})
