@@ -47,4 +47,29 @@ test('personal event history keeps bigint pagination and account scope',{skip:!p
   const all=first.items.concat(last.items);
   assert.equal(new Set(all.map(r=>r.id)).size,32);
   assert.ok(all.every(r=>r.operationId.startsWith('task')));
+
+  const pending=async status=>{
+    const res=await fetch((await app.getUrl())+'/api/v1/resources/me/pending-renders?owner='+b);
+    assert.equal(res.status,status);
+    if(status===200)assert.equal(res.headers.get('cache-control'),'private, no-store');
+    return res.json();
+  };
+  principal=undefined;await pending(401);
+  principal={id:a};await pending(503);
+  await db.exec(readFileSync(join(__dirname,'src/resources/render-budget.sql'),'utf8'));
+  const {reserveRender,bindRender,closeRender}=require('./src/drama/render-budget');
+  const orm={transaction:(_,run)=>db.transaction(tx=>run({query:async(sql,args)=>(await tx.query(sql,args)).rows}))};
+  const scope={owner:a,project:'fixture',episode:'EP01'};
+  const operation=await reserveRender(orm,scope);
+  await reserveRender(orm,{...scope,owner:b});
+  const held=await pending(200);
+  assert.equal(held.items.length,1);assert.equal(held.items[0].operationId,operation);
+  assert.equal(held.items[0].taskId,null);assert.equal(held.items[0].canReconcile,false);
+  const task=randomUUID().replaceAll('-','');
+  await bindRender(orm,scope,operation,task,'acknowledged');
+  const bound=await pending(200);
+  assert.equal(bound.items[0].canReconcile,true);assert.equal(bound.items[0].taskId,task);
+  await closeRender(orm,scope,task,'released');
+  assert.deepEqual(await pending(200),{items:[],hasMore:false});
+  principal={id:b};assert.equal((await pending(200)).items.length,1);
 });

@@ -7,6 +7,25 @@ import { resourceBalances } from './balances';
 export class ResourceSelfController {
   constructor(private readonly db: DataSource) {}
 
+  @Get('pending-renders')
+  @Header('Cache-Control', 'private, no-store')
+  async pendingRenders(@Req() req: { user?: { id?: string } }) {
+    const owner = req.user?.id;
+    if (typeof owner !== 'string' || !owner.trim()) throw new UnauthorizedException();
+    try {
+      // Oldest first: keep a submission without a task number visible even after new work arrives.
+      const rows = await this.db.manager.query(`SELECT operation_id AS "operationId",
+          project_id AS "projectId", episode AS ep, task_id AS "taskId", phase,
+          created_at AS "createdAt", (task_id IS NOT NULL AND phase <> 'submitting') AS "canReconcile"
+        FROM resource_render_requests
+        WHERE owner_id=$1 AND phase IN ('submitting','acknowledged','unconfirmed')
+        ORDER BY created_at, operation_id LIMIT 51`, [owner]);
+      return { items: rows.slice(0, 50), hasMore: rows.length > 50 };
+    } catch {
+      throw new ServiceUnavailableException('待核对视频任务暂不可用');
+    }
+  }
+
   @Get('history')
   @Header('Cache-Control', 'private, no-store')
   async history(@Req() req: { user?: { id?: string } }, @Query('before') before?: string) {
