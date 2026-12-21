@@ -377,7 +377,11 @@ watch(loopGif, value => {
   void saveLoop()
 }, { flush: 'sync' })
 function syncLoopPreference(event: StorageEvent) {
-  if (!loopDirty.value && loopKey.value && (event.key === loopKey.value || event.key === null)) restoreLoopPreference()
+  if (loopDirty.value || !loopKey.value || (event.key !== loopKey.value && event.key !== null)) return
+  // An older GET cannot supersede a more recent edit from another tab.
+  loopRevision++
+  restoreLoopPreference()
+  loopMessage.value = '已更新本机设置，等待核对云端偏好'
 }
 onMounted(() => window.addEventListener('storage', syncLoopPreference))
 onBeforeUnmount(() => window.removeEventListener('storage', syncLoopPreference))

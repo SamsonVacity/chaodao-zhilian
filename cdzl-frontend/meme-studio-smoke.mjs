@@ -49,6 +49,7 @@ try {
   page.on('pageerror',e=>errors.push(e.name))
   let cloudLoop=null
   let writes=0
+  let holdRead=false, releaseRead
   await page.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===new URL(base).origin && u.pathname==='/api/v1/memes/preferences/loop'){
@@ -56,6 +57,10 @@ try {
         writes++
         if(writes===1)return route.fulfill({status:503,json:{code:503,message:'offline'}})
         cloudLoop=req.postDataJSON().loopGif
+      }
+      if(holdRead && req.method()==='GET'){
+        releaseRead=()=>route.fulfill({json:{code:200,data:{loopGif:true}}})
+        return
       }
       return route.fulfill({json:{code:200,data:{loopGif:cloudLoop}}})
     }
@@ -92,6 +97,26 @@ try {
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
   await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true')
   assert.equal(writes,2)
+  holdRead=true
+  const sent=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/v1/memes/preferences/loop')
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await sent
+  await page.evaluate(()=>{
+    const key='cdzl:meme:loop:alice'
+    localStorage.setItem(key,'0')
+    window.dispatchEvent(new StorageEvent('storage',{key,newValue:'0',storageArea:localStorage}))
+  })
+  await page.getByText(/等待核对云端偏好/).waitFor()
+  assert.equal(await loop.isChecked(),false)
+  holdRead=false
+  const done=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/v1/memes/preferences/loop')
+  await releaseRead()
+  await (await done).finished()
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await loop.isChecked(),false)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice')),'0')
+  assert.equal(writes,2)
+  console.log('stale cloud read after local tab update PASS')
   cloudLoop=null
   await page.getByText('今日 52 / 60 · 剩余 8').waitFor()
   await page.getByRole('button',{name:'生成历史'}).click()
