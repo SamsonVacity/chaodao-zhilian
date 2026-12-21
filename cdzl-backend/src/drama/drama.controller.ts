@@ -95,6 +95,13 @@ export class DramaController {
         headers,
       },
       (up) => {
+        if (res.destroyed) {
+          up.destroy();
+          return;
+        }
+        up.once('error', () => {
+          if (!res.destroyed) res.destroy();
+        });
         res.status(up.statusCode || 502);
         for (const [k, v] of Object.entries(up.headers)) {
           if (v !== undefined) res.setHeader(k, v as string | string[]);
@@ -102,8 +109,12 @@ export class DramaController {
         up.pipe(res);
       },
     );
+    res.once('close', () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
     upstream.setTimeout(timeoutMs, () => upstream.destroy());
     upstream.on('error', () => {
+      if (res.destroyed || res.writableEnded) return;
       if (!res.headersSent) {
         res.status(502).json({
           code: 502,
