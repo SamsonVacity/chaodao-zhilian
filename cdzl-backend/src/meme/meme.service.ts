@@ -191,6 +191,11 @@ export class MemeService implements OnModuleInit {
     }
     // Keep the same ordered slots from ownership check through queue persistence.
     const assetIds = [...submitted];
+    const captions = dto.texts ?? [];
+    if (!Array.isArray(captions) || captions.some(text => typeof text !== 'string')) {
+      throw new BadRequestException('文案格式无效');
+    }
+    const texts = [...captions];
     await this.ensureTemplatesSynced();
     const template = await this.templates.findOne({ where: { templateKey: dto.templateKey, enabled: true } });
     if (!template) throw new BadRequestException('模板不存在或已停用');
@@ -211,7 +216,10 @@ export class MemeService implements OnModuleInit {
     const minImages = Math.max(0, Number(params.minImages ?? params.min_images) || 0);
     const configuredMax = params.maxImages ?? params.max_images;
     const maxImages = configuredMax == null ? undefined : Number(configuredMax);
-    const texts = dto.texts || [];
+    const filled = texts.filter(text => text.trim().length > 0).length;
+    if (filled < minTexts) {
+      throw new BadRequestException(`该模板至少需要 ${minTexts} 段非空文案，当前填写 ${filled} 段`);
+    }
     if (texts.length < minTexts || texts.length > maxTexts) {
       const expected = minTexts === maxTexts ? String(minTexts) : `${minTexts}-${maxTexts}`;
       throw new BadRequestException(`该模板需要 ${expected} 段文案，当前收到 ${texts.length} 段`);
