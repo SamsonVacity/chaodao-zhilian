@@ -1,5 +1,6 @@
 ﻿import { Controller, Get, Header, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Logger } from '@nestjs/common';
 import { BadRequestException, Body, Param, ParseUUIDPipe, Put, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { Roles } from '../common/guards/jwt-auth.guard';
 import { PermissionsService } from './permissions.service';
@@ -24,6 +25,7 @@ export class WorkshopSelfController {
 @Roles('admin')
 @Controller('admin/workshop-access')
 export class WorkshopAdminController {
+  private readonly audit = new Logger('WorkshopGrant');
   constructor(private readonly permissions: PermissionsService) {}
 
   @Get(':userId')
@@ -50,9 +52,23 @@ export class WorkshopAdminController {
     }
     const serviceId = workshopServiceId(app);
     if (!serviceId) throw new ServiceUnavailableException('工坊授权服务编号未配置或配置冲突');
-    if (body.level === null) await this.permissions.revoke(userId, serviceId);
-    else if (body.level !== undefined) await this.permissions.upsert(userId, serviceId, body.level, actor);
-    else throw new BadRequestException('无效的权限等级');
+    const level = body.level;
+    if (level !== null && (level === undefined || !Object.values(PermissionLevel).includes(level))) {
+      throw new BadRequestException('无效的权限等级');
+    }
+    const event = { action: level === null ? 'workshop.revoke' : 'workshop.grant', actor, userId, app, serviceId, level };
+    try {
+      if (level === null) {
+        await this.permissions.revoke(userId, serviceId);
+      } else {
+        await this.permissions.upsert(userId, serviceId, level, actor);
+      }
+    } catch (error) {
+      this.audit.warn({ ...event, outcome: 'write_error' });
+      throw error;
+    }
+    // Record the write even if the subsequent effective-access read fails.
+    this.audit.log({ ...event, outcome: 'write_completed' });
     return workshopSummary(this.permissions, userId);
   }
 }
