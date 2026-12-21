@@ -12,6 +12,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { accessLabel, createWorkshopNavigation } from '@/api/workshop-access'
 
 const routes: RouteRecordRaw[] = [
   // ═══════════════════════════════════════
@@ -64,7 +65,7 @@ const routes: RouteRecordRaw[] = [
     path: '/drama',
     name: 'DramaWorkshop',
     component: () => import('@/views/drama/DramaWorkshopView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, workshop: 'drama' },
   },
   {
     path: '/drama/all',
@@ -79,7 +80,7 @@ const routes: RouteRecordRaw[] = [
     path: '/drama/:id',
     name: 'DramaWorkbench',
     component: () => import('@/views/drama/DramaWorkbenchView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, workshop: 'drama' },
   },
 
   // 表情工坊：模板化表情包 / GIF 生成
@@ -87,7 +88,7 @@ const routes: RouteRecordRaw[] = [
     path: '/meme',
     name: 'MemeStudio',
     component: () => import('@/views/meme/MemeStudioView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, workshop: 'meme' },
   },
 
   // 旧版设置页 → 管理中心对应 tab
@@ -174,6 +175,21 @@ router.beforeEach((to, _from, next) => {
     }
   }
   next()
+})
+
+// Run after login/role checks but before lazy loading workshop views.
+const checkWorkshop = createWorkshopNavigation()
+router.beforeEach(async to => {
+  const app = to.meta.workshop
+  const auth = useAuthStore()
+  const decision = await checkWorkshop(
+    app === 'drama' || app === 'meme' ? app : undefined,
+    () => auth.isLoggedIn && auth.user?.id ? String(auth.user.id) : null,
+  )
+  if (typeof decision === 'object') {
+    ElMessage.warning(`${app === 'drama' ? '短剧工坊' : '表情工坊'}：${accessLabel[decision.query.access]}`)
+  }
+  return decision
 })
 
 /**
