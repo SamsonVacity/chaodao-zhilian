@@ -63,3 +63,20 @@ def bind_workspace(base: Path, verified_header: str):
         yield workspace
     finally:
         _current.reset(token)
+
+
+def authenticated_workspace(base: Path, headers, service_key: str):
+    """Require a dedicated upstream credential before accepting the owner header.
+
+    Caller must supply server-side configuration, never a key from the request.
+    Use only over a private authenticated transport or TLS.
+    """
+    from hmac import compare_digest
+
+    keys = headers.get_all('X-CDZL-Service-Key', [])
+    owners = headers.get_all('X-CDZL-Owner', [])
+    if (not isinstance(service_key, str) or not re.fullmatch(r'[!-~]{32,256}', service_key)
+            or len(keys) != 1 or len(owners) != 1 or not keys[0].isascii()
+            or not compare_digest(keys[0], service_key)):
+        raise PermissionError('Workspace authentication required')
+    return bind_workspace(base, owners[0])

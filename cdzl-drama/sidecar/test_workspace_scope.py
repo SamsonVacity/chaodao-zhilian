@@ -48,3 +48,41 @@ class WorkspaceTests(unittest.TestCase):
                     raise RuntimeError('fixture')
             with self.assertRaises(PermissionError):
                 current_workspace()
+
+
+class UpstreamBoundaryTests(unittest.TestCase):
+    def test_requires_verified_service_and_single_owner(self):
+        from email.message import Message
+        from secrets import token_urlsafe
+        from cdzl_drama.workspace_scope import authenticated_workspace
+
+        key = token_urlsafe(32)
+        with tempfile.TemporaryDirectory() as tmp:
+            for configured, supplied, owners in (
+                ('', [''], ['YWxpY2U']),
+                (key, [], ['YWxpY2U']),
+                (key, [token_urlsafe(32)], ['YWxpY2U']),
+                (key, [key, key], ['YWxpY2U']),
+                (key, [key], []),
+                (key, [key], ['YWxpY2U', 'Ym9i']),
+                (key, [key], ['!']),
+            ):
+                headers = Message()
+                for value in supplied:
+                    headers['X-CDZL-Service-Key'] = value
+                for value in owners:
+                    headers['X-CDZL-Owner'] = value
+                with self.assertRaises(PermissionError):
+                    with authenticated_workspace(Path(tmp), headers, configured):
+                        self.fail('Unexpected workspace')
+                with self.assertRaises(PermissionError):
+                    current_workspace()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            headers = Message()
+            headers['X-CDZL-Service-Key'] = key
+            headers['X-CDZL-Owner'] = 'YWxpY2U'
+            with authenticated_workspace(Path(tmp), headers, key) as ws:
+                self.assertEqual(ws.owner, 'alice')
+                self.assertIs(current_workspace(), ws)
+            with self.assertRaises(PermissionError):
+                current_workspace()
