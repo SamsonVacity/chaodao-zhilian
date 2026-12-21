@@ -32,7 +32,7 @@ axios.defaults.adapter=config=>new Promise((resolve,reject)=>{
 })
 async function start(){
   const Panel=(await import('./components/drama/EpisodeRenders.vue')).default
-  const readCatalog=async(_,ep)=>({items:[],unavailable:0,unreadableJobs:0,jobs:state && ep==='EP001'?[{taskId,state}]:[]})
+  const readCatalog=async(_,ep)=>({items:[],templateStatus:window.templateStatus??'compatible',unavailable:0,unreadableJobs:0,jobs:state && ep==='EP001'?[{taskId,state}]:[]})
   createApp({render:()=>h(Panel,{projectId:'demo',episode:episode.value,readCatalog})}).use(createPinia()).mount('#app')
 }
 start()`
@@ -57,6 +57,15 @@ try {
     })
     const generate=page.getByRole('button',{name:'生成本集视频'})
     const confirm=page.getByRole('button',{name:'确认提交一次'})
+    await page.goto(base,{waitUntil:'networkidle'})
+    for (const [status, hint] of [['disabled','生成尚未配置'],['missing','尚未配置已批准'],['incompatible','输出节点不兼容'],['unavailable','无法确认工作流'],['unknown','无法确认工作流']]) {
+      await page.evaluate(value=>{window.templateStatus=value},status)
+      await page.getByRole('button',{name:'刷新',exact:true}).click()
+      await page.getByText(hint).waitFor()
+      assert.equal(await generate.count(),0)
+      assert.equal(await page.evaluate(()=>window.calls.length),0)
+    }
+    console.log(width,'preflight disabled/missing/incompatible/unavailable/unknown PASS')
     for(const state of ['acknowledged','unconfirmed','timeout','switch','conflict']) {
       await page.goto(base,{waitUntil:'networkidle'})
       await generate.click()

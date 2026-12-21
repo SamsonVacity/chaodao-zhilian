@@ -22,6 +22,12 @@ export function parseRenderCatalog(raw: unknown, projectId: string, episode: str
     items.push({ projectId, episode, taskId: row.taskId, name: row.name })
   }
   const catalog: RenderCatalog = { items, unavailable: data.unavailable }
+  if ('templateStatus' in data) {
+    const status = data.templateStatus
+    // Unknown states disable generation without hiding previously published videos.
+    catalog.templateStatus = status === 'compatible' || status === 'missing' ||
+      status === 'disabled' || status === 'incompatible' ? status : 'unavailable'
+  }
   if ('jobs' in data || 'unreadableJobs' in data) {
     if (!('jobs' in data) || !Array.isArray(data.jobs) || !('unreadableJobs' in data) ||
         typeof data.unreadableJobs !== 'number' || !Number.isSafeInteger(data.unreadableJobs) || data.unreadableJobs < 0) {

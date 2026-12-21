@@ -9,6 +9,7 @@ export interface RenderRecord {
 export interface RenderCatalog {
   items: RenderRecord[]
   unavailable: number
+  templateStatus?: 'disabled' | 'missing' | 'incompatible' | 'unavailable' | 'compatible'
   jobs?: Array<{ taskId: string; state: 'unconfirmed' | 'acknowledged' }>
   unreadableJobs?: number
 }

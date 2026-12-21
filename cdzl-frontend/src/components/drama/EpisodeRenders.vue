@@ -6,6 +6,9 @@
     </header>
     <div v-if="catalog && !loading && !failed" class="job-list">
       <p v-if="uncertain || catalog.unreadableJobs || catalog.jobs?.length">本集有未核清的任务，请先核对记录，避免重复生成。</p>
+      <p v-else-if="catalog.templateStatus !== 'compatible'" role="status">
+        {{ templateHint[catalog.templateStatus ?? 'unavailable'] }}
+      </p>
       <template v-else-if="confirming">
         <p>即将为 {{ episode }} 提交一次视频生成，使用本集已批准的工作流，可能消耗算力或产生费用。是否继续？</p>
         <button type="button" :disabled="submitting" @click="confirming = false">取消</button>
@@ -63,6 +66,12 @@ const props = defineProps<{
   readCatalog: (projectId: string, episode: string, signal: AbortSignal) => Promise<unknown>
 }>()
 const catalog = ref<RenderCatalog>()
+const templateHint = {
+  disabled: '视频生成尚未配置，已登记的成片仍可查看。',
+  missing: '本集尚未配置已批准的工作流，请联系管理员。',
+  incompatible: '本集工作流格式或视频输出节点不兼容，请联系管理员。',
+  unavailable: '暂时无法确认工作流配置，请稍后刷新。',
+}
 const checking = ref('')
 const notice = ref('')
 const confirming = ref(false)
@@ -72,7 +81,7 @@ let submission: AbortController | undefined
 
 async function submitRender() {
   if (!confirming.value || submitting.value || loading.value || checking.value || uncertain.value ||
-      !catalog.value || catalog.value.jobs?.length || catalog.value.unreadableJobs) return
+      catalog.value?.templateStatus !== 'compatible' || catalog.value.jobs?.length || catalog.value.unreadableJobs) return
   const controller = new AbortController()
   submission = controller
   submitting.value = true

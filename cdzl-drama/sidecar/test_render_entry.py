@@ -47,10 +47,29 @@ class EntryTests(unittest.TestCase):
                     data = json.loads(response.read())
                     self.assertEqual(response.status, status)
                     return data
+                def preflight(owner='YWxpY2U'):
+                    client.request('GET', '/api/renders?projectId=demo&ep=EP001&includeJobs=1', headers={
+                        'X-CDZL-Service-Key': service_key, 'X-CDZL-Owner': owner})
+                    response = client.getresponse()
+                    data = json.loads(response.read())
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(data['jobs'], [])
+                    self.assertNotIn('workflow.json', str(data))
+                    return data['templateStatus']
+
                 try:
                     args = {'projectId':'demo','ep':'EP001','confirm':True}
+                    self.assertEqual(preflight(), 'disabled')
                     post('submit', args, 503)
                     os.environ['DRAMA_APPROVED_RENDER_ROOT'] = str(templates)
+                    self.assertEqual(preflight(), 'compatible')
+                    self.assertEqual(preflight('Ym9i'), 'missing')
+                    template = folder / 'workflow.json'
+                    original = template.read_bytes()
+                    template.write_text('{}', encoding='utf8')
+                    self.assertEqual(preflight(), 'incompatible')
+                    template.write_bytes(original)
+                    api.assert_not_called()
                     post('submit', dict(args, confirm='true'), 400)
                     post('submit', dict(args, workflow={}), 400)
                     post('submit', args, 404, 'Ym9i')
