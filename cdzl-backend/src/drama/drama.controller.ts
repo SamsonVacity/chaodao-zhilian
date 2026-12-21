@@ -34,6 +34,8 @@ import * as http from 'http';
 import * as https from 'https';
 import { AuditService } from '../audit/audit.service';
 import { Public } from '../common/decorators/public.decorator';
+import { WorkshopMinimum } from '../permissions/workshop-access.guard';
+import { PermissionLevel } from '../permissions/entities/service-permission.entity';
 import { DramaService } from './drama.service';
 import {
   CreateDramaProjectDto,
@@ -508,6 +510,7 @@ export class DramaController {
   }
 
   @Get('llm/probe')
+  @WorkshopMinimum(PermissionLevel.WRITE)
   @SkipThrottle()
   @ApiOperation({ summary: '模型连通性探活：地址和密钥对不对得上' })
   llmProbe(): Promise<any> {
