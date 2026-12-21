@@ -117,16 +117,17 @@
             <template v-else>
               <span class="edition">CDZL　 /　 我的工作台</span>
               <h1 class="welcome" :title="displayName">欢迎回来，{{ displayName }}</h1>
-              <p>{{ projectsLoading ? '正在同步项目…' : projectsFailed ? '项目同步失败' : projects.length ? `共 ${projects.length} 个短剧项目` : '从一个新故事开始吧。' }}</p>
+              <p v-if="!dramaReadable" role="status">短剧工坊 · {{ homeAccessLabel('drama-workshop') }}</p>
+              <p v-else>{{ projectsLoading ? '正在同步项目…' : projectsFailed ? '项目同步失败' : projects.length ? `共 ${projects.length} 个短剧项目` : '从一个新故事开始吧。' }}</p>
             </template>
             <div class="launch">
-              <button v-if="!isLoggedIn || primaryProject" type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : beginAuth('drama')">{{ isLoggedIn ? '继续创作' : '开始创作' }} <span aria-hidden="true">→</span></button>
-              <router-link v-if="isLoggedIn" class="new-project" :to="{ path: '/drama', query: { create: '1' } }">＋ 新建项目</router-link>
+              <button v-if="!isLoggedIn || (dramaReadable && primaryProject)" type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : beginAuth('drama')">{{ !isLoggedIn ? '开始创作' : dramaWritable ? '继续创作' : '查看项目' }} <span aria-hidden="true">→</span></button>
+              <router-link v-if="dramaWritable" class="new-project" :to="{ path: '/drama', query: { create: '1' } }">＋ 新建项目</router-link>
               <a v-else href="#studio-apps">浏览应用 ↓</a>
             </div>
           </div>
         </div>
-        <section v-if="isLoggedIn" class="resume">
+        <section v-if="dramaReadable" class="resume">
           <div class="studio-heading"><h2>最近创作</h2><router-link to="/drama">全部项目 →</router-link></div>
           <!-- 最近项目 -->
           <div v-if="isLoggedIn" class="hv-recents" aria-label="最近项目">
@@ -171,6 +172,7 @@
         <section id="studio-apps">
           <div class="studio-heading">
             <h2>{{ isLoggedIn && !showAllApps ? '常用应用' : '应用空间' }}</h2>
+            <button v-if="isLoggedIn" type="button" class="app-switch" :disabled="checkingGrants" @click="refreshGrants">刷新权限</button>
             <button v-if="isLoggedIn && quickApps.length < bentoApps.length" type="button" class="app-switch"
               :aria-expanded="showAllApps" @click="showAllApps = !showAllApps">
               {{ showAllApps ? '收起应用 ↑' : `全部应用 · ${bentoApps.length} ↓` }}
@@ -186,7 +188,7 @@
               :class="[`hv-bcard-${a.id}`, { 'hv-bcard-off': !a.available }]"
               type="button"
               :style="{ '--c': a.color, '--g': gradOf(a), '--delay': `${i * 45}ms` }"
-              :aria-label="`${a.name}，${!a.available ? '筹备中' : appRank(a) === 1 ? '仅管理员' : '打开应用'}`"
+              :aria-label="`${a.name}，${cardStatus(a)}`"
               @click="onCardClick(a)"
             >
               <div class="hv-bcard-bg" aria-hidden="true"></div>
@@ -196,9 +198,9 @@
                 <p>{{ a.description }}</p>
               </div>
               <div class="hv-bcard-foot">
-                <span class="hv-bcard-status" :class="{ off: !a.available }">
+                <span class="hv-bcard-status" :class="{ off: !a.available || blockedApp(a.id) }">
                   <i aria-hidden="true"></i>
-                  {{ !a.available ? '筹备中' : appRank(a) === 1 ? '仅管理员' : '打开应用 ↗' }}
+                  {{ cardStatus(a) }}
                 </span>
                 <span class="hv-bcard-tags">
                   <span v-for="t in a.tags.slice(0, 2)" :key="t">{{ t }}</span>
@@ -326,6 +328,7 @@ import { useAuthStore } from '@/stores/auth'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { defaultServices, loadHomeServices, type HomeService } from '@/constants/services'
 import { listDramaProjects, type DramaProjectSummary } from '@/api/drama'
+import { accessLabel, canOpen, canCreate, createWorkshopAccessReader, type WorkshopAccess } from '@/api/workshop-access'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -362,7 +365,23 @@ const refreshApps = async () => {
 }
 
 // 同一组内保留后台配置的顺序，需管理员权限的入口不排在普通用户常用工具之前。
-const appRank = (s: HomeService) => !s.available ? 2 : s.id === 'webssh' && !isAdmin.value ? 1 : 0
+const grantReader = createWorkshopAccessReader()
+const grants = ref<WorkshopAccess | null>(null)
+const checkingGrants = ref(false)
+const dramaReadable = computed(() => isLoggedIn.value && !!grants.value && canOpen(grants.value.drama))
+const dramaWritable = computed(() => dramaReadable.value && canCreate(grants.value!.drama))
+const workshopKey = (id: string) => id === 'drama-workshop' ? 'drama' : id === 'meme-studio' ? 'meme' : null
+function homeAccessLabel(id: string) {
+  const key = workshopKey(id)
+  if (!key || !isLoggedIn.value) return ''
+  return checkingGrants.value ? '核对权限中…' : accessLabel[grants.value?.[key] ?? 'unavailable']
+}
+function blockedApp(id: string) {
+  const key = workshopKey(id)
+  return !!key && isLoggedIn.value && !canOpen(grants.value?.[key] ?? 'unavailable')
+}
+const appRank = (s: HomeService) => !s.available ? 2 : (blockedApp(s.id) || (s.id === 'webssh' && !isAdmin.value)) ? 1 : 0
+const cardStatus = (s: HomeService) => !s.available ? '筹备中' : homeAccessLabel(s.id) || (appRank(s) === 1 ? '仅管理员' : '打开应用 ↗')
 const bentoApps = computed(() => [...apps.value].sort((a, b) => appRank(a) - appRank(b)))
 const showAllApps = ref(false)
 const quickApps = computed(() => bentoApps.value.filter(app => appRank(app) === 0).slice(0, 4))
@@ -395,7 +414,7 @@ let projectRequest = 0
 const loadProjects = async () => {
   const request = ++projectRequest
   projectsFailed.value = false
-  if (!authStore.isLoggedIn) { projects.value = []; projectsLoading.value = false; return }
+  if (!dramaReadable.value) { projects.value = []; projectsLoading.value = false; return }
   projectsLoading.value = true
   try {
     const res = await listDramaProjects()
@@ -412,6 +431,32 @@ const loadProjects = async () => {
     if (request === projectRequest) projectsLoading.value = false
   }
 }
+async function refreshGrants() {
+  const id = isLoggedIn.value && user.value?.id ? String(user.value.id) : null
+  grantReader.clear()
+  grants.value = null
+  checkingGrants.value = !!id
+  projectRequest++
+  projects.value = []
+  projectsLoading.value = projectsFailed.value = false
+  if (!id) return
+  const result = await grantReader.read(id)
+  if (!result || !isLoggedIn.value || String(user.value?.id) !== id) return
+  grants.value = result
+  checkingGrants.value = false
+  if (dramaReadable.value) void loadProjects()
+}
+function recheckGrants() {
+  if (document.visibilityState === 'visible' && isLoggedIn.value) void refreshGrants()
+}
+onMounted(() => {
+  void refreshGrants()
+  document.addEventListener('visibilitychange', recheckGrants)
+})
+onBeforeUnmount(() => {
+  grantReader.clear()
+  document.removeEventListener('visibilitychange', recheckGrants)
+})
 // A direct account switch can leave isLoggedIn true. Drop the previous
 // account's project list and invalidate in-flight requests before rendering.
 watch(() => isLoggedIn.value ? user.value?.id : null, () => {
@@ -420,7 +465,7 @@ watch(() => isLoggedIn.value ? user.value?.id : null, () => {
   paletteOpen.value = false
   paletteQuery.value = ''
   sheetApp.value = null
-  void loadProjects()
+  void refreshGrants()
 }, { flush: 'sync' })
 const filteredProjects = computed(() => projects.value.slice(0, 3))
 const primaryProject = computed(() => projects.value[0] || null)
@@ -458,7 +503,7 @@ const onPrimaryAction = () => {
 const sheetApp = ref<HomeService | null>(null)
 const closeSheet = () => { sheetApp.value = null }
 const sheetCanOpen = computed(() => {
-  if (!sheetApp.value?.available) return false
+  if (!sheetApp.value?.available || blockedApp(sheetApp.value.id)) return false
   return sheetApp.value.id !== 'webssh' || isAdmin.value
 })
 const sheetEntryType = (s: HomeService) => {
@@ -467,11 +512,12 @@ const sheetEntryType = (s: HomeService) => {
 }
 const sheetAccessLevel = (s: HomeService) => {
   if (s.id === 'webssh') return isAdmin.value ? '管理员' : '需管理员'
-  if (['drama-workshop','meme-studio'].includes(s.id)) return '需登录'
+  if (workshopKey(s.id)) return homeAccessLabel(s.id) || '需登录'
   return '公开'
 }
 const sheetActionLabel = (s: HomeService) => {
   if (!s.available) return '暂未开放'
+  if (blockedApp(s.id)) return homeAccessLabel(s.id)
   if (s.id === 'webssh' && !isAdmin.value) return '仅管理员可用'
   return '打开应用'
 }
@@ -480,6 +526,7 @@ const onCardClick = (s: HomeService) => {
   sheetApp.value = s
 }
 const openApp = (s: HomeService) => {
+  if (blockedApp(s.id)) { showToast(`${s.name}：${homeAccessLabel(s.id)}`); return }
   if (!isLoggedIn.value && s.available && (s.id === 'drama-workshop' || s.id === 'meme-studio')) {
     beginAuth(s.id === 'drama-workshop' ? 'drama' : 'meme')
     return
