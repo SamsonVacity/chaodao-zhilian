@@ -448,14 +448,16 @@ async function refreshGrants() {
   if (dramaReadable.value) void loadProjects()
 }
 function recheckGrants() {
-  if (document.visibilityState === 'visible' && isLoggedIn.value) void refreshGrants()
+  if (document.visibilityState === 'visible' && isLoggedIn.value && !checkingGrants.value) void refreshGrants()
 }
 onMounted(() => {
   void refreshGrants()
   document.addEventListener('visibilitychange', recheckGrants)
+  window.addEventListener('online', recheckGrants)
 })
 onBeforeUnmount(() => {
   grantReader.clear()
+  window.removeEventListener('online', recheckGrants)
   document.removeEventListener('visibilitychange', recheckGrants)
 })
 // A direct account switch can leave isLoggedIn true. Drop the previous
