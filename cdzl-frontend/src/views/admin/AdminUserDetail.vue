@@ -30,7 +30,7 @@
           </el-tag>
         </div>
         <p v-if="!userLoading && user.id && !user.isActive" role="status" class="session-note">
-          账号已停用。恢复后需重新登录，已撤销的设备会话不会恢复。
+          账号已停用。恢复后需重新登录，已撤销的设备会话不会恢复。通知连接将在下次会话复查时断开。
         </p>
         <div class="user-meta-row">
           <span class="meta-item">
@@ -205,7 +205,7 @@
       <el-form :model="editForm" label-width="80px">
         <el-alert v-if="editForm.role !== user.role" type="warning" :closable="false" show-icon
           title="角色变更将撤销该账号已登记的设备会话"
-          description="保存后需要重新登录。已建立的连接可能不会立即断开。" />
+          description="保存成功后需重新登录。通知连接默认每 30 秒复查一次，已建立的连接不会保证立即断开。" />
         <el-form-item label="昵称">
           <el-input v-model="editForm.nickname" />
         </el-form-item>
