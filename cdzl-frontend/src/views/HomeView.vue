@@ -8,6 +8,7 @@
         <!-- 品牌 -->
         <a class="hv-brand" href="/" aria-label="超导智联首页" @click.prevent="scrollTop">
           <span class="hv-brand-mark" aria-hidden="true">
+            <span class="brand-satellite"></span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/>
               <ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(28 12 12)"/>
@@ -92,6 +93,16 @@
             <use href="#rings"/>
             <circle cx="516" cy="244" r="153" fill="url(#planet)" stroke="url(#flux)" stroke-width="2"/>
             <use href="#rings" clip-path="url(#near)"/>
+            <g transform="translate(516 244) rotate(-19)" class="orbit-light" stroke-linecap="round">
+              <ellipse rx="386" ry="94" pathLength="1000" stroke="#9aefff" opacity=".26" stroke-width="7" stroke-dasharray="42 958"/>
+              <ellipse rx="386" ry="94" pathLength="1000" stroke="#f3ffff" stroke-width="2.6" stroke-dasharray="42 958"/>
+              <ellipse rx="448" ry="148" pathLength="1000" stroke="#b5abff" stroke-width="2" stroke-dasharray="22 978"/>
+            </g>
+            <g class="signal-stars" fill="#cceaff">
+              <path v-for="(point,i) in ['218 203','726 92','301 401','803 268','428 44']" :key="point"
+                :transform="`translate(${point})`" :style="{ animationDelay: `${-i * 1.35}s` }"
+                d="M0-8 Q.7-.7 7 0 Q.7.7 0 8 Q-.7.7-7 0 Q-.7-.7 0-8"/>
+            </g>
             <g transform="translate(603 118)"><circle r="72" fill="url(#aura)"/><path d="M-72 0 Q0 2 0 -32 Q0 0 72 0 Q0 0 0 32 Q0 0 -72 0" fill="white"/><circle r="3" fill="white"/></g>
           </svg>
           <div class="intro">
@@ -1116,6 +1127,50 @@ onBeforeUnmount(() => {
   .horizon{display:flex;flex-direction:column;min-height:0}.intro{text-align:center;padding:32px 0 0}.hv-hero-title{font-size:clamp(44px,12vw,68px);margin:10px 0}.edition{font-size:10px}.intro p{max-width:none;font-size:13px;text-wrap:balance}.launch{justify-content:center;gap:16px;margin-top:18px}.field{position:relative;top:auto;right:auto;transform:none;width:min(108%,510px);order:2;margin:4px 0 -16px}.hv .hv-hero-wrap{gap:18px}.hv .hv-cta{height:44px;padding-inline:16px}.studio-heading{padding-top:16px;margin-bottom:14px}.studio-heading h2{font-size:19px}
 }
 @media(max-width:580px){.hv-bento{grid-template-columns:minmax(0,1fr);gap:12px}.hv-bcard{padding:16px;gap:10px}.hv-sheet{width:100%}.hv-sheet-meta{grid-template-columns:1fr}}
+/* 星环的光流与品牌标志共用青白色高光；不增加画布或逐帧脚本。 */
+.hv-brand-mark {
+  position:relative; width:36px; height:36px; border-radius:12px;
+  background:radial-gradient(circle at 30% 15%,#6562d8,transparent 65%),linear-gradient(145deg,#262664,#0a3056);
+  box-shadow:inset 0 0 0 1px #99dfff66,0 4px 16px #3779e52b;
+}
+.hv-brand-mark svg { width:26px; height:26px; stroke-width:1.5; }
+.hv-brand-mark svg ellipse:last-child { stroke:#94f5ff; }
+.brand-satellite { position:absolute; inset:5px; pointer-events:none; }
+.brand-satellite::before { content:''; position:absolute; left:1px; top:5px; width:4px; height:4px; border-radius:50%; background:white; box-shadow:0 0 6px 2px #50eaff; }
+.signal-stars path { opacity:.55; }
+.orbit-light ellipse { stroke-dashoffset:-210; }
+.hv-bcard-ico { position:relative; overflow:hidden; }
+.hv-bcard-ico::after { content:''; position:absolute; inset:0; transform:translateX(-110%); background:linear-gradient(115deg,transparent 25%,#fff6,transparent 75%); }
+.hv-bcard:not(.hv-bcard-off) .hv-bcard-ico { box-shadow:inset 0 1px 1px #ffffff65,0 6px 18px color-mix(in srgb,var(--c) 20%,transparent); }
+.hv-bcard:focus-visible { outline:2px solid var(--c-accent); outline-offset:3px; }
+@keyframes flux-orbit { to { stroke-dashoffset:-1210; } }
+@keyframes flux-spin { to { transform:rotate(360deg); } }
+@keyframes flux-star { 0%,100% { opacity:.22 } 50% { opacity:.95 } }
+@keyframes flux-shine { to { transform:translateX(110%); } }
+@keyframes flux-bob { 45% { transform:translateY(-2px) rotate(-9deg) scale(1.09); } }
+@keyframes flux-smile { 40% { transform:scaleY(.12); } }
+@keyframes flux-pen { 45% { transform:translate(2px,-2px) rotate(12deg); } }
+@keyframes flux-cursor { 50% { opacity:.1; } }
+@media (prefers-reduced-motion:no-preference) {
+  .brand-satellite { animation:flux-spin 8s linear infinite; }
+  .hv-brand:is(:hover,:focus-visible) svg { animation:flux-bob .55s ease; }
+  .signal-stars path { animation:flux-star 5s ease-in-out infinite; }
+  .orbit-light ellipse { animation:flux-orbit 18s linear infinite; }
+  .orbit-light ellipse:last-child { animation-duration:29s; animation-direction:reverse; animation-delay:-9s; }
+  .field > g:last-child circle:first-child { animation:flux-star 6s ease-in-out infinite; }
+  .hv-bcard:is(:hover,:focus-visible,:active) .hv-bcard-ico::after { animation:flux-shine .7s ease-out; }
+  .hv-bcard:is(:hover,:focus-visible,:active) .hv-bcard-ico :deep(svg) { animation:flux-bob .54s ease; }
+  .hv-bcard-moshu:is(:hover,:focus-visible,:active) .hv-bcard-ico :deep(svg) { animation:flux-pen .6s ease; }
+  .hv-bcard-meme-studio:is(:hover,:focus-visible,:active) .hv-bcard-ico :deep(path:last-child) { transform-origin:center; transform-box:fill-box; animation:flux-smile .42s ease; }
+  .hv-bcard-webssh:is(:hover,:focus-visible,:active) .hv-bcard-ico :deep(path) { animation:flux-cursor .48s ease 2; }
+  .launch .hv-cta span { transition:transform .25s ease; }
+  .launch .hv-cta:is(:hover,:focus-visible) span { transform:translateX(4px); }
+}
+@media (max-width:760px) {
+  .hv-brand-mark { width:30px; height:30px; }
+  .brand-satellite { inset:2px; }
+  .orbit-light ellipse:first-child { display:none; }
+}
 /* 减少动效 */
 @media (prefers-reduced-motion: reduce) {
   .hv *, .hv *::before, .hv *::after {
