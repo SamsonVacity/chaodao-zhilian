@@ -32,6 +32,20 @@ def _writer_map(graph, directory):
     return writers
 
 
+def mark_failed(key: RenderKey, prefix: str, base: str, prompt_id: str):
+    """Mark only the exact acknowledged job that returned a terminal failure."""
+    recorded, _ = read_checkpoint(key, prefix, base)
+    if recorded != prompt_id:
+        raise ValueError('Mismatched render acknowledgement')
+    marker = _path(key).with_suffix('.failed')
+    try:
+        with marker.open('xb'):
+            pass
+    except FileExistsError:
+        if marker.is_symlink() or not marker.is_file():
+            raise ValueError('Invalid render failure marker') from None
+
+
 def reserve_submission(key: RenderKey, prefix: str, base: str, graph: dict):
     """Write an exclusive intent before contacting the renderer. Never retry on uncertainty."""
     path = _path(key)
@@ -51,6 +65,11 @@ def submission_state(key: RenderKey, prefix: str, base: str) -> str:
     path = _path(key)
     if path.exists() or path.is_symlink():
         read_checkpoint(key, prefix, base)
+        failed = path.with_suffix('.failed')
+        if failed.is_symlink() or (failed.exists() and not failed.is_file()):
+            raise ValueError('Invalid render failure marker')
+        if failed.is_file():
+            return 'failed'
         return 'acknowledged'
     intent = path.with_suffix('.intent')
     if intent.is_symlink() or not intent.is_file():

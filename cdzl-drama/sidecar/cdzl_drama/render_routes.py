@@ -52,8 +52,9 @@ def reconcile_render(handler, payload, prefix, base):
     except ValueError:
         return handler._err(400, 'Invalid render parameters')
     try:
-        if submission_state(key, prefix, base.rstrip('/')) == 'unconfirmed':
-            return handler._json({'state': 'unconfirmed', 'items': []})
+        state = submission_state(key, prefix, base.rstrip('/'))
+        if state in ('unconfirmed', 'failed'):
+            return handler._json({'state': state, 'items': []})
         job = RenderSubmission.resume(key, prefix, base)
     except FileNotFoundError:
         return handler._err(404, 'Unknown render task')

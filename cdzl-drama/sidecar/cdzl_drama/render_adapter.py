@@ -76,6 +76,8 @@ class RenderSubmission:
             raise ValueError('Invalid ComfyUI job history')
         status = record['status']
         if status.get('status_str') == 'error':
+            from .render_checkpoint import mark_failed
+            mark_failed(self.key, self._prefix, self._base, self._prompt_id)
             return {'state': 'failed', 'items': []}
         if status.get('completed') is not True:
             return {'state': 'pending', 'items': []}

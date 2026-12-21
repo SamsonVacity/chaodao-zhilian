@@ -16,6 +16,8 @@ def pending_jobs(project_id: str, episode: str, prefix: str, base: str, publishe
         try:
             key = RenderKey(project_id, episode, task_id)
             state = submission_state(key, prefix, base.rstrip('/'))
+            if state == 'failed':
+                continue
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             unreadable += 1
             continue
