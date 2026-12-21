@@ -229,7 +229,9 @@ export class DramaController {
       if (result.state === 'registered' && result.items.length > 0) {
         // An inconsistent response cannot establish completion of this particular task.
         if (result.items.some((item: unknown) => !item || typeof item !== 'object' ||
-            !('taskId' in item) || item.taskId !== taskId)) {
+            !('taskId' in item) || item.taskId !== taskId ||
+            !('name' in item) || typeof item.name !== 'string' || !item.name.trim() ||
+            item.name.length > 255)) {
           throw new BadGatewayException('成片与当前任务不匹配，请重新核对');
         }
         await closeRender(budget.manager, budget.scope, String(taskId), 'settled');

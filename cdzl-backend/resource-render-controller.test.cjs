@@ -26,14 +26,17 @@ test('render controller reserves before dispatch and trusts only terminal sideca
     result={state,items:[]};await check(first.taskId);await assert.rejects(submit(),{status:403});
   }
   assert.equal(calls,1);
-  for(const items of [[null],[{}],[{taskId:first.taskId},{taskId:'other'}]]){
+  const receipt={taskId:first.taskId,name:'clip.mp4'};
+  for(const items of [[null],[{}],[receipt,{...receipt,taskId:'other'}],[{taskId:first.taskId}],
+    [{...receipt,name:' '}],[{...receipt,name:'x'.repeat(256)}]]){
     result={state:'registered',items};
     await assert.rejects(check(first.taskId),{status:502});
   }
   assert.deepEqual((await db.query('SELECT state FROM resource_events')).rows,[{state:'reserved'}]);
   assert.deepEqual((await db.query('SELECT phase FROM resource_render_requests')).rows,[{phase:'acknowledged'}]);
   result={state:'failed',items:[]};await check(first.taskId);await check(first.taskId);
-  const second=await submit();result={state:'registered',items:[{taskId:second.taskId}]};
+  const second=await submit();
+  result={state:'registered',items:['clip.mp4','clip-2.mp4'].map(name=>({taskId:second.taskId,name}))};
   await check(second.taskId);await check(second.taskId);
   await assert.rejects(submit(),{status:403});assert.equal(calls,2);
   assert.deepEqual((await db.query('SELECT state FROM resource_events ORDER BY seq')).rows.map(r=>r.state),['reserved','released','reserved','settled']);
