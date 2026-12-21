@@ -134,7 +134,14 @@ def _now() -> str:
 
 
 def _state_path(proj: Project) -> pathlib.Path:
-    return proj.path / PIPE_FILE
+    from .project import project_dir
+    directory = project_dir(proj.path.name)
+    if proj.path != directory or not directory.is_dir():
+        raise FileNotFoundError('项目不存在')
+    state = directory / PIPE_FILE
+    if state.is_symlink() or state.resolve() != state:
+        raise FileNotFoundError('流水线状态不可用')
+    return state
 
 
 def load_state(proj: Project) -> dict:
@@ -154,9 +161,9 @@ def load_state(proj: Project) -> dict:
 
 
 def save_state(proj: Project, data: dict) -> None:
+    p = _state_path(proj)
     data["version"] = 1
     data["updated_at"] = _now()
-    p = _state_path(proj)
     # 原子写：先落临时文件再 rename，避免读到半截 JSON
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
