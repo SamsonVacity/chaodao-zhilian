@@ -69,12 +69,12 @@ export class MemeController {
   }
 
   @Get('assets/:name')
-  @Public()
-  @ApiOperation({ summary: '读取已生成图片（公开，文件名不可猜）' })
-  async asset(@Param('name') name: string, @Res() res: Response) {
-    const { buffer, contentType } = await this.svc.readStoredFile(name);
+  @ApiOperation({ summary: '读取本人上传的素材或生成成功的图片' })
+  async asset(@Param('name') name: string, @Res() res: Response, @Req() req: { user?: { id: string } }) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const { buffer, contentType } = await this.svc.readOwnedFile(req.user?.id ?? '', name);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(buffer);
   }
 

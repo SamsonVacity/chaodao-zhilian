@@ -242,15 +242,19 @@ export class MemeService implements OnModuleInit {
     if (typeof fileName !== 'string' || !SAFE_NAME.test(fileName)) throw new BadRequestException('非法文件名');
     const where = { userId, fileName };
     const asset = await this.assets.findOne({ where });
-    if (!asset) {
+    if (asset) {
+      if (asset.userId !== userId || asset.fileName !== fileName) throw new NotFoundException('文件不存在');
+    } else {
       const output = await this.generations.findOne({ where: { ...where, status: 'succeeded' } });
-      if (!output) throw new NotFoundException('文件不存在');
+      if (!output || output.userId !== userId || output.fileName !== fileName || output.status !== 'succeeded') {
+        throw new NotFoundException('文件不存在');
+      }
     }
-    return this.readStoredFile(fileName);
+    return this.readFileBytes(fileName);
   }
 
-  /** Read bytes after the caller resolves the file. */
-  async readStoredFile(fileName: string): Promise<{ buffer: Buffer; contentType: string }> {
+  /** Read bytes only after the caller resolves the owner. */
+  private async readFileBytes(fileName: string): Promise<{ buffer: Buffer; contentType: string }> {
     if (!SAFE_NAME.test(fileName)) throw new BadRequestException('非法文件名');
     const full = path.join(this.storageDir, fileName);
     try {
