@@ -407,28 +407,29 @@ def start(pid: str, proj_dir: pathlib.Path, body: dict) -> dict:
             raise FileNotFoundError(
                 f"技能 {EXTRACT_STAGE.skill} 未安装，无法拆解。请检查 DRAMA_SKILLS_HOME。"
             )
+        state = _default_state()
+        state.update({
+            "status": "running",
+            "from": planned["from"],
+            "to": planned["to"],
+            "overwrite": planned["overwrite"],
+            "model": config.model_for(EXTRACT_STAGE),
+            "max_tokens": config.max_tokens_for(EXTRACT_STAGE),
+            "started_at": _now(),
+            "total": len(planned["queue"]),
+            # 通知接收者只取自经过验证的工作空间。
+            "user_id": owner,
+        })
+        _save(proj_dir, state)
+        threading.Thread(
+            target=worker, args=(pid, proj_dir, planned["queue"], stop_ev),
+            daemon=True, name=f"extract-{pid}",
+        ).start()
     except Exception:
         with _runs_lock:
-            _runs.pop(key, None)
+            if _runs.get(key) is stop_ev:
+                _runs.pop(key)
         raise
-    state = _default_state()
-    state.update({
-        "status": "running",
-        "from": planned["from"],
-        "to": planned["to"],
-        "overwrite": planned["overwrite"],
-        "model": config.model_for(EXTRACT_STAGE),
-        "max_tokens": config.max_tokens_for(EXTRACT_STAGE),
-        "started_at": _now(),
-        "total": len(planned["queue"]),
-        # 通知接收者只取自经过验证的工作空间。
-        "user_id": owner,
-    })
-    _save(proj_dir, state)
-    threading.Thread(
-        target=worker, args=(pid, proj_dir, planned["queue"], stop_ev),
-        daemon=True, name=f"extract-{pid}",
-    ).start()
     return status(pid, proj_dir)
 
 

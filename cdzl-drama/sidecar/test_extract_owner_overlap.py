@@ -52,3 +52,30 @@ class ExtractOwnerOverlap(unittest.TestCase):
             with bind_workspace(Path(tmp), 'YWxpY2U'):
                 self.assertTrue(extract.stop('same'))
                 self.assertTrue(event.is_set())
+
+    def test_save_and_dispatch_failure_release_only_the_failed_owner(self):
+        queue = {'from': 1, 'to': 1, 'overwrite': False, 'queue': []}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(extract, '_runs', {}), \
+                patch.object(extract, '_save') as save, patch.object(extract, 'status'), \
+                patch.object(extract.skills, 'load'), patch.object(extract, 'config'), \
+                patch.object(extract, 'plan', return_value=queue), patch.object(threading, 'Thread') as thread:
+            with bind_workspace(Path(tmp), 'YWxpY2U') as alice:
+                a = alice.projects / 'same'
+                a.mkdir(parents=True)
+                extract.start('same', a, {})
+                first = thread.call_args.kwargs['args'][-1]
+            with bind_workspace(Path(tmp), 'Ym9i') as bob:
+                b = bob.projects / 'same'
+                b.mkdir(parents=True)
+                for operation in (save, thread.return_value.start):
+                    operation.side_effect = OSError('fixture')
+                    with self.assertRaises(OSError):
+                        extract.start('same', b, {})
+                    operation.side_effect = None
+                    self.assertFalse(extract.stop('same'))
+                extract.start('same', b, {})
+                self.assertTrue(extract.stop('same'))
+                self.assertFalse(first.is_set())
+            with bind_workspace(Path(tmp), 'YWxpY2U'):
+                self.assertTrue(extract.stop('same'))
+                self.assertTrue(first.is_set())
