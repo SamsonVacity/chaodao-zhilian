@@ -36,7 +36,7 @@
         </button>
 
         <!-- 通知 -->
-        <NotificationBell v-if="isLoggedIn" :theme="theme" />
+        <NotificationBell v-if="isLoggedIn && user?.id" :key="user.id" :theme="theme" />
 
         <!-- 明暗切换 -->
         <button class="hv-icon-btn" type="button" :aria-label="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'" @click="toggleTheme">
