@@ -150,6 +150,10 @@ try {
   storage={...storage,knownBytes:-1}
   await page.getByRole('button',{name:'刷新用量'}).click()
   await page.getByText(/存储用量暂不可用/).waitFor()
+  storage={assets:{files:3,bytes:1024,unknown:0},outputs:{files:2,bytes:1024,unknown:0},knownBytes:2048}
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await page.getByText('素材 3 个 · 成品 2 个').waitFor()
+  assert.equal(await page.getByText(/文件大小未知/).count(),0)
   await page.getByText('重新加载',{exact:true}).click()
   await page.locator('.history-item a').waitFor()
   await page.evaluate(()=>window.late())

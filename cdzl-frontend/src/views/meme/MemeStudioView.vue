@@ -496,6 +496,7 @@ async function loadUsage() {
 }
 function refreshVisibleUsage() {
   if (document.visibilityState === 'visible') void readLoop()
+  if (document.visibilityState === 'visible' && historyOpen.value && !storageBusy.value) void loadStorage()
   if (owner.value && document.visibilityState === 'visible' && !usageLoading.value) void loadUsage()
 }
 onMounted(() => {
@@ -640,6 +641,7 @@ function schedulePoll(id: string) {
       if (row.status === 'succeeded' || row.status === 'failed') {
         if (row.status === 'succeeded') {
           result.value = row
+          void loadStorage()
           ElMessage.success('表情包生成好了')
           await loadHistory()
         } else {
@@ -675,6 +677,7 @@ async function submitGeneration() {
     job.value = created
     if (created.status === 'succeeded') {
       result.value = created
+      void loadStorage()
       await loadHistory()
     } else {
       submitting.value = false
@@ -739,6 +742,7 @@ async function handleFileChange(event: Event) {
       const uploaded = await uploadMemeAsset(file)
       if (active !== epoch || version !== editVersion) return
       assets.value.push(uploaded)
+      void loadStorage()
     }
     if (assets.value.length) ElMessage.success('图片上传好了')
   } catch (error: any) {
