@@ -124,7 +124,7 @@ export function workshopForView(view: string): Workshop | undefined {
 /** Called after login checks. Obsolete navigation must not redirect a new account. */
 export function createWorkshopNavigation(load = fetchWorkshopAccess) {
   const reader = createWorkshopAccessReader(load)
-  return async (app: Workshop | undefined, currentAccount: () => string | null | undefined) => {
+  return async (app: Workshop | undefined, currentAccount: () => string | null | undefined, requiresWrite = false) => {
     reader.clear()
     if (!app) return true
     const owner = currentAccount()
@@ -132,7 +132,7 @@ export function createWorkshopNavigation(load = fetchWorkshopAccess) {
     const summary = await reader.read(owner)
     if (!summary || currentAccount() !== owner) return false
     const state = summary[app]
-    if (canOpen(state)) return true
+    if (requiresWrite ? canCreate(state) : canOpen(state)) return true
     return { path: '/', replace: true, query: { workshop: app, access: state } }
   }
 }

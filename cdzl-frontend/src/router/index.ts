@@ -180,11 +180,14 @@ router.beforeEach((to, _from, next) => {
 // Run after login/role checks but before lazy loading workshop views.
 const checkWorkshop = createWorkshopNavigation()
 router.beforeEach(async to => {
+  // Only the explicit creation intent needs write; the ordinary list stays readable.
+  const createProject = to.name === 'DramaWorkshop' && 'create' in to.query
   const app = to.meta.workshop
   const auth = useAuthStore()
   const decision = await checkWorkshop(
     app === 'drama' || app === 'meme' ? app : undefined,
     () => auth.isLoggedIn && auth.user?.id ? String(auth.user.id) : null,
+    createProject,
   )
   if (typeof decision === 'object') {
     ElMessage.warning(`${app === 'drama' ? '短剧工坊' : '表情工坊'}：${accessLabel[decision.query.access]}`)
