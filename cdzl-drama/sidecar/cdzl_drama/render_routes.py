@@ -19,8 +19,13 @@ def render_request(handler, query, prefix, *, playback=False):
         if not playback:
             catalog = list_videos(project, episode, prefix)
             if query.get('includeJobs') == ['1']:
+                import os
                 from .config import config
                 from .render_pending import pending_jobs
+                from .render_preflight import template_status
+                catalog['templateStatus'] = template_status(
+                    project, episode, os.environ.get('DRAMA_APPROVED_RENDER_ROOT', ''), prefix, config.comfy_url,
+                )
                 published = {item['taskId'] for item in catalog['items']}
                 catalog.update(pending_jobs(project, episode, prefix, config.comfy_url, published))
             return handler._json(catalog)
