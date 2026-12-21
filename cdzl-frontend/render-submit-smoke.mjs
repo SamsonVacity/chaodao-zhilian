@@ -21,8 +21,9 @@ axios.defaults.adapter=config=>new Promise((resolve,reject)=>{
   window.calls.push([config.method,config.url,JSON.parse(config.data)])
   window.reply=value=>{
     if(value==='timeout') return reject(new Error('offline'))
-    state=value
-    resolve({config,headers:{},status:202,statusText:'Accepted',data:{code:200,data:{taskId,state}}})
+    state=value==='failed'?'':value
+    const status=config.url.endsWith('/reconcile')?200:202
+    resolve({config,headers:{},status,statusText:'OK',data:{code:200,data:{taskId,state:value}}})
   }
 })
 async function start(){
@@ -77,6 +78,24 @@ try {
       }
       assert.deepEqual(await page.evaluate(()=>window.calls),[['post','/drama/renders/submit',{projectId:'demo',ep:'EP001',confirm:true}]])
     }
+    // A confirmed failure refreshes the list, but must never itself start another job.
+    await page.reload({waitUntil:'networkidle'})
+    await generate.click()
+    await confirm.click()
+    await page.waitForFunction(()=>window.calls.length===1)
+    await page.evaluate(()=>window.reply('acknowledged'))
+    await page.getByRole('button',{name:/核对生成结果/}).click()
+    await page.waitForFunction(()=>window.calls.length===2)
+    await page.evaluate(()=>window.reply('failed'))
+    await page.getByText(/生成服务报告任务失败/).waitFor()
+    await generate.waitFor()
+    await generate.click()
+    await confirm.waitFor()
+    await page.getByRole('button',{name:'取消',exact:true}).click()
+    assert.deepEqual(await page.evaluate(()=>window.calls),[
+      ['post','/drama/renders/submit',{projectId:'demo',ep:'EP001',confirm:true}],
+      ['post','/drama/renders/reconcile',{projectId:'demo',ep:'EP001',taskId:'1234567812344abc8123456789abcdef'}],
+    ])
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[])
     console.log(width,'confirmation, double click, receipt, timeout, episode switch PASS')
     await page.close()
