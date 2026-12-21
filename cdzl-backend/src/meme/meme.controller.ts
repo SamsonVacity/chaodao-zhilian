@@ -6,6 +6,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Put,
   Post,
   Query,
   Req,
@@ -54,6 +55,21 @@ export class MemeController {
   @ApiOperation({ summary: '提交生成任务，异步返回任务 ID' })
   generate(@Req() req: any, @Body() body: CreateGenerationDto) {
     return this.svc.createGeneration(req.user.id, body);
+  }
+
+  @Get('preferences/loop')
+  @Header('Cache-Control', 'private, no-store')
+  loopPreference(@Req() req: { user?: { id: string } }) {
+    return this.svc.loopPreference(req.user?.id ?? '');
+  }
+
+  @Put('preferences/loop')
+  @Header('Cache-Control', 'private, no-store')
+  saveLoopPreference(@Req() req: { user?: { id: string } }, @Body() body: { loopGif?: unknown }) {
+    if (!body || typeof body.loopGif !== 'boolean' || Object.keys(body).length !== 1) {
+      throw new BadRequestException('请指定动图循环开关');
+    }
+    return this.svc.loopPreference(req.user?.id ?? '', body.loopGif);
   }
 
   @Get('usage/daily')

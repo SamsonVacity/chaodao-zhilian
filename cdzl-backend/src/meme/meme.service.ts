@@ -169,6 +169,25 @@ export class MemeService implements OnModuleInit {
     };
   }
 
+  async loopPreference(userId: string, loopGif?: boolean): Promise<{ loopGif: boolean | null }> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少偏好归属');
+    if (loopGif !== undefined && typeof loopGif !== 'boolean') throw new BadRequestException('无效的循环设置');
+    try {
+      const rows = loopGif === undefined
+        ? await this.generations.query('SELECT loop_gif FROM meme_loop_preferences WHERE user_id = $1', [userId])
+        : await this.generations.query(
+            `INSERT INTO meme_loop_preferences (user_id, loop_gif) VALUES ($1, $2)
+             ON CONFLICT (user_id) DO UPDATE SET loop_gif = EXCLUDED.loop_gif
+             RETURNING loop_gif`, [userId, loopGif],
+          );
+      if (!rows.length && loopGif === undefined) return { loopGif: null };
+      if (typeof rows[0]?.loop_gif !== 'boolean') throw new Error('Invalid preference result');
+      return { loopGif: rows[0].loop_gif };
+    } catch {
+      throw new ServiceUnavailableException('个人偏好暂时无法同步');
+    }
+  }
+
   async dailyUsage(userId: string) {
     if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
     if (!Number.isSafeInteger(this.dailyLimit) || this.dailyLimit < 0) {
