@@ -108,16 +108,21 @@
             <g transform="translate(603 118)"><circle r="72" fill="url(#aura)"/><path d="M-72 0 Q0 2 0 -32 Q0 0 72 0 Q0 0 0 32 Q0 0 -72 0" fill="white"/><circle r="3" fill="white"/></g>
           </svg>
           <div class="intro">
-            <span class="edition">CDZL　 /　 AI CREATIVE STUDIO</span>
-            <h1 class="hv-hero-title" aria-label="超导智联">超导智联</h1>
             <template v-if="!isLoggedIn">
+              <span class="edition">CDZL　 /　 AI CREATIVE STUDIO</span>
+              <h1 class="hv-hero-title" aria-label="超导智联">超导智联</h1>
               <p class="mission">让想象，成为作品。</p>
               <p>从文字到影像，从灵感到创作，探索 AI 的无限可能。</p>
             </template>
-            <p v-else>{{ displayName }}，欢迎回来</p>
+            <template v-else>
+              <span class="edition">CDZL　 /　 我的工作台</span>
+              <h1 class="welcome" :title="displayName">欢迎回来，{{ displayName }}</h1>
+              <p>{{ projectsLoading ? '正在同步项目…' : projectsFailed ? '项目同步失败' : projects.length ? `共 ${projects.length} 个短剧项目` : '从一个新故事开始吧。' }}</p>
+            </template>
             <div class="launch">
-              <button type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : beginAuth('drama')">{{ isLoggedIn && primaryProject ? '继续创作' : '开始创作' }} <span aria-hidden="true">→</span></button>
-              <a href="#studio-apps">浏览应用 ↓</a>
+              <button v-if="!isLoggedIn || primaryProject" type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : beginAuth('drama')">{{ isLoggedIn ? '继续创作' : '开始创作' }} <span aria-hidden="true">→</span></button>
+              <router-link v-if="isLoggedIn" class="new-project" :to="{ path: '/drama', query: { create: '1' } }">＋ 新建项目</router-link>
+              <a v-else href="#studio-apps">浏览应用 ↓</a>
             </div>
           </div>
         </div>
@@ -164,11 +169,18 @@
 
         </section>
         <section id="studio-apps">
-          <div class="studio-heading"><h2>应用空间</h2><span>{{ bentoApps.length }} 款应用</span></div>
+          <div class="studio-heading">
+            <h2>{{ isLoggedIn && !showAllApps ? '常用应用' : '应用空间' }}</h2>
+            <button v-if="isLoggedIn && quickApps.length < bentoApps.length" type="button" class="app-switch"
+              :aria-expanded="showAllApps" @click="showAllApps = !showAllApps">
+              {{ showAllApps ? '收起应用 ↑' : `全部应用 · ${bentoApps.length} ↓` }}
+            </button>
+            <span v-else>{{ bentoApps.length }} 款应用</span>
+          </div>
           <div class="hv-bento" aria-label="全部应用">
           <template v-if="bentoApps.length">
             <button
-              v-for="(a, i) in bentoApps"
+              v-for="(a, i) in visibleApps"
               :key="a.id"
               class="hv-bcard"
               :class="[`hv-bcard-${a.id}`, { 'hv-bcard-off': !a.available }]"
@@ -347,6 +359,11 @@ const refreshApps = async () => {
 // 同一组内保留后台配置的顺序，需管理员权限的入口不排在普通用户常用工具之前。
 const appRank = (s: HomeService) => !s.available ? 2 : s.id === 'webssh' && !isAdmin.value ? 1 : 0
 const bentoApps = computed(() => [...apps.value].sort((a, b) => appRank(a) - appRank(b)))
+const showAllApps = ref(false)
+const quickApps = computed(() => bentoApps.value.filter(app => appRank(app) === 0).slice(0, 4))
+const visibleApps = computed(() => isLoggedIn.value && !showAllApps.value && quickApps.value.length
+  ? quickApps.value : bentoApps.value)
+watch(isLoggedIn, () => { showAllApps.value = false })
 /* ===== 图标 ===== */
 const SVG = (w = 22) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
 const ICONS: Record<string, string> = {
@@ -541,6 +558,9 @@ const go = (path: string) => { paletteOpen.value = false; router.push(path) }
 
 const quickActions = computed<PalItem[]>(() => {
   const list: PalItem[] = []
+  list.push({ kind: 'quick', key: 'q-profile', name: '个人中心', sub: '个人资料与登录安全',
+    icon: '◎', grad: 'linear-gradient(135deg,#6056db,#107d9c)',
+    run: () => isLoggedIn.value ? go('/profile') : beginAuth('profile') })
   if (isAdmin.value) {
     list.push({ kind: 'quick', key: 'q-models', name: '模型网关', sub: '渠道与密钥管理',
       icon: '◈', grad: 'linear-gradient(135deg,#22d3ee,#0891b2)', run: () => go('/admin/models') })
@@ -1300,6 +1320,21 @@ onBeforeUnmount(() => {
   .intro .hv-hero-title { margin: 4px 0; }
 }
 
+.member-home .welcome { font-size:clamp(26px,3vw,52px); line-height:1.35; margin:14px 0; max-width:34vw; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.member-home .launch { gap:12px; flex-wrap:wrap; }
+.member-home .new-project,.app-switch { background:var(--c-surf); color:var(--c-t1); border:1px solid var(--c-border-hi); padding:10px 16px; border-radius:24px; font:600 13px var(--font); cursor:pointer; }
+.member-home .new-project:hover,.app-switch:hover { background:var(--c-surf2); border-color:var(--c-accent); }
+.member-home .field { opacity:.67; scale:.8; }
+.member-home .hv-bento:has(> :nth-child(3):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media(max-width:760px) {
+  .member-home .welcome { max-width:82vw; }
+  .member-home .field { position:absolute; width:68%; right:-4%; top:0; opacity:.22; }
+  .member-home .launch { justify-content:center; }
+  .member-home .hv-bento:has(> :nth-child(3):last-child) { grid-template-columns:minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .member-home .welcome,.member-home .resume { animation:hvRise .46s var(--ease) both; }
+}
 .hv-login-btn { cursor:pointer; border:0; font-family:inherit; }
 .intro .mission { color:var(--c-t1); font-weight:600; margin-bottom:6px; font-size:clamp(18px,1.55vw,25px); }
 .intro .hv-hero-title { display:flex; width:fit-content; }

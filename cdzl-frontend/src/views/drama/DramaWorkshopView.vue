@@ -258,6 +258,12 @@ const loadTrash = async () => {
 onMounted(() => {
   load()
   loadHealth()
+  if (route.query.create === '1') {
+    openCreate()
+    const query = { ...route.query }
+    delete query.create
+    void router.replace({ query })
+  }
 })
 
 // ---------- 弹窗 ----------
