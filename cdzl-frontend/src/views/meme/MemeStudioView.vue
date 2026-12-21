@@ -318,7 +318,17 @@ async function loadUsage() {
     if (active === epoch && sequence === usageRequest) usageLoading.value = false
   }
 }
-watch(owner, () => { usage.value = null; usageLoading.value = false; void loadUsage() }, { immediate: true })
+function refreshVisibleUsage() {
+  if (owner.value && document.visibilityState === 'visible' && !usageLoading.value) void loadUsage()
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', refreshVisibleUsage)
+  window.addEventListener('online', refreshVisibleUsage)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshVisibleUsage)
+  window.removeEventListener('online', refreshVisibleUsage)
+})
 
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollAttempts = 0
@@ -364,12 +374,16 @@ watch(selectedKey, () => {
 })
 
 onMounted(async () => {
+  void loadUsage()
   await loadTemplates()
   await loadHistory()
 })
 
 watch(owner, id => {
   epoch++
+  usage.value = null
+  usageLoading.value = false
+  if (id) void loadUsage()
   stopPolling()
   assets.value = []
   history.value = []

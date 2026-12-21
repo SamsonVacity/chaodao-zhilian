@@ -64,6 +64,13 @@ try {
   await page.locator('.history-item').waitFor({state:'detached'})
   await page.locator('#meme-asset-input').setInputFiles({name:'fixture.gif',mimeType:'image/gif',buffer:gif})
   await page.locator('.asset-thumb img').waitFor()
+  usage={used:60,limit:60,remaining:0}
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await page.getByText('今日 60 / 60 · 剩余 0').waitFor()
+  assert(await page.locator('.generate-btn').isDisabled())
+  usage={used:0,limit:60,remaining:60}
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.getByText('今日 0 / 60 · 剩余 60').waitFor()
   await page.evaluate(()=>window.queueOld=true)
   await page.locator('.generate-btn').click()
   await page.waitForFunction(()=>!!window.finishOld)
