@@ -25,10 +25,10 @@ test('queued meme jobs recheck every slot before upload and preserve input order
   service.storageDir=dir;
   service.logger={warn(){}};
   for(const [userId,ids] of [['alice',['a','missing']],['alice',['a','other']],['alice',['a',null]],[null,[]],['alice',['b','a']]]) {
-    row={id:'job',userId,assetIdsJson:JSON.stringify(ids)};
+    row={id:'job',userId,status:'queued',assetIdsJson:JSON.stringify(ids)};
     await service.runGeneration('job');
     if(ids[0]!=='b') {
-      assert.equal(row.status,'failed');
+      assert.equal(row.status,userId ? 'failed' : 'queued');
       assert.deepEqual(calls,[]);
     } else {
       assert.equal(row.status,'succeeded');

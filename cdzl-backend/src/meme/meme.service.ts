@@ -393,8 +393,9 @@ export class MemeService implements OnModuleInit {
   }
 
   private async runGeneration(id: string): Promise<void> {
+    if (typeof id !== 'string' || !id.trim()) return;
     const row = await this.generations.findOne({ where: { id } });
-    if (!row) return;
+    if (!row || row.id !== id || row.status !== 'queued' || typeof row.userId !== 'string' || !row.userId.trim()) return;
     row.status = 'processing';
     await this.generations.save(row);
 

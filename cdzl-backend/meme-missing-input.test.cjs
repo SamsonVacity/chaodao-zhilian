@@ -19,7 +19,7 @@ test('an unavailable second image stops the whole batch before the first upload'
   service.storageDir=dir;
   service.logger={warn(){}};
   for(const id of ['missing','empty','folder']){
-    row={id:'job',userId:'fixture',assetIdsJson:JSON.stringify(['one',id])};
+    row={id:'job',userId:'fixture',status:'queued',assetIdsJson:JSON.stringify(['one',id])};
     await service.runGeneration(row.id);
     assert.equal(row.status,'failed');
     assert.equal(row.error,'素材文件不可用，请重新上传');
