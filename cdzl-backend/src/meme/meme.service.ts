@@ -219,12 +219,15 @@ export class MemeService implements OnModuleInit {
   }
 
   async getGeneration(userId: string, id: string): Promise<MemeGenerationView> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
+    if (typeof id !== 'string' || !id.trim()) throw new BadRequestException('缺少任务编号');
     const row = await this.generations.findOne({ where: { id, userId } });
     if (!row) throw new NotFoundException('任务不存在');
     return this.toView(row);
   }
 
   async listGenerations(userId: string, limit = 20): Promise<MemeGenerationView[]> {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
     const rows = await this.generations.find({
       where: { userId },
       order: { createdAt: 'DESC' },
