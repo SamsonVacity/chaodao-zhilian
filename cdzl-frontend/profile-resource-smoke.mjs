@@ -37,6 +37,7 @@ try {
         const baseRow={projectId:'fixture-project',createdAt:new Date().toISOString()}
         const items=owner==='alice'?[
           {...baseRow,ep:'EP01',operationId:'hold-a',taskId:null,phase:'submitting',canReconcile:false},
+          {...baseRow,ep:'EP03',operationId:'hold-c',taskId:'task-c',phase:'unconfirmed',canReconcile:false},
           {...baseRow,ep:'EP02',operationId:'hold-b',taskId:'task-b',phase:'acknowledged',canReconcile:true}]:[]
         return r.fulfill({json:{code:200,data:{items,hasMore:false}}})
       }
@@ -67,7 +68,9 @@ try {
     await pending.getByRole('button',{name:'查看待核对视频'}).click()
     await pending.getByText(/尚未取得任务编号/).waitFor()
     await pending.getByText(/任务编号：task-b/).waitFor()
-    assert.equal(await pending.locator('li').count(),2)
+    await pending.getByText(/task-c。渲染服务尚未确认受理/).waitFor()
+    assert.equal(await pending.getByText(/对应分集核对结果/).count(),1)
+    assert.equal(await pending.locator('li').count(),3)
     assert.equal(await pending.getByText(/hold-a/).count(),1)
     const history=page.getByRole('region',{name:'用量明细'})
     await history.getByText(/结算 3 次，返还 2 次/).waitFor()

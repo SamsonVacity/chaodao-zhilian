@@ -71,5 +71,13 @@ test('personal event history keeps bigint pagination and account scope',{skip:!p
   assert.equal(bound.items[0].canReconcile,true);assert.equal(bound.items[0].taskId,task);
   await closeRender(orm,scope,task,'released');
   assert.deepEqual(await pending(200),{items:[],hasMore:false});
+  const uncertain=await reserveRender(orm,scope);
+  await bindRender(orm,scope,uncertain,randomUUID().replaceAll('-',''),'unconfirmed');
+  const [record]=(await pending(200)).items;
+  assert.equal(record.phase,'unconfirmed');
+  assert.equal(record.canReconcile,false);
+  assert.ok(record.taskId);
+  const events=await db.query('SELECT state FROM resource_events WHERE owner_id=$1 AND operation_id=$2',[a,uncertain]);
+  assert.deepEqual(events.rows,[{state:'reserved'}]);
   principal={id:b};assert.equal((await pending(200)).items.length,1);
 });

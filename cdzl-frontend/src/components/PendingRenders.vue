@@ -14,7 +14,8 @@
             <strong>{{ row.projectId }} · {{ row.ep }} · {{ phases[row.phase] }}</strong>
             <time :datetime="row.createdAt">{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</time>
             <span>业务编号：{{ row.operationId }}</span>
-            <span v-if="row.canReconcile">任务编号：{{ row.taskId }}。请到短剧工坊对应分集核对结果。</span>
+            <span v-if="row.phase === 'unconfirmed'">任务编号：{{ row.taskId }}。渲染服务尚未确认受理，请勿重复提交。请向管理员提供业务编号。</span>
+            <span v-else-if="row.canReconcile">任务编号：{{ row.taskId }}。请到短剧工坊对应分集核对结果。</span>
             <span v-else>尚未取得任务编号，请勿重复提交。若长时间未更新，请向管理员提供业务编号。</span>
           </li>
         </ol>
@@ -35,7 +36,8 @@ function valid(row: Pending) {
   return row && [row.operationId,row.projectId,row.ep,row.createdAt,row.phase].every(v => typeof v === 'string' && v.trim()) &&
     Object.prototype.hasOwnProperty.call(phases,row.phase) && Number.isFinite(Date.parse(row.createdAt)) &&
     (row.phase === 'submitting' ? row.taskId === null && row.canReconcile === false :
-      typeof row.taskId === 'string' && row.taskId.trim() && row.canReconcile === true)
+      typeof row.taskId === 'string' && row.taskId.trim() && typeof row.canReconcile === 'boolean' &&
+      (row.phase === 'unconfirmed' || row.canReconcile))
 }
 function toggle() {
   opened.value = !opened.value

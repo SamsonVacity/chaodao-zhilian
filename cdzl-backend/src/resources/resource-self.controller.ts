@@ -16,7 +16,7 @@ export class ResourceSelfController {
       // Oldest first: keep a submission without a task number visible even after new work arrives.
       const rows = await this.db.manager.query(`SELECT operation_id AS "operationId",
           project_id AS "projectId", episode AS ep, task_id AS "taskId", phase,
-          created_at AS "createdAt", (task_id IS NOT NULL AND phase <> 'submitting') AS "canReconcile"
+          created_at AS "createdAt", (task_id IS NOT NULL AND phase = 'acknowledged') AS "canReconcile"
         FROM resource_render_requests
         WHERE owner_id=$1 AND phase IN ('submitting','acknowledged','unconfirmed')
         ORDER BY created_at, operation_id LIMIT 51`, [owner]);
