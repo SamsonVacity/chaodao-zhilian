@@ -1,5 +1,6 @@
 <template>
   <dialog ref="glass" class="porthole" :data-tone="theme" aria-labelledby="auth-title"
+    :class="{ leaving, accepted }" :aria-busy="busy"
     @cancel.prevent="dismiss" @click.self="dismiss">
     <section class="pane">
       <button type="button" class="close" aria-label="关闭登录面板" :disabled="busy" @click="dismiss">×</button>
@@ -31,7 +32,7 @@
               </template>
             </template>
             <p v-if="error" role="alert">{{ error }}</p>
-            <button class="submit" type="submit">{{ busy ? '处理中…' : step === 'signup' ? '注册' : step === 'mfa' ? '确认验证' : '登录' }}</button>
+            <button class="submit" type="submit" aria-live="polite">{{ accepted ? '✓ 登录成功' : busy ? '处理中…' : step === 'signup' ? '注册' : step === 'mfa' ? '确认验证' : '登录' }}</button>
             <button class="swap" type="button" @click="change(step === 'login' ? 'signup' : 'login')">{{ step === 'login' ? '没有账号？注册' : '返回登录' }}</button>
           </fieldset>
         </form>
@@ -56,6 +57,8 @@ const error = ref(''), notice = ref('')
 const visible = ref(false), capsLock = ref(false), busy = ref(false)
 let challenge = ''
 let disposed = false
+const leaving = ref(false), accepted = ref(false)
+let exitTimer: ReturnType<typeof setTimeout> | undefined
 let previousOverflow = ''
 function caps(event: KeyboardEvent) { capsLock.value = event.getModifierState('CapsLock') }
 function clearPrivate() {
@@ -69,13 +72,29 @@ function change(to: Step) {
   nextTick(() => glass.value?.querySelector<HTMLInputElement>('input')?.focus())
 }
 function dismiss() {
-  if (busy.value) return
+  if (!busy.value && !leaving.value) exitPanel(false)
+}
+function exitPanel(success: boolean) {
+  if (disposed || leaving.value || accepted.value) return
+  accepted.value = success
   clearPrivate()
-  glass.value?.close()
-  emit('close')
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const finish = () => {
+    if (disposed) return
+    glass.value?.close()
+    if (success) emit('success')
+    else emit('close')
+  }
+  const slideOut = () => {
+    leaving.value = true
+    if (reduce) finish()
+    else exitTimer = setTimeout(finish, 280)
+  }
+  if (success && !reduce) exitTimer = setTimeout(slideOut, 320)
+  else slideOut()
 }
 async function submit() {
-  if (busy.value || disposed) return
+  if (busy.value || disposed || leaving.value || accepted.value) return
   error.value = notice.value = ''
   if (!username.value) { error.value = '请填写用户名'; return }
   if (step.value === 'signup' && password.value !== repeat.value) { error.value = '两次输入的密码不一致'; return }
@@ -105,12 +124,10 @@ async function submit() {
       }
       if (!result.ok) { error.value = '登录未完成，请检查用户名、密码或网络连接'; return }
     }
-    clearPrivate()
-    glass.value?.close()
-    emit('success')
+    exitPanel(true)
   } catch {
     error.value = '暂时无法连接，请稍后重试'
-  } finally { busy.value = false }
+  } finally { if (!accepted.value) busy.value = false }
 }
 onMounted(() => {
   previousOverflow = document.body.style.overflow
@@ -119,6 +136,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  clearTimeout(exitTimer)
   clearPrivate()
   glass.value?.close()
   document.body.style.overflow = previousOverflow
@@ -160,13 +178,21 @@ button:focus-visible { outline:2px solid var(--sky); outline-offset:3px; }
 [data-tone=light] :is([role=alert],small) { color:#a11c39; }
 @media(max-width:1024px) { .pane { width:max(400px,50vw); } .porthole::before { right:max(400px,50vw); } }
 @media(max-width:680px) { .pane { width:100%; } .inner { width:84%; } .porthole::before { display:none; } }
+.accepted .submit { background:#087860; opacity:1; }
+.leaving .pane { pointer-events:none; }
+.submit { background-size:160% 100%; transition:background-position .32s ease; }
+.submit:hover { background-position:100% 0; }
 @media(prefers-reduced-motion:no-preference) {
+  .porthole.leaving .pane { animation:depart .28s ease-in both; }
+  .porthole.leaving::before,.porthole.leaving::backdrop { animation:fade-away .28s ease both; }
   .pane { animation:slide .44s cubic-bezier(.2,.75,.25,1); }
   .porthole::before,.porthole::backdrop { animation:appear .44s both; }
   .orbit { animation:spin 22s linear infinite; }
   form { animation:lift .36s .1s both; }
   fieldset { animation:lift .36s .2s both; }
 }
+@keyframes depart { to { transform:translateX(100%); opacity:0; } }
+@keyframes fade-away { to { opacity:0; } }
 @keyframes slide { from { transform:translateX(100%); opacity:0; } }
 @keyframes appear { from { opacity:0; } }
 @keyframes lift { from { transform:translateY(12px); opacity:0; } }
