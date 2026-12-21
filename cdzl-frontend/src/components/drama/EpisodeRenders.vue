@@ -191,6 +191,19 @@ async function refresh() {
     if (!controller.signal.aborted) loading.value = false
   }
 }
+// Losing write access invalidates any open confirmation, even if access is restored later.
+watch(() => props.writable, writable => {
+  if (writable) return
+  const inFlight = submitting.value || !!checking.value
+  submission?.abort()
+  check?.abort()
+  confirming.value = submitting.value = false
+  checking.value = ''
+  if (inFlight) {
+    uncertain.value = true
+    notice.value = '权限已变化，请刷新核对任务。已提交的生成任务不会自动取消。'
+  }
+}, { flush: 'sync' })
 watch(() => [props.projectId, props.episode], () => {
   submission?.abort()
   submission = undefined

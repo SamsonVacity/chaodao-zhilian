@@ -14,13 +14,15 @@ import { createApp, h, ref } from 'vue'
 import EpisodeRenders from './components/drama/EpisodeRenders.vue'
 import './assets/styles/drama-theme.css'
 const episode = ref('EP001')
+const writable = ref(false)
+window.setWritable = value => { writable.value = value }
 window.switchEpisode = ep => { episode.value = ep }
 window.pending = []
 const readCatalog = (projectId, ep, signal) => new Promise((resolve, reject) => {
   window.pending.push({resolve, reject, signal, ep, projectId})
 })
 createApp({render: () => h('div', {class:'drama-root','data-drama-theme':'dark'}, [
-  h(EpisodeRenders, {writable:true, projectId:'demo', episode:episode.value, readCatalog})
+  h(EpisodeRenders, {writable:writable.value, projectId:'demo', episode:episode.value, readCatalog})
 ])}).mount('#app')`
 await build({ logLevel: 'error', build: { outDir, emptyOutDir: false }, plugins: [{
   name: 'render-panel-fixture', enforce: 'pre',
@@ -70,6 +72,16 @@ try {
     assert.equal(media.at(-1).href,video.href)
     const refresh = page.getByRole('button', {name:'刷新', exact:true})
     const generate = page.getByRole('button', {name:'生成本集视频', exact:true})
+    assert.equal(await generate.count(),0)
+    await page.evaluate(()=>window.setWritable(true))
+    await generate.click()
+    await page.getByText('确认提交一次',{exact:true}).waitFor()
+    await page.evaluate(()=>window.setWritable(false))
+    assert.equal(await page.getByText('确认提交一次',{exact:true}).count(),0)
+    assert.equal(await page.locator('.renders a').count(),1)
+    await page.evaluate(()=>window.setWritable(true))
+    await generate.waitFor()
+    assert.equal(await page.getByText('确认提交一次',{exact:true}).count(),0)
     await generate.click()
     await page.getByText(/可能消耗算力或产生费用/).waitFor()
     assert.equal(await page.getByRole('button',{name:'确认提交一次'}).count(),1)
