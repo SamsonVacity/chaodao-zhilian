@@ -412,7 +412,16 @@ const loadProjects = async () => {
     if (request === projectRequest) projectsLoading.value = false
   }
 }
-watch(isLoggedIn, () => { void loadProjects() })
+// A direct account switch can leave isLoggedIn true. Drop the previous
+// account's project list and invalidate in-flight requests before rendering.
+watch(() => isLoggedIn.value ? user.value?.id : null, () => {
+  projects.value = []
+  showAllApps.value = false
+  paletteOpen.value = false
+  paletteQuery.value = ''
+  sheetApp.value = null
+  void loadProjects()
+}, { flush: 'sync' })
 const filteredProjects = computed(() => projects.value.slice(0, 3))
 const primaryProject = computed(() => projects.value[0] || null)
 const projStep = (p: DramaProjectSummary) => {
