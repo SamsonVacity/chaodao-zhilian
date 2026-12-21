@@ -26,3 +26,23 @@ test('revocation and missing configuration are distinct from inconsistent respon
 test('cancelled account switches do not initiate a permission lookup',async()=>{
   await assert.rejects(fetchWorkshopAccess(AbortSignal.abort()),{name:'AbortError'})
 })
+
+test('superseded access responses cannot restore stale grants after switching or logout', async () => {
+  const { createWorkshopAccessReader } = await import('./src/api/workshop-access.ts')
+  const requests = []
+  const reader = createWorkshopAccessReader(signal => new Promise((resolve,reject)=>requests.push({signal,resolve,reject})))
+  const first = reader.read('alice')
+  const second = reader.read('bob')
+  assert.equal(requests[0].signal.aborted,true)
+  requests[0].resolve(parseWorkshopAccess([meme]))
+  assert.equal(await first,null)
+  reader.clear()
+  assert.equal(requests[1].signal.aborted,true)
+  requests[1].resolve(parseWorkshopAccess([drama]))
+  assert.equal(await second,null)
+  assert.equal(await reader.read(null),null)
+  assert.equal(requests.length,2)
+  const third = reader.read('bob')
+  requests[2].reject(new Error('offline'))
+  assert.deepEqual(await third,{drama:'unavailable',meme:'unavailable'})
+})

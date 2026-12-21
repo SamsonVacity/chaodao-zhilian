@@ -49,3 +49,27 @@ export async function fetchWorkshopAccess(signal?: AbortSignal): Promise<Worksho
   signal?.throwIfAborted()
   return parseWorkshopAccess(result)
 }
+
+/** Cancel an obsolete lookup on logout, account switch, or explicit recheck. */
+export function createWorkshopAccessReader(load = fetchWorkshopAccess) {
+  let pending: AbortController | undefined
+  function clear() {
+    pending?.abort()
+    pending = undefined
+  }
+  async function read(owner: string | null | undefined): Promise<WorkshopAccess | null> {
+    clear()
+    if (!owner?.trim()) return null
+    const controller = new AbortController()
+    pending = controller
+    try {
+      const result = await load(controller.signal)
+      return controller.signal.aborted ? null : result
+    } catch {
+      return controller.signal.aborted ? null : parseWorkshopAccess(null)
+    } finally {
+      if (pending === controller) pending = undefined
+    }
+  }
+  return { read, clear }
+}
