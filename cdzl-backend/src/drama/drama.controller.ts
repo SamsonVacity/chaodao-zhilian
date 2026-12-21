@@ -31,6 +31,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import * as http from 'http';
+import * as https from 'https';
 import { AuditService } from '../audit/audit.service';
 import { Public } from '../common/decorators/public.decorator';
 import { DramaService } from './drama.service';
@@ -86,10 +87,16 @@ export class DramaController {
       return;
     }
 
-    const upstream = http.request(
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      res.status(502).json({ code: 502, message: '不支持的媒体服务协议', data: null });
+      return;
+    }
+    const transport = url.protocol === 'https:' ? https : http;
+    const upstream = transport.request(
       {
+        protocol: url.protocol,
         hostname: url.hostname,
-        port: url.port || 80,
+        port: url.port || undefined,
         path: url.pathname + url.search,
         method: 'GET',
         headers,

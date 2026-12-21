@@ -35,3 +35,33 @@ test('closing a preview cancels the upstream transfer without waiting for timeou
   response.destroy();
   assert.equal(await upstreamClosed,false);
 });
+
+test('HTTPS media uses TLS and never downgrades a scoped request to HTTP', t => {
+  const https = require('node:https');
+  const {EventEmitter} = require('node:events');
+  const calls = [];
+  t.mock.method(http, 'request', () => assert.fail('unexpected plain HTTP transport'));
+  t.mock.method(https, 'request', options => {
+    calls.push(options);
+    return Object.assign(new EventEmitter(), {setTimeout() {}, end() {}});
+  });
+  for (const port of ['', ':9443']) {
+    const base = `https://fixture.invalid${port}`;
+    const controller = new DramaController({base, upstreamAuthHeaders: url => {
+      assert.equal(url.origin, base);
+      return {'X-CDZL-Owner':'fixture'};
+    }}, {});
+    controller.renderVideo({headers:{range:'bytes=4-7'}}, new EventEmitter(), {
+      projectId:'demo',ep:'EP001',taskId:'1234567812344abc8123456789abcdef',name:'clip-01_00001_.mp4',
+    });
+  }
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(c=>c.port), [undefined,'9443']);
+  for (const call of calls) {
+    assert.equal(call.protocol, 'https:');
+    assert.equal(call.hostname, 'fixture.invalid');
+    assert.equal(call.headers.range, 'bytes=4-7');
+    assert.equal(call.headers['X-CDZL-Owner'], 'fixture');
+    assert.notEqual(call.rejectUnauthorized, false);
+  }
+});
