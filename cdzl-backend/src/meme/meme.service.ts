@@ -437,20 +437,23 @@ export class MemeService implements OnModuleInit {
 
       const imageId = await this.sidecar.generate(row.templateKey, images, texts, options);
       const result = await this.sidecar.fetchImage(imageId);
+      const mime = result.contentType?.split(';', 1)[0].trim().toLowerCase();
+      const ext = new Map([
+        ['image/png', 'png'], ['image/gif', 'gif'], ['image/webp', 'webp'], ['image/jpeg', 'jpg'],
+      ]).get(mime);
+      if (!ext || !Buffer.isBuffer(result.buffer) || result.buffer.length === 0) {
+        throw new BadRequestException('渲染服务未返回有效的图片文件');
+      }
       if (result.buffer.length > this.maxOutputBytes) {
         throw new BadRequestException('生成结果超过 10MB，请减少帧数或换一个模板');
       }
 
-      const ext = result.contentType.includes('gif') ? 'gif'
-        : result.contentType.includes('webp') ? 'webp'
-          : result.contentType.includes('jpeg') ? 'jpg'
-            : 'png';
-      const fileName = `${row.id}.${ext}`;
-      await fs.writeFile(path.join(this.storageDir, fileName), result.buffer);
+      const fileName = `result-${randomUUID()}.${ext}`;
+      await fs.writeFile(path.join(this.storageDir, fileName), result.buffer, { flag: 'wx' });
 
       row.status = 'succeeded';
       row.fileName = fileName;
-      row.mimeType = result.contentType;
+      row.mimeType = mime;
       row.sizeBytes = result.buffer.length;
       row.frames = typeof options.frames === 'number' ? Math.floor(options.frames) : null;
       row.error = null;
