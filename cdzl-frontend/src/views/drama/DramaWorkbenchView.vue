@@ -255,6 +255,18 @@ const delModal = ref(false)
 const delKind = ref<'episode' | 'doc' | null>(null)
 const delBusy = ref(false)
 
+import EpisodeRenders from '@/components/drama/EpisodeRenders.vue'
+import renderRequest from '@/api/request'
+
+const rendersOpen = ref(false)
+const readRenderCatalog = (projectId: string, episode: string, signal: AbortSignal) =>
+  renderRequest.get('/drama/renders', { params: { projectId, ep: episode }, signal })
+
+watch([pid, ep], () => {
+  // Never retain a player from a previously selected project or episode.
+  rendersOpen.value = false
+})
+
 const stages = computed<DramaStageState[]>(() => proj.value?.stages || [])
 const curStage = computed<DramaStageState | null>(
   () => stages.value.find((s) => s.id === stageId.value) || null,
@@ -1719,6 +1731,14 @@ watch(pipeRunning, (now, before) => {
               <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
               <div class="wb-shd">
                 <b>{{ curStage?.name || '—' }}</b>
+                <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="rendersOpen = true">本集成片</el-button>
+                <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
+                  append-to-body destroy-on-close @close="rendersOpen = false">
+                  <div class="drama-root" :data-drama-theme="theme">
+                    <EpisodeRenders v-if="rendersOpen && ep && pid" :key="`${pid}:${ep}`"
+                      :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
+                  </div>
+                </el-dialog>
                 <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}</span>
                 <span v-if="curStage?.chars" class="wb-shd-n">{{ curStage.chars }} 字</span>
                 <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
