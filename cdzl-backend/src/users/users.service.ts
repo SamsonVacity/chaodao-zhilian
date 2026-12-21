@@ -143,18 +143,29 @@ export class UsersService {
     return this.repo.save(user);
   }
 
-  private async ensureAdminContinuity(user: User, nextRole?: User['role'], nextActive?: boolean): Promise<void> {
+  private async lifecycle<T>(operation: (repo: Repository<User>) => Promise<T>): Promise<T> {
+    return this.repo.manager.transaction('READ COMMITTED', async manager => {
+      const repo = manager.getRepository(User);
+      // Lock in stable order, then count again in a fresh statement after any wait.
+      await repo.createQueryBuilder('u').select('u.id')
+        .where('u.role = :role AND u.isActive = :active AND u.deletedAt IS NULL',
+          { role: UserRole.ADMIN, active: true })
+        .orderBy('u.id', 'ASC').setLock('pessimistic_write').getMany();
+      return operation(repo);
+    });
+  }
+
+  private async ensureAdminContinuity(repo: Repository<User>, user: User, nextRole?: User['role'], nextActive?: boolean): Promise<void> {
     if (!user.isActive) return;
     const remainsAdmin = (nextRole ?? user.role) === UserRole.ADMIN;
     const remainsActive = nextActive ?? user.isActive;
     if (user.role !== UserRole.ADMIN || (remainsAdmin && remainsActive)) return;
-    const count = await this.repo.count({ where: { role: UserRole.ADMIN, isActive: true } });
+    const count = await repo.count({ where: { role: UserRole.ADMIN, isActive: true } });
     if (count <= 1) throw new ConflictException('不能移除最后一个启用中的平台管理员');
   }
 
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
-    const user = await this.findOne(id);
     if (data.role !== undefined && !Object.values(UserRole).some(value => value === data.role)) {
       throw new ConflictException('无效的用户角色');
     }
@@ -164,13 +175,21 @@ export class UsersService {
     if ((data.id !== undefined && data.id !== id) || data.deletedAt !== undefined || data.roleRef !== undefined) {
       throw new ConflictException('请使用专用的账号管理操作');
     }
+    const sensitive = data.role !== undefined || data.roleId !== undefined || data.isActive !== undefined;
+    if (sensitive) return this.lifecycle(repo => this.saveUpdate(repo, id, data));
+    return this.saveUpdate(this.repo, id, data);
+  }
+
+  private async saveUpdate(repo: Repository<User>, id: string, data: Partial<User>) {
+    const user = await repo.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('用户不存在');
     const roleBindingChanged = data.roleId !== undefined && data.roleId !== user.roleId;
     const roleChanged = data.role !== undefined && data.role !== user.role;
-    await this.ensureAdminContinuity(user, data.role, roleBindingChanged ? false : data.isActive);
+    await this.ensureAdminContinuity(repo, user, data.role, roleBindingChanged ? false : data.isActive);
     Object.assign(user, data);
     if (!user.isActive || roleChanged || roleBindingChanged) Object.assign(user, { refreshToken: null });
     if (data.password && !looksHashed(data.password)) user.password = hashPassword(data.password);
-    return this.repo.save(user);
+    return repo.save(user);
   }
 
   /** 修改用户角色 */
@@ -195,10 +214,13 @@ export class UsersService {
 
   /** 删除用户（软删除） */
   async remove(id: string) {
-    const user = await this.findOne(id);
-    await this.ensureAdminContinuity(user, undefined, false);
-    await this.repo.softRemove(user);
-    return { deleted: true };
+    return this.lifecycle(async repo => {
+      const user = await repo.findOne({ where: { id } });
+      if (!user) throw new NotFoundException('用户不存在');
+      await this.ensureAdminContinuity(repo, user, undefined, false);
+      await repo.softRemove(user);
+      return { deleted: true };
+    });
   }
 
   /** 批量操作 */

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {UsersService}=require('./src/users/users.service');
 function fixture(role='admin',active=true,count=1){
   const row={id:'target',role,roleId:'original',isActive:active,refreshToken:'synthetic'};
-  const service=new UsersService({findOne:async()=>({...row}),count:async()=>count,save:async data=>Object.assign(row,data)},{});
+  const service=new UsersService(withTransaction({findOne:async()=>({...row}),count:async()=>count,save:async data=>Object.assign(row,data)}),{});
   return {service,row};
 }
 test('generic edits and batch role changes preserve the last enabled administrator',async()=>{
@@ -30,3 +30,9 @@ test('role transitions and suspension clear renewal state, profile edits do not'
   await service.updateRole(row.id,'user');
   assert.equal(row.role,'user');
 });
+
+function withTransaction(repo) {
+  repo.manager={transaction:async(_,run)=>run({getRepository:()=>repo})};
+  repo.createQueryBuilder=()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>[]});
+  return repo;
+}
