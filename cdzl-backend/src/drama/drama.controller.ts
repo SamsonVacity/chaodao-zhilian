@@ -13,6 +13,7 @@
 import {
   Controller,
   Get,
+  Header,
   Post,
   Put,
   Patch,
@@ -113,6 +114,39 @@ export class DramaController {
       }
     });
     upstream.end();
+  }
+
+  private renderQuery(query: Record<string, unknown>, video: boolean): Record<string, string> {
+    const fields = video ? ['projectId', 'ep', 'taskId', 'name'] : ['projectId', 'ep'];
+    const params: Record<string, string> = {};
+    for (const field of fields) {
+      const value = query[field];
+      if (typeof value !== 'string' || !value.trim() || value.length > 255) {
+        throw new BadRequestException(`Invalid render parameter: ${field}`);
+      }
+      params[field] = value;
+    }
+    if (video && query.download !== undefined) {
+      if (query.download !== '0' && query.download !== '1') {
+        throw new BadRequestException('Invalid download mode');
+      }
+      params.download = query.download;
+    }
+    return params;
+  }
+
+  @Get('renders')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '当前项目分集的成片清单' })
+  renders(@Query() query: Record<string, unknown>) {
+    return this.json('/api/renders', { query: this.renderQuery(query, false) });
+  }
+
+  @Get('renders/video')
+  @ApiOperation({ summary: '按任务预览或下载本人成片' })
+  renderVideo(@Req() req: Request, @Res() res: Response, @Query() query: Record<string, unknown>): void {
+    const params = new URLSearchParams(this.renderQuery(query, true));
+    this.pipe(req, res, `/api/renders/video?${params}`, 180000);
   }
 
   // ================= 制作成果（SPTP 媒体目录服务，只读） =================
