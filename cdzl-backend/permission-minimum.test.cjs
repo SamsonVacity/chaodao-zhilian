@@ -6,7 +6,9 @@ test('each service level enforces its own minimum without expanding ownership', 
   const scope = { userId: 'fixture-a', serviceId: 'studio' };
   let grant = null;
   const service = new PermissionsService({findOne: async ({where}) => {
-    assert.deepEqual(where, scope);
+    assert.deepEqual({userId:where.userId, serviceId:where.serviceId}, scope);
+    assert.equal(where.user.isActive, true);
+    assert.equal(where.user.deletedAt.type, 'isNull');
     return grant;
   }});
   const check = level => service.check(scope.userId, scope.serviceId, level);

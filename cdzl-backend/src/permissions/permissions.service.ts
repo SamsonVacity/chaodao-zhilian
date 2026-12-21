@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { ServicePermission, PermissionLevel } from './entities/service-permission.entity';
 
 // This ordering only applies to a single application, never to resource ownership.
@@ -89,7 +89,11 @@ export class PermissionsService {
   /** 获取用户对服务的权限级别 */
   async getUserPermissionForService(userId: string, serviceId: string): Promise<PermissionLevel | null> {
     if (!this.validId(userId) || !this.validId(serviceId)) return null;
-    const perm = await this.permRepo.findOne({ where: { userId, serviceId } });
+    // Recheck the persisted account on each access decision, without loading profile fields.
+    const perm = await this.permRepo.findOne({
+      where: { userId, serviceId, user: { isActive: true, deletedAt: IsNull() } },
+      select: { userId: true, serviceId: true, level: true },
+    });
     if (!perm || perm.userId !== userId || perm.serviceId !== serviceId) return null;
     return this.validLevel(perm.level) ? perm.level : null;
   }
