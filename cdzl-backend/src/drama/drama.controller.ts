@@ -146,6 +146,21 @@ export class DramaController {
     return this.json('/api/renders', { query: this.renderQuery(query, false) });
   }
 
+  @Post('renders/reconcile')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '核对本人已提交任务的结果，不重新生成' })
+  reconcileRender(@Body() input: Record<string, unknown>) {
+    const fields = ['projectId', 'ep', 'taskId'];
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).length !== fields.length || fields.some(field => {
+          const value = input[field];
+          return !Object.prototype.hasOwnProperty.call(input, field) ||
+            typeof value !== 'string' || !value.trim() || value.length > 255;
+        })) throw new BadRequestException('Invalid render task');
+    const { projectId, ep, taskId } = input;
+    return this.json('/api/renders/reconcile', { method: 'POST', body: { projectId, ep, taskId }, timeoutMs: 35000 });
+  }
+
   @Get('renders/video')
   @ApiOperation({ summary: '按任务预览或下载本人成片' })
   renderVideo(@Req() req: Request, @Res() res: Response, @Query() query: Record<string, unknown>): void {

@@ -2,8 +2,9 @@
   <section class="renders" aria-label="本集成片">
     <header>
       <strong>本集成片 · {{ episode }}</strong>
-      <button type="button" :disabled="loading" @click="refresh">刷新</button>
+      <button type="button" :disabled="loading || !!checking" @click="notice = ''; refresh()">刷新</button>
     </header>
+    <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="loading" role="status">正在读取成片…</p>
     <p v-else-if="failed" role="alert">成片列表暂时无法读取，请刷新重试。</p>
     <template v-else-if="catalog">
@@ -14,6 +15,10 @@
         <p v-for="job in catalog.jobs" :key="job.taskId">
           <code :title="job.taskId">{{ job.taskId.slice(0, 8) }}</code> ·
           {{ job.state === 'unconfirmed' ? '未收到回执，可能已提交，请勿重复生成' : '已收到回执，生成结果待核对' }}
+          <button v-if="job.state === 'acknowledged'" type="button" :disabled="!!checking"
+            :aria-label="`核对生成结果 ${job.taskId.slice(0, 8)}`" @click="reconcile(job.taskId)">
+            {{ checking === job.taskId ? '核对中…' : '核对生成结果' }}
+          </button>
         </p>
         <p>刷新只读取本地记录，不会重新提交生成任务。</p>
       </div>
@@ -38,6 +43,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { parseRenderCatalog } from '@/api/render-catalog'
+import request from '@/api/request'
 import { renderVideoUrl, type RenderCatalog } from '@/api/render-links'
 
 const props = defineProps<{
@@ -46,6 +52,37 @@ const props = defineProps<{
   readCatalog: (projectId: string, episode: string, signal: AbortSignal) => Promise<unknown>
 }>()
 const catalog = ref<RenderCatalog>()
+const checking = ref('')
+const notice = ref('')
+let check: AbortController | undefined
+
+async function reconcile(taskId: string) {
+  if (checking.value || loading.value || !catalog.value?.jobs?.some(job => job.taskId === taskId && job.state === 'acknowledged')) return
+  const controller = new AbortController()
+  check = controller
+  checking.value = taskId
+  notice.value = ''
+  try {
+    const raw: unknown = await request.post('/drama/renders/reconcile', {
+      projectId: props.projectId, ep: props.episode, taskId,
+    }, { signal: controller.signal, timeout: 40000 })
+    if (controller.signal.aborted) return
+    const data = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw
+    const state = data && typeof data === 'object' && 'state' in data ? data.state : null
+    if (state === 'registered') {
+      await refresh()
+      if (!controller.signal.aborted) notice.value = catalog.value?.items.some(item => item.taskId === taskId)
+        ? '成片已登记，可在下方选择批次。' : '结果已登记，请刷新列表确认。'
+    } else if (state === 'pending') notice.value = '暂未取得成片，请稍后再次核对。'
+    else if (state === 'failed') notice.value = '生成服务报告任务失败，本次未重新提交。'
+    else if (state === 'unconfirmed') notice.value = '回执尚未确认，请勿重复提交。'
+    else notice.value = '无法识别任务状态，请稍后再试。'
+  } catch {
+    if (!controller.signal.aborted) notice.value = '核对失败，请稍后重试。未重新提交任务。'
+  } finally {
+    if (check === controller) checking.value = ''
+  }
+}
 const index = ref(0)
 const selected = computed(() => catalog.value?.items[index.value])
 const preview = computed(() => selected.value ? renderVideoUrl(selected.value) : undefined)
@@ -86,8 +123,12 @@ async function refresh() {
     if (!controller.signal.aborted) loading.value = false
   }
 }
-watch(() => [props.projectId, props.episode], refresh, { immediate: true })
-onBeforeUnmount(() => pending?.abort())
+watch(() => [props.projectId, props.episode], () => {
+  check?.abort()
+  checking.value = notice.value = ''
+  void refresh()
+}, { immediate: true })
+onBeforeUnmount(() => { check?.abort(); pending?.abort() })
 </script>
 
 <style scoped>
