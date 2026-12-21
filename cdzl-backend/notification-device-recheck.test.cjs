@@ -1,0 +1,33 @@
+﻿const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const {createServer}=require('node:http');
+const {randomBytes,randomUUID}=require('node:crypto');
+const {Server}=require('socket.io');
+const {io}=require(require.resolve('socket.io-client',{paths:[require('node:path').resolve(__dirname,'../cdzl-frontend')]}));
+const {JwtService}=require('@nestjs/jwt');
+const {NotificationGateway}=require('./src/notifications/notification.gateway');
+test('notification gateway automatically joins active devices and disconnects a revoked peer on recheck',{timeout:6000},async t=>{
+  const http=createServer(),server=new Server(http,{serveClient:false});
+  const jwt=new JwtService({secret:randomBytes(48).toString('hex')});
+  const active=new Map(),clients=[];
+  const gateway=new NotificationGateway(jwt,{query:async(_, [id,sid])=>[{active:active.get(id)===sid}]});
+  gateway.server=server;gateway.checkIntervalMs=40;
+  server.on('connection',async s=>{
+    s.once('disconnect',()=>gateway.handleDisconnect(s));
+    await gateway.handleConnection(s);
+    if(s.connected)s.emit('fixture-ready');
+  });
+  t.after(async()=>{for(const client of clients)client.disconnect();http.closeAllConnections();await new Promise(done=>server.close(done))});
+  http.listen(0,'127.0.0.1');await once(http,'listening');
+  for(const sub of ['alice','bob']){
+    const sid=randomUUID();active.set(sub,sid);
+    const client=io(`http://127.0.0.1:${http.address().port}`,{autoConnect:false,forceNew:true,reconnection:false,transports:['websocket'],auth:{token:jwt.sign({sub,sid,tokenUse:'access'},{expiresIn:60})}});
+    clients.push(client);const ready=once(client,'fixture-ready');client.connect();await ready;
+    assert.ok(server.sockets.adapter.rooms.get('user:'+sub)?.has(client.id));
+  }
+  const closed=once(clients[0],'disconnect');active.delete('alice');await closed;
+  assert.equal(server.sockets.adapter.rooms.has('user:alice'),false);
+  const delivered=once(clients[1],'notification');gateway.emitToUser('bob',{id:'notice'});
+  assert.deepEqual(await delivered,[{id:'notice'}]);
+});
