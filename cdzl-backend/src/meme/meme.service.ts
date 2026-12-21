@@ -16,6 +16,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { promises as fs } from 'fs';
+import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import { MemeAsset } from './entities/meme-asset.entity';
 import { MemeGeneration } from './entities/meme-generation.entity';
@@ -132,29 +133,32 @@ export class MemeService implements OnModuleInit {
 
   /** 上传源图，落自持目录。 */
   async uploadAsset(userId: string, file: any): Promise<{ id: string; fileName: string; url: string; mimeType: string; sizeBytes: number }> {
-    if (!file?.buffer) throw new BadRequestException('缺少文件');
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少素材归属');
+    if (!Buffer.isBuffer(file?.buffer) || !file.buffer.length) throw new BadRequestException('缺少文件');
+    const sizeBytes = file.buffer.length;
     const allowed = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
     const mimeType = String(file.mimetype || '').toLowerCase();
     if (!allowed.has(mimeType)) throw new BadRequestException('只支持 PNG / JPEG / WebP / GIF 图片');
-    if (file.size > this.maxAssetBytes) throw new BadRequestException('图片不能超过 10MB');
+    if (sizeBytes > this.maxAssetBytes) throw new BadRequestException('图片不能超过 10MB');
 
     const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
-    const fileName = `${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    await fs.writeFile(path.join(this.storageDir, fileName), file.buffer);
+    // Ownership is recorded in the asset row, never encoded in the storage name.
+    const fileName = `asset-${randomUUID()}.${ext}`;
+    await fs.writeFile(path.join(this.storageDir, fileName), file.buffer, { flag: 'wx' });
 
     const asset = await this.assets.save(this.assets.create({
       userId,
       fileName,
       originalName: String(file.originalname || '').slice(0, 255),
       mimeType,
-      sizeBytes: file.size,
+      sizeBytes,
     }));
     return {
       id: asset.id,
       fileName: asset.fileName,
       url: `/api/v1/memes/assets/${asset.fileName}`,
       mimeType,
-      sizeBytes: file.size,
+      sizeBytes,
     };
   }
 
