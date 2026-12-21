@@ -553,6 +553,34 @@ export class MemeService implements OnModuleInit {
       }
 
       const fileName = `result-${randomUUID()}.${ext}`;
+      if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
+        const key = { owner: row.userId, resource: 'storage_bytes', operation: `output:${id}` } as const;
+        const destination = path.join(this.storageDir, fileName);
+        const bytes = result.buffer.length;
+        await this.generations.manager.transaction('READ COMMITTED', async tx => {
+          const reservation = await changeResource(tx, key, 'reserved', bytes);
+          if (!reservation.applied) throw new BadRequestException('该成品已有存储预留');
+          const handle = await fs.open(destination, 'wx');
+          try {
+            try {
+              await handle.writeFile(result.buffer);
+            } finally {
+              await handle.close();
+            }
+            const saved = await tx.getRepository(MemeGeneration).update(
+              { id, userId: row.userId, status: 'processing' },
+              { status: 'succeeded', fileName, mimeType: mime, sizeBytes: bytes,
+                frames: typeof options.frames === 'number' ? Math.floor(options.frames) : null, error: null },
+            );
+            if (saved.affected !== 1) throw new BadRequestException('任务状态已变化');
+            await changeResource(tx, key, 'settled', bytes);
+          } catch (error) {
+            await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
+            throw error;
+          }
+        });
+        return;
+      }
       await fs.writeFile(path.join(this.storageDir, fileName), result.buffer, { flag: 'wx' });
 
       row.status = 'succeeded';
@@ -565,6 +593,13 @@ export class MemeService implements OnModuleInit {
       this.logger.warn(`generation ${id} failed: ${error?.message || error}`);
       row.status = 'failed';
       row.error = String(error?.message || error).slice(0, 1000);
+      if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
+        // Never overwrite another worker's committed output, including after uncertain commit.
+        await this.generations.update({ id, userId: row.userId, status: 'processing' }, {
+          status: 'failed', error: error instanceof ForbiddenException ? '存储额度不足或未配置' : '生成或保存失败',
+        });
+        return;
+      }
     }
     await this.generations.save(row);
   }
