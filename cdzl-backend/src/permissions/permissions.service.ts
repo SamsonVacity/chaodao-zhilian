@@ -10,6 +10,14 @@ export class PermissionsService {
     private readonly permRepo: Repository<ServicePermission>,
   ) {}
 
+  private validLevel(level: unknown): level is PermissionLevel {
+    return Object.values(PermissionLevel).some(allowed => allowed === level);
+  }
+
+  private requireLevel(level: unknown) {
+    if (!this.validLevel(level)) throw new BadRequestException('无效的服务权限等级');
+  }
+
   private validId(value: unknown): boolean {
     return typeof value === 'string' && value.length > 0 && value.trim() === value;
   }
@@ -71,12 +79,13 @@ export class PermissionsService {
     if (!this.validId(userId) || !this.validId(serviceId)) return null;
     const perm = await this.permRepo.findOne({ where: { userId, serviceId } });
     if (!perm || perm.userId !== userId || perm.serviceId !== serviceId) return null;
-    return perm.level ?? null;
+    return this.validLevel(perm.level) ? perm.level : null;
   }
 
   /** 设置权限（已存在则更新，不存在则创建） */
   async upsert(userId: string, serviceId: string, level: PermissionLevel, grantedBy?: string): Promise<ServicePermission> {
     this.requireIds(userId, serviceId);
+    this.requireLevel(level);
     let p = await this.permRepo.findOne({ where: { userId, serviceId } });
     if (p) {
       p.level = level;
@@ -94,7 +103,10 @@ export class PermissionsService {
     grantedBy?: string,
   ): Promise<ServicePermission[]> {
     this.requireIds(userId);
-    for (const item of permissions) this.requireIds(item?.serviceId);
+    for (const item of permissions) {
+      this.requireIds(item?.serviceId);
+      this.requireLevel(item.level);
+    }
     const results: ServicePermission[] = [];
     for (const p of permissions) {
       results.push(await this.upsert(userId, p.serviceId, p.level, grantedBy));
@@ -107,7 +119,10 @@ export class PermissionsService {
     items: { userId: string; serviceId: string; level: PermissionLevel }[],
     grantedBy?: string,
   ): Promise<ServicePermission[]> {
-    for (const item of items) this.requireIds(item?.userId, item?.serviceId);
+    for (const item of items) {
+      this.requireIds(item?.userId, item?.serviceId);
+      this.requireLevel(item.level);
+    }
     const results: ServicePermission[] = [];
     for (const item of items) {
       results.push(await this.upsert(item.userId, item.serviceId, item.level, grantedBy));
