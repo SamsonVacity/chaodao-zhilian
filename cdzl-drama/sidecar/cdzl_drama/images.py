@@ -314,6 +314,12 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     3 张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
     全部失败才抛错（带接口原始原因）。
     """
+    from .project import project_dir
+    from .workspace_scope import bind_job
+    if proj.path != project_dir(proj.path.name) or not proj.path.is_dir():
+        raise FileNotFoundError('项目不存在')
+    call_one = bind_job(_call_one)
+
     ep = _ensure_ep(proj, ep)
     prompt = (prompt or "").strip()
     if not prompt:
@@ -324,13 +330,15 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
 
     gen_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     cdir = proj.path / CAND_ROOT / gen_id
-    cdir.mkdir(parents=True, exist_ok=True)
+    if cdir.resolve() != cdir:
+        raise FileNotFoundError('候选目录不可用')
+    cdir.mkdir(parents=True, exist_ok=False)
     tag = llm.usage_tag(proj.meta.get("id", ""), stage_id, ep)
 
     items = []
     errors = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=PER_BATCH) as pool:
-        futs = {pool.submit(_call_one, prompt, tag): i for i in range(PER_BATCH)}
+        futs = {pool.submit(call_one, prompt, tag): i for i in range(PER_BATCH)}
         for fut in concurrent.futures.as_completed(futs):
             idx = futs[fut]
             try:
