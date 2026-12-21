@@ -56,29 +56,34 @@ class PipelineStopped(RuntimeError):
 
 # ---------- 运行时登记（内存，不持久化） ----------
 
-_runs: Dict[str, threading.Event] = {}
-# 整季连跑标记：pid → 停止事件。按集顺序跑，同一时刻只有一集在 _runs 里，
+_runs: Dict[Tuple[str, str, str], threading.Event] = {}
+# 整季连跑标记：(用户, 项目) → 停止事件。按集顺序跑，同一时刻只有一集在 _runs 里，
 # 但跨集之间不能让其它请求插进来（状态会乱），所以 series 单独占位。
-_series: Dict[str, threading.Event] = {}
+_series: Dict[Tuple[str, str], threading.Event] = {}
 _runs_lock = threading.Lock()
 
 
-def _key(pid: str, ep: str) -> str:
-    return f"{pid}::{ep}"
+def _series_key(pid: str) -> Tuple[str, str]:
+    from .workspace_scope import current_workspace
+    return current_workspace().owner, pid
+
+
+def _key(pid: str, ep: str) -> Tuple[str, str, str]:
+    return (*_series_key(pid), ep)
 
 
 def series_running(pid: str) -> bool:
     with _runs_lock:
-        return pid in _series
+        return _series_key(pid) in _series
 
 
 def is_running(pid: str, ep: str = "") -> bool:
     with _runs_lock:
         if ep:
             # 整季连跑对任何一集都算在跑（前端按当前集轮询也能看到停止按钮）
-            return _key(pid, ep) in _runs or pid in _series
-        prefix = f"{pid}::"
-        return any(k.startswith(prefix) for k in _runs) or pid in _series
+            return _key(pid, ep) in _runs or _series_key(pid) in _series
+        key = _series_key(pid)
+        return key in _series or any(k[:2] == key for k in _runs)
 
 
 def busy(pid: str, ep: str) -> bool:
@@ -108,9 +113,10 @@ def stop(pid: str, ep: str) -> bool:
     """
     with _runs_lock:
         ev = _runs.get(_key(pid, ep))
-        sev = _series.get(pid)
+        key = _series_key(pid)
+        sev = _series.get(key)
         all_ev = (
-            [v for k, v in _runs.items() if k.startswith(f"{pid}::")] if sev is not None else []
+            [v for k, v in _runs.items() if k[:2] == key] if sev is not None else []
         )
     hit = False
     for x in [ev, sev, *all_ev]:
@@ -652,11 +658,12 @@ def run(
     pid = proj.meta.get("id", "")
     with _runs_lock:
         # 任何一集已经在跑（包括另一次整季连跑）都不允许再来一条
-        if pid in _series or any(k.startswith(f"{pid}::") for k in _runs):
+        series_key = _series_key(pid)
+        if series_key in _series or any(k[:2] == series_key for k in _runs):
             yield ("error", {"message": "已有流水线在跑，先停止或等它跑完"})
             return
         series_ev = threading.Event()
-        _series[pid] = series_ev
+        _series[series_key] = series_ev
 
     summary = []
     try:
@@ -717,4 +724,4 @@ def run(
         })
     finally:
         with _runs_lock:
-            _series.pop(pid, None)
+            _series.pop(series_key, None)
