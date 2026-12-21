@@ -341,10 +341,21 @@ export class MemeService implements OnModuleInit {
       const texts: string[] = JSON.parse(row.textsJson || '[]');
       const options: Record<string, unknown> = JSON.parse(row.optionsJson || '{}');
 
-      const images: Array<{ name: string; id: string }> = [];
-      for (const [index, assetId] of assetIds.entries()) {
+      // Restarted jobs must still own every slot before any image leaves the backend.
+      if (typeof row.userId !== 'string' || !row.userId.trim() || !Array.isArray(assetIds)) {
+        throw new BadRequestException('任务归属或素材清单无效');
+      }
+      const inputs: MemeAsset[] = [];
+      for (const assetId of assetIds) {
+        if (typeof assetId !== 'string' || !assetId.trim()) throw new BadRequestException('素材编号无效');
         const asset = await this.assets.findOne({ where: { id: assetId, userId: row.userId } });
-        if (!asset) continue;
+        if (!asset || asset.userId !== row.userId || !SAFE_NAME.test(asset.fileName)) {
+          throw new BadRequestException('素材已失效，请重新选择图片');
+        }
+        inputs.push(asset);
+      }
+      const images: Array<{ name: string; id: string }> = [];
+      for (const [index, asset] of inputs.entries()) {
         const buffer = await fs.readFile(path.join(this.storageDir, asset.fileName));
         const sidecarId = await this.sidecar.uploadImage(buffer, asset.fileName, asset.mimeType);
         images.push({ name: `image${index}`, id: sidecarId });
