@@ -48,4 +48,27 @@ test('password login, rotation, proxy validation and logout share one registered
   await assert.rejects(auth.verifyWithRefresh(verified.newToken),{status:401});
   await assert.rejects(auth.refreshToken(rotated.refreshToken),{status:401});
   assert.equal((await activity.sessions(account.id,sid)).length,0);
+
+  // The second-factor provider is a fixture. Use the actual service for both login stages.
+  account.mfaEnabled=true;
+  let consumed=0;
+  const mfa={consume:async(id,code)=>{
+    assert.equal(id,account.id);
+    assert.equal(code,'fixture-code');
+    consumed++;
+  }};
+  const twoStep=new AuthService(users,jwt,{log:async()=>{}},limiter,blacklist,{},mfa,activity);
+  const challenge=await twoStep.login({username:account.username,password},'127.0.0.1','fixture');
+  assert.ok(challenge.mfaToken && !challenge.accessToken && !challenge.refreshToken);
+  assert.equal((await activity.sessions(account.id,null)).length,0);
+  const completed=await twoStep.completeMfaLogin(challenge.mfaToken,'fixture-code','127.0.0.1','fixture');
+  assert.equal(consumed,1);
+  const family=jwt.verify(completed.accessToken).sid;
+  assert.ok(family && family!==sid);
+  assert.equal(await activity.state(account.id,family),'active');
+  const next=await twoStep.refreshToken(completed.refreshToken);
+  assert.equal(jwt.verify(next.accessToken).sid,family);
+  assert.equal((await activity.history(account.id,1,10)).items.filter(e=>e.method==='mfa' && e.result==='success').length,1);
+  await twoStep.logout(account.id,'127.0.0.1','fixture',next.accessToken);
+  assert.equal(await activity.state(account.id,family),'inactive');
 });
