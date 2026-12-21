@@ -30,3 +30,22 @@ class RemoteOutputScope(unittest.TestCase):
                     handler.send_header.assert_any_call('Cache-Control', 'private, no-store')
             self.assertNotEqual(*destinations)
             self.assertEqual(upstream.call_count, 2)
+
+    def test_missing_personal_video_never_retries_shared_output(self):
+        from urllib.error import HTTPError
+
+        with tempfile.TemporaryDirectory() as temp, bind_workspace(Path(temp), 'Ym9i') as ws, \
+                patch.object(config, 'comfy_url', 'http://example.invalid'), \
+                patch.object(config, 'video_subdir_prefix', 'fixture'), \
+                patch('cdzl_drama.server.urllib.request.urlopen') as upstream:
+            upstream.side_effect = HTTPError('http://example.invalid/view', 404, 'fixture', {}, None)
+            handler = Mock(headers={'Range': 'bytes=0-15'})
+            Handler._serve_remote_video(handler, 'EP002', 'clip.mp4')
+            upstream.assert_called_once()
+            request = upstream.call_args.args[0]
+            query = parse_qs(urlsplit(request.full_url).query)
+            self.assertEqual(query['subfolder'], [f'fixture/accounts/{ws.root.name}/EP002'])
+            self.assertEqual(request.get_header('Range'), 'bytes=0-15')
+            handler._err.assert_called_once()
+            self.assertEqual(handler._err.call_args.args[0], 404)
+            handler.wfile.write.assert_not_called()
