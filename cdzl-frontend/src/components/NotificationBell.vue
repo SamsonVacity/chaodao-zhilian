@@ -198,11 +198,28 @@ function connectSocket() {
     })
     notices.add(notice)
   }
+  // While disconnected, refresh only in the foreground; reconnect restores push-only delivery.
+  let fallback: ReturnType<typeof setInterval> | undefined
+  const refreshVisible = () => { if (document.visibilityState === 'visible') sync() }
+  const stop = () => { clearInterval(fallback); fallback = undefined }
+  const offline = () => {
+    if (active === session && fallback === undefined) fallback = setInterval(refreshVisible, 60000)
+  }
+  const connected = () => { stop(); sync() }
+  document.addEventListener('visibilitychange', refreshVisible)
+  window.addEventListener('online', refreshVisible)
+  s.on('disconnect', offline)
+  s.on('connect_error', offline)
   s.on('notification', receive)
-  s.on('connect', sync)
+  s.on('connect', connected)
   detach = () => {
+    stop()
+    document.removeEventListener('visibilitychange', refreshVisible)
+    window.removeEventListener('online', refreshVisible)
+    s.off('disconnect', offline)
+    s.off('connect_error', offline)
     s.off('notification', receive)
-    s.off('connect', sync)
+    s.off('connect', connected)
     wsManager.disconnect('')
   }
 }
