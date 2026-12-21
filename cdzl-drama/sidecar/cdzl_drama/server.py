@@ -162,8 +162,10 @@ class Handler(WorkspaceHTTPHandler):
 
         # Never fall back to the unassigned legacy output directory.
         from .workspace_scope import current_workspace
-        account = current_workspace().root.name
-        subdir = f"{config.video_subdir_prefix}/accounts/{account}/{ep}"
+        try:
+            subdir = current_workspace().video_directory(config.video_subdir_prefix, ep)
+        except ValueError:
+            return self._err(400, "成片目录配置或集号无效")
         url = f"{config.comfy_url}/view?{urllib.parse.urlencode({'filename': name, 'subfolder': subdir, 'type': 'output'})}"
         req = urllib.request.Request(url)
         rng = self.headers.get("Range")
