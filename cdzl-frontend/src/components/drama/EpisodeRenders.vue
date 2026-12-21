@@ -119,8 +119,11 @@ async function reconcile(taskId: string) {
       if (!controller.signal.aborted) notice.value = catalog.value?.items.some(item => item.taskId === taskId)
         ? '成片已登记，可在下方选择批次。' : '结果已登记，请刷新列表确认。'
     } else if (state === 'pending') notice.value = '暂未取得成片，请稍后再次核对。'
-    else if (state === 'failed') notice.value = '生成服务报告任务失败，本次未重新提交。'
-    else if (state === 'unconfirmed') notice.value = '回执尚未确认，请勿重复提交。'
+    else if (state === 'failed') {
+      notice.value = '生成服务报告任务失败，本次未重新提交。'
+      uncertain.value = false
+      await refresh()
+    } else if (state === 'unconfirmed') notice.value = '回执尚未确认，请勿重复提交。'
     else notice.value = '无法识别任务状态，请稍后再试。'
   } catch {
     if (!controller.signal.aborted) notice.value = '核对失败，请稍后重试。未重新提交任务。'
