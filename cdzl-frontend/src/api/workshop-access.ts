@@ -113,3 +113,26 @@ export function adminWorkshopClient(client: {
     },
   }
 }
+
+/** Resolve the matched route record rather than trusting query parameters or a referrer. */
+export function workshopForView(view: string): Workshop | undefined {
+  if (view === 'MemeStudioView') return 'meme'
+  if (view === 'DramaWorkbenchView') return 'drama'
+  return undefined
+}
+
+/** Called after login checks. Obsolete navigation must not redirect a new account. */
+export function createWorkshopNavigation(load = fetchWorkshopAccess) {
+  const reader = createWorkshopAccessReader(load)
+  return async (app: Workshop | undefined, currentAccount: () => string | null | undefined) => {
+    reader.clear()
+    if (!app) return true
+    const owner = currentAccount()
+    if (!owner) return false
+    const summary = await reader.read(owner)
+    if (!summary || currentAccount() !== owner) return false
+    const state = summary[app]
+    if (canOpen(state)) return true
+    return { path: '/', replace: true, query: { workshop: app, access: state } }
+  }
+}
