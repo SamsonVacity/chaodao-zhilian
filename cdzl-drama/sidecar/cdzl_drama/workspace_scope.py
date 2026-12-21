@@ -80,3 +80,24 @@ def authenticated_workspace(base: Path, headers, service_key: str):
             or not compare_digest(keys[0], service_key)):
         raise PermissionError('Workspace authentication required')
     return bind_workspace(base, owners[0])
+
+
+def bind_job(callback):
+    """Capture only the authenticated workspace, not unrelated request context.
+
+    Wrap before submitting a job. Each invocation installs its own token, so a
+    reused pool thread cannot keep the previous job's workspace after an error.
+    """
+    from functools import wraps
+
+    workspace = current_workspace()
+
+    @wraps(callback)
+    def scoped(*args, **kwargs):
+        token = _current.set(workspace)
+        try:
+            return callback(*args, **kwargs)
+        finally:
+            _current.reset(token)
+
+    return scoped
