@@ -70,13 +70,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) {
       throw new UnauthorizedException('无效的访问令牌');
     }
-    if (payload?.sid && this.tokenBlacklist.isFamilyRevoked(payload.sid)) {
+    if (typeof payload.sid !== 'string' || !payload.sid.trim()) {
+      throw new UnauthorizedException('登录会话缺少设备记录，请重新登录');
+    }
+    if (this.tokenBlacklist.isFamilyRevoked(payload.sid)) {
       throw new UnauthorizedException('登录会话已撤销');
     }
 
     // A session-bound access request must resolve to a live device record.
     // Legacy enrollment belongs to the verified renewal flow, not ordinary requests.
-    if (payload.sid && await this.activity.state(payload.sub, payload.sid) !== 'active') {
+    if (await this.activity.state(payload.sub, payload.sid) !== 'active') {
       throw new UnauthorizedException('登录会话已失效');
     }
     const user = await this.usersService.findById(payload.sub);

@@ -58,11 +58,15 @@ test('signed loopback HTTP access checks device revocation after suspension, res
     const body=await response.json();assert.equal(response.status,status);return body;
   };
   const first=issue('alice'),second=issue('alice'),peer=issue('bob');
+  const legacy=jwt.sign({sub:'alice',tokenUse:'access'},{expiresIn:120});
+  await check(legacy,401);
+  await check(jwt.sign({sub:'alice',sid:' ',tokenUse:'access'},{expiresIn:120}),401);
   assert.equal((await check(first,200)).id,'alice');
   await check(second,200);
   await accounts.updateStatus('alice',false);
   await check(first,401);await check(peer,200);
   await accounts.updateStatus('alice',true);
+  await check(legacy,401);
   await check(first,401);await check(second,401);
   const fresh=issue('alice');await check(fresh,200);
   await accounts.updateRole('alice','maintainer');
