@@ -50,6 +50,7 @@
           :key="user.id"
           :owner="String(user.id)"
         />
+        <PendingRenders v-if="activeTab === 'resources' && user?.id" :key="`pending:${user.id}`" />
         <ResourceHistory v-if="activeTab === 'resources' && user?.id" :owner="String(user.id)" />
       </el-tab-pane>
 
@@ -243,6 +244,7 @@
 
 <script setup lang="ts">
 import ResourceBalances from '@/components/ResourceBalances.vue'
+import PendingRenders from '@/components/PendingRenders.vue'
 import ResourceHistory from '@/components/ResourceHistory.vue'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'

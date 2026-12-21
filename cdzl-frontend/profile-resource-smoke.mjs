@@ -33,6 +33,13 @@ try {
     await page.route('**/*',r=>{
       const req=r.request(),u=new URL(req.url())
       if(u.origin!==new URL(base).origin||req.method()!=='GET')return r.abort()
+      if(u.pathname==='/api/v1/resources/me/pending-renders'&&!u.search){
+        const baseRow={projectId:'fixture-project',createdAt:new Date().toISOString()}
+        const items=owner==='alice'?[
+          {...baseRow,ep:'EP01',operationId:'hold-a',taskId:null,phase:'submitting',canReconcile:false},
+          {...baseRow,ep:'EP02',operationId:'hold-b',taskId:'task-b',phase:'acknowledged',canReconcile:true}]:[]
+        return r.fulfill({json:{code:200,data:{items,hasMore:false}}})
+      }
       if(u.pathname==='/api/v1/resources/me/history'){
         const before=u.searchParams.get('before')
         const row={resource:'meme_generation',operationId:'alice-only',createdAt:new Date().toISOString()}
@@ -56,6 +63,12 @@ try {
     await tab.click()
     const panel=page.getByRole('region',{name:'我的资源额度'})
     await panel.getByText('12',{exact:true}).waitFor();assert.equal(calls,1)
+    const pending=page.getByRole('region',{name:'待核对视频'})
+    await pending.getByRole('button',{name:'查看待核对视频'}).click()
+    await pending.getByText(/尚未取得任务编号/).waitFor()
+    await pending.getByText(/任务编号：task-b/).waitFor()
+    assert.equal(await pending.locator('li').count(),2)
+    assert.equal(await pending.getByText(/hold-a/).count(),1)
     const history=page.getByRole('region',{name:'用量明细'})
     await history.getByText(/结算 3 次，返还 2 次/).waitFor()
     await history.getByText('加载更早记录').click()
@@ -67,6 +80,10 @@ try {
     owner='bob';await page.evaluate(()=>window.selectAccount('bob'))
     await panel.getByText('尚未配置个人资源额度').waitFor();assert.equal(calls,3)
     await history.getByText('暂无用量记录').waitFor()
+    await pending.getByRole('button',{name:'查看待核对视频'}).click()
+    await pending.getByText('暂无待核对视频').waitFor()
+    assert.equal(await pending.getByText(/fixture-project/).count(),0)
+    console.log(width,'pending render details, missing task ID and account isolation PASS')
     assert.equal(await history.getByText(/alice-only/).count(),0)
     console.log(width,'history cursor, partial settlement and account cleanup PASS')
     assert.equal(await panel.locator('article').count(),0)
