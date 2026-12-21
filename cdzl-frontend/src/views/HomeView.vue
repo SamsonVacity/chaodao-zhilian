@@ -107,7 +107,7 @@
           </svg>
           <div class="intro">
             <span class="edition">CDZL　 /　 AI CREATIVE STUDIO</span>
-            <h1 class="hv-hero-title" aria-label="超导智联"><span>超导</span><span>智联</span></h1>
+            <h1 class="hv-hero-title" aria-label="超导智联">超导智联</h1>
             <p>写一个故事，拍一部短剧，做一张会动的表情。</p>
             <div class="launch">
               <button type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : router.push('/drama')">{{ isLoggedIn && primaryProject ? '继续创作' : '进入短剧工坊' }} <span aria-hidden="true">→</span></button>
@@ -1173,9 +1173,7 @@ onBeforeUnmount(() => {
 }
 /* 首屏字标：保留可选中的标题文字，光带仅在字形内部移动。 */
 .intro .hv-hero-title {
-  --silver: linear-gradient(174deg, #fff 15%, #ebf3ff 49%, #b5c9f7 100%);
-  --ice: linear-gradient(118deg, #aeaaff 3%, #80c6ff 46%, #71f4f4 93%);
-  --shine: rgb(255 255 255 / .86);
+  --spectrum: #91aaff, #c59aff, #ff95c9, #ffae88, #ffe381, #77efbd, #65e9ff, #91aaff;
   display: inline-flex;
   position: relative;
   font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -1188,38 +1186,29 @@ onBeforeUnmount(() => {
   filter: drop-shadow(0 3px 0 #38579666) drop-shadow(0 6px 21px #4487ee35);
 }
 .hv[data-theme="light"] .hv-hero-title {
-  --silver: linear-gradient(165deg,#293c68,#0b142d 80%);
-  --ice: linear-gradient(118deg,#5234ac,#1858af 54%,#006d80);
-  --shine: rgb(255 255 255 / .24);
+  --spectrum: #304ac4, #762fc4, #bc2469, #b74216, #925a05, #007650, #006d95, #304ac4;
   filter: drop-shadow(0 2px 0 #5177ac20);
 }
-.hv-hero-title span { --ink: var(--silver); }
-.hv-hero-title span + span { --ink: var(--ice); }
 @supports (background-clip: text) {
-  .hv-hero-title span {
-    background-image: linear-gradient(110deg,transparent 40%,var(--shine) 50%,transparent 60%),var(--ink);
-    background-size: 250% 100%,100% 100%;
-    background-position: 100% 0,0 0;
-    background-repeat: no-repeat;
+  .intro .hv-hero-title {
+    background-image: linear-gradient(90deg, var(--spectrum));
+    background-size: 115% 100%;
+    background-repeat: repeat-x;
     background-clip: text;
     color: transparent;
-    -webkit-text-stroke: .012em currentColor;
   }
 }
-@keyframes wordmark-sweep {
-  0%, 68% { background-position:100% 0,0 0; }
-  84%, 100% { background-position:0 0,0 0; }
+@keyframes wordmark-flow {
+  to { background-position-x: -766.666667%; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .hv-hero-title span { animation:wordmark-sweep 8s linear infinite -4.8s; }
-  .hv-hero-title span + span { animation-delay:-4.05s; }
+  .intro .hv-hero-title { animation:wordmark-flow 12s linear infinite; }
 }
 @media(max-width:760px) {
   .intro .hv-hero-title { font-size:clamp(36px,14.6vw,72px); }
 }
 @media(forced-colors:active),print {
-  .intro .hv-hero-title { filter:none; }
-  .hv-hero-title span { color:CanvasText; background:none; animation:none; }
+  .intro .hv-hero-title { filter:none; color:CanvasText; background:none; animation:none; }
 }
 /* 桌面优先使用横向空间，内容增加时仍允许自然滚动。 */
 @media (min-width: 1024px) {
