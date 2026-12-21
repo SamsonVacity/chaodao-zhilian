@@ -162,6 +162,20 @@ export class MemeService implements OnModuleInit {
     };
   }
 
+  async dailyUsage(userId: string) {
+    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
+    if (!Number.isSafeInteger(this.dailyLimit) || this.dailyLimit < 0) {
+      throw new ServiceUnavailableException('表情生成额度配置无效');
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const used = await this.generations.createQueryBuilder('g')
+      .where('g.userId = :userId', { userId })
+      .andWhere('g.createdAt >= :today', { today })
+      .getCount();
+    return { used, limit: this.dailyLimit, remaining: Math.max(0, this.dailyLimit - used) };
+  }
+
   async createGeneration(userId: string, dto: CreateGenerationDto): Promise<MemeGenerationView> {
     if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
     const submitted = dto.assetIds ?? [];
@@ -174,14 +188,8 @@ export class MemeService implements OnModuleInit {
     const template = await this.templates.findOne({ where: { templateKey: dto.templateKey, enabled: true } });
     if (!template) throw new BadRequestException('模板不存在或已停用');
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const used = await this.generations
-      .createQueryBuilder('g')
-      .where('g.userId = :userId', { userId })
-      .andWhere('g.createdAt >= :today', { today })
-      .getCount();
-    if (used >= this.dailyLimit) throw new ForbiddenException(`今日生成次数已达上限（${this.dailyLimit} 次）`);
+    const { remaining, limit } = await this.dailyUsage(userId);
+    if (!remaining) throw new ForbiddenException(`今日生成次数已达上限（${limit} 次）`);
 
     const distinctIds = [...new Set(assetIds)];
     if (distinctIds.length) {

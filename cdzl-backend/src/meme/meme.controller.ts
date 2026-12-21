@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -53,6 +54,13 @@ export class MemeController {
   @ApiOperation({ summary: '提交生成任务，异步返回任务 ID' })
   generate(@Req() req: any, @Body() body: CreateGenerationDto) {
     return this.svc.createGeneration(req.user.id, body);
+  }
+
+  @Get('usage/daily')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '本人今日表情任务用量与剩余额度' })
+  usage(@Req() req: { user?: { id: string } }) {
+    return this.svc.dailyUsage(req.user?.id ?? '');
   }
 
   @Get('generations')
