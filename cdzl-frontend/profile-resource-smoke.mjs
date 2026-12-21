@@ -33,6 +33,14 @@ try {
     await page.route('**/*',r=>{
       const req=r.request(),u=new URL(req.url())
       if(u.origin!==new URL(base).origin||req.method()!=='GET')return r.abort()
+      if(u.pathname==='/api/v1/resources/me/history'){
+        const before=u.searchParams.get('before')
+        const row={resource:'meme_generation',operationId:'alice-only',createdAt:new Date().toISOString()}
+        const data=owner==='bob'?{items:[],nextBefore:null}:before==='9007199254740997'?
+          {items:[{...row,id:'9007199254740996',state:'reserved',units:'5',delta:'5'}],nextBefore:null}:
+          {items:[{...row,id:'9007199254740997',state:'settled',units:'3',delta:'-2'}],nextBefore:'9007199254740997'}
+        return r.fulfill({json:{code:200,data}})
+      }
       if(u.pathname==='/api/v1/resources/me/balances'&&!u.search){
         calls++
         const data=owner==='alice'?[{resource:'meme_generation',capacity:'20',reserved:'2',settled:'6',remaining:'12'}]:[]
@@ -48,11 +56,19 @@ try {
     await tab.click()
     const panel=page.getByRole('region',{name:'我的资源额度'})
     await panel.getByText('12',{exact:true}).waitFor();assert.equal(calls,1)
+    const history=page.getByRole('region',{name:'用量明细'})
+    await history.getByText(/结算 3 次，返还 2 次/).waitFor()
+    await history.getByText('加载更早记录').click()
+    await history.getByText(/预留 5 次/).waitFor()
+    assert.equal(await history.locator('li').count(),2)
     await page.getByRole('tab',{name:'基本信息'}).click()
     assert.equal(await page.locator('section[aria-label="我的资源额度"]').count(),0)
     await tab.click();await panel.getByText('12',{exact:true}).waitFor();assert.equal(calls,2)
     owner='bob';await page.evaluate(()=>window.selectAccount('bob'))
     await panel.getByText('尚未配置个人资源额度').waitFor();assert.equal(calls,3)
+    await history.getByText('暂无用量记录').waitFor()
+    assert.equal(await history.getByText(/alice-only/).count(),0)
+    console.log(width,'history cursor, partial settlement and account cleanup PASS')
     assert.equal(await panel.locator('article').count(),0)
     assert.deepEqual(errors,[]);await page.close()
     console.log(width,'profile lazy balances, tab cleanup, reload and owner isolation PASS')
