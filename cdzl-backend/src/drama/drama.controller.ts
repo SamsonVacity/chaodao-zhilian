@@ -227,6 +227,11 @@ export class DramaController {
     const result = await this.json('/api/renders/reconcile', { method: 'POST', body: { projectId, ep, taskId }, timeoutMs: 35000 });
     if (budget && Array.isArray(result?.items)) {
       if (result.state === 'registered' && result.items.length > 0) {
+        // An inconsistent response cannot establish completion of this particular task.
+        if (result.items.some((item: unknown) => !item || typeof item !== 'object' ||
+            !('taskId' in item) || item.taskId !== taskId)) {
+          throw new BadGatewayException('成片与当前任务不匹配，请重新核对');
+        }
         await closeRender(budget.manager, budget.scope, String(taskId), 'settled');
       } else if (result.state === 'failed' && result.items.length === 0) {
         await closeRender(budget.manager, budget.scope, String(taskId), 'released');

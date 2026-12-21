@@ -26,6 +26,12 @@ test('render controller reserves before dispatch and trusts only terminal sideca
     result={state,items:[]};await check(first.taskId);await assert.rejects(submit(),{status:403});
   }
   assert.equal(calls,1);
+  for(const items of [[null],[{}],[{taskId:first.taskId},{taskId:'other'}]]){
+    result={state:'registered',items};
+    await assert.rejects(check(first.taskId),{status:502});
+  }
+  assert.deepEqual((await db.query('SELECT state FROM resource_events')).rows,[{state:'reserved'}]);
+  assert.deepEqual((await db.query('SELECT phase FROM resource_render_requests')).rows,[{phase:'acknowledged'}]);
   result={state:'failed',items:[]};await check(first.taskId);await check(first.taskId);
   const second=await submit();result={state:'registered',items:[{taskId:second.taskId}]};
   await check(second.taskId);await check(second.taskId);
