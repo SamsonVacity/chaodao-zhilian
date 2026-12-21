@@ -38,7 +38,12 @@ export async function workshopSummary(permissions: PermissionsService, userId: s
 export function WorkshopAccess(app: 'drama' | 'meme') {
   @Injectable()
   class BoundGuard implements CanActivate {
-    constructor(private readonly db: DataSource) {}
+    private readonly permissions: PermissionsService;
+    private binding?: { id: string; guard: CanActivate };
+
+    constructor(db: DataSource) {
+      this.permissions = new PermissionsService(db.getRepository(ServicePermission));
+    }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
       if (Reflect.getMetadata(publicPreview, context.getHandler()) === true) return true;
@@ -46,9 +51,12 @@ export function WorkshopAccess(app: 'drama' | 'meme') {
       if (!id) {
         throw new ServiceUnavailableException('工坊授权服务编号未配置或配置冲突');
       }
-      const Guard = workshopAccessGuard(id);
-      const permissions = new PermissionsService(this.db.getRepository(ServicePermission));
-      return await new Guard(permissions).canActivate(context) as boolean;
+      // Reuse only the policy object, never a user's decision or account state.
+      if (this.binding?.id !== id) {
+        const Guard = workshopAccessGuard(id);
+        this.binding = { id, guard: new Guard(this.permissions) };
+      }
+      return await this.binding.guard.canActivate(context) as boolean;
     }
   }
   return UseGuards(BoundGuard);
