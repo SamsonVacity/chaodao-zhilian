@@ -257,8 +257,28 @@ const delBusy = ref(false)
 
 import EpisodeRenders from '@/components/drama/EpisodeRenders.vue'
 import renderRequest from '@/api/request'
+import { onBeforeUnmount as onAccessCleanup } from 'vue'
+import { useAuthStore as useWorkshopAuth } from '@/stores/auth'
+import { accessLabel, canOpen, canCreate, createWorkshopAccessReader, type AccessState } from '@/api/workshop-access'
 
 const rendersOpen = ref(false)
+const workshopAuth = useWorkshopAuth()
+const renderReader = createWorkshopAccessReader()
+const renderAccess = ref<AccessState>('unavailable')
+const renderOwner = computed(() => workshopAuth.isLoggedIn && workshopAuth.user?.id ? String(workshopAuth.user.id) : null)
+async function openRenders() {
+  const owner = renderOwner.value
+  rendersOpen.value = true
+  renderAccess.value = 'unavailable'
+  const summary = await renderReader.read(owner)
+  if (summary && owner === renderOwner.value) renderAccess.value = summary.drama
+}
+watch(renderOwner, () => {
+  renderReader.clear()
+  rendersOpen.value = false
+  renderAccess.value = 'unavailable'
+}, { flush: 'sync' })
+onAccessCleanup(() => renderReader.clear())
 const readRenderCatalog = (projectId: string, episode: string, signal: AbortSignal) =>
   renderRequest.get('/drama/renders', { params: { projectId, ep: episode, includeJobs: '1' }, signal })
 
@@ -1731,11 +1751,14 @@ watch(pipeRunning, (now, before) => {
               <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
               <div class="wb-shd">
                 <b>{{ curStage?.name || '—' }}</b>
-                <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="rendersOpen = true">本集成片</el-button>
+                <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="openRenders">本集成片</el-button>
                 <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
                   append-to-body destroy-on-close @close="rendersOpen = false">
                   <div class="drama-root" :data-drama-theme="theme">
-                    <EpisodeRenders v-if="rendersOpen && ep && pid" :key="`${pid}:${ep}`"
+                    <div role="status">{{ accessLabel[renderAccess] }}
+                      <el-button link type="primary" @click="openRenders">刷新权限</el-button>
+                    </div>
+                    <EpisodeRenders v-if="rendersOpen && ep && pid && canOpen(renderAccess)" :key="`${pid}:${ep}`" :writable="canCreate(renderAccess)"
                       :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
                   </div>
                 </el-dialog>

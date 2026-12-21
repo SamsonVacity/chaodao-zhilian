@@ -4,7 +4,7 @@
       <strong>本集成片 · {{ episode }}</strong>
       <button type="button" :disabled="loading || !!checking || submitting" @click="notice = ''; refresh()">刷新</button>
     </header>
-    <div v-if="catalog && !loading && !failed" class="job-list">
+    <div v-if="writable && catalog && !loading && !failed" class="job-list">
       <p v-if="uncertain || catalog.unreadableJobs || catalog.jobs?.length">本集有未核清的任务，请先核对记录，避免重复生成。</p>
       <p v-else-if="catalog.templateStatus !== 'compatible'" role="status">
         {{ templateHint[catalog.templateStatus ?? 'unavailable'] }}
@@ -29,7 +29,7 @@
         <p v-for="job in catalog.jobs" :key="job.taskId">
           <code :title="job.taskId">{{ job.taskId.slice(0, 8) }}</code> ·
           {{ job.state === 'unconfirmed' ? '未收到回执，可能已提交，请勿重复生成' : '已收到回执，生成结果待核对' }}
-          <button v-if="job.state === 'acknowledged'" type="button" :disabled="!!checking"
+          <button v-if="writable && job.state === 'acknowledged'" type="button" :disabled="!!checking"
             :aria-label="`核对生成结果 ${job.taskId.slice(0, 8)}`" @click="reconcile(job.taskId)">
             {{ checking === job.taskId ? '核对中…' : '核对生成结果' }}
           </button>
@@ -61,6 +61,7 @@ import request from '@/api/request'
 import { renderVideoUrl, type RenderCatalog } from '@/api/render-links'
 
 const props = defineProps<{
+  writable: boolean
   projectId: string
   episode: string
   readCatalog: (projectId: string, episode: string, signal: AbortSignal) => Promise<unknown>
@@ -80,6 +81,7 @@ const uncertain = ref(false)
 let submission: AbortController | undefined
 
 async function submitRender() {
+  if (!props.writable) return
   if (!confirming.value || submitting.value || loading.value || checking.value || uncertain.value ||
       catalog.value?.templateStatus !== 'compatible' || catalog.value.jobs?.length || catalog.value.unreadableJobs) return
   const controller = new AbortController()
@@ -116,6 +118,7 @@ async function submitRender() {
 let check: AbortController | undefined
 
 async function reconcile(taskId: string) {
+  if (!props.writable) return
   if (checking.value || loading.value || !catalog.value?.jobs?.some(job => job.taskId === taskId && job.state === 'acknowledged')) return
   const controller = new AbortController()
   check = controller

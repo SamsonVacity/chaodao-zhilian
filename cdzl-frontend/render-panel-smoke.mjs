@@ -20,7 +20,7 @@ const readCatalog = (projectId, ep, signal) => new Promise((resolve, reject) => 
   window.pending.push({resolve, reject, signal, ep, projectId})
 })
 createApp({render: () => h('div', {class:'drama-root','data-drama-theme':'dark'}, [
-  h(EpisodeRenders, {projectId:'demo', episode:episode.value, readCatalog})
+  h(EpisodeRenders, {writable:true, projectId:'demo', episode:episode.value, readCatalog})
 ])}).mount('#app')`
 await build({ logLevel: 'error', build: { outDir, emptyOutDir: false }, plugins: [{
   name: 'render-panel-fixture', enforce: 'pre',

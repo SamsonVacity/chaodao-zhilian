@@ -33,7 +33,7 @@ axios.defaults.adapter=config=>new Promise((resolve,reject)=>{
 async function start(){
   const Panel=(await import('./components/drama/EpisodeRenders.vue')).default
   const readCatalog=async(_,ep)=>({items:[],templateStatus:window.templateStatus??'compatible',unavailable:0,unreadableJobs:0,jobs:state && ep==='EP001'?[{taskId,state}]:[]})
-  createApp({render:()=>h(Panel,{projectId:'demo',episode:episode.value,readCatalog})}).use(createPinia()).mount('#app')
+  createApp({render:()=>h(Panel,{writable:true,projectId:'demo',episode:episode.value,readCatalog})}).use(createPinia()).mount('#app')
 }
 start()`
 await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'offline-submit',enforce:'pre',

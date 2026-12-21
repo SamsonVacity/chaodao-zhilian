@@ -29,7 +29,7 @@ axios.defaults.adapter=config=>new Promise(resolve=>{
 async function run(){
   const Panel=(await import('./components/drama/EpisodeRenders.vue')).default
   const readCatalog=async(projectId,ep)=>({items:registered&&ep==='EP001'?[{taskId,projectId,episode:ep,name:'clip-01_00001_.mp4'}]:[],unavailable:0,unreadableJobs:0,jobs:ep==='EP001'?jobs:[]})
-  createApp({render:()=>h('div',{class:'drama-root','data-drama-theme':'dark'},[h(Panel,{projectId:'demo',episode:episode.value,readCatalog})])}).use(createPinia()).mount('#app')
+  createApp({render:()=>h('div',{class:'drama-root','data-drama-theme':'dark'},[h(Panel,{writable:true,projectId:'demo',episode:episode.value,readCatalog})])}).use(createPinia()).mount('#app')
 }
 run()`
 await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'render-check-fixture',enforce:'pre',
