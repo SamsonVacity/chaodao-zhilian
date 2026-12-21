@@ -327,6 +327,8 @@ const canGenerate = computed(() => {
 })
 
 watch(selectedKey, () => {
+  stopPolling()
+  submitting.value = false
   job.value = null
   result.value = null
   const slots = textSlots.value
@@ -397,7 +399,9 @@ function selectTemplate(template: MemeTemplate) {
   selectedKey.value = template.key
 }
 
+let pollVersion = 0
 function stopPolling() {
+  pollVersion++
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = undefined
 }
@@ -405,12 +409,13 @@ function stopPolling() {
 function schedulePoll(id: string) {
   const active = epoch
   stopPolling()
+  const version = pollVersion
   pollAttempts = 0
   const tick = async () => {
     pollAttempts += 1
     try {
       const row = await getMemeGeneration(id)
-      if (active !== epoch) return
+      if (active !== epoch || version !== pollVersion) return
       job.value = row
       if (row.status === 'succeeded' || row.status === 'failed') {
         if (row.status === 'succeeded') {
@@ -420,11 +425,11 @@ function schedulePoll(id: string) {
         } else {
           ElMessage.error(row.error || '生成失败')
         }
-        if (active === epoch) stopPolling()
+        if (active === epoch && version === pollVersion) stopPolling()
         return
       }
     } catch {
-      if (active === epoch) stopPolling()
+      if (active === epoch && version === pollVersion) stopPolling()
       return
     }
     if (pollAttempts < 80) pollTimer = setTimeout(tick, 1200)
@@ -435,6 +440,8 @@ function schedulePoll(id: string) {
 async function submitGeneration() {
   if (!owner.value || !canGenerate.value) return
   const active = epoch
+  stopPolling()
+  const version = pollVersion
   submitting.value = true
   result.value = null
   try {
@@ -444,18 +451,19 @@ async function submitGeneration() {
       assetIds: assets.value.slice(0, maxImages.value).map((a) => a.id),
       options: selectedTemplate.value?.type === 'gif' ? { loop: loopGif.value } : {},
     })
-    if (active !== epoch) return
+    if (active !== epoch || version !== pollVersion) return
     job.value = created
     if (created.status === 'succeeded') {
       result.value = created
       await loadHistory()
     } else {
+      submitting.value = false
       schedulePoll(created.id)
     }
   } catch (error: any) {
-    if (active === epoch) ElMessage.error(error?.message || '提交失败')
+    if (active === epoch && version === pollVersion) ElMessage.error(error?.message || '提交失败')
   } finally {
-    if (active === epoch) submitting.value = false
+    if (active === epoch && version === pollVersion) submitting.value = false
   }
 }
 

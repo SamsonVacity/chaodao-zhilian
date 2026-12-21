@@ -22,8 +22,8 @@ export const listMemeTemplates=async()=>[{key:'demo',name:'示例',tags:[],type:
 let calls=0
 export const listMemeGenerations=async()=>{calls++;if(calls===1)return new Promise(r=>window.late=()=>r([]));if(calls===2)throw Error('offline');return window.identity.user.id==='alice'?[item]:[]}
 export const uploadMemeAsset=async()=>({id:'source',url:'/api/v1/memes/assets/source.gif'})
-export const createMemeGeneration=async data=>{window.submitted=data;return item}
-export const getMemeGeneration=async()=>item
+export const createMemeGeneration=async data=>{window.submitted=data;return window.queueOld?{id:'old',status:'queued'}:item}
+export const getMemeGeneration=async()=>new Promise(resolve=>window.finishOld=()=>resolve({...item,id:'old',resultUrl:'/api/v1/memes/assets/old.gif'}))
 export const makeMemeCaption=async()=>[]`
 await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'studio-test',enforce:'pre',transform(code,id){
   id=id.replaceAll('\\','/')
@@ -59,8 +59,15 @@ try {
   await page.locator('.history-item').waitFor({state:'detached'})
   await page.locator('#meme-asset-input').setInputFiles({name:'fixture.gif',mimeType:'image/gif',buffer:gif})
   await page.locator('.asset-thumb img').waitFor()
+  await page.evaluate(()=>window.queueOld=true)
+  await page.locator('.generate-btn').click()
+  await page.waitForFunction(()=>!!window.finishOld)
+  await page.evaluate(()=>window.queueOld=false)
   await page.locator('.generate-btn').click()
   await page.locator('.result-preview a').waitFor()
+  await page.evaluate(()=>window.finishOld())
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await page.locator('.result-preview a').getAttribute('download'),'out.gif')
   assert.deepEqual(await page.evaluate(()=>window.submitted.assetIds),['source'])
   const saved=page.waitForEvent('download')
   await page.locator('.result-preview a').click()
