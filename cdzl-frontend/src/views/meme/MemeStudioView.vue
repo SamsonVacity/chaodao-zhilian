@@ -189,7 +189,7 @@
           <label class="field-label">动图选项</label>
           <div class="option-row">
             <span>循环播放</span>
-            <el-switch v-model="loopGif" />
+            <el-switch v-model="loopGif" :disabled="!owner" />
           </div>
         </div>
 
@@ -287,6 +287,31 @@ const selectedKey = ref('')
 const texts = ref<string[]>([''])
 const assets = ref<MemeAsset[]>([])
 const loopGif = ref(true)
+// Store only a Boolean preference, scoped to the current account. Never retain drafts.
+const loopKey = computed(() => owner.value ? `cdzl:meme:loop:${encodeURIComponent(owner.value)}` : null)
+let applyingPreference = false
+function restoreLoopPreference() {
+  const key = loopKey.value
+  applyingPreference = true
+  try {
+    loopGif.value = !key || localStorage.getItem(key) !== '0'
+  } catch {
+    loopGif.value = true
+  } finally {
+    applyingPreference = false
+  }
+}
+watch(loopKey, restoreLoopPreference, { immediate: true, flush: 'sync' })
+watch(loopGif, value => {
+  const key = loopKey.value
+  if (applyingPreference || !key) return
+  try { localStorage.setItem(key, value ? '1' : '0') } catch { /* session-only preference */ }
+}, { flush: 'sync' })
+function syncLoopPreference(event: StorageEvent) {
+  if (loopKey.value && (event.key === loopKey.value || event.key === null)) restoreLoopPreference()
+}
+onMounted(() => window.addEventListener('storage', syncLoopPreference))
+onBeforeUnmount(() => window.removeEventListener('storage', syncLoopPreference))
 const submitting = ref(false)
 const captionLoading = ref(false)
 const job = ref<MemeGeneration | null>(null)
