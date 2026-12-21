@@ -110,8 +110,14 @@ export class DramaController {
           if (!res.destroyed) res.destroy();
         });
         res.status(up.statusCode || 502);
+        // The upstream and browser use separate connections. Let Node frame the downstream body.
+        const connectionHeaders = new Set([
+          'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+          'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-connection',
+          ...(up.headers.connection || '').toLowerCase().split(',').map(name => name.trim()),
+        ]);
         for (const [k, v] of Object.entries(up.headers)) {
-          if (v !== undefined) res.setHeader(k, v as string | string[]);
+          if (v !== undefined && !connectionHeaders.has(k)) res.setHeader(k, v as string | string[]);
         }
         up.pipe(res);
       },

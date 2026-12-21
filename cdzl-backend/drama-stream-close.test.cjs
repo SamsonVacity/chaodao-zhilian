@@ -106,3 +106,40 @@ test('a broken unknown-length video is reported as incomplete to a real HTTP cli
   assert.equal(response.complete,false);
   assert.equal(response.aborted,true);
 });
+
+test('a closing upstream does not prevent reuse of the browser connection for another range', {timeout:5000}, async t => {
+  const base = await listen(t, (req,res) => {
+    const first = req.headers.range === 'bytes=0-1';
+    res.writeHead(206, {
+      'Connection':'close, X-Fixture-Hop', 'X-Fixture-Hop':'local',
+      'Content-Type':'video/mp4', 'Content-Length':'2', 'Cache-Control':'private, no-store',
+      'Content-Range': first ? 'bytes 0-1/4' : 'bytes 2-3/4',
+    });
+    res.end(first ? 'ab' : 'cd');
+  });
+  const controller = new DramaController({base, upstreamAuthHeaders:()=>({})}, {});
+  const app = express();
+  const sockets = new Set();
+  app.get('/preview', (req,res)=>{
+    sockets.add(req.socket);
+    controller.renderVideo(req,res,{
+      projectId:'demo',ep:'EP001',taskId:'1234567812344abc8123456789abcdef',name:'clip-01_00001_.mp4',
+    });
+  });
+  const address = await listen(t,app);
+  const agent = new http.Agent({keepAlive:true,maxSockets:1});
+  t.after(()=>agent.destroy());
+  for (const [range,expected] of [['0-1','ab'],['2-3','cd']]) {
+    const req = http.get(address+'/preview',{agent,headers:{Range:`bytes=${range}`}});
+    const [res] = await once(req,'response');
+    let body='';
+    for await (const chunk of res) body+=chunk;
+    assert.equal(body,expected);
+    assert.equal(res.statusCode,206);
+    assert.equal(res.headers['content-range'],`bytes ${range}/4`);
+    assert.equal(res.headers['cache-control'],'private, no-store');
+    assert.equal(res.headers['x-fixture-hop'],undefined);
+    assert.equal(res.complete,true);
+  }
+  assert.equal(sockets.size,1);
+});
