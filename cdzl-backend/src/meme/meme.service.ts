@@ -209,6 +209,8 @@ export class MemeService implements OnModuleInit {
     const minTexts = Math.max(0, Number(params.minTexts ?? params.min_texts) || 0);
     const maxTexts = Math.max(minTexts, Number(params.maxTexts ?? params.max_texts) || minTexts);
     const minImages = Math.max(0, Number(params.minImages ?? params.min_images) || 0);
+    const configuredMax = params.maxImages ?? params.max_images;
+    const maxImages = configuredMax == null ? undefined : Number(configuredMax);
     const texts = dto.texts || [];
     if (texts.length < minTexts || texts.length > maxTexts) {
       const expected = minTexts === maxTexts ? String(minTexts) : `${minTexts}-${maxTexts}`;
@@ -216,6 +218,12 @@ export class MemeService implements OnModuleInit {
     }
     if (assetIds.length < minImages) {
       throw new BadRequestException(`该模板需要上传 ${minImages} 张图片`);
+    }
+    if (maxImages !== undefined && (!Number.isSafeInteger(maxImages) || maxImages < minImages)) {
+      throw new ServiceUnavailableException('模板图片数量配置无效');
+    }
+    if (maxImages !== undefined && assetIds.length > maxImages) {
+      throw new BadRequestException(`该模板最多使用 ${maxImages} 张图片`);
     }
 
     const previous = this.admissions.get(userId);
