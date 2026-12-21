@@ -451,6 +451,11 @@ class Handler(WorkspaceHTTPHandler):
             return self._err(500, str(e))
 
     def do_POST(self):
+        if urllib.parse.urlsplit(self.path).path == '/api/renders/submit':
+            from .render_entry import request_render
+            return request_render(self, self._body(),
+                                  template_root=os.environ.get('DRAMA_APPROVED_RENDER_ROOT'),
+                                  prefix=config.video_subdir_prefix, base=config.comfy_url)
         if urllib.parse.urlsplit(self.path).path == '/api/renders/reconcile':
             from .render_routes import reconcile_render
             return reconcile_render(self, self._body(), config.video_subdir_prefix, config.comfy_url)
