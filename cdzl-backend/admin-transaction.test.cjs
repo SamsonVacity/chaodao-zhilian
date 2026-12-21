@@ -25,3 +25,33 @@ test('a disable and a concurrent deletion serialize before reading active admini
   assert.equal(result.find(r=>r.status==='rejected').reason.status,409);
   assert.equal([...rows.values()].filter(r=>r.isActive).length,1);
 });
+
+test('target row lock precedes profile and lifecycle writes; missing targets never enter a transaction',async()=>{
+  const events=[];
+  const state={id:'member',role:'user',isActive:true,refreshToken:'synthetic'};
+  const manager={transaction:async(mode,run)=>{
+    assert.equal(mode,'READ COMMITTED');
+    let locked=false;
+    const tx={
+      createQueryBuilder:()=>({select(){return this},where(){return this},orderBy(){return this},setLock(){return this},getMany:async()=>{events.push('admins');return []}}),
+      findOne:async({where,lock})=>{
+        assert.deepEqual(where,{id:state.id});assert.equal(lock.mode,'pessimistic_write');
+        locked=true;events.push('target');return {...state};
+      },
+      save:async row=>{assert.ok(locked);events.push('save');return Object.assign(state,row)},
+      softRemove:async()=>{assert.ok(locked);events.push('remove')},
+    };
+    return run({getRepository:()=>tx});
+  }};
+  const service=new UsersService({manager,findOne:assert.fail,save:assert.fail},{});
+  for(const action of ['disable','enable','changeRole','delete']){
+    const report=await service.batchAction([null,undefined,'',' '],action,'user');
+    assert.equal(report.failed,4);
+  }
+  assert.deepEqual(events,[]);
+  await service.updateStatus('member',false);
+  await service.update('member',{nickname:'edited'});
+  assert.equal(state.isActive,false);assert.equal(state.refreshToken,null);assert.equal(state.nickname,'edited');
+  await service.remove('member');
+  assert.deepEqual(events,['admins','target','save','target','save','admins','target','save','remove']);
+});

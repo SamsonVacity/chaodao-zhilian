@@ -164,8 +164,15 @@ export class UsersService {
     if (count <= 1) throw new ConflictException('不能移除最后一个启用中的平台管理员');
   }
 
+  private requireAccountId(id: string): void {
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim()) {
+      throw new ConflictException('请明确指定目标账号');
+    }
+  }
+
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
+    this.requireAccountId(id);
     if (data.role !== undefined && !Object.values(UserRole).some(value => value === data.role)) {
       throw new ConflictException('无效的用户角色');
     }
@@ -177,11 +184,13 @@ export class UsersService {
     }
     const sensitive = data.role !== undefined || data.roleId !== undefined || data.isActive !== undefined;
     if (sensitive) return this.lifecycle(repo => this.saveUpdate(repo, id, data));
-    return this.saveUpdate(this.repo, id, data);
+    // Lock only the target for profile edits so stale saves cannot undo a suspension.
+    return this.repo.manager.transaction('READ COMMITTED', manager =>
+      this.saveUpdate(manager.getRepository(User), id, data));
   }
 
   private async saveUpdate(repo: Repository<User>, id: string, data: Partial<User>) {
-    const user = await repo.findOne({ where: { id } });
+    const user = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
     if (!user) throw new NotFoundException('用户不存在');
     const roleBindingChanged = data.roleId !== undefined && data.roleId !== user.roleId;
     const roleChanged = data.role !== undefined && data.role !== user.role;
@@ -215,8 +224,9 @@ export class UsersService {
 
   /** 删除用户（软删除） */
   async remove(id: string) {
+    this.requireAccountId(id);
     return this.lifecycle(async repo => {
-      const user = await repo.findOne({ where: { id } });
+      const user = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!user) throw new NotFoundException('用户不存在');
       await this.ensureAdminContinuity(repo, user, undefined, false);
       // softRemove only sets the deletion timestamp. Persist suspension and clear
