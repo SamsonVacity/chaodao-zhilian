@@ -11,7 +11,9 @@
  *
  * 所以这里只做三件事：搬运字节、翻译错误、透传流。
  */
-import { Injectable, HttpException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, HttpException, Logger, Scope, ServiceUnavailableException } from '@nestjs/common';
+import { REQUEST } from '@nestjs/core';
+import { personalScope } from '../auth/workspace-scope';
 
 export interface DramaUpstreamOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -21,9 +23,16 @@ export interface DramaUpstreamOptions {
   timeoutMs?: number;
 }
 
-@Injectable()
+@Injectable({ scope: Scope.REQUEST })
 export class DramaService {
   private readonly logger = new Logger('Drama');
+
+  constructor(@Inject(REQUEST) private readonly request: { user: { id: string } }) {}
+
+  private ownerHeaders() {
+    const scope = personalScope(this.request.user);
+    return { 'X-CDZL-Owner': Buffer.from(scope.ownerId, 'utf8').toString('base64url') };
+  }
 
   /** sidecar 地址：默认本机 8790，可用 DRAMA_BASE_URL 覆盖 */
   readonly base = (process.env.DRAMA_BASE_URL || 'http://127.0.0.1:8790').replace(/\/+$/, '');
@@ -43,10 +52,12 @@ export class DramaService {
     const method = opts.method || 'GET';
     const init: any = {
       method,
+      redirect: 'error',
+      headers: this.ownerHeaders(),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 30000),
     };
     if (method !== 'GET' && opts.body !== undefined) {
-      init.headers = { 'Content-Type': 'application/json' };
+      init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
     }
 
@@ -91,6 +102,7 @@ export class DramaService {
     timeoutMs = 900000,
   ): Promise<void> {
     const url = new URL(path, this.base);
+    const owner = this.ownerHeaders();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     res.on('close', () => controller.abort());
@@ -99,7 +111,9 @@ export class DramaService {
     try {
       up = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: {
+          ...owner,
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
         },
