@@ -220,7 +220,8 @@
     </main>
 
     <el-drawer v-model="historyOpen" title="生成历史" size="min(420px, 100vw)" direction="rtl" destroy-on-close>
-      <div v-if="history.length" class="history-list">
+      <p v-if="historyFailed" role="alert">生成历史加载失败。<button type="button" @click="loadHistory">重新加载</button></p>
+      <div v-else-if="history.length" class="history-list">
         <div v-for="item in history" :key="item.id" class="history-item">
           <PrivateMemeImage v-if="item.resultUrl" :owner="owner" :url="item.resultUrl" :alt="`${item.templateKey} 结果`" download />
           <div v-else class="history-placeholder"><el-icon><Clock /></el-icon></div>
@@ -288,6 +289,8 @@ const job = ref<MemeGeneration | null>(null)
 const result = ref<MemeGeneration | null>(null)
 
 const historyOpen = ref(false)
+const historyFailed = ref(false)
+let historyRequest = 0
 const history = ref<MemeGeneration[]>([])
 
 const dailyLimit = Number(import.meta.env.VITE_MEME_DAILY_LIMIT || 50)
@@ -344,6 +347,7 @@ watch(owner, id => {
   stopPolling()
   assets.value = []
   history.value = []
+  historyFailed.value = false
   historyOpen.value = false
   texts.value = ['']
   templateQuery.value = ''
@@ -376,11 +380,16 @@ async function loadTemplates() {
 async function loadHistory() {
   if (!owner.value) return
   const active = epoch
+  const sequence = ++historyRequest
   try {
     const rows = await listMemeGenerations(50)
-    if (active === epoch) history.value = rows
+    if (active !== epoch || sequence !== historyRequest) return
+    if (!Array.isArray(rows)) throw new Error('Invalid history')
+    history.value = rows
+    historyFailed.value = false
   } catch {
-    if (active === epoch) history.value = []
+    if (active !== epoch || sequence !== historyRequest) return
+    historyFailed.value = true
   }
 }
 

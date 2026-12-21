@@ -1,0 +1,75 @@
+﻿import { createRequire } from 'node:module'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { build, preview } from 'vite'
+const require = createRequire(import.meta.url)
+const { chromium } = require(require.resolve('playwright-core', { paths: [process.env.PW_HOME || process.cwd()] }))
+const outDir = await mkdtemp(join(tmpdir(), 'studio-owner-'))
+const entry = `
+import {createApp} from 'vue'
+import {createPinia} from 'pinia'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import {createRouter,createMemoryHistory} from 'vue-router'
+import Studio from './views/meme/MemeStudioView.vue'
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Studio}]})
+createApp(Studio).use(createPinia()).use(router).use(ElementPlus).mount('#app')`
+const fixture = `
+const item={id:'job',templateKey:'demo',resultUrl:'/api/v1/memes/assets/out.gif',status:'succeeded',createdAt:new Date().toISOString()}
+export const listMemeTemplates=async()=>[{key:'demo',name:'示例',tags:[],type:'gif',minImages:1,maxImages:1,textSlots:1,defaultTexts:[],previewUrl:'/public.gif'}]
+let calls=0
+export const listMemeGenerations=async()=>{calls++;if(calls===1)return new Promise(r=>window.late=()=>r([]));if(calls===2)throw Error('offline');return window.identity.user.id==='alice'?[item]:[]}
+export const uploadMemeAsset=async()=>({id:'source',url:'/api/v1/memes/assets/source.gif'})
+export const createMemeGeneration=async data=>{window.submitted=data;return item}
+export const getMemeGeneration=async()=>item
+export const makeMemeCaption=async()=>[]`
+await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'studio-test',enforce:'pre',transform(code,id){
+  id=id.replaceAll('\\','/')
+  if(id.endsWith('/src/main.ts'))return entry
+  if(id.endsWith('/src/api/meme.ts'))return fixture
+  if(id.endsWith('/src/views/meme/MemeStudioView.vue'))return code.replace('const auth = useAuthStore()',`const auth = (window.identity = ref({user:{id:'alice'},isLoggedIn:true}).value)`)
+}}]})
+const server=await preview({build:{outDir},preview:{host:'127.0.0.1',port:0,open:false,proxy:{}}})
+let browser
+try {
+  browser=await chromium.launch({channel:process.env.PW_CHANNEL||'msedge',headless:true})
+  const base=server.resolvedUrls.local[0]
+  const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')
+  const page=await browser.newPage({serviceWorkers:'block',acceptDownloads:true})
+  page.setDefaultTimeout(6000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.name))
+  await page.route('**/*',route=>{
+    const req=route.request(),u=new URL(req.url())
+    if(req.method()!=='GET'||u.origin!==new URL(base).origin)return route.abort()
+    if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return route.continue()
+    if(u.pathname==='/public.gif'||u.pathname.startsWith('/api/v1/memes/assets/'))return route.fulfill({contentType:'image/gif',body:gif})
+    return route.abort()
+  })
+  await page.goto(base,{waitUntil:'networkidle'})
+  await page.waitForFunction(()=>!!window.late)
+  await page.locator('.meme-top-actions button').click()
+  await page.getByText('重新加载',{exact:true}).click()
+  await page.locator('.history-item a').waitFor()
+  await page.evaluate(()=>window.late())
+  assert.equal(await page.locator('.history-item').count(),1)
+  await page.keyboard.press('Escape')
+  await page.locator('.history-item').waitFor({state:'detached'})
+  await page.locator('#meme-asset-input').setInputFiles({name:'fixture.gif',mimeType:'image/gif',buffer:gif})
+  await page.locator('.asset-thumb img').waitFor()
+  await page.locator('.generate-btn').click()
+  await page.locator('.result-preview a').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.submitted.assetIds),['source'])
+  const saved=page.waitForEvent('download')
+  await page.locator('.result-preview a').click()
+  assert.deepEqual(await readFile(await (await saved).path()),gif)
+  await page.evaluate(()=>window.identity.user={id:'bob'})
+  await page.locator('.result-preview').waitFor({state:'detached'})
+  assert.equal(await page.locator('.asset-thumb').count(),0)
+  await page.locator('.meme-top-actions button').click()
+  await page.getByText('还没有生成记录').waitFor()
+  assert.deepEqual(errors,[])
+  console.log('Studio history retry, stale reply, upload, result download and account reset PASS')
+} finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
