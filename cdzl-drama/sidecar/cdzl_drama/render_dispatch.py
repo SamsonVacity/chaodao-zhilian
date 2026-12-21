@@ -1,10 +1,9 @@
 ﻿"""Submit one explicitly approved, episode-specific server template. No graph from clients."""
-import json
 import threading
 from pathlib import Path
 from urllib.error import URLError
 
-from .project import Project
+from .render_preflight import approved_graph
 from .render_adapter import RenderSubmission
 from .render_catalog import list_videos
 from .render_pending import pending_jobs
@@ -39,21 +38,7 @@ def dispatch_episode(project_id: str, episode: str, template_root: Path, prefix:
 
 def _dispatch_once(project_id: str, episode: str, template_root: Path, prefix: str, base: str):
     """Use a dedicated operator-managed directory outside user-writable storage."""
-    workspace = current_workspace()
-    project = Project.load(project_id)
-    if episode not in project.episodes():
-        raise FileNotFoundError('Unknown project episode')
-    root = template_root.resolve(strict=True)
-    if not root.is_dir() or root == workspace.root.parent or workspace.root.parent in root.parents:
-        raise ValueError('Expected independent template storage')
-    # Use the same account and project identifiers as the output contract.
-    from .output_key import RenderKey
-    probe = RenderKey.allocate(project_id, episode)
-    relative = Path(probe.directory(prefix)).relative_to(prefix).parent
-    template = root / relative / 'workflow.json'
-    if template.resolve() != template or not template.is_file():
-        raise FileNotFoundError('No approved workflow for this episode')
-    graph = json.loads(template.read_text(encoding='utf-8-sig'))
+    graph = approved_graph(project_id, episode, template_root, prefix)
     job = RenderSubmission(project_id, episode, graph, prefix, base)
     try:
         job.submit()
