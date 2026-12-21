@@ -7,7 +7,7 @@
  *
  * 连接鉴权：握手时带 auth.token（JWT）。验通过的用户加入专属房间
  * user:<sub>，推送只发给本人房间，不做全站广播 —— 通知是私事。
- * 验不过的连接保持挂着但不进任何房间，收不到私人事件。
+ * 未认证连接不加入私人房间。已认证连接在会话失效、令牌过期或复查超时时断开。
  */
 import {
   WebSocketGateway,
@@ -38,6 +38,25 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
   private readonly activity: AccountActivity;
   private readonly checks = new WeakMap<Socket, ReturnType<typeof setTimeout>>();
   private readonly checkIntervalMs = 30000;
+  private readonly checkTimeoutMs = 5000;
+
+  private async deviceActive(owner: string, sid: string, expires: number): Promise<boolean> {
+    const remaining = expires - Date.now();
+    if (remaining <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<boolean>(resolve => {
+        timer = setTimeout(() => resolve(false), Math.min(remaining, this.checkTimeoutMs));
+        timer.unref();
+      });
+      const valid = await Promise.race([
+        this.activity.state(owner, sid).then(state => state === 'active'), timeout,
+      ]);
+      return valid && Date.now() < expires;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   constructor(private readonly jwtService: JwtService, db: DataSource) {
     this.activity = new AccountActivity(db);
@@ -56,7 +75,7 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
       if (!payload?.sub || payload.purpose || (payload.tokenUse && payload.tokenUse !== 'access')) return;
       if (!payload.sid || !Number.isFinite(payload.exp)) return;
       const { sub, sid, exp } = payload;
-      const active = async () => (await this.activity.state(sub, sid)) === 'active' && Date.now() < exp * 1000;
+      const active = () => this.deviceActive(sub, sid, exp * 1000);
       if (!(await active())) {
         client.disconnect(true);
         return;
