@@ -1,14 +1,4 @@
-<!--
-  首页 v3 — 超导智联统一工作台
-  2026-12-19 全面改版：
-  - 两栏英雄式布局：左 Hero（问候+摘要+CTA）/ 右 Bento 应用网格
-  - Bento Grid：大小不均，视觉层次分明
-  - 命令面板（Ctrl+K）统一搜索入口
-  - 应用详情 Sheet（右侧滑出）代替居中弹窗
-  - 系统脉搏动态数字
-  - 字体：Inter + Noto Sans SC（已在 index.html 加载）
-  - 单一紫→青渐变主轴，不再多色竞争
--->
+<!-- 超导智联 · 星环首页 -->
 <template>
   <div class="hv" :data-theme="theme">
 
@@ -29,7 +19,7 @@
 
         <!-- 导航 -->
         <nav class="hv-nav" aria-label="主导航">
-          <router-link class="hv-nav-item" to="/drama">短剧工坊</router-link>
+          <a class="hv-nav-item" href="#studio-apps">应用空间</a>
           <router-link v-if="isAdmin" class="hv-nav-item" to="/admin/center">控制台</router-link>
         </nav>
 
@@ -77,24 +67,45 @@
     <!-- ===== 主内容 ===== -->
     <main class="hv-main" :inert="overlayOpen">
 
-      <!-- ——— 两栏英雄区 ——— -->
+      <!-- 品牌首屏 -->
       <section class="hv-hero-wrap" aria-label="工作台概览">
 
-        <!-- 左：Hero -->
-        <div class="hv-hero">
-          <div class="hv-hero-eyebrow">
-            <span class="hv-pulse-dot" aria-hidden="true"></span>
-            <span>超导智联 · 统一工作台</span>
+        <div class="horizon">
+          <svg class="field" viewBox="0 0 960 490" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="flux" x1="0" y1="0" x2="1" y2=".8">
+                <stop stop-color="#628bff" stop-opacity="0"/><stop offset=".32" stop-color="#837aff"/><stop offset=".53" stop-color="#eee7ff"/><stop offset=".76" stop-color="#50eaff"/><stop offset="1" stop-color="#3371fa" stop-opacity=".08"/>
+              </linearGradient>
+              <radialGradient id="planet" cx=".75" cy=".12" r=".94">
+                <stop stop-color="#75dfff"/><stop offset=".32" stop-color="#4668d9"/><stop offset=".65" stop-color="#182957"/><stop offset="1" stop-color="#080f26"/>
+              </radialGradient>
+              <radialGradient id="aura"><stop stop-color="#90edff"/><stop offset=".14" stop-color="#6584ff" stop-opacity=".72"/><stop offset="1" stop-color="#455bff" stop-opacity="0"/></radialGradient>
+              <g id="rings" transform="translate(516 244) rotate(-19)" stroke="url(#flux)">
+                <ellipse v-for="i in 42" :key="i" :rx="247+i*4" :ry="56+i*1.52" :transform="`rotate(${(i-21)*.42})`" :opacity=".18+.38*Math.sin(i*.074)" stroke-width=".85"/>
+                <ellipse rx="448" ry="148" opacity=".48" stroke-dasharray="2 7"/>
+                <ellipse rx="386" ry="94" stroke-width="1.7"/>
+              </g>
+              <clipPath id="near"><path d="M0 425 960 94V490H0Z"/></clipPath>
+            </defs>
+            <circle cx="560" cy="195" r="300" fill="url(#aura)"/>
+            <circle v-for="i in 105" :key="i" :cx="(i*i*23+31*i)%955" :cy="(i*139)%481" :r="i%8===0?1.4:.65" fill="#c2d7ff" :opacity=".18+(i%6)*.1"/>
+            <use href="#rings"/>
+            <circle cx="516" cy="244" r="153" fill="url(#planet)" stroke="url(#flux)" stroke-width="2"/>
+            <use href="#rings" clip-path="url(#near)"/>
+            <g transform="translate(603 118)"><circle r="72" fill="url(#aura)"/><path d="M-72 0 Q0 2 0 -32 Q0 0 72 0 Q0 0 0 32 Q0 0 -72 0" fill="white"/><circle r="3" fill="white"/></g>
+          </svg>
+          <div class="intro">
+            <span class="edition">CDZL　 /　 AI CREATIVE STUDIO</span>
+            <h1 class="hv-hero-title">超导智联</h1>
+            <p>写一个故事，拍一部短剧，做一张会动的表情。</p>
+            <div class="launch">
+              <button type="button" class="hv-cta" @click="isLoggedIn ? onPrimaryAction() : router.push('/drama')">{{ isLoggedIn && primaryProject ? '继续创作' : '进入短剧工坊' }} <span aria-hidden="true">→</span></button>
+              <a href="#studio-apps">浏览应用 ↓</a>
+            </div>
           </div>
-          <h1 class="hv-hero-title">
-            {{ greeting }}，<span class="hv-hi" :title="displayName">{{ displayName }}</span>
-          </h1>
-          <p class="hv-hero-meta">
-            <span>{{ dateText }}</span>
-            <span class="hv-dot" aria-hidden="true"></span>
-            <span>{{ projectSummaryText }}</span>
-          </p>
-
+        </div>
+        <section v-if="isLoggedIn" class="resume">
+          <div class="studio-heading"><h2>最近创作</h2><router-link to="/drama">全部项目 →</router-link></div>
           <!-- 最近项目 -->
           <div v-if="isLoggedIn" class="hv-recents" aria-label="最近项目">
             <template v-if="isLoggedIn && projectsLoading">
@@ -134,48 +145,19 @@
             </div>
           </div>
 
-          <!-- CTA -->
-          <div v-if="isLoggedIn" class="hv-hero-actions">
-            <button class="hv-cta" type="button" @click="onPrimaryAction">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
-              {{ projectsFailed || projectsLoading ? '进入短剧工坊' : primaryProject ? '继续创作' : '开始创作' }}
-            </button>
-            <button class="hv-cta-ghost" type="button" @click="router.push('/drama?view=overview')">
-              全部项目
-            </button>
-          </div>
-
-          <!-- 脉搏统计 -->
-          <div class="hv-pulse-stats">
-            <div class="hv-stat-item">
-              <span class="hv-stat-num">{{ animatedAvailable }}</span>
-              <span class="hv-stat-label">可用入口</span>
-            </div>
-            <div class="hv-stat-divider" aria-hidden="true"></div>
-            <div class="hv-stat-item">
-              <span class="hv-stat-num">{{ apps.length }}</span>
-              <span class="hv-stat-label">全部应用</span>
-            </div>
-            <div v-if="isLoggedIn" class="hv-stat-divider" aria-hidden="true"></div>
-            <div v-if="isLoggedIn" class="hv-stat-item">
-              <span class="hv-stat-num">{{ projectsFailed || projectsLoading ? '—' : projects.length }}</span>
-              <span class="hv-stat-label">我的项目</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 右：Bento 应用网格 -->
-        <div class="hv-bento" role="list" aria-label="全部应用">
+        </section>
+        <section id="studio-apps">
+          <div class="studio-heading"><h2>应用空间</h2><span>{{ bentoApps.length }} 款应用</span></div>
+          <div class="hv-bento" aria-label="全部应用">
           <template v-if="bentoApps.length">
             <button
               v-for="(a, i) in bentoApps"
               :key="a.id"
               class="hv-bcard"
-              :class="[`hv-bcard-${bentoSize(i)}`, { 'hv-bcard-off': !a.available }]"
-              role="listitem"
+              :class="[`hv-bcard-${a.id}`, { 'hv-bcard-off': !a.available }]"
               type="button"
               :style="{ '--c': a.color, '--g': gradOf(a), '--delay': `${i * 45}ms` }"
-              :aria-label="`${a.name}，${a.available ? '可使用' : '筹备中'}`"
+              :aria-label="`${a.name}，${!a.available ? '筹备中' : appRank(a) === 1 ? '仅管理员' : '打开应用'}`"
               @click="onCardClick(a)"
             >
               <div class="hv-bcard-bg" aria-hidden="true"></div>
@@ -187,7 +169,7 @@
               <div class="hv-bcard-foot">
                 <span class="hv-bcard-status" :class="{ off: !a.available }">
                   <i aria-hidden="true"></i>
-                  {{ a.available ? '可使用' : '筹备中' }}
+                  {{ !a.available ? '筹备中' : appRank(a) === 1 ? '仅管理员' : '打开应用 ↗' }}
                 </span>
                 <span class="hv-bcard-tags">
                   <span v-for="t in a.tags.slice(0, 2)" :key="t">{{ t }}</span>
@@ -198,8 +180,8 @@
           <div v-else class="hv-bento-empty">
             暂无匹配的应用
           </div>
-        </div>
-
+          </div>
+        </section>
       </section>
     </main>
 
@@ -337,55 +319,16 @@ const toggleTheme = () => {
   try { localStorage.setItem('cdzl-home-theme', theme.value) } catch { /* ignore */ }
 }
 
-/* ===== 问候 / 日期 ===== */
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  if (h < 6) return '夜深了'
-  if (h < 12) return '早上好'
-  if (h < 18) return '下午好'
-  return '晚上好'
-})
-const dateText = (() => {
-  const d = new Date()
-  const week = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()]
-  return `${d.getMonth() + 1}月${d.getDate()}日 · ${week}`
-})()
-
 /* ===== 应用列表 ===== */
 const apps = ref<HomeService[]>(defaultServices)
-const availableCount = computed(() => apps.value.filter(s => s.available).length)
 const refreshApps = async () => {
   const list = await loadHomeServices()
   if (list?.length) apps.value = list
 }
 
-/* ===== 动画计数器 ===== */
-const animatedAvailable = ref(0)
-let countTimer: ReturnType<typeof setInterval> | undefined
-watch(availableCount, (target) => {
-  if (countTimer) clearInterval(countTimer)
-  const start = animatedAvailable.value
-  const diff = target - start
-  if (diff === 0) return
-  let step = 0
-  const steps = 20
-  countTimer = setInterval(() => {
-    step++
-    animatedAvailable.value = Math.round(start + diff * (step / steps))
-    if (step >= steps) { clearInterval(countTimer); animatedAvailable.value = target }
-  }, 30)
-}, { immediate: true })
-
-/* ===== Bento 布局（大-小-小-大-小-小-大-小 循环）===== */
 // 同一组内保留后台配置的顺序，需管理员权限的入口不排在普通用户常用工具之前。
 const appRank = (s: HomeService) => !s.available ? 2 : s.id === 'webssh' && !isAdmin.value ? 1 : 0
 const bentoApps = computed(() => [...apps.value].sort((a, b) => appRank(a) - appRank(b)))
-const bentoSize = (i: number): 'lg' | 'sm' => {
-  // pattern: lg sm sm lg sm sm lg sm
-  const pattern = [0, 3, 6]
-  return pattern.includes(i % 8) ? 'lg' : 'sm'
-}
-
 /* ===== 图标 ===== */
 const SVG = (w = 22) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
 const ICONS: Record<string, string> = {
@@ -432,12 +375,6 @@ const loadProjects = async () => {
 watch(isLoggedIn, () => { void loadProjects() })
 const filteredProjects = computed(() => projects.value.slice(0, 3))
 const primaryProject = computed(() => projects.value[0] || null)
-const projectSummaryText = computed(() => {
-  if (!isLoggedIn.value) return '登录后可同步最近的创作项目'
-  if (projectsLoading.value) return '同步中…'
-  if (projectsFailed.value) return '项目同步失败'
-  return projects.value.length ? `${projects.value.length} 个项目` : '暂无项目'
-})
 const projStep = (p: DramaProjectSummary) => {
   const eps = p.episodes?.length || p.progress?.episodes || 0
   const total = p.progress?.total || 0
@@ -667,7 +604,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   projectRequest++
   if (toastTimer) clearTimeout(toastTimer)
-  if (countTimer) clearInterval(countTimer)
   window.removeEventListener('keydown', onKey)
 })
 </script>
@@ -863,67 +799,25 @@ onBeforeUnmount(() => {
   display: flex; flex-direction: column;
 }
 
-/* =========================================================
-   Hero 两栏
-   ========================================================= */
-.hv-hero-wrap {
-  display: grid;
-  grid-template-columns: minmax(320px,420px) 1fr;
-  gap: clamp(20px,2.5vw,36px);
-  align-items: start;
-  flex: 1;
-}
 
-/* ——— 左：Hero ——— */
-.hv-hero {
-  min-width: 0;
-  display: flex; flex-direction: column; gap: clamp(16px,2.2vh,22px);
-  position: sticky; top: calc(58px + clamp(20px,3vh,36px));
-}
-
-.hv-hero-eyebrow {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 11px; font-weight: 700; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--c-t3);
-}
-.hv-pulse-dot {
-  width: 7px; height: 7px; border-radius: 50%; flex: none;
-  background: var(--c-accent2);
-  box-shadow: 0 0 0 0 rgba(34,211,238,.5);
-  animation: hvPulse 2.4s ease infinite;
-}
-@keyframes hvPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(34,211,238,.5); }
-  60%  { box-shadow: 0 0 0 7px rgba(34,211,238,0); }
-  100% { box-shadow: 0 0 0 0 rgba(34,211,238,0); }
-}
-
-.hv-hero-title {
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  margin: 0;
-  font-size: clamp(28px,3.2vw,42px);
-  font-weight: 800; letter-spacing: -.02em; line-height: 1.15;
-}
-.hv-hi {
-  background: linear-gradient(135deg, #9b7bf7 0%, #22d3ee 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-
-.hv-hero-meta {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  font-size: 13px; color: var(--c-t2); margin: 0;
-}
-.hv-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--c-t3); flex: none; }
-
+ .horizon { position:relative; isolation:isolate; min-height:clamp(365px,31vw,470px); display:flex; align-items:center; }
+.field { position:absolute; z-index:-1; width:72%; right:-3%; top:50%; transform:translateY(-50%); pointer-events:none; }
+.intro { padding:40px 0; }
+.edition { font:600 11px var(--mono); color:var(--c-t2); letter-spacing:.19em; }
+.hv-hero-title { font-size:clamp(60px,6.1vw,94px); line-height:1.18; letter-spacing:.065em; margin:18px 0; font-weight:800; }
+.intro p { color:var(--c-t2); font-size:clamp(14px,1.2vw,18px); line-height:1.9; margin:0; }
+.launch,.studio-heading { display:flex; gap:24px; align-items:center; }
+.launch { margin-top:32px; }
+.launch a,.studio-heading a,.studio-heading span { color:var(--c-t2); font-size:14px; text-decoration:none; }
+.launch a:hover,.studio-heading a:hover { color:var(--c-accent); }
+.studio-heading { justify-content:space-between; margin:0 0 18px; border-top:1px solid var(--c-border-hi); padding-top:24px; }
+.studio-heading h2 { font-size:22px; margin:0; letter-spacing:.04em; }
+#studio-apps { scroll-margin-top:76px; }
 /* 最近项目 */
 .hv-recents { display: flex; flex-direction: column; gap: 6px; }
 .hv-recent-row {
   display: grid;
-  grid-template-columns: 32px 1fr auto 20px;
+  grid-template-columns: 32px minmax(0,1fr) auto 20px;
   grid-template-rows: auto 10px;
   column-gap: 10px; row-gap: 6px;
   align-items: center;
@@ -1003,120 +897,32 @@ onBeforeUnmount(() => {
 }
 .hv-cta-ghost:hover { color: var(--c-t1); border-color: var(--c-border-hi); background: var(--c-surf2); }
 
-/* 脉搏统计 */
-.hv-pulse-stats {
-  display: flex; align-items: center; gap: 0;
-  border: 1px solid var(--c-border); border-radius: 16px;
-  background: var(--c-surf); overflow: hidden;
-}
-.hv-stat-item {
-  flex: 1; display: flex; flex-direction: column; align-items: center;
-  padding: 12px 10px; gap: 2px;
-}
-.hv-stat-num {
-  font-size: 22px; font-weight: 800; line-height: 1;
-  font-variant-numeric: tabular-nums;
-  background: linear-gradient(135deg, #9b7bf7, #22d3ee);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.hv-stat-label { font-size: 11px; color: var(--c-t3); white-space: nowrap; }
-.hv-stat-divider { width: 1px; height: 32px; background: var(--c-border); flex: none; }
-
-/* =========================================================
-   Bento 应用网格
-   ========================================================= */
-.hv-bento {
-  min-width: 0;
-  display: grid;
-  /* 自动适配：大卡 2 格宽，小卡 1 格；基础列宽 ~180px，自动填满容器 */
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  grid-auto-rows: auto;
-  gap: 12px;
-}
-
-.hv-bcard {
-  position: relative; overflow: hidden;
-  text-align: left; border: 1px solid var(--c-border);
-  background: var(--c-card);
-  display: flex; flex-direction: column; gap: 10px;
-  padding: 18px 16px 14px;
-  border-radius: 18px;
-  font-family: inherit; color: var(--c-t1);
-  cursor: pointer;
-  animation: hvRise .5s var(--ease) both;
-  animation-delay: var(--delay, 0ms);
-  transition: transform .24s var(--ease), border-color .14s, background .14s, box-shadow .24s;
-}
-
-/* 大卡占 2 列 */
-.hv-bcard-lg { grid-column: span 2; }
-
-.hv-bcard-off .hv-bcard-ico { filter: saturate(.55); }
-
-/* 彩色光晕背景 */
-.hv-bcard-bg {
-  position: absolute; inset: 0; pointer-events: none;
-  opacity: 0; transition: opacity .28s;
-  background: radial-gradient(ellipse 120px 100px at 100% 0%, var(--c, #8b5cf6), transparent 70%);
-}
-.hv-bcard:hover { transform: translateY(-3px) scale(1.012); border-color: var(--c-border-hi); background: var(--c-card-h); box-shadow: var(--sh2); }
-.hv-bcard:hover .hv-bcard-bg { opacity: .18; }
-
-.hv-bcard-ico {
-  width: 48px; height: 48px; border-radius: 14px; flex: none;
-  display: grid; place-items: center;
-  background: var(--g, linear-gradient(135deg,#8b5cf6,#6d28d9));
-  color: #fff;
-  box-shadow: 0 10px 24px -12px var(--c, #8b5cf6), inset 0 1px 0 rgba(255,255,255,.25);
-  transition: transform .24s var(--ease), box-shadow .24s;
-}
-.hv-bcard:hover .hv-bcard-ico {
-  transform: scale(1.08) translateY(-2px);
-  box-shadow: 0 16px 32px -12px var(--c, #8b5cf6), inset 0 1px 0 rgba(255,255,255,.3);
-}
-
-.hv-bcard-body { flex: 1; min-width: 0; }
-.hv-bcard-body h3 {
-  margin: 0 0 5px; font-size: 15px; font-weight: 700;
-  letter-spacing: .01em; line-height: 1.3;
-}
-.hv-bcard-body p {
-  margin: 0; font-size: 12px; line-height: 1.65; color: var(--c-t2);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-}
-
-/* 大卡允许更多文字 */
-.hv-bcard-lg .hv-bcard-body p { -webkit-line-clamp: 4; }
-
-.hv-bcard-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; min-width: 0; flex-wrap: wrap;
-}
-.hv-bcard-status {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 10.5px; font-weight: 600; color: var(--c-ok); white-space: nowrap;
-}
-.hv-bcard-status i {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--c-ok);
-  box-shadow: 0 0 0 3px rgba(52,211,153,.18); flex: none;
-}
-.hv-bcard-status.off { color: var(--c-t3); }
-.hv-bcard-status.off i { background: var(--c-t3); box-shadow: none; opacity: .7; }
-
-.hv-bcard-tags { display: flex; gap: 4px; overflow: hidden; flex: 0 1 auto; min-width: 0; }
-.hv-bcard-tags span {
-  font-size: 10px; padding: 1.5px 7px; border-radius: 999px;
-  border: 1px solid var(--c-border); background: var(--c-surf2);
-  color: var(--c-t2); white-space: nowrap; flex: none;
-}
-
-/* 空态 */
-.hv-bento-empty {
-  grid-column: 1 / -1; padding: 48px; text-align: center;
-  border: 1px dashed var(--c-border-hi); border-radius: 18px;
-  color: var(--c-t3); font-size: 13px;
-}
-
+/* 应用空间 */
+.hv-bento { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
+.hv-bcard { position:relative; border:1px solid var(--c-border); border-radius:20px; padding:22px; text-align:left; background:var(--c-card); font:inherit; color:var(--c-t1); cursor:pointer; display:flex; flex-direction:column; gap:14px; overflow:hidden; transition:transform .2s,border-color .2s; }
+.hv-bcard:hover { transform:translateY(-4px); border-color:var(--c); }
+.hv-bcard-bg { position:absolute; inset:0; background:radial-gradient(ellipse at top right,var(--c),transparent 67%); opacity:.12; pointer-events:none; }
+.hv-bcard-ico { display:grid; place-items:center; width:44px; height:44px; background:var(--g); border-radius:14px; color:white; }
+.hv-bcard-body { flex:1; }
+.hv-bcard-body h3 { margin:0 0 8px; font-size:18px; }
+.hv-bcard-body p { font-size:13px; color:var(--c-t2); line-height:1.75; margin:0; overflow-wrap:anywhere; }
+.hv-bcard-foot { font-size:12px; color:var(--c-accent); font-weight:600; }
+.hv-bcard-tags { display:none; }
+.hv-bcard-off { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; padding:16px; border-radius:14px; background:transparent; gap:10px; }
+.hv-bcard-off h3 { margin:0; font-size:15px; }
+.hv-bcard-off .hv-bcard-foot {color:var(--c-t3)}
+.hv-bcard-off .hv-bcard-body p,.hv-bcard-off .hv-bcard-bg {display:none}
+.hv-bcard-off .hv-bcard-ico { width:32px; height:32px; background:var(--c-surf2); color:var(--c-t2); border-radius:9px; }
+.hv .hv-hero-wrap { display:flex; flex-direction:column; align-items:stretch; gap:32px; }
+.hv .hv-main,.hv .hv-bar-inner { max-width:1400px; padding-inline:clamp(20px,5vw,80px); }
+.hv .hv-main { padding-block:0 56px; }
+.hv .hv-bar-inner { height:70px; }
+.hv .hv-brand-name { font-size:17px; }
+.hv .hv-recents { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:14px; }
+.hv .hv-recent-row { min-width:0; }
+.hv .hv-cta { height:48px; padding:0 24px; background:var(--c-t1); color:var(--c-bg); box-shadow:none; }
+.hv .hv-cta:hover { box-shadow:0 6px 30px #6c8fff33; }
+@media(max-width:1080px){.hv-bento{grid-template-columns:repeat(2,minmax(0,1fr))}.field{width:65%;right:-4%}.intro p{max-width:300px}}
 /* =========================================================
    命令面板
    ========================================================= */
@@ -1298,12 +1104,6 @@ onBeforeUnmount(() => {
 /* =========================================================
    响应式
    ========================================================= */
-/* 平板竖屏：单栏 */
-@media (max-width: 1024px) {
-  .hv-hero-wrap { grid-template-columns: minmax(0, 1fr); }
-  .hv-hero { position: static; }
-  .hv-bcard-lg { grid-column: span 2; }
-}
 /* 窄屏：隐藏部分顶栏元素 */
 @media (max-width: 860px) {
   .hv-nav { display: none; }
@@ -1311,22 +1111,11 @@ onBeforeUnmount(() => {
   .hv-search-trigger { width: 36px; height: 36px; padding: 0; border-radius: 10px; justify-content: center; gap: 0; }
   .hv-search-trigger kbd { display: none; }
 }
-/* 手机：1列网格 */
-@media (max-width: 600px) {
-  .hv-bar-inner { padding: 0 16px; gap: 8px; }
-  .hv-main { padding: 16px 16px 32px; }
-  .hv-brand-name { font-size: 13px; }
-  .hv-uname { display: none; }
-  .hv-user-pill { padding: 3px; gap: 4px; }
-  .hv-bento { grid-template-columns: repeat(2, 1fr); }
-  .hv-bcard-lg { grid-column: span 2; }
-  .hv-sheet { width: 100%; }
-  .hv-sheet-meta { grid-template-columns: 1fr; }
+@media(max-width:760px){
+  .hv .hv-bar-inner{gap:6px;height:60px;padding-inline:12px}.hv .hv-brand-name{font-size:14px}.hv-brand{gap:6px;padding:0}.hv-uname,.hv-user-pill svg{display:none}.hv-user-pill{padding:2px}.hv-login-btn{padding:0 12px}
+  .horizon{display:flex;flex-direction:column;min-height:0}.intro{text-align:center;padding:32px 0 0}.hv-hero-title{font-size:clamp(44px,12vw,68px);margin:10px 0}.edition{font-size:10px}.intro p{max-width:none;font-size:13px;text-wrap:balance}.launch{justify-content:center;gap:16px;margin-top:18px}.field{position:relative;top:auto;right:auto;transform:none;width:min(108%,510px);order:2;margin:4px 0 -16px}.hv .hv-hero-wrap{gap:18px}.hv .hv-cta{height:44px;padding-inline:16px}.studio-heading{padding-top:16px;margin-bottom:14px}.studio-heading h2{font-size:19px}
 }
-@media (max-width: 400px) {
-  .hv-bento { grid-template-columns: 1fr; }
-  .hv-bcard-lg { grid-column: span 1; }
-}
+@media(max-width:580px){.hv-bento{grid-template-columns:minmax(0,1fr);gap:12px}.hv-bcard{padding:16px;gap:10px}.hv-sheet{width:100%}.hv-sheet-meta{grid-template-columns:1fr}}
 /* 减少动效 */
 @media (prefers-reduced-motion: reduce) {
   .hv *, .hv *::before, .hv *::after {
