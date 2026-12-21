@@ -100,14 +100,24 @@ def _stamp() -> str:
     return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
-def trash_dir() -> pathlib.Path:
-    """回收目录：放在 data_root **之外**。
+def projects_dir() -> pathlib.Path:
+    from .workspace_scope import current_workspace
+    return current_workspace().projects
 
-    为什么不在 data_root 里面：扫描逻辑会把 data_root 的每个子目录当项目，
-    回收目录里躺着的旧项目会被当成"一个没有五件套的怪项目"混进列表。
-    挪到上一级就彻底隔离，同时仍在同一块盘上，人工恢复只需要 mv 回去。
-    """
-    return config.data_root.parent / "trash"
+
+def project_dir(pid: str) -> pathlib.Path:
+    if not pid or pid in ('.', '..') or any(ch in pid for ch in '/\\:\x00'):
+        raise FileNotFoundError('非法的项目 id')
+    root = projects_dir()
+    path = root / pid
+    if path.is_symlink() or path.resolve().parent != root:
+        raise FileNotFoundError('非法的项目目录')
+    return path
+
+
+def trash_dir() -> pathlib.Path:
+    from .workspace_scope import current_workspace
+    return current_workspace().trash
 
 
 def _slug() -> str:
@@ -150,8 +160,7 @@ class Project:
 
     @classmethod
     def create(cls, title: str, brief: Optional[dict] = None) -> "Project":
-        config.ensure()
-        path = config.data_root / _slug()
+        path = project_dir(_slug())
         brief = brief or {}
         args = ["--title", title]
         if brief.get("language"):
@@ -165,7 +174,7 @@ class Project:
         if brief.get("target_seconds"):
             args += ["--target-seconds", str(brief["target_seconds"])]
 
-        path.mkdir(parents=True, exist_ok=True)
+        path.mkdir(parents=True, exist_ok=False)
         tool = cls(path, {"id": path.name})
         code, out = tool._run_tool("project_tool.py", ["init", str(path), *args])
         if code != 0:
@@ -197,7 +206,7 @@ class Project:
 
     @classmethod
     def load(cls, pid: str) -> "Project":
-        path = config.data_root / pid
+        path = project_dir(pid)
         if not (path / f"{META_STEM}.json").is_file():
             raise FileNotFoundError(f"项目 {pid} 不存在")
         meta_file = path / META_FILE
@@ -213,10 +222,12 @@ class Project:
 
     @classmethod
     def list_all(cls) -> List[dict]:
-        config.ensure()
+        root = projects_dir()
+        if not root.is_dir():
+            return []
         out = []
-        for child in sorted(config.data_root.iterdir(), reverse=True):
-            if not (child / f"{META_STEM}.json").is_file():
+        for child in sorted(root.iterdir(), reverse=True):
+            if child.is_symlink() or not child.is_dir():
                 continue
             try:
                 proj = cls.load(child.name)
