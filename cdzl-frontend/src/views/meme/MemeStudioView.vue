@@ -85,7 +85,11 @@
 
         <div class="stage-canvas">
           <div class="canvas-grid" aria-hidden="true"></div>
-          <template v-if="assets.length">
+          <div v-if="selectedTemplate && maxImages === 0" class="stage-placeholder">
+            <el-icon><MagicStick /></el-icon>
+            <b>此模板无需上传图片</b>
+          </div>
+          <template v-else-if="assets.length">
             <PrivateMemeImage class="stage-subject" :owner="owner" :url="assets[0]?.url" alt="上传的源图" />
           </template>
           <template v-else>
@@ -157,7 +161,7 @@
           </el-button>
         </div>
 
-        <div class="inspector-block">
+        <div v-if="maxImages > 0" class="inspector-block">
           <label class="field-label">
             源图 <span>{{ assets.length ? `${assets.length}/${maxImages}` : (needsImage ? '必填' : '可选') }}</span>
             <em v-if="needsImage" class="req-badge">此模板需要 {{ selectedTemplate?.minImages }} 张图</em>
@@ -368,19 +372,19 @@ const filteredTemplates = computed(() => {
 })
 
 const selectedTemplate = computed(() => templates.value.find((t) => t.key === selectedKey.value) || null)
-const textSlots = computed(() => selectedTemplate.value?.textSlots || 1)
+const textSlots = computed(() => selectedTemplate.value?.textSlots ?? 1)
 const normalizedTexts = computed(() => {
   const list = texts.value.slice(0, textSlots.value)
   while (list.length < textSlots.value) list.push('')
   return list
 })
 const filledTextCount = computed(() => normalizedTexts.value.filter((t) => t.trim()).length)
-const maxImages = computed(() => Math.max(1, selectedTemplate.value?.maxImages || 1))
+const maxImages = computed(() => Math.max(0, selectedTemplate.value?.maxImages ?? 1))
 const needsText = computed(() => (selectedTemplate.value?.minTexts || 0) > 0)
 const needsImage = computed(() => (selectedTemplate.value?.minImages || 0) > 0)
 const canGenerate = computed(() => {
   if (!owner.value || !selectedTemplate.value || submitting.value || usage.value?.remaining === 0) return false
-  if (needsText.value && filledTextCount.value === 0) return false
+  if (filledTextCount.value < (selectedTemplate.value?.minTexts ?? 0)) return false
   if (assets.value.length < (selectedTemplate.value?.minImages || 0)) return false
   return true
 })

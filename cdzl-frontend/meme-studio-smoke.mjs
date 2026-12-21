@@ -18,7 +18,10 @@ const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',compo
 createApp(Studio).use(createPinia()).use(router).use(ElementPlus).mount('#app')`
 const fixture = `
 const item={id:'job',templateKey:'demo',resultUrl:'/api/v1/memes/assets/out.gif',status:'succeeded',createdAt:new Date().toISOString()}
-export const listMemeTemplates=async()=>[{key:'demo',name:'示例',tags:[],type:'gif',minImages:1,maxImages:1,textSlots:1,defaultTexts:[],previewUrl:'/public.gif'}]
+export const listMemeTemplates=async()=>[
+  {key:'demo',name:'示例',tags:[],type:'gif',minImages:1,maxImages:1,textSlots:0,defaultTexts:[],previewUrl:'/public.gif'},
+  {key:'text',name:'双行文字',tags:[],type:'static',minImages:0,maxImages:0,minTexts:2,textSlots:2,defaultTexts:[],previewUrl:'/public.gif'},
+]
 let calls=0
 export const listMemeGenerations=async()=>{calls++;if(calls===1)return new Promise(r=>window.late=()=>r([]));if(calls===2)throw Error('offline');return window.identity.user.id==='alice'?[item]:[]}
 export const uploadMemeAsset=async()=>window.delayUpload
@@ -54,6 +57,18 @@ try {
   })
   await page.goto(base,{waitUntil:'networkidle'})
   await page.waitForFunction(()=>!!window.late)
+  assert.equal(await page.locator('.caption-row').count(),0)
+  await page.locator('.meme-template-card').filter({hasText:'双行文字'}).click()
+  await page.getByText('此模板无需上传图片').waitFor()
+  assert.equal(await page.locator('#meme-asset-input').count(),0)
+  const captions=page.locator('.caption-row input')
+  await captions.first().fill('第一行')
+  assert(await page.locator('.generate-btn').isDisabled())
+  await captions.last().fill('第二行')
+  assert(await page.locator('.generate-btn').isEnabled())
+  await page.locator('.meme-template-card').filter({hasText:'示例'}).click()
+  assert.equal(await captions.count(),0)
+  console.log('zero image/text slots and two required captions PASS')
   const loop=page.getByRole('switch')
   assert.equal(await loop.isChecked(),true)
   await page.locator('.option-row .el-switch').click()
