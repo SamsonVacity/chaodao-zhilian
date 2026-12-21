@@ -143,6 +143,14 @@ export class UsersService {
     return this.repo.save(user);
   }
 
+  private async ensureAdminContinuity(user: User, nextRole?: UserRole, nextActive?: boolean): Promise<void> {
+    const remainsAdmin = (nextRole ?? user.role) === UserRole.ADMIN;
+    const remainsActive = nextActive ?? user.isActive;
+    if (user.role !== UserRole.ADMIN || (remainsAdmin && remainsActive)) return;
+    const count = await this.repo.count({ where: { role: UserRole.ADMIN, isActive: true } });
+    if (count <= 1) throw new ConflictException('不能移除最后一个启用中的平台管理员');
+  }
+
   /** 更新用户：如果包含密码则重新加密 */
   async update(id: string, data: Partial<User>) {
     const user = await this.findOne(id);
@@ -154,6 +162,7 @@ export class UsersService {
   /** 修改用户角色 */
   async updateRole(id: string, role: UserRole) {
     const user = await this.findOne(id);
+    await this.ensureAdminContinuity(user, role);
     user.role = role;
     return this.repo.save(user);
   }
@@ -161,6 +170,7 @@ export class UsersService {
   /** 修改用户角色 (by roleId) */
   async updateRoleByRoleId(id: string, roleId: string) {
     const user = await this.findOne(id);
+    if (user.role === UserRole.ADMIN) await this.ensureAdminContinuity(user, undefined, false);
     user.roleId = roleId;
     return this.repo.save(user);
   }
@@ -168,6 +178,7 @@ export class UsersService {
   /** 启用/禁用用户 */
   async updateStatus(id: string, isActive: boolean) {
     const user = await this.findOne(id);
+    await this.ensureAdminContinuity(user, undefined, isActive);
     user.isActive = isActive;
     // 【安全加固】禁用即吊销 refreshToken，避免旧设备继续续期
     if (!isActive) (user as any).refreshToken = null;
@@ -182,6 +193,7 @@ export class UsersService {
   /** 删除用户（软删除） */
   async remove(id: string) {
     const user = await this.findOne(id);
+    await this.ensureAdminContinuity(user, undefined, false);
     await this.repo.softRemove(user);
     return { deleted: true };
   }
