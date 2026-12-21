@@ -89,8 +89,16 @@ try {
   await page.locator('.option-row .el-switch').click()
   assert.equal(await loop.isChecked(),false)
   assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice')),'0')
+  await page.getByText('重试同步',{exact:true}).waitFor()
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice:pending')),'0')
+  cloudLoop=true
+  await page.reload({waitUntil:'networkidle'})
+  await page.getByText(/本机有未同步的修改/).waitFor()
+  assert.equal(await loop.isChecked(),false)
+  assert.equal(writes,1)
   await page.getByText('重试同步',{exact:true}).click()
   await page.locator('.loop-sync').getByText('已同步',{exact:true}).or(page.getByText('已同步',{exact:true})).first().waitFor()
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice:pending')),null)
   assert.equal(cloudLoop,false)
   assert.equal(writes,2)
   cloudLoop=true

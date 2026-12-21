@@ -348,7 +348,15 @@ async function saveLoop() {
       const res = await request.put(loopEndpoint, { loopGif: value }, { signal: loopAbort.signal })
       if (active !== loopSession) return
       if ((res.data ?? res).loopGif !== value) throw new Error('Preference not confirmed')
-      if (value === loopGif.value) loopDirty.value = false
+      if (value === loopGif.value) {
+        loopDirty.value = false
+        const key = loopKey.value
+        try {
+          if (key && localStorage.getItem(`${key}:pending`) === (value ? '1' : '0')) {
+            localStorage.removeItem(`${key}:pending`)
+          }
+        } catch { /* optional cache */ }
+      }
     }
     if (active === loopSession) loopMessage.value = '已同步'
   } catch {
@@ -365,13 +373,27 @@ watch(loopKey, () => {
   loopDirty.value = savingLoop.value = false
   loopMessage.value = ''
   restoreLoopPreference()
+  // Restore an unconfirmed local edit without automatically overwriting another device.
+  try {
+    const pending = loopKey.value && localStorage.getItem(`${loopKey.value}:pending`)
+    if (pending === '0' || pending === '1') {
+      applyingPreference = true
+      loopGif.value = pending === '1'
+      loopDirty.value = true
+      loopMessage.value = '本机有未同步的修改，请确认后重试'
+      return
+    }
+  } catch { /* optional cache */ } finally { applyingPreference = false }
   void readLoop()
 }, { immediate: true })
 onBeforeUnmount(() => { loopRevision++; loopSession++; loopAbort.abort() })
 watch(loopGif, value => {
   const key = loopKey.value
   if (applyingPreference || !key) return
-  try { localStorage.setItem(key, value ? '1' : '0') } catch { /* session-only preference */ }
+  try {
+    localStorage.setItem(`${key}:pending`, value ? '1' : '0')
+    localStorage.setItem(key, value ? '1' : '0')
+  } catch { /* session-only preference */ }
   loopRevision++
   loopDirty.value = true
   void saveLoop()
