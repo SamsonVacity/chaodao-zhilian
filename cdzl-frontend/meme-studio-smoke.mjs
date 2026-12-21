@@ -47,8 +47,18 @@ try {
   const errors=[]
   let usage={used:52,limit:60,remaining:8}
   page.on('pageerror',e=>errors.push(e.name))
+  let cloudLoop=null
+  let writes=0
   await page.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url())
+    if(u.origin===new URL(base).origin && u.pathname==='/api/v1/memes/preferences/loop'){
+      if(req.method()==='PUT'){
+        writes++
+        if(writes===1)return route.fulfill({status:503,json:{code:503,message:'offline'}})
+        cloudLoop=req.postDataJSON().loopGif
+      }
+      return route.fulfill({json:{code:200,data:{loopGif:cloudLoop}}})
+    }
     if(req.method()!=='GET'||u.origin!==new URL(base).origin)return route.abort()
     if(u.pathname==='/api/v1/memes/usage/daily')return route.fulfill({json:{code:200,data:usage}})
     if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return route.continue()
@@ -74,6 +84,15 @@ try {
   await page.locator('.option-row .el-switch').click()
   assert.equal(await loop.isChecked(),false)
   assert.equal(await page.evaluate(()=>localStorage.getItem('cdzl:meme:loop:alice')),'0')
+  await page.getByText('重试同步',{exact:true}).click()
+  await page.locator('.loop-sync').getByText('已同步',{exact:true}).or(page.getByText('已同步',{exact:true})).first().waitFor()
+  assert.equal(cloudLoop,false)
+  assert.equal(writes,2)
+  cloudLoop=true
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true')
+  assert.equal(writes,2)
+  cloudLoop=null
   await page.getByText('今日 52 / 60 · 剩余 8').waitFor()
   await page.getByRole('button',{name:'生成历史'}).click()
   await page.getByText('重新加载',{exact:true}).click()

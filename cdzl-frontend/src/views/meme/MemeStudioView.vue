@@ -196,6 +196,10 @@
             <span>循环播放</span>
             <el-switch v-model="loopGif" :disabled="!owner" />
           </div>
+          <small role="status" class="loop-sync">
+            {{ loopMessage }}
+            <button v-if="loopDirty && !savingLoop" type="button" @click="saveLoop">重试同步</button>
+          </small>
         </div>
 
         <div class="inspector-actions">
@@ -306,14 +310,74 @@ function restoreLoopPreference() {
     applyingPreference = false
   }
 }
-watch(loopKey, restoreLoopPreference, { immediate: true, flush: 'sync' })
+const loopMessage = ref('')
+const loopDirty = ref(false)
+const savingLoop = ref(false)
+let loopRevision = 0
+let loopSession = 0
+let loopAbort = new AbortController()
+const loopEndpoint = '/memes/preferences/loop'
+async function readLoop() {
+  const key = loopKey.value
+  if (!key || loopDirty.value || savingLoop.value) return
+  const version = ++loopRevision
+  try {
+    const res = await request.get(loopEndpoint, { signal: loopAbort.signal })
+    if (version !== loopRevision) return
+    const value = (res.data ?? res).loopGif
+    if (value === null) { loopMessage.value = '尚未设置云端偏好'; return }
+    if (typeof value !== 'boolean') throw new Error('Invalid preference')
+    applyingPreference = true
+    try {
+      loopGif.value = value
+      try { localStorage.setItem(key, value ? '1' : '0') } catch { /* optional cache */ }
+    } finally { applyingPreference = false }
+    loopMessage.value = '已同步'
+  } catch {
+    if (version === loopRevision) loopMessage.value = '偏好暂时无法同步，使用本机设置'
+  }
+}
+async function saveLoop() {
+  if (!loopKey.value || savingLoop.value || !loopDirty.value) return
+  const active = loopSession
+  savingLoop.value = true
+  loopMessage.value = '正在同步…'
+  try {
+    while (active === loopSession && loopDirty.value) {
+      const value = loopGif.value
+      const res = await request.put(loopEndpoint, { loopGif: value }, { signal: loopAbort.signal })
+      if (active !== loopSession) return
+      if ((res.data ?? res).loopGif !== value) throw new Error('Preference not confirmed')
+      if (value === loopGif.value) loopDirty.value = false
+    }
+    if (active === loopSession) loopMessage.value = '已同步'
+  } catch {
+    if (active === loopSession) loopMessage.value = '未同步到其他设备'
+  } finally {
+    if (active === loopSession) savingLoop.value = false
+  }
+}
+watch(loopKey, () => {
+  loopSession++
+  loopRevision++
+  loopAbort.abort()
+  loopAbort = new AbortController()
+  loopDirty.value = savingLoop.value = false
+  loopMessage.value = ''
+  restoreLoopPreference()
+  void readLoop()
+}, { immediate: true })
+onBeforeUnmount(() => { loopRevision++; loopSession++; loopAbort.abort() })
 watch(loopGif, value => {
   const key = loopKey.value
   if (applyingPreference || !key) return
   try { localStorage.setItem(key, value ? '1' : '0') } catch { /* session-only preference */ }
+  loopRevision++
+  loopDirty.value = true
+  void saveLoop()
 }, { flush: 'sync' })
 function syncLoopPreference(event: StorageEvent) {
-  if (loopKey.value && (event.key === loopKey.value || event.key === null)) restoreLoopPreference()
+  if (!loopDirty.value && loopKey.value && (event.key === loopKey.value || event.key === null)) restoreLoopPreference()
 }
 onMounted(() => window.addEventListener('storage', syncLoopPreference))
 onBeforeUnmount(() => window.removeEventListener('storage', syncLoopPreference))
@@ -349,6 +413,7 @@ async function loadUsage() {
   }
 }
 function refreshVisibleUsage() {
+  if (document.visibilityState === 'visible') void readLoop()
   if (owner.value && document.visibilityState === 'visible' && !usageLoading.value) void loadUsage()
 }
 onMounted(() => {
