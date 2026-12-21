@@ -7,6 +7,7 @@
 import datetime
 import json
 import mimetypes
+import os
 import pathlib
 import re
 import threading
@@ -14,8 +15,10 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 
+from .workspace_http import WorkspaceHTTPHandler
+from .project import project_dir, projects_dir
 from . import export, images, llm, pipeline, scan, skills, source_extract, source_import
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
@@ -31,12 +34,11 @@ def _trash_list() -> list:
         return []
     out = []
     for child in sorted(root.iterdir(), reverse=True):
-        if not child.is_dir():
+        if child.is_symlink() or not child.is_dir():
             continue
         files = [p for p in child.rglob("*") if p.is_file()]
         out.append({
             "name": child.name,
-            "path": str(child),
             "files": len(files),
             "bytes": sum(p.stat().st_size for p in files),
             "mtime": datetime.datetime.fromtimestamp(child.stat().st_mtime).strftime(
@@ -75,7 +77,7 @@ def _start_heartbeat(handler, interval: float = 5.0):
     return stop
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(WorkspaceHTTPHandler):
     server_version = "cdzl-drama/0.1"
     protocol_version = "HTTP/1.1"
 
@@ -253,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         是因为看板要能看见「目录在、元数据坏了」的项目。"""
         if not re.match(r"^[\w\u4e00-\u9fa5.\-]+$", pid or "") or ".." in pid:
             raise FileNotFoundError("非法的项目 id")
-        d = config.data_root / pid
+        d = project_dir(pid)
         if not d.is_dir():
             raise FileNotFoundError(f"项目不存在：{pid}")
         return d
@@ -319,8 +321,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({
                         "projects": scan.scan_all(),
                         "stages": scan.stage_defs(),
-                        "root": str(config.data_root),
-                        "root_exists": config.data_root.is_dir(),
+                        "root": "projects",
+                        "root_exists": projects_dir().is_dir(),
                         "allow_recheck": config.allow_recheck,
                     })
                 pid = seg[2]
@@ -851,6 +853,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve():
     config.ensure()
+    # Never place the account store inside a directory scanned by legacy tools.
+    legacy = config.data_root.resolve()
+    base = pathlib.Path(os.environ.get('DRAMA_WORKSPACE_ROOT') or legacy.parent / 'accounts').resolve()
+    if (base == legacy or legacy in base.parents or base in legacy.parents
+            or base == (legacy.parent / 'trash').resolve()):
+        raise RuntimeError('DRAMA_WORKSPACE_ROOT must be separate from legacy storage')
+    Handler.workspace_base = base
+    Handler.workspace_service_key = os.environ.get('DRAMA_SERVICE_KEY', '')
+    if not re.fullmatch(r'[!-~]{32,256}', Handler.workspace_service_key):
+        raise RuntimeError('DRAMA_SERVICE_KEY is missing or invalid')
     httpd = ThreadingHTTPServer((config.host, config.port), Handler)
     avail = skills.available()
     tools = (skills.skills_root() / "short-drama" / "scripts")
