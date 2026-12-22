@@ -1691,6 +1691,21 @@ watch(pipeRunning, (now, before) => {
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
           <button class="wb-link" @click="router.push('/drama?view=overview')">工坊总览</button>
+          <!--
+            危险操作挪到分集列表底下：它删的就是这一集，放在被删对象旁边才对；
+            原先紧挨顶栏的主题切换，两者视觉同级，误点代价完全不对等。
+          -->
+          <n-button
+            v-if="tab === 'pipeline'"
+            size="tiny"
+            quaternary
+            type="error"
+            class="wb-rail-del"
+            title="删除当前这一集（含其文档，进回收站）"
+            @click="askDeleteEpisode"
+          >
+            删本集
+          </n-button>
         </div>
       </aside>
 
@@ -1742,15 +1757,6 @@ watch(pipeRunning, (now, before) => {
                 <em>风格选择 →</em>
               </button>
               <DramaThemeToggle />
-              <n-button
-                v-if="tab === 'pipeline'"
-                size="tiny"
-                quaternary
-                type="error"
-                @click="askDeleteEpisode"
-              >
-                删本集
-              </n-button>
             </div>
           </header>
 
@@ -1780,8 +1786,24 @@ watch(pipeRunning, (now, before) => {
             <div class="wb-center">
               <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
               <div class="wb-shd">
-                <b>{{ curStage?.name || '—' }}</b>
-                <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="openRenders">本集成片</el-button>
+                <!-- 左组：这一步的身份（阶段名 / 状态 / 产出文件 / 字数） -->
+                <div class="wb-shd-l">
+                  <b>{{ curStage?.name || '—' }}</b>
+                  <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
+                    {{ STATUS_META[curStage.status]?.label || curStage.status }}
+                  </code>
+                  <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}</span>
+                  <span v-if="curStage?.chars" class="wb-shd-n">{{ curStage.chars }} 字</span>
+                </div>
+                <!-- 右组：技术细节与集级动作——别和阶段身份挤在同一行 -->
+                <div class="wb-shd-r">
+                  <span
+                    v-if="inject?.skill"
+                    class="wb-shd-skill"
+                    title="本步注入的技能；换版后指纹会变，通过率按指纹统计"
+                  >{{ inject.skill }}</span>
+                  <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="openRenders">本集成片</el-button>
+                </div>
                 <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
                   append-to-body destroy-on-close @close="rendersOpen = false">
                   <div class="drama-root" :data-drama-theme="theme">
@@ -1793,12 +1815,6 @@ watch(pipeRunning, (now, before) => {
                       :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
                   </div>
                 </el-dialog>
-                <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}</span>
-                <span v-if="curStage?.chars" class="wb-shd-n">{{ curStage.chars }} 字</span>
-                <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
-                  {{ STATUS_META[curStage.status]?.label || curStage.status }}
-                </code>
-                <span v-if="inject?.skill" class="wb-shd-skill">{{ inject.skill }}</span>
               </div>
 
               <!-- 编排条：模式 + 三个动作（一键跑本集 / 跑这一步 / 停止） -->
@@ -2776,6 +2792,8 @@ watch(pipeRunning, (now, before) => {
   flex-direction: column;
   gap: 4px;
 }
+/* 危险操作：单独一行并留出上边距，别和上面两个导航链接长一个样 */
+.wb-rail-del { align-self: flex-start; margin-top: 8px; }
 .wb-link {
   border: none;
   background: none;
@@ -2825,6 +2843,10 @@ watch(pipeRunning, (now, before) => {
   flex: none;
   flex-wrap: wrap;
 }
+/* 两组：左边是「这一步是什么」，右边是「这一步用什么 + 集级动作」。
+   原先六项平铺一行，阶段名、字数、技能名、集级按钮挤在一起没有主次。 */
+.wb-shd-l { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.wb-shd-r { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .wb-shd b { font-size: 13.5px; color: var(--wb-t1); }
 .wb-shd-doc { font-size: 11.5px; color: var(--wb-t3); }
 .wb-shd-n { font-size: 11.5px; color: var(--wb-t3); font-variant-numeric: tabular-nums; }

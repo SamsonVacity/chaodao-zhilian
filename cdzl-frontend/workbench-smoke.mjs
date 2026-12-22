@@ -17,12 +17,14 @@ const outDir=await mkdtemp(join(tmpdir(),'workbench-'))
 const entry=`import {createApp,h} from 'vue'
 import {createPinia} from 'pinia'
 import {createRouter,createMemoryHistory,RouterView} from 'vue-router'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
 import Workbench from './views/drama/DramaWorkbenchView.vue'
 const router=createRouter({history:createMemoryHistory(),routes:[
   {path:'/drama/:id',component:Workbench,name:'DramaWorkbench'},
   {path:'/:pathMatch(.*)*',redirect:'/drama/demo'}]})
 window.go=id=>router.push('/drama/'+id)
-createApp({render:()=>h(RouterView)}).use(createPinia()).use(router).mount('#app')`
+createApp({render:()=>h(RouterView)}).use(createPinia()).use(router).use(ElementPlus).mount('#app')`
 await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{name:'workbench-fixture',enforce:'pre',transform(_,id){
   if(id.replaceAll('\\','/').endsWith('/src/main.ts'))return entry
 }}]})
