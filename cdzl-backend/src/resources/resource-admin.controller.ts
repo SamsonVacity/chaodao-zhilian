@@ -3,6 +3,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { DataSource } from 'typeorm';
 import { Roles } from '../common/guards/jwt-auth.guard';
 import { User } from '../users/entities/user.entity';
+import { reviewMemeStorage } from './storage-review';
 
 type Principal = { user?: { id?: string; role?: string } };
 function admin(req: Principal) {
@@ -17,6 +18,16 @@ function valid(value: unknown): value is string {
 @Controller('admin/resource-budgets')
 export class ResourceAdminController {
   constructor(private readonly db: DataSource) {}
+
+  @Get(':owner/meme-storage-review')
+  @Header('Cache-Control', 'private, no-store')
+  async storageReview(@Req() req: Principal, @Param('owner', ParseUUIDPipe) owner: string) {
+    admin(req);
+    return this.db.transaction('REPEATABLE READ', async tx => {
+      if (!await tx.getRepository(User).existsBy({id:owner})) throw new NotFoundException('账号不存在');
+      return {owner, ...await reviewMemeStorage(tx, owner)};
+    });
+  }
 
   @Get(':owner')
   @Header('Cache-Control', 'private, no-store')
