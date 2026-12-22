@@ -729,6 +729,9 @@ class Handler(WorkspaceHTTPHandler):
     def _project_view(self, proj: Project, episode: str) -> dict:
         states = proj.states(episode)
         eps = proj.episodes()
+        # 按（阶段, 技能指纹）聚合的门禁通过率：换 SKILL.md 前后一比就知道有没有用。
+        # 数据来自 episodes[ep]["steps"]，只有流水线真跑过才非空。
+        from . import scan as _scan
         return {
             "id": proj.meta["id"],
             "title": proj.meta["title"],
@@ -754,6 +757,7 @@ class Handler(WorkspaceHTTPHandler):
             "comfy": proj.meta.get("comfy", {}),
             "has_template": (proj.path / "模板.json").is_file(),
             "progress": proj.progress(),
+            "skill_stats": _scan.skill_gate_stats(proj.meta.get("episodes") or {}),
         }
 
     def _run_stage(self, proj: Project, sid: str, episode: str, body: dict):
