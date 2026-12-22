@@ -15,8 +15,8 @@ test('administrator can re-register one safe orphan atomically without double ch
     CREATE TABLE meme_assets(id uuid PRIMARY KEY,"userId" uuid,"fileName" text,"originalName" text,mimeType text,"sizeBytes" bigint)`);
   const owner=randomUUID(),actor=randomUUID(),stranger=randomUUID();
   await db.query('INSERT INTO users VALUES($1),($2),($3)',[owner,actor,stranger]);
-  await db.query(`INSERT INTO resource_budgets(owner_id,resource,capacity) VALUES($1,'storage_bytes',100)`,[actor]);
   await db.query(`INSERT INTO resource_budgets(owner_id,resource,capacity) VALUES($1,'storage_bytes',100)`,[owner]);
+  await db.query(`INSERT INTO resource_budgets(owner_id,resource,capacity) VALUES($1,'storage_bytes',100)`,[actor]);
   await db.query(`INSERT INTO resource_budgets(owner_id,resource,capacity) VALUES($1,'storage_bytes',100)`,[stranger]);
   const directory=await fs.mkdtemp(join(prefix,'recover-'));
   process.env.MEME_STORAGE_DIR=directory;t.after(()=>delete process.env.MEME_STORAGE_DIR);
