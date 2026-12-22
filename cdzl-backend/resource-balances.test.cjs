@@ -10,6 +10,7 @@ test('balances keep open holds separate from actual usage and preserve exact byt
   const {PGlite}=require(require.resolve('@electric-sql/pglite',{paths:[prefix]}));
   const db=new PGlite('memory://');t.after(()=>db.close());
   await db.exec(readFileSync(join(__dirname,'src/resources/ledger.sql'),'utf8'));
+  await db.exec(readFileSync(join(__dirname,'src/resources/ledger-integrity.sql'),'utf8'));
   const port=c=>({query:async(sql,args)=>(await c.query(sql,args)).rows});
   const a=randomUUID(),b=randomUUID();
   await db.query(`INSERT INTO resource_budgets VALUES ($1,'storage_bytes',9007199254740997),($1,'drama_video',0),($2,'storage_bytes',100)`,[a,b]);

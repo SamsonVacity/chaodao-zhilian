@@ -47,7 +47,7 @@ test('private asset deletion refunds once and restores bytes on transaction fail
   assert.equal((await fs.stat(join(service.storageDir,file))).size,bytes);
   service.resourceDb=realResourceDb;
   assert.deepEqual(await service.deleteAsset(owner,id),{deleted:true,releasedBytes:bytes}, 'owner can delete and refund a settled source');
-  assert.deepEqual(await service.deleteAsset(owner,id),{deleted:true,releasedBytes:bytes});
+  assert.deepEqual(await service.deleteAsset(owner,id),{deleted:true,releasedBytes:0});
   assert.equal(await fs.stat(join(service.storageDir,file)).then(()=>true,()=>false),false);
   const usage=(await db.query(`SELECT sum(delta)::int AS n,count(*)::int AS events FROM resource_events WHERE owner_id=$1`,[owner])).rows[0];
   assert.deepEqual(usage,{n:0,events:3});

@@ -242,7 +242,15 @@ export class MemeService implements OnModuleInit {
     return db.transaction('READ COMMITTED', async tx => {
       const repo = tx.getRepository(MemeAsset);
       const asset = await repo.findOne({where:{id,userId},lock:{mode:'pessimistic_write'}});
-      if (!asset) throw new NotFoundException('素材不存在');
+      if (!asset) {
+        if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
+          const [refund] = await tx.query(`SELECT 1 AS refunded FROM resource_events
+            WHERE owner_id=$1 AND resource='storage_bytes' AND operation_id=$2 AND state='refunded'`,
+            [userId,`delete:${id}`]);
+          if (refund) return {deleted:true,releasedBytes:0};
+        }
+        throw new NotFoundException('素材不存在');
+      }
       if (process.env.MEME_STORAGE_LEDGER !== 'enabled') {
         const removed = await repo.delete({id,userId});
         if (removed.affected !== 1) throw new ConflictException('素材状态已变化');
