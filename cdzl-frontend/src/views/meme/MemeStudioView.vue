@@ -731,6 +731,13 @@ async function submitGeneration() {
     } else {
       submitting.value = false
       schedulePoll(created.id)
+      const queue = (created as { queue?: { active: number; limit: number; waiting: number } }).queue
+      if (queue && Number(queue.active) >= Number(queue.limit)) {
+        const ahead = Math.max(0, Number(queue.waiting) - 1)
+        ElMessage.info(ahead > 0
+          ? `已达个人并发上限（${queue.limit}），任务已排队，前面还有 ${ahead} 个`
+          : `已达个人并发上限（${queue.limit}），任务已排队等待空位`)
+      }
     }
   } catch (error: any) {
     if (active === epoch && version === pollVersion) ElMessage.error(error?.message || '提交失败')
