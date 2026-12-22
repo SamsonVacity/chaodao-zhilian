@@ -913,6 +913,16 @@ def build_prompt(
     body = skill.body()
     refs, refs_dropped = skill.pick_references_with_report(prefer=stage.refs)
     system = body
+    # 漫剧专用的补充技能跟着对应阶段一起进提示词（画风 / 资产卡 / 人物列 / 判分）。
+    # 一个阶段只有一个主 skill，这些是第二份正文；加载不到就跳过，
+    # 由 test_skill_contract 保证它们不会长期缺失。
+    extra_loaded = []
+    for extra_id in stage.extra_skills:
+        extra = skills.load(extra_id)
+        if extra is None:
+            continue
+        extra_loaded.append(extra_id)
+        system += f"\n\n## 补充技能：{extra_id}\n{extra.body()}"
     refs_chars = 0
     refs_injected = 0
     if refs:
@@ -953,6 +963,7 @@ def build_prompt(
     stats = {
         "skill": stage.skill,
         "skill_chars": len(body),
+        "extra_skills": extra_loaded,
         "refs_count": len(refs),
         # 被预算挤掉的参考文件：不报出来，「为什么这次没按规则写」就永远查不到
         "refs_dropped": refs_dropped,

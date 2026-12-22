@@ -145,8 +145,11 @@ class Stub:
 
 def test_stage_graph():
     print("\n[1] 阶段图")
-    check("阶段数量为 8", len(STAGES) == 8, len(STAGES))
-    check("终点是视频提示词", STAGES[-1].id == "video-prompts")
+    # 10 = 上游9个阶段技能 + 自建的导演定调；可选的原著分析/对标拆解也列在里面
+    # （deps_satisfied 会跳过 optional，不阻塞推进）。原断言写死 8，是在
+    # analyze/breakdown 加进来之前写的，成片审查成为终点后「视频提示词」也过期了。
+    check("阶段数量为 10", len(STAGES) == 10, len(STAGES))
+    check("终点是成片审查", STAGES[-1].id == "review", STAGES[-1].id)
     check("视频提示词依赖分镜与图片提示词",
           set(BY_ID["video-prompts"].deps) == {"storyboard", "image-prompts"})
     check("开发阶段：只有对标拆解也能推进", deps_satisfied(BY_ID["develop"], {"breakdown"}))

@@ -50,6 +50,31 @@ class SkillContractTest(unittest.TestCase):
             with self.subTest(stage=stage.id):
                 self.skill_dir(stage.skill)
 
+    def test_extra_skills_exist_and_load(self):
+        """阶段注入的补充技能（漫剧专用）必须真实存在且有正文。"""
+        for stage in STAGES:
+            for extra_id in stage.extra_skills:
+                with self.subTest(stage=stage.id, extra=extra_id):
+                    loaded = skills.load(extra_id)
+                    self.assertIsNotNone(loaded, f"{stage.id} 注入了 {extra_id}，但技能不存在")
+                    self.assertGreater(len(loaded.body()), 200,
+                                       f"{extra_id} 正文过短，可能是空壳")
+                    self.assertTrue(loaded.digest(), f"{extra_id} 算不出 digest")
+
+    def test_every_new_manga_skill_is_wired_into_a_stage(self):
+        """新建的技能必须被某个阶段注入，否则只是给人看的死文件。
+
+        一个阶段只有一个主 skill；补充技能靠 ``Stage.extra_skills`` 进提示词，
+        没接进去就永远不会被流水线读到。
+        """
+        wired = {extra for stage in STAGES for extra in stage.extra_skills}
+        for name in ("short-drama-manga-style", "short-drama-asset-reference",
+                     "short-drama-shot-people", "short-drama-qa-rubric"):
+            with self.subTest(skill=name):
+                self.assertIn(name, wired,
+                              f"{name} 没有被任何阶段注入，等于没接进流水线")
+                self.skill_dir(name)
+
     def test_entry_prefix_is_declared_in_the_skill(self):
         for stage in STAGES:
             if not stage.entry_prefix:

@@ -33,6 +33,10 @@ class Stage:
     model: Optional[str] = None
     # 优先注入 references 的文件名（按此顺序优先占用提示词参考预算）。
     refs: List[str] = field(default_factory=list)
+    # 本阶段额外注入的技能正文。一个阶段只能有一个主 skill，但漫剧专用的
+    # 画风/资产卡/人物列/判分规则要跟着对应阶段一起进提示词——不加这个字段，
+    # 新建的技能永远不会被流水线读到，只能给人看。
+    extra_skills: List[str] = field(default_factory=list)
 
 
 STAGES: List[Stage] = [
@@ -94,6 +98,7 @@ STAGES: List[Stage] = [
         required_sections=["角色"],
         hint="人物造型、场景机位、道具状态，以及跨镜连戏锁的固定短语。",
         max_tokens=4096,
+        extra_skills=["short-drama-manga-style", "short-drama-asset-reference"],
     ),
     Stage(
         id="image-prompts",
@@ -106,6 +111,7 @@ STAGES: List[Stage] = [
         entry_prefix="IMG-",
         hint="角色/场景/道具参考图提示词，每条带 IMG-* 编号，便于导出绑定。",
         max_tokens=4096,
+        extra_skills=["short-drama-asset-reference"],
     ),
     Stage(
         id="director",
@@ -134,6 +140,7 @@ STAGES: List[Stage] = [
              "峰值段要有一档 ≥15s 的长选择。",
         max_tokens=4096,
         refs=["shot-fields.md", "cinematic-lexicon.md"],
+        extra_skills=["short-drama-shot-people"],
     ),
     Stage(
         id="video-prompts",
@@ -161,6 +168,7 @@ STAGES: List[Stage] = [
              "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
         max_tokens=4096,
         refs=["merged-review-checklist.md"],
+        extra_skills=["short-drama-qa-rubric"],
     ),
 ]
 
