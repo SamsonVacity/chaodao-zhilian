@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <section class="renders" aria-label="本集成片">
     <header>
       <strong>本集成片 · {{ episode }}</strong>
@@ -64,6 +64,9 @@ const props = defineProps<{
   writable: boolean
   projectId: string
   episode: string
+  /** 项目简报里的画幅比例与单集时长，随提交一起上报用于按规格核算 */
+  spec?: string
+  durationSeconds?: number
   readCatalog: (projectId: string, episode: string, signal: AbortSignal) => Promise<unknown>
 }>()
 const catalog = ref<RenderCatalog>()
@@ -89,9 +92,15 @@ async function submitRender() {
   submitting.value = true
   notice.value = ''
   try {
-    const raw: unknown = await request.post('/drama/renders/submit', {
+    const payload: Record<string, unknown> = {
       projectId: props.projectId, ep: props.episode, confirm: true,
-    }, { signal: controller.signal, timeout: 40000 })
+    }
+    if (props.spec) payload.spec = props.spec
+    if (Number.isInteger(props.durationSeconds) && Number(props.durationSeconds) > 0) {
+      payload.durationSeconds = props.durationSeconds
+    }
+    const raw: unknown = await request.post('/drama/renders/submit', payload,
+      { signal: controller.signal, timeout: 40000 })
     if (controller.signal.aborted) return
     const data = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw
     if (!data || typeof data !== 'object' || !('state' in data) || !('taskId' in data) ||

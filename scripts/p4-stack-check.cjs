@@ -35,6 +35,7 @@ const BACKEND_SQL = [
   'cdzl-backend/src/resources/ledger-integrity.sql',
   'cdzl-backend/src/resources/resource-admin-actions.sql',
   'cdzl-backend/src/resources/render-budget.sql',
+  'cdzl-backend/src/resources/render-budget-spec.sql',
   'cdzl-backend/meme-loop-preference.sql',
   'cdzl-backend/src/preferences/user-preferences.sql',
   'cdzl-backend/src/auth/account-recovery.sql',
@@ -150,9 +151,10 @@ async function verifyDatabase(client) {
   const columns = await client.query(`SELECT table_name || '.' || column_name AS key FROM information_schema.columns
     WHERE table_schema='public' AND ((table_name='resource_budgets' AND column_name IN ('revision','period'))
       OR (table_name='resource_events' AND column_name='reference_operation')
-      OR (table_name='resource_model_usage' AND column_name='spec'))`);
-  if (columns.rows.length !== 4) throw new Error('升级列缺失: ' + JSON.stringify(columns.rows));
-  step('升级脚本补齐 revision / period / reference_operation / spec');
+      OR (table_name='resource_model_usage' AND column_name='spec')
+      OR (table_name='resource_render_requests' AND column_name IN ('spec','duration_seconds')))`);
+  if (columns.rows.length !== 6) throw new Error('升级列缺失: ' + JSON.stringify(columns.rows));
+  step('升级脚本补齐 revision / period / reference_operation / spec / render metering');
 
   const trigger = await client.query(`SELECT tgname FROM pg_trigger
     WHERE NOT tgisinternal AND tgrelid='resource_events'::regclass`);

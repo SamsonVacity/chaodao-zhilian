@@ -1774,6 +1774,7 @@ watch(pipeRunning, (now, before) => {
                       <el-button link type="primary" :disabled="checkingRenderAccess" @click="openRenders">刷新权限</el-button>
                     </div>
                     <EpisodeRenders v-if="rendersOpen && ep && pid && canOpen(renderAccess)" :key="`${pid}:${ep}`" :writable="!checkingRenderAccess && canCreate(renderAccess)"
+                      :spec="proj.brief?.aspect_ratio || ''" :duration-seconds="proj.brief?.target_seconds || 0"
                       :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
                   </div>
                 </el-dialog>

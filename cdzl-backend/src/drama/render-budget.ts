@@ -1,9 +1,16 @@
-﻿import { ConflictException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { changeResource } from '../resources/ledger';
 
-export type RenderScope = { owner: string; project: string; episode: string };
+export type RenderScope = {
+  owner: string;
+  project: string;
+  episode: string;
+  /** 提交时的生成规格（画幅比例）与单集时长，按规格核算视频用量 */
+  spec?: string | null;
+  durationSeconds?: number | null;
+};
 type Manager = Pick<EntityManager, 'transaction'>;
 
 // Submission is not a terminal outcome. Preserve the hold on a transport timeout.
@@ -13,8 +20,10 @@ export async function reserveRender(manager: Manager, scope: RenderScope) {
   await manager.transaction('READ COMMITTED', async tx => {
     await changeResource(tx, { owner, resource: 'drama_video', operation }, 'reserved', 1);
     const rows = await tx.query(`INSERT INTO resource_render_requests
-      (owner_id,operation_id,project_id,episode,phase) VALUES ($1,$2,$3,$4,'submitting')
-      ON CONFLICT DO NOTHING RETURNING operation_id`, [owner,operation,project,episode]);
+      (owner_id,operation_id,project_id,episode,phase,spec,duration_seconds)
+      VALUES ($1,$2,$3,$4,'submitting',$5,$6)
+      ON CONFLICT DO NOTHING RETURNING operation_id`,
+      [owner,operation,project,episode, scope.spec ?? null, scope.durationSeconds ?? null]);
     if (rows.length !== 1) throw new ConflictException('已有待核对的分集生成任务');
   });
   return operation;

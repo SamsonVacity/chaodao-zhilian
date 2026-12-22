@@ -191,14 +191,25 @@ export class DramaController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '确认提交当前分集已批准的视频工作流' })
   async submitRender(@Body() input: Record<string, unknown>, @Req() req?: Request) {
+    const REQUIRED = ['confirm','ep','projectId'];
+    const OPTIONAL = ['durationSeconds','spec'];
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).sort().join(',') !== 'confirm,ep,projectId' || input.confirm !== true ||
+        Object.keys(input).some(key => !REQUIRED.includes(key) && !OPTIONAL.includes(key)) ||
+        !REQUIRED.every(key => key in input) || input.confirm !== true ||
         typeof input.projectId !== 'string' || !input.projectId.trim() || input.projectId.length > 160 ||
         typeof input.ep !== 'string' || !/^EP[0-9A-Za-z_-]{1,64}$/.test(input.ep)) {
       throw new BadRequestException('请明确确认项目和分集后再提交');
     }
+    // 计量字段：拿不到或不合法就记 null，不因为客户端传了怪东西让提交失败
+    const spec = typeof input.spec === 'string' && /^[0-9A-Za-z:.\- x]{1,64}$/.test(input.spec.trim())
+      ? input.spec.trim() : null;
+    const durationSeconds = Number.isInteger(input.durationSeconds) &&
+      Number(input.durationSeconds) > 0 && Number(input.durationSeconds) <= 86400
+      ? Number(input.durationSeconds) : null;
     const budget = this.renderBudget(req, input.projectId, input.ep);
-    const operation = budget ? await reserveRender(budget.manager, budget.scope) : null;
+    const operation = budget
+      ? await reserveRender(budget.manager, { ...budget.scope, spec, durationSeconds })
+      : null;
     const result = await this.json('/api/renders/submit', {
       method: 'POST', timeoutMs: 35000,
       body: { projectId: input.projectId, ep: input.ep, confirm: true },
