@@ -98,6 +98,10 @@ export class MemeService implements OnModuleInit {
     return id;
   }
 
+  private resultFileName(id: string, ext: string): string {
+    return `result-${id}.${ext}`;
+  }
+
   // Serialize count + insert per owner in the same process as the in-memory queue.
   private readonly admissions = new Map<string, Promise<void>>();
   private active = 0;
@@ -650,7 +654,9 @@ export class MemeService implements OnModuleInit {
         throw new BadRequestException('生成结果超过 10MB，请减少帧数或换一个模板');
       }
 
-      const fileName = `result-${randomUUID()}.${ext}`;
+      // Stable task filename lets a restarted worker reconcile a published file
+      // whose database transaction outcome was uncertain.
+      const fileName = this.resultFileName(id, ext);
       const meterStorage = process.env.MEME_STORAGE_LEDGER === 'enabled';
       const meterTask = process.env.MEME_GENERATION_LEDGER === 'enabled';
       if (meterStorage || meterTask) {
@@ -659,19 +665,34 @@ export class MemeService implements OnModuleInit {
         const bytes = result.buffer.length;
         await this.generations.manager.transaction('READ COMMITTED', async tx => {
           if (meterTask) {
-            const event = await changeResource(tx, { owner: row.userId, resource: 'meme_generation', operation: id }, 'settled', 1);
-            if (!event.applied) return;
+            await changeResource(tx, { owner: row.userId, resource: 'meme_generation', operation: id }, 'settled', 1);
           }
           if (meterStorage) {
-            const reservation = await changeResource(tx, key, 'reserved', bytes);
-            if (!reservation.applied) throw new BadRequestException('该成品已有存储预留');
+            const existing = await tx.query(`SELECT state,units FROM resource_events
+              WHERE owner_id=$1 AND resource=$2 AND operation_id=$3 ORDER BY seq DESC LIMIT 1`,
+              [row.userId,key.resource,key.operation]);
+            if (!existing.length) await changeResource(tx, key, 'reserved', bytes);
+            else if (existing[0].state === 'reserved' && Number(existing[0].units) !== bytes) {
+              throw new ConflictException('已有成品与存储预留大小不一致');
+            } else if (!['reserved','settled'].includes(existing[0].state)) {
+              throw new ConflictException('已有成品任务已结束');
+            }
+            if (existing[0]?.state === 'settled') {
+              const [prior] = await tx.query('SELECT status,fileName FROM meme_generations WHERE id=$1 AND userId=$2 FOR UPDATE',[id,row.userId]);
+              if (prior?.status === 'succeeded' && prior.fileName === fileName) return;
+              throw new ConflictException('成品已有存储结算，请核对记录');
+            }
           }
-          const handle = await fs.open(destination, 'wx');
+          const prior = await fs.stat(destination).catch(error => error?.code === 'ENOENT' ? null : Promise.reject(error));
+          if (prior && prior.size !== bytes) throw new ConflictException('已有成品大小与本次渲染结果不一致');
+          const handle = prior ? null : await fs.open(destination, 'wx');
           try {
-            try {
-              await handle.writeFile(result.buffer);
-            } finally {
-              await handle.close();
+            if (handle) {
+              try {
+                await handle.writeFile(result.buffer);
+              } finally {
+                await handle.close();
+              }
             }
             const saved = await tx.getRepository(MemeGeneration).update(
               { id, userId: row.userId, status: 'processing' },
@@ -681,7 +702,10 @@ export class MemeService implements OnModuleInit {
             if (saved.affected !== 1) throw new BadRequestException('任务状态已变化');
             if (meterStorage) await changeResource(tx, key, 'settled', bytes);
           } catch (error) {
-            await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
+            const [committed] = await tx.query('SELECT status,"fileName" FROM meme_generations WHERE id=$1 AND userId=$2',[id,row.userId]);
+            if (handle && !(committed?.status === 'succeeded' && committed.fileName === fileName)) {
+              await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
+            }
             throw error;
           }
         });
@@ -701,6 +725,9 @@ export class MemeService implements OnModuleInit {
       row.error = String(error?.message || error).slice(0, 1000);
       if (process.env.MEME_GENERATION_LEDGER === 'enabled') {
         await this.generations.manager.transaction('READ COMMITTED', async tx => {
+          const current = await tx.getRepository(MemeGeneration).findOne({where:{id,userId:row.userId},lock:{mode:'pessimistic_write'}});
+          // Commit may have succeeded even if the worker lost the acknowledgement.
+          if (!current || current.status === 'succeeded' || current.status === 'failed') return;
           const event = await changeResource(tx, { owner: row.userId, resource: 'meme_generation', operation: id }, 'released', 0);
           if (!event.applied) return;
           const updated = await tx.getRepository(MemeGeneration).update(
@@ -713,6 +740,8 @@ export class MemeService implements OnModuleInit {
       }
       if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
         // Never overwrite another worker's committed output, including after uncertain commit.
+        const current = await this.generations.findOne({where:{id,userId:row.userId}});
+        if (current?.status === 'succeeded' && current.fileName?.startsWith(`result-${id}.`)) return;
         await this.generations.update({ id, userId: row.userId, status: 'processing' }, {
           status: 'failed', error: error instanceof ForbiddenException ? '存储额度不足或未配置' : '生成或保存失败',
         });

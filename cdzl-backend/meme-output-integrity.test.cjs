@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {tmpdir}=require('node:os');
@@ -17,6 +17,7 @@ test('invalid responses never publish; a restored task cannot overwrite an exist
   },{generate:async()=> 'fixture',fetchImage:async()=>result});
   service.storageDir=dir;
   service.logger={warn(){}};
+  service.resultFileName=(id,ext)=>`result-${id}.${ext}`;
   const run=async output=>{
     result=output;row={id:'job',userId:'alice',status:'queued'};
     await service.runGeneration('job');
@@ -30,7 +31,7 @@ test('invalid responses never publish; a restored task cannot overwrite an exist
   await run({contentType:'IMAGE/GIF; charset=binary',buffer:bytes});
   assert.equal(row.status,'succeeded');
   assert.equal(row.mimeType,'image/gif');
-  assert.match(row.fileName,/^result-[a-f0-9-]{36}\.gif$/);
+  assert.equal(row.fileName,'result-job.gif');
   assert.equal(await fs.readFile(old,'utf8'),'original');
   assert.deepEqual((await service.readOwnedFile('alice',row.fileName)).buffer,bytes);
   await assert.rejects(service.readOwnedFile('bob',row.fileName),{status:404});
