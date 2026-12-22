@@ -65,8 +65,9 @@ export class ResourceAdminController {
           AND resource='storage_bytes' AND operation_id=$2 ORDER BY seq DESC LIMIT 1`,[owner,`asset:${fileName}`]);
         if(charge?.state==='reserved')throw new ConflictException('文件计量尚未完成');
         if(charge?.state!=='settled') {
-          await changeResource(tx,{owner,resource:'storage_bytes',operation:`recover:${fileName}`},'reserved',size);
-          await changeResource(tx,{owner,resource:'storage_bytes',operation:`recover:${fileName}`},'settled',size);
+          // Reuse the canonical asset key so reconciliation and later refunds find it.
+          await changeResource(tx,{owner,resource:'storage_bytes',operation:`asset:${fileName}`},'reserved',size);
+          await changeResource(tx,{owner,resource:'storage_bytes',operation:`asset:${fileName}`},'settled',size);
         }
       }
       const repo=tx.getRepository(MemeAsset);
@@ -76,6 +77,30 @@ export class ResourceAdminController {
         VALUES($1,$2,'recover_storage','storage_bytes',$3,$4) ON CONFLICT DO NOTHING`,[actor,owner,`recover:${fileName}`,'reconciled orphan file']);
       return {owner,fileName,id:saved.id,changed:true};
     });
+  }
+
+  /** Files present on disk but owned by no account. Read-only; recovery assigns one. */
+  @Get('meme-storage-orphans')
+  @Header('Cache-Control','private, no-store')
+  async storageOrphans(@Req() req: Principal) {
+    admin(req);
+    const rows = await this.db.query(`SELECT "fileName" FROM meme_assets WHERE "fileName" IS NOT NULL
+      UNION SELECT "fileName" FROM meme_generations WHERE status='succeeded' AND "fileName" IS NOT NULL`);
+    const expected = new Set(rows.map(row=>row.fileName).filter((name):name is string =>
+      typeof name === 'string' && name.length > 0 && name.length <= 255));
+    const names = await fs.readdir(this.memeStorageDir).catch(error =>
+      error?.code === 'ENOENT' ? [] : Promise.reject(error));
+    const items: {name:string;sizeBytes:number}[] = [];
+    for (const name of names) {
+      if (items.length >= 100) break;
+      if (expected.has(name) || name.startsWith('.deleted-')) continue;
+      if (!/^asset-[A-Za-z0-9-]{1,210}[.](png|gif|webp|jpg|jpeg)$/i.test(name)) continue;
+      const stat = await fs.lstat(path.join(this.memeStorageDir,name)).catch(() => null);
+      if (!stat || !stat.isFile() || stat.isSymbolicLink()) continue;
+      if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > 10*1024*1024) continue;
+      items.push({name,sizeBytes:stat.size});
+    }
+    return {count:items.length,items};
   }
 
   @Get(':owner')

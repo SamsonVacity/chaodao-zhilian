@@ -89,13 +89,6 @@ export class MemeController {
     return this.svc.storageUsage(req.user?.id ?? '');
   }
 
-  @Get('usage/storage/orphans')
-  @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: '只读列出本人目录中未登记的素材文件，不会自动删除' })
-  storageOrphans(@Req() req: { user?: { id: string } }) {
-    return this.svc.storageOrphans(req.user?.id ?? '');
-  }
-
   @Get('usage/daily')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '本人今日表情任务用量与剩余额度' })

@@ -1,7 +1,7 @@
 <template>
   <section aria-label="已确认的孤立素材" :aria-busy="loading">
     <header><strong>已确认的孤立素材</strong><el-button :disabled="loading || !items.length" @click="reload">重新扫描</el-button></header>
-    <p>只恢复已列入个人核对报告的普通文件，不会扫描目录、符号链接或大于 10MB 的文件。恢复后可重新用于表情生成，现有存储退款不会撤销。</p>
+    <p>扫描共享素材目录中尚未归属任何账号的普通文件；恢复会将其登记到当前账号。不会扫描符号链接或大于 10MB 的文件，现有存储退款不会撤销。</p>
     <p v-if="loading" role="status">正在读取核对报告…</p>
     <p v-else-if="failed" role="alert">无法读取核对报告，请稍后重试。</p>
     <p v-else-if="!items.length">没有可安全恢复的孤立素材</p>
@@ -27,12 +27,12 @@ async function reload(){
   controller?.abort();controller=new AbortController();const current=++serial
   loading.value=true;failed.value=false;notice.value='';items.value=[]
   try {
-    const response=await request.get(`/admin/resource-budgets/${encodeURIComponent(props.owner)}/meme-storage-review`,{signal:controller.signal})
+    const response=await request.get('/admin/resource-budgets/meme-storage-orphans',{signal:controller.signal})
     if(controller.signal.aborted||current!==serial)return
     const data=response.data??response
-    if(data.owner!==props.owner||!Array.isArray(data.orphans)||data.orphans.some((r:any)=>
+    if(!Array.isArray(data.items)||data.items.some((r:any)=>
       !r||typeof r.name!=='string'||!safeName(r.name)||!Number.isSafeInteger(r.sizeBytes)||r.sizeBytes<0||r.sizeBytes>10*1024*1024)) throw Error('invalid inventory')
-    items.value=data.orphans
+    items.value=data.items
   } catch {if(!controller.signal.aborted&&current===serial)failed.value=true}
   finally {if(current===serial)loading.value=false}
 }
@@ -40,7 +40,7 @@ async function recover(row:Item){
   if(busyName.value||!items.value.some(item=>item.name===row.name))return
   busyName.value=row.name;notice.value=''
   try {
-    const response=await request.post(`/admin/resource-budgets/${encodeURIComponent(props.owner)}/meme-storage-review/recover`,{fileName:row.name,sizeBytes:row.sizeBytes})
+    const response=await request.put(`/admin/resource-budgets/${encodeURIComponent(props.owner)}/meme-storage-review/recover`,{fileName:row.name,sizeBytes:row.sizeBytes})
     const data=response.data??response
     if(data?.owner!==props.owner||data?.fileName!==row.name)throw Error('unverified receipt')
     await reload();notice.value='素材已恢复登记。历史存储退款保持不变，新生成任务将按现行规则计量。'

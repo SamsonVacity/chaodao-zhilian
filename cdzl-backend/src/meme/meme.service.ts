@@ -332,26 +332,6 @@ export class MemeService implements OnModuleInit {
     return { assets, outputs, knownBytes };
   }
 
-  /** Inventory report only: never remove an unregistered file automatically. */
-  async storageOrphans(userId: string) {
-    if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少用量归属');
-    const [assets, outputs] = await Promise.all([
-      this.assets.find({select:{fileName:true,sizeBytes:true},where:{userId}}),
-      this.generations.find({select:{fileName:true,sizeBytes:true},where:{userId,status:'succeeded'}}),
-    ]);
-    const expected = new Set([...assets,...outputs].map(row=>row.fileName).filter((name):name is string=>
-      typeof name==='string' && SAFE_NAME.test(name)));
-    const names = await fs.readdir(this.storageDir);
-    const orphans: {name:string;sizeBytes:number|null}[] = [];
-    for (const name of names) {
-      if (expected.has(name) || name.startsWith('.deleted-') || !SAFE_NAME.test(name)) continue;
-      const stat = await fs.lstat(path.join(this.storageDir,name)).catch(()=>null);
-      if (stat?.isFile() && stat.size >= 0) orphans.push({name,sizeBytes:Number.isSafeInteger(stat.size)?stat.size:null});
-    }
-    return {count:orphans.length,knownBytes:orphans.every(row=>row.sizeBytes!==null)
-      ? orphans.reduce((sum,row)=>sum+(row.sizeBytes as number),0) : null,items:orphans.slice(0,100)};
-  }
-
   async dailyUsage(userId: string) {
     if (typeof userId !== 'string' || !userId.trim()) throw new ForbiddenException('缺少任务归属');
     if (!Number.isSafeInteger(this.dailyLimit) || this.dailyLimit < 0) {

@@ -19,6 +19,8 @@ try {
   const resource='storage_bytes',capacity='9007199254740997'
   const state={resource,capacity,revision:'1',period:'lifetime'}
   let reviews=0
+  const recoverWrites=[]
+  const orphanName='asset-01234567-89ab-cdef-0123-456789abcdef.png'
   await page.route('**/*',r=>{
     const req=r.request(),u=new URL(req.url())
     if(u.origin!==new URL(base).origin)return r.abort()
@@ -28,6 +30,15 @@ try {
       return r.fulfill({json:{code:200,data:{owner,registeredFiles:'2',knownBytes:'9007199254740999',
         settledBytes:'9007199254740999',unknownSizes:owner==='a'?'1':'0',unmeteredFiles:'0',
         unmeteredBytes:'0',unmatchedCharges:'0',conflicts:'0'}}})
+    }
+    if(req.method()==='GET' && u.pathname.endsWith('/meme-storage-orphans')){
+      return r.fulfill({json:{code:200,data:{count:1,items:[{name:orphanName,sizeBytes:17}]}}})
+    }
+    const recover=u.pathname.match(/^\/api\/v1\/admin\/resource-budgets\/([ab])\/meme-storage-review\/recover$/)
+    if(recover && req.method()==='PUT'){
+      const body=req.postDataJSON()
+      recoverWrites.push([recover[1],body])
+      return r.fulfill({json:{code:200,data:{owner:recover[1],fileName:body.fileName,id:'recovered',changed:true}}})
     }
     const match=u.pathname.match(/^\/api\/v1\/admin\/resource-budgets\/([ab])(?:\/storage_bytes)?$/)
     if(match){
@@ -55,6 +66,9 @@ try {
   }
   await page.getByText('9,007,199,254,740,997',{exact:true}).waitFor()
   assert.equal(reviews,0)
+  await click('恢复素材登记')
+  await page.getByText(/素材已恢复登记/).waitFor()
+  assert.deepEqual(recoverWrites,[['a',{fileName:orphanName,sizeBytes:17}]])
   await click('核对表情存储');await page.getByText(/存在待核实记录/).waitFor()
   assert.equal(await page.getByText('9,007,199,254,740,999',{exact:true}).count(),2)
   await review('0');await page.evaluate(()=>window.select('b'))
@@ -72,5 +86,5 @@ try {
   await click('核对调整');await page.getByText(/5 每日 → 5 每月/).waitFor();await click('取消')
   await review('10');await click('确认保存');await page.getByText(/预算已被其他管理员修改/).waitFor()
   assert.equal(writes.length,2);assert.equal(writes[1][1].revision,'2')
-  console.log('budget precision, switch, confirmation, history and stale revision PASS')
+  console.log('budget precision, switch, confirmation, history, stale revision and orphan recovery PASS')
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
