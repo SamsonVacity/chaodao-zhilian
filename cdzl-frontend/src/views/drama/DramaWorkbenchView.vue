@@ -311,6 +311,21 @@ const docHtml = computed(() => renderMarkdown(docText.value || ''))
 const streamHtml = computed(() => renderMarkdown(streamText.value || ''))
 const canRun = computed(() => !!curStage.value?.can_run)
 
+/**
+ * 当前阶段依赖的上游阶段，带各自状态。
+ * 空状态里要「点得动、也看得出卡在哪一步」——只写一句「先通过上游阶段」，
+ * 等于让人自己回去翻导轨找是哪几步没过。
+ */
+const depList = computed(() => {
+  const ids = curStage.value?.deps || []
+  return ids.map((id) => {
+    const s = stages.value.find((x) => x.id === id)
+    const status = s?.status || 'locked'
+    const meta = STATUS_META[status]
+    return { id, name: s?.name || id, label: meta?.label || status, cls: meta?.cls || '' }
+  })
+})
+
 const STATUS_META: Record<string, { label: string; cls: string }> = {
   passed: { label: '已通过', cls: 'ok' },
   draft: { label: '有草稿', cls: 'draft' },
@@ -1954,17 +1969,44 @@ watch(pipeRunning, (now, before) => {
                 />
                 <div v-else-if="docText" class="wb-md" v-html="docHtml" />
                 <div v-else class="wb-blank">
-                  <p>这一阶段还没有内容。</p>
+                  <span class="wb-blank-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M6 3h8l4 4v14H6z" />
+                      <path d="M14 3v4h4" />
+                      <path d="M9 12h6M9 16h4" />
+                    </svg>
+                  </span>
+                  <h3 class="wb-blank-t">{{ curStage?.name || '这一阶段' }} · 还没有内容</h3>
                   <p class="wb-blank-s">
-                    点上面「跑这一步」让 AI 生成一版，或者自己动手写。
-                    <template v-if="!canRun">
-                      <br />但要先通过上游阶段
-                      <template v-if="curStage?.deps?.length">
-                        （{{ inject?.deps?.length ? inject.deps.map((d) => d.name).join('、') : curStage.deps.join('、') }}）
-                      </template>
-                      才能动这一步。
-                    </template>
+                    <template v-if="canRun">点「跑这一步」让 AI 生成一版，或者自己直接动手写。</template>
+                    <template v-else>这一步要等上游阶段通过才能开始。</template>
                   </p>
+                  <!-- 被拦住时把「卡在哪、点哪能去」摆出来，别只说不能跑 -->
+                  <div v-if="!canRun && depList.length" class="wb-blank-deps">
+                    <span class="wb-blank-deps-k">等待上游</span>
+                    <button
+                      v-for="d in depList"
+                      :key="d.id"
+                      type="button"
+                      class="wb-blank-dep"
+                      :title="`点开「${d.name}」看卡在哪一步`"
+                      @click="stageId = d.id"
+                    >
+                      {{ d.name }}
+                      <em :class="d.cls">{{ d.label }}</em>
+                    </button>
+                  </div>
+                  <div class="wb-blank-act">
+                    <n-button
+                      size="small"
+                      type="primary"
+                      :disabled="!canRun || pipeBusy"
+                      @click="runPipeline({ mode: 'step', stage: curStage?.id })"
+                    >
+                      跑这一步
+                    </n-button>
+                    <n-button size="small" quaternary @click="editing = true">自己写</n-button>
+                  </div>
                 </div>
 
                 <!-- 门禁结果 -->
@@ -3345,9 +3387,54 @@ watch(pipeRunning, (now, before) => {
   outline: none;
 }
 .wb-editor:focus { border-color: var(--wb-accent); }
-.wb-blank { padding: 40px 20px; text-align: center; color: var(--wb-t3); }
-.wb-blank p { margin: 0 0 6px; font-size: 13px; }
-.wb-blank-s { font-size: 12px; line-height: 1.8; }
+/* 空状态：不是一句孤零零的话，而是「这是哪一步 + 卡在哪 + 现在能做什么」 */
+.wb-blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 240px;
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--wb-t3);
+}
+.wb-blank-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--wb-line);
+  color: var(--wb-t3);
+  opacity: 0.75;
+}
+.wb-blank-t { margin: 0; font-size: 15px; font-weight: 600; color: var(--wb-t1); }
+.wb-blank p { margin: 0; font-size: 13px; }
+.wb-blank-s { font-size: 12.5px; line-height: 1.8; max-width: 460px; }
+.wb-blank-deps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+.wb-blank-deps-k { font-size: 11px; opacity: 0.75; }
+.wb-blank-dep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wb-t2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.wb-blank-dep:hover { background: var(--wb-line); }
+.wb-blank-dep em { font-style: normal; font-size: 11px; color: var(--wb-t3); }
+.wb-blank-act { display: flex; gap: 8px; margin-top: 4px; }
 
 /* Markdown 渲染 */
 .wb-md { margin-top: 10px; font-size: 13px; line-height: 1.85; color: var(--wb-t1); }

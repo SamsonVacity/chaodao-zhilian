@@ -38,14 +38,33 @@ try {
   page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE:',m.text().slice(0,300))})
   const base=server.resolvedUrls.local[0]
   const origin=new URL(base).origin
+  const STAGES=['analyze','breakdown','develop','write','assets','image-prompts','director','storyboard','video-prompts','review']
+  const NAMES={'analyze':'原著分析','breakdown':'对标拆解','develop':'故事开发','write':'分集剧本','assets':'视觉设定','image-prompts':'图片提示词','director':'导演定调','storyboard':'分镜与首帧','video-prompts':'视频提示词','review':'成片审查'}
+  // 依赖关系下的真实状态：前四步过、视觉设定草稿、其余锁死
+  const STATUS={analyze:'passed',breakdown:'passed',develop:'passed',write:'passed',
+    assets:'draft','image-prompts':'locked',director:'locked',storyboard:'locked',
+    'video-prompts':'locked',review:'locked'}
+  // 与 sidecar stages.py 的依赖一致：空状态的「等待上游」就靠它渲染
+  const DEPS={analyze:[],breakdown:[],develop:['analyze','breakdown'],write:[],assets:[],
+    'image-prompts':['assets'],director:['write','assets'],
+    storyboard:['director','write','assets'],'video-prompts':['storyboard','image-prompts'],
+    review:['video-prompts']}
   const shapes=[
     [/\/drama\/projects$/, {projects:[]}],
-    [/\/drama\/projects\/[^/]+$/, {id:'demo',title:'演示项目',episodes:['EP001'],brief:{}}],
-    [/\/drama\/stages$/, {stages:[]}],
+    [/\/drama\/projects\/[^/]+$/, {
+      id:'demo', title:'演示项目', episodes:['EP001','EP002','EP003'],
+      brief:{aspect_ratio:'9:16',target_seconds:90,episode_count:3,director_style:'悬疑'},
+      stages:STAGES.map(id=>({id,name:NAMES[id],status:STATUS[id],doc:NAMES[id]+'.md',
+        deps:DEPS[id],can_run:STATUS[id]!=='locked',
+        chars:STATUS[id]==='passed'?1200:0,
+        gate:STATUS[id]==='passed'?{ok:true,reasons:[],blocked_by:[],warnings:[],issues:[],missing:[]}
+          :{ok:false,reasons:['上游阶段尚未通过'],blocked_by:[],warnings:[],issues:[],missing:[]}})),
+    }],
+    [/\/drama\/stages$/, {stages:STAGES.map(id=>({id,name:NAMES[id],doc:NAMES[id]+'.md'}))}],
     [/\/drama\/skills$/, {root:'skills',skills:{}}],
     [/\/drama\/health$/, {ok:true}],
     [/\/drama\/trash$/, {trash:[]}],
-    [/\/drama\/[^/]+\/doc\/[^/]+$/, {stage:'write',text:'# 演示\n\n第一集：主角登场。',chars:10}],
+    [/\/drama\/[^/]+\/doc\/[^/]+$/, {stage:'write',text:'# 演示\n\n第一集：主角登场。',chars:12}],
     [/\/drama\/pipeline$/, {episodes:{},plan:[],llm:{}}],
     [/\/drama\/[^/]+\/versions$/, []],
     [/\/drama\/[^/]+\/images/, {entries:[],items:[]}],
@@ -69,11 +88,26 @@ try {
   await page.waitForTimeout(900)
   await page.waitForTimeout(800)
   const text=await page.locator('body').innerText()
+  // 行为断言：切到被锁的「分镜与首帧」，空状态必须列出等待中的上游阶段并可点。
+  // 只断言「页面有内容」挡不住「依赖芯片渲染不出来」这类回归。
+  await page.getByRole('button',{name:/分镜与首帧/}).click()
+  await page.waitForTimeout(300)
+  const depNames=await page.locator('.wb-blank-dep').allInnerTexts()
+  assert.ok(depNames.length>0,'锁定阶段要列出等待的上游，实际='+JSON.stringify(depNames))
+  await page.locator('.wb-blank-dep').first().click()
+  await page.waitForTimeout(300)
+  const depGoto=await page.locator('.wb-blank').innerText()
+  assert.ok(/视觉设定|导演定调|分集剧本/.test(depGoto),'点依赖芯片要跳到那一步，实际='+depGoto.slice(0,80))
   const diag=await page.evaluate(()=>({href:location.href,hasGo:typeof window.go,html:document.body.innerHTML.slice(0,300)}))
   console.log('--- diag ---'); console.log(JSON.stringify(diag,null,1))
   console.log('--- body chars='+text.length+' ---')
   console.log(text.slice(0,600))
   assert.deepEqual(errors,[],'挂载过程不能抛错：'+errors.join(' | '))
   assert.ok(text.length>50,'页面有内容')
+  // 调试用：CDZL_SCREENSHOT=<路径> 时把首屏存下来，改版前后对比看
+  if(process.env.CDZL_SCREENSHOT){
+    await page.screenshot({path:process.env.CDZL_SCREENSHOT,fullPage:false})
+    console.log('screenshot -> '+process.env.CDZL_SCREENSHOT)
+  }
   console.log('workbench mounts without pageerror; body chars='+text.length)
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
