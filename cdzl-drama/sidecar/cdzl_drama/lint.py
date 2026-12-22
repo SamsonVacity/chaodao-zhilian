@@ -28,10 +28,12 @@
                     所以同一类问题跨文档、跨集数、跨次数都是同一个编号。
 ``DR-<3位序号>``   导演定调（director）自有规则。
 ``RV-<3位序号>``   成片审查（review）自有规则。
+``DU-<3位序号>``   时长规则（storyboard / video-prompts 共用，档位与单集时长）。
 ``GN-<3位序号>``   通用（占位内容等）。
 """
 
 import hashlib
+import os
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
@@ -64,7 +66,135 @@ REVIEW_HEAD = re.compile(
     re.MULTILINE,
 )
 # lint() 没拿到文档名时的兜底（调用方一般会传 stage.doc）
-_DEFAULT_DOC = {"director": "导演定调.md", "review": "审查报告.md"}
+_DEFAULT_DOC = {
+    "director": "导演定调.md",
+    "review": "审查报告.md",
+    "storyboard": "分镜.md",
+    "video-prompts": "视频提示词.md",
+}
+
+# ---------------------------------------------------------------------------
+# 时长规则（DU-）
+# ---------------------------------------------------------------------------
+# 档位默认 5/8/10/15/20/30/60。与渲染侧 approved_graph 不一致时设
+# DRAMA_DURATION_TIERS=5,10,15 即可，不必改代码。
+# 各视频模型的原生区间另有一套（minimax-h3 4–15、kling-4.0 3–30、wan-3.0 2–30…，
+# 见 model-and-delivery-profiles.md），超出目标模型区间的由 stage-contract 的
+# VID-01 单独管；这里只管「是不是写在允许的档位上」。
+_DURATION_TIERS_DEFAULT = (5, 8, 10, 15, 20, 30, 60)
+
+
+def duration_tiers() -> tuple:
+    raw = os.getenv("DRAMA_DURATION_TIERS", "").strip()
+    if not raw:
+        return _DURATION_TIERS_DEFAULT
+    try:
+        tiers = tuple(sorted({int(p.strip()) for p in raw.split(",") if p.strip()}))
+    except ValueError:
+        return _DURATION_TIERS_DEFAULT
+    return tiers or _DURATION_TIERS_DEFAULT
+
+
+# `| 时长 | 3s |`、`- 时长：8s`、`- 时长（秒）：30`
+_DURATION_FIELD = re.compile(
+    r"时长(?:（[^）]*）|\([^)]*\))?\s*[：|]\s*(\d+(?:\.\d+)?)\s*(?:s|秒)?"
+)
+_ENTRY_HEAD = re.compile(r"^##\s+((?:SHOT|MOTION|GROUP)-[A-Za-z0-9-]+)")
+# 90 秒竖屏 SOP 的段落占比：开门 / 三连钩 / 升级 / 峰值 / 切断
+_SEGMENTS = ((0.0, 0.033), (0.033, 0.133), (0.133, 0.5), (0.5, 0.833), (0.833, 1.0))
+
+
+def _split_entries(text: str) -> List[tuple]:
+    """按 `## SHOT-...` / `## MOTION-...` 切条目，返回 [(条目 ID, 正文)]。"""
+    entries: List[tuple] = []
+    current_id, buf = None, []
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            if current_id:
+                entries.append((current_id, "\n".join(buf)))
+            m = _ENTRY_HEAD.match(line)
+            current_id, buf = (m.group(1) if m else None), [line]
+        else:
+            buf.append(line)
+    if current_id:
+        entries.append((current_id, "\n".join(buf)))
+    return entries
+
+
+def _entry_seconds(body: str) -> Optional[float]:
+    m = _DURATION_FIELD.search(body)
+    return float(m.group(1)) if m else None
+
+
+def lint_duration(res: "LintResult", text: str, doc: str, stage: str,
+                  target_seconds: Optional[float] = None) -> None:
+    """DU-001..004：档位合法性、单集合计、档位分布、段落配额。
+
+    解析不到任何时长就直接返回——格式对不对由官方 checker 与 stage-contract 管，
+    这里只对「写出来的数字」负责，不因为解析失败误伤正常产出。
+    """
+    tiers = duration_tiers()
+    parsed = []
+    for eid, body in _split_entries(text):
+        secs = _entry_seconds(body)
+        if secs is not None:
+            parsed.append((eid, secs))
+    if not parsed:
+        return
+
+    # DU-001 每镜必须在档位内
+    for eid, secs in parsed:
+        if secs not in tiers:
+            res.add(Issue(
+                id="DU-001", level="blocker", source="sidecar", doc=doc, ref=eid, stage=stage,
+                message=f"{eid} 的时长 {secs:g}s 不在允许档位内",
+                fix=f"改成最接近的一档：{'、'.join(f'{t}s' for t in tiers)}",
+            ))
+
+    total = sum(secs for _, secs in parsed)
+
+    # DU-002 单集合计对齐目标 ±10%
+    if target_seconds and target_seconds > 0:
+        delta = abs(total - target_seconds) / target_seconds
+        if delta > 0.10:
+            res.add(Issue(
+                id="DU-002", level="blocker", source="sidecar", doc=doc, stage=stage,
+                message=(f"镜头时长合计 {total:g}s，与单集目标 {target_seconds:g}s "
+                         f"相差 {delta * 100:.0f}%，超出 ±10%"),
+                fix="调整各镜时长让合计落回目标区间；装不下就按 SOP 增删镜头",
+            ))
+
+    used = sorted({secs for _, secs in parsed})
+    # DU-003 档位分布异常
+    if len(used) == 1 and len(parsed) >= 4:
+        res.add(Issue(
+            id="DU-003", level="warning", source="sidecar", doc=doc, stage=stage,
+            message=f"{len(parsed)} 个镜头全是 {used[0]:g}s，节奏会平",
+            fix="按开场/推进/峰值分出长短档，别一个秒数走到底",
+        ))
+    if len(parsed) > 1 and max(used) >= max(tiers):
+        res.add(Issue(
+            id="DU-003", level="warning", source="sidecar", doc=doc, stage=stage,
+            message=f"本集用到了最长档 {max(used):g}s",
+            fix="长镜头留给峰值段，其余段落用中短档",
+        ))
+
+    # DU-004 段落配额（90 秒 SOP：峰值段该有一个长选择）
+    if target_seconds and target_seconds >= 60 and len(parsed) >= 4:
+        middle = sorted(tiers)[len(tiers) // 2]
+        cursor, peak = 0.0, []
+        for eid, secs in parsed:
+            start, end = cursor / target_seconds, (cursor + secs) / target_seconds
+            cursor += secs
+            if end > _SEGMENTS[3][0] and start < _SEGMENTS[3][1]:
+                peak.append((eid, secs))
+        if peak and max(secs for _, secs in peak) < middle:
+            res.add(Issue(
+                id="DU-004", level="warning", source="sidecar", doc=doc,
+                ref=peak[0][0], stage=stage,
+                message=f"峰值段（50%–83%）没有 ≥{middle}s 的镜头",
+                fix="SOP 要求峰值段是「被逼到边缘的长选择」，给它一档长的",
+            ))
 
 
 @dataclass
@@ -282,11 +412,14 @@ def _lint_placeholder(res: LintResult, text: str, doc: str, stage: str) -> None:
         ))
 
 
-def lint(stage_id: str, text: str, doc: str = "") -> LintResult:
+def lint(stage_id: str, text: str, doc: str = "",
+         target_seconds: Optional[float] = None) -> LintResult:
     """按阶段跑自有规则。
 
     官方覆盖得到的阶段只跑通用的占位检查 —— 不重复官方已有的规则。
     ``doc`` 是文档名，缺省时按阶段取默认名。
+    ``target_seconds`` 是单集目标时长，只有时长规则（DU-002/004）用得到，
+    由 ``project.gate()`` 从项目 brief 里取。
     """
     res = LintResult()
     if not (text or "").strip():
@@ -296,5 +429,7 @@ def lint(stage_id: str, text: str, doc: str = "") -> LintResult:
     elif stage_id == "review":
         res = lint_review(text)
     doc = doc or _DEFAULT_DOC.get(stage_id, "")
+    if stage_id in ("storyboard", "video-prompts"):
+        lint_duration(res, text, doc, stage_id, target_seconds)
     _lint_placeholder(res, text, doc, stage_id)
     return res

@@ -103,6 +103,23 @@ def _entry(ident: str, name: str, chunk: str, kind: str) -> dict:
     }
 
 
+def _duration_problems(entries: List[dict], tiers) -> List[dict]:
+    """导出前校验条目时长：没写的不管（格式归官方 checker），写了就必须在档位内。
+
+    这是时长三处校验的最后一处——分镜与视频提示词由 lint 的 DU-001 拦，
+    导出这一层再拦一次，防止绕过 lint 直接拿旧文档出包。
+    """
+    out = []
+    for entry in entries:
+        raw = entry.get("duration")
+        if raw in (None, ""):
+            continue
+        m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(?:s|秒)?\s*", str(raw))
+        if not m or float(m.group(1)) not in tiers:
+            out.append({"id": entry.get("id"), "duration": str(raw)})
+    return out
+
+
 def parse(markdown: str, kind: str) -> List[dict]:
     """kind: image | video | shot"""
     allowed = {
@@ -145,6 +162,8 @@ def build_pack(project, episode: str, image_md: str, video_md: str, storyboard_m
         hits = [lk for lk in locks if img["id"] in lk]
         img["locks"] = hits
 
+    from .lint import duration_tiers
+
     return {
         "project": {"id": project.meta["id"], "title": project.meta["title"],
                     "episode": episode, "brief": project.meta.get("brief", {})},
@@ -153,6 +172,8 @@ def build_pack(project, episode: str, image_md: str, video_md: str, storyboard_m
         "videos": videos,
         "shots": shots,
         "workflow_mapping": project.meta.get("comfy", {}).get("mapping", {}),
+        "duration_issues": _duration_problems(shots, set(duration_tiers()))
+                          + _duration_problems(videos, set(duration_tiers())),
     }
 
 

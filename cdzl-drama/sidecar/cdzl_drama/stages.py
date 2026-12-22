@@ -129,7 +129,9 @@ STAGES: List[Stage] = [
         min_chars=600,
         min_entries=3,
         entry_prefix="SHOT-",
-        hint="依据「导演定调」逐句落镜：九列分镜表（镜号/时长/角度/景别/画面内容/场景/声音/叙事目的/首帧提示词），每条带 SHOT-* 编号。",
+        hint="依据「导演定调」逐句落镜：九列分镜表（镜号/时长/角度/景别/画面内容/场景/声音/叙事目的/首帧提示词），"
+             "每条带 SHOT-* 编号。时长只写档位值 5/8/10/15/20/30/60 秒，合计对齐单集目标 ±10%；"
+             "峰值段要有一档 ≥15s 的长选择。",
         max_tokens=4096,
         refs=["shot-fields.md", "cinematic-lexicon.md"],
     ),
@@ -142,7 +144,8 @@ STAGES: List[Stage] = [
         min_chars=500,
         min_entries=3,
         entry_prefix="MOTION-",
-        hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定。",
+        hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
+             "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
         max_tokens=4096,
     ),
     Stage(

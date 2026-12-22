@@ -638,6 +638,19 @@ class Project:
                 "warnings": warnings, "raw": out[-1500:], "out": out,
                 "missing": missing, "partial": partial}
 
+    def target_seconds(self) -> Optional[float]:
+        """单集目标时长（秒）。
+
+        brief 里的值是字符串（保存时统一 str()），取不到或不合法就返回 None ——
+        没有目标就不做 ±10% 校验，宁可不拦也不能拿0 去当分母。
+        """
+        raw = (self.meta.get("brief") or {}).get("target_seconds")
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return None
+        return value if value > 0 else None
+
     def gate(self, stage: Stage, episode: str) -> dict:
         """门禁 = 官方 checker 为准；官方脚本缺席时才降级到内置结构检查。
 
@@ -712,7 +725,8 @@ class Project:
 
         # 新阶段（导演定调 / 审查）不在官方 checker 的已知文档表里，
         # required_sections / 条目数必须由 sidecar 自己始终检查，不能只在兜底分支跑。
-        own = lint.lint(stage.id, self.read_doc(stage, episode), stage.doc)
+        own = lint.lint(stage.id, self.read_doc(stage, episode), stage.doc,
+                        target_seconds=self.target_seconds())
         own.issues.extend(self._structural_checks(stage, episode))
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:

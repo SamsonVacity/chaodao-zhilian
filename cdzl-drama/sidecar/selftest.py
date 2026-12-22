@@ -1518,6 +1518,85 @@ def test_gate_issues():
         shutil.rmtree(sroot, ignore_errors=True)
 
 
+def test_duration_rules():
+    """时长档位规则（DU-001..004）：档位、单集合计、分布、段落配额。
+
+    这四条把「时长」第一次接进门禁——此前它只是分镜表里的一列文字，
+    duration_estimate.py 只报秒数、不设容差，没有任何一层校验它。
+    """
+    print("\n[15] 时长档位规则")
+    from cdzl_drama import lint
+
+    def board(durations):
+        out = []
+        for i, secs in enumerate(durations, 1):
+            out.append(
+                f"## SHOT-EP001-{i:03d} · 镜{i}\n\n"
+                f"| 项 | 内容 |\n|---|---|\n| 时长 | {secs}s |\n| 景别 | 中景 |\n"
+            )
+        return "\n".join(out)
+
+    def ids(res, code):
+        return [i.id for i in res.issues if i.id == code]
+
+    # 1) 档位外的秒数 → blocker
+    r = lint.lint("storyboard", board([7]), "分镜.md")
+    check("7s 不在档位内", ids(r, "DU-001") == ["DU-001"],
+          [(i.id, i.message) for i in r.issues])
+    check("档位问题是 blocker",
+          any(i.level == "blocker" for i in r.issues if i.id == "DU-001"))
+
+    # 2) 合法档位且合计在 ±10% 内 → 干净
+    r = lint.lint("storyboard", board([5, 8, 10, 15]), "分镜.md", target_seconds=40)
+    check("5/8/10/15 都在档位内", ids(r, "DU-001") == [],
+          [(i.id, i.message) for i in r.issues])
+    check("合计38s 对40s 在 ±10% 内不报", ids(r, "DU-002") == [], ids(r, "DU-002"))
+
+    # 3) 合计偏离目标 → blocker
+    r = lint.lint("storyboard", board([5, 5, 5, 5]), "分镜.md", target_seconds=90)
+    check("合计20s 对90s 超出 ±10%", ids(r, "DU-002") == ["DU-002"], ids(r, "DU-002"))
+
+    # 4) 没有目标就别做合计校验——不能拿 0 当分母
+    r = lint.lint("storyboard", board([5, 5, 5, 5]), "分镜.md")
+    check("没有 target_seconds 就不报合计", ids(r, "DU-002") == [], ids(r, "DU-002"))
+
+    # 5) 档位分布异常
+    r = lint.lint("storyboard", board([5, 5, 5, 5]), "分镜.md", target_seconds=20)
+    check("全是同一档报分布警告", ids(r, "DU-003") != [],
+          [(i.id, i.message) for i in r.issues])
+
+    # 6) 段落配额：峰值段（50%–83%）没有长镜头
+    r = lint.lint("storyboard", board([5, 8, 10, 8, 5, 8]), "分镜.md", target_seconds=60)
+    check("峰值段缺长镜头报 DU-004", ids(r, "DU-004") == ["DU-004"],
+          [(i.id, i.message) for i in r.issues])
+
+    # 7) 峰值段有长镜头就不报
+    r = lint.lint("storyboard", board([5, 8, 10, 15, 8, 5]), "分镜.md", target_seconds=60)
+    check("峰值段有长镜头不报", ids(r, "DU-004") == [], ids(r, "DU-004"))
+
+    # 8) 解析不到时长不报错——格式归官方 checker 与 stage-contract 管
+    r = lint.lint("storyboard", "## SHOT-EP001-001 · 开场\n\n没有时长字段\n", "分镜.md")
+    check("没有时长字段不报 DU",
+          not any(i.id.startswith("DU-") for i in r.issues),
+          [(i.id, i.message) for i in r.issues])
+
+    # 9) 档位可用环境变量覆盖，对齐 approved_graph 不必改代码
+    saved = os.environ.get("DRAMA_DURATION_TIERS")
+    try:
+        os.environ["DRAMA_DURATION_TIERS"] = "5,10"
+        check("档位可用环境变量覆盖", lint.duration_tiers() == (5, 10),
+              lint.duration_tiers())
+        r = lint.lint("storyboard", board([8]), "分镜.md")
+        check("覆盖后 8s 变成档位外", ids(r, "DU-001") == ["DU-001"], ids(r, "DU-001"))
+    finally:
+        if saved is None:
+            os.environ.pop("DRAMA_DURATION_TIERS", None)
+        else:
+            os.environ["DRAMA_DURATION_TIERS"] = saved
+    check("恢复后档位回到默认", lint.duration_tiers() == (5, 8, 10, 15, 20, 30, 60),
+          lint.duration_tiers())
+
+
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
@@ -1535,6 +1614,7 @@ def main():
     test_source_extract()
     test_usage_tag()
     test_gate_issues()
+    test_duration_rules()
     if "--integration" in sys.argv or os.getenv("DRAMA_SKILLS_HOME"):
         test_integration()
     else:
