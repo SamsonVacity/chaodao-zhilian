@@ -7,10 +7,11 @@ import { WorkshopAdminController, WorkshopSelfController } from './workshop-self
 import { ServicePermission } from './entities/service-permission.entity';
 import { AuditModule } from '../audit/audit.module';
 import { ResourceSelfController } from '../resources/resource-self.controller';
+import { ResourceAdminController } from '../resources/resource-admin.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([ServicePermission]), AuditModule],
-  controllers: [ResourceSelfController, WorkshopSelfController, WorkshopAdminController, PermissionsController, AdminPermissionsController],
+  controllers: [ResourceAdminController, ResourceSelfController, WorkshopSelfController, WorkshopAdminController, PermissionsController, AdminPermissionsController],
   providers: [PermissionsService],
   exports: [PermissionsService],
 })
