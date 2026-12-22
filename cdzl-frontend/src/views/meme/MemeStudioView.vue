@@ -10,9 +10,17 @@
       </div>
       <div class="meme-top-actions">
         <el-button plain :loading="checkingAccess" @click="refreshAccess">{{ accessLabel[access] }}</el-button>
-        <button v-if="canOpen(access)" type="button" class="meme-quota" :disabled="usageLoading || !owner" @click="loadUsage" title="刷新今日生成额度">
+        <button
+          v-if="canOpen(access)"
+          type="button"
+          class="meme-quota"
+          :disabled="usageLoading || !owner"
+          @click="loadUsage"
+          :title="queue ? `刷新用量与排队情况。${queue.policy}` : '刷新今日生成额度'"
+        >
           <template v-if="usage">今日 {{ usage.used }} / {{ usage.limit }} · 剩余 {{ usage.remaining }}</template>
           <template v-else>{{ usageLoading ? '读取用量中…' : '用量暂不可用 · 重试' }}</template>
+          <template v-if="queue"> · 排队 {{ queue.waiting }} · 在途 {{ queue.processing }}</template>
         </button>
         <el-button plain :disabled="!canOpen(access)" @click="openHistory">
           <el-icon><Clock /></el-icon>
@@ -528,6 +536,41 @@ const history = ref<MemeGeneration[]>([])
 const usage = ref<{ used: number; limit: number; remaining: number } | null>(null)
 const usageLoading = ref(false)
 let usageRequest = 0
+
+const queue = ref<{
+  waiting: number
+  processing: number
+  policy: string
+  mine: { active: number; limit: number; waiting: number }
+} | null>(null)
+let queueRequest = 0
+
+/** 排队与在途数量：数量来自服务端查库统计，多实例看到的是同一个队列。 */
+async function loadQueue() {
+  if (!owner.value || !canOpen(access.value)) return
+  const active = epoch
+  const sequence = ++queueRequest
+  try {
+    const response = await request.get('/memes/queue')
+    if (active !== epoch || sequence !== queueRequest) return
+    const data = response.data ?? response
+    const mine = data?.mine
+    if (!Number.isSafeInteger(data?.waiting) || !Number.isSafeInteger(data?.processing) ||
+        typeof data?.policy !== 'string' || !mine ||
+        ![mine.active, mine.limit, mine.waiting].every((v: unknown) => Number.isSafeInteger(v))) {
+      throw new Error('Invalid queue')
+    }
+    queue.value = {
+      waiting: data.waiting,
+      processing: data.processing,
+      policy: data.policy,
+      mine: { active: mine.active, limit: mine.limit, waiting: mine.waiting },
+    }
+  } catch {
+    if (active === epoch && sequence === queueRequest) queue.value = null
+  }
+}
+
 async function loadUsage() {
   if (!owner.value || !canOpen(access.value)) return
   const active = epoch
@@ -544,6 +587,7 @@ async function loadUsage() {
     if (active === epoch && sequence === usageRequest) usage.value = null
   } finally {
     if (active === epoch && sequence === usageRequest) usageLoading.value = false
+    void loadQueue()
   }
 }
 function refreshVisibleUsage() {

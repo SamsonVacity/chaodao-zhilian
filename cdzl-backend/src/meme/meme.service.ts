@@ -728,6 +728,31 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * 排队与在途快照。数量查库统计，多实例看到的是同一个队列；
+   * 同时把公平策略写进响应，界面上能直接说明「为什么是他先跑」。
+   */
+  async queueSnapshot(owner: string) {
+    let rows: any[] = [];
+    try {
+      rows = await this.generations.manager.query(
+        `SELECT status, count(*)::int AS n FROM meme_generations
+         WHERE status IN ('queued', 'processing') GROUP BY status`);
+    } catch {
+      rows = [];
+    }
+    const byStatus = new Map<string, number>(
+      rows.map((row: any): [string, number] => [String(row.status), Number(row.n)]));
+    return {
+      waiting: byStatus.get('queued') ?? 0,
+      processing: byStatus.get('processing') ?? 0,
+      concurrency: this.maxConcurrent,
+      perUserLimit: this.perUserLimit,
+      mine: await this.queueStatus(owner),
+      policy: '账号之间轮转派发，同一账号内按提交顺序执行；每人同时在途不超过上限，超限的任务继续排队。',
+    };
+  }
+
   private async runGeneration(id: string): Promise<void> {
     if (typeof id !== 'string' || !id.trim()) return;
     const row = await this.generations.findOne({ where: { id } });

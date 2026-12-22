@@ -96,6 +96,13 @@ export class MemeController {
     return this.svc.dailyUsage(req.user?.id ?? '');
   }
 
+  @Get('queue')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '排队与在途数量（全局 + 本人）以及公平策略说明' })
+  queue(@Req() req: { user?: { id: string } }) {
+    return this.svc.queueSnapshot(req.user?.id ?? '');
+  }
+
   @Get('generations')
   @ApiOperation({ summary: '我的生成历史' })
   history(@Req() req: any, @Query('limit') limit?: string) {

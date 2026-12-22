@@ -4,7 +4,10 @@ const {MemeService}=require('./src/meme/meme.service');
 
 function repo(rows, updates, counts) {
   return {
-    manager:{ query:async(_sql,args)=>[{ n: counts.get(args[0]) ?? 0 }] },
+    manager:{ query:async(sql,args)=>{
+      if(/GROUP BY/i.test(sql)) return [{status:'queued',n:2},{status:'processing',n:1}];
+      return [{ n: counts.get(args[0]) ?? 0 }];
+    } },
     create: row=>({ id:`new-${rows.length}`, ...row }),
     find:async opts=>{
       const where=Array.isArray(opts.where)?opts.where:[opts.where];
@@ -92,4 +95,24 @@ test('submission reports the personal queue position so the studio can explain t
   assert.ok(view.queue,'提交结果必须带上排队状态');
   assert.deepEqual([view.queue.active,view.queue.limit,view.queue.waiting],[2,2,1]);
   assert.equal(view.status,'queued');
+});
+
+test('queue snapshot reports global and personal counts with the fairness policy',async()=>{
+  const rows=[
+    {id:'q1',userId:'alice',status:'queued',assetIdsJson:'[]',textsJson:'[]',optionsJson:'{}'},
+    {id:'q2',userId:'bob',status:'queued',assetIdsJson:'[]',textsJson:'[]',optionsJson:'{}'},
+    {id:'p1',userId:'alice',status:'processing',assetIdsJson:'[]',textsJson:'[]',optionsJson:'{}'},
+  ];
+  const service=new MemeService({},{},repo(rows,[],new Map([['alice',1]])),{});
+  service.logger={warn(){},error(){}};
+  service.queueTask('q1','alice');
+  service.queueTask('q2','bob');
+  const snapshot=await service.queueSnapshot('alice');
+  assert.deepEqual(
+    [snapshot.waiting,snapshot.processing,snapshot.concurrency,snapshot.perUserLimit],
+    [2,1,2,1]);
+  assert.deepEqual(snapshot.mine,{active:1,limit:1,waiting:1});
+  assert.match(snapshot.policy,/账号之间轮转派发/);
+  assert.match(snapshot.policy,/同一账号内按提交顺序执行/);
+  assert.match(snapshot.policy,/超限的任务继续排队/);
 });
