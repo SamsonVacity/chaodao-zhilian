@@ -141,6 +141,14 @@ class Config:
         self.video_subdir_prefix = (
             os.getenv("DRAMA_VIDEO_SUBDIR") or os.getenv("DASH_VIDEO_SUBDIR_PREFIX") or "drama"
         ).strip("/")
+        # 账号目录契约之前的成片躺在共享旧目录里。旧目录不分账号，任何登录用户
+        # 都可能读到别人的旧片，所以默认绝不回退；只有显式列出的账号（管理员的
+        # 历史资产）才允许在本人目录 404 之后只读回退一次。
+        self.legacy_video_owners = {
+            owner.strip()
+            for owner in os.getenv("DRAMA_LEGACY_VIDEO_OWNERS", "").split(",")
+            if owner.strip()
+        }
         # 页面上的「复核」会调官方 checker（只读，但会建官方锁文件）
         self.allow_recheck = os.getenv("DRAMA_ALLOW_RECHECK", "1") != "0"
         # PlotPilot 写好的小说（本机 8005，无需鉴权）。工坊「原著」页从这里拉章节目录与正文，

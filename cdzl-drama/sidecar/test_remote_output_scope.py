@@ -1,4 +1,4 @@
-﻿import tempfile
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -51,3 +51,44 @@ class RemoteOutputScope(unittest.TestCase):
             handler._err.assert_called_once()
             self.assertEqual(handler._err.call_args.args[0], 404)
             handler.wfile.write.assert_not_called()
+
+    def test_allowlisted_owner_reads_legacy_directory_after_personal_miss(self):
+        from urllib.error import HTTPError
+
+        with tempfile.TemporaryDirectory() as temp, bind_workspace(Path(temp), 'Ym9i') as ws, \
+                patch.object(config, 'comfy_url', 'http://example.invalid'), \
+                patch.object(config, 'video_subdir_prefix', 'fixture'), \
+                patch.object(config, 'legacy_video_owners', {'bob'}), \
+                patch('cdzl_drama.server.urllib.request.urlopen') as upstream:
+            upstream.side_effect = [
+                HTTPError('http://example.invalid/view', 404, 'fixture', {}, None),
+                Mock(status=200, headers={}, read=Mock(return_value=b'')),
+            ]
+            handler = Mock(headers={})
+            handler._stream_render = Handler._stream_render.__get__(handler)
+            Handler._serve_remote_video(handler, 'EP003', 'clip.mp4')
+            subfolders = [
+                parse_qs(urlsplit(call.args[0].full_url).query)['subfolder'][0]
+                for call in upstream.call_args_list
+            ]
+            self.assertEqual(
+                subfolders, [f'fixture/accounts/{ws.root.name}/EP003', 'fixture/EP003'])
+            handler._err.assert_not_called()
+            handler.send_header.assert_any_call('Cache-Control', 'private, no-store')
+
+    def test_allowlisted_owner_still_gets_404_when_legacy_is_missing_too(self):
+        from urllib.error import HTTPError
+
+        missing = HTTPError('http://example.invalid/view', 404, 'fixture', {}, None)
+        with tempfile.TemporaryDirectory() as temp, bind_workspace(Path(temp), 'Ym9i'), \
+                patch.object(config, 'comfy_url', 'http://example.invalid'), \
+                patch.object(config, 'video_subdir_prefix', 'fixture'), \
+                patch.object(config, 'legacy_video_owners', {'bob'}), \
+                patch('cdzl_drama.server.urllib.request.urlopen') as upstream:
+            upstream.side_effect = [missing, missing]
+            handler = Mock(headers={})
+            handler._stream_render = Handler._stream_render.__get__(handler)
+            Handler._serve_remote_video(handler, 'EP004', 'clip.mp4')
+            self.assertEqual(upstream.call_count, 2)
+            handler._err.assert_called_once()
+            self.assertEqual(handler._err.call_args.args[0], 404)

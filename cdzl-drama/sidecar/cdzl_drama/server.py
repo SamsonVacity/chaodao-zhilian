@@ -160,28 +160,46 @@ class Handler(WorkspaceHTTPHandler):
         if not re.match(r"^[\w\u4e00-\u9fa5.\-]+$", name or "") or ".." in name:
             return self._err(400, "非法的文件名")
 
-        # Never fall back to the unassigned legacy output directory.
+        # 本人目录是唯一默认读取目标。账号体系之前的成片在共享旧目录里，
+        # 默认绝不回退（旧目录不分账号，回退等于让所有登录用户读到别人的旧片）；
+        # 只有 DRAMA_LEGACY_VIDEO_OWNERS 显式列出的账号才允许只读回退一次。
         from .workspace_scope import current_workspace
         try:
-            subdir = current_workspace().video_directory(config.video_subdir_prefix, ep)
+            workspace = current_workspace()
+            subdir = workspace.video_directory(config.video_subdir_prefix, ep)
         except ValueError:
             return self._err(400, "成片目录配置或集号无效")
-        return self._stream_render({'filename': name, 'subfolder': subdir, 'type': 'output'}, False)
+        fallback = None
+        if workspace.owner in config.legacy_video_owners:
+            fallback = {'filename': name,
+                        'subfolder': f'{config.video_subdir_prefix}/{ep}',
+                        'type': 'output'}
+        return self._stream_render(
+            {'filename': name, 'subfolder': subdir, 'type': 'output'}, False, fallback)
 
-    def _stream_render(self, location: dict, download: bool):
+    def _stream_render(self, location: dict, download: bool, fallback=None):
         name = location['filename']
-        url = f"{config.comfy_url}/view?{urllib.parse.urlencode(location)}"
-        req = urllib.request.Request(url)
-        rng = self.headers.get("Range")
-        if rng:
-            req.add_header("Range", rng)
-        try:
-            resp = urllib.request.urlopen(req, timeout=30)
-        except urllib.error.HTTPError as e:
-            return self._err(404 if e.code == 404 else 502,
-                             f"取不到成片 {name}（ComfyUI 返回 {e.code}）")
-        except Exception as e:  # noqa: BLE001
-            return self._err(502, f"连不上 ComfyUI（{config.comfy_url}）：{e}")
+        candidates = [location] + ([fallback] if fallback else [])
+        resp = None
+        for index, candidate in enumerate(candidates):
+            url = f"{config.comfy_url}/view?{urllib.parse.urlencode(candidate)}"
+            req = urllib.request.Request(url)
+            rng = self.headers.get("Range")
+            if rng:
+                req.add_header("Range", rng)
+            try:
+                resp = urllib.request.urlopen(req, timeout=30)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 404 and index + 1 < len(candidates):
+                    # 已授权账号：本人目录没有，再只读试一次旧目录
+                    continue
+                return self._err(404 if e.code == 404 else 502,
+                                 f"取不到成片 {name}（ComfyUI 返回 {e.code}）")
+            except Exception as e:  # noqa: BLE001
+                return self._err(502, f"连不上 ComfyUI（{config.comfy_url}）：{e}")
+        if resp is None:
+            return self._err(404, f"取不到成片 {name}")
 
         try:
             self.send_response(resp.status)
