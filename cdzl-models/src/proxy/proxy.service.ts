@@ -18,6 +18,7 @@ import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 import { fetchProxy } from '../common/outbound-proxy';
 import { Request, Response } from 'express';
 import { appendModelUsage, usageContext } from './model-usage';
+import { checkModelBudget } from './model-budget';
 
 interface ProxyRequest {
   model: string;
@@ -212,6 +213,29 @@ export class ProxyService {
     );
     if (!rateCheck.allowed) {
       throw new HttpException(rateCheck.reason || '请求过于频繁，请稍后重试', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    // Model budget is a pre-dispatch guard rail. It only works while the usage
+    // ledger that measures it is enabled, and only for accounts with a budget row.
+    if (process.env.MODEL_USAGE_LEDGER === 'enabled' && token.linkedUserId) {
+      const unit = type === 'image' ? 'images' : 'tokens';
+      const needed = type === 'image'
+        ? Math.max(1, Math.floor(Number((body as any).n) || 1))
+        : Math.max(1, estimatedTokens);
+      let check;
+      try {
+        check = await checkModelBudget(this.logRepo.manager, {owner: token.linkedUserId, unit, needed});
+      } catch (error: any) {
+        // Best effort, matching usage logging: never take the gateway down over a budget read.
+        this.logger.warn(`模型额度检查失败: ${error?.message || error}`);
+        check = {available:false, allowed:true, used:'0', capacity:'0', remaining:'0'};
+      }
+      if (!check.allowed) {
+        throw new HttpException(
+          `模型调用额度不足：已用 ${check.used}，上限 ${check.capacity}，剩余 ${check.remaining}`,
+          HttpStatus.FORBIDDEN,
+        );
+      }
     }
 
     const isStream = body.stream === true;
