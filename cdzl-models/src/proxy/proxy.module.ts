@@ -7,6 +7,7 @@ import { Log } from '../logs/log.entity';
 import { Webhook } from '../webhooks/webhook.entity';
 import { ProxyController } from './proxy.controller';
 import { OpenAiCompatController } from './openai-compat.controller';
+import { ModelBudgetController } from './model-budget.controller';
 import { ProxyService } from './proxy.service';
 import { ProxyGateway } from './proxy.gateway';
 import { TokenAuthMiddleware } from './proxy.middleware';
@@ -19,7 +20,7 @@ import { RateLimiterService } from '../tokens/rate-limiter.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Channel, CustomModel, Token, Log, Webhook]), TokensModule, RatesModule],
-  controllers: [ProxyController, OpenAiCompatController],
+  controllers: [ProxyController, OpenAiCompatController, ModelBudgetController],
   providers: [
     ProxyService,
     ProxyGateway,
