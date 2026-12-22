@@ -56,7 +56,10 @@
 
         <div class="form-options">
           <el-checkbox v-model="form.remember">记住我</el-checkbox>
-          <el-link type="primary" @click="$router.push('/register')">注册账号</el-link>
+          <div class="option-links">
+            <el-link type="primary" @click="$router.push('/forgot-password')">忘记密码</el-link>
+            <el-link type="primary" @click="$router.push('/register')">注册账号</el-link>
+          </div>
         </div>
 
         <el-form-item>
@@ -614,6 +617,12 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
+
+  .option-links {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
 
   :deep(.el-checkbox__label) {
     color: rgba(255, 255, 255, 0.5);

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 路由配置 — 超导智联主站
  *
  * /                    — 首页（星辰宇宙）
@@ -36,6 +36,18 @@ const routes: RouteRecordRaw[] = [
     path: '/register',
     name: 'Register',
     component: () => import('@/views/RegisterView.vue'),
+  },
+
+  // 找回密码（邮箱链接入口，不需要登录）
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('@/views/ForgotPasswordView.vue'),
+  },
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: () => import('@/views/ResetPasswordView.vue'),
   },
 
   // 个人中心
@@ -232,4 +244,3 @@ router.onError((error) => {
 })
 
 export default router
-
