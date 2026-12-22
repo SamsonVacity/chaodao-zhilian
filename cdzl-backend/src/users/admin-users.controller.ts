@@ -13,9 +13,12 @@
  *   PATCH  /admin/users/:id/status — 启用/禁用用户
  *   DELETE /admin/users/:id        — 删除用户
  */
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Req, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Req, Logger,
+  BadRequestException, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { UsersService } from './users.service';
 import { AuditService } from '../audit/audit.service';
 import { User, UserRole } from './entities/user.entity';
@@ -25,6 +28,7 @@ import { Roles } from '../common/guards/jwt-auth.guard';
 
 /** 用户审计快照字段：只留决定权限与身份的字段，password 等敏感列不落日志 */
 const USER_SNAPSHOT_FIELDS = ['username', 'nickname', 'email', 'role', 'roleId', 'isActive', 'mfaEnabled'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @ApiTags('管理后台 - 用户管理')
 @ApiBearerAuth()
@@ -37,6 +41,7 @@ export class AdminUsersController {
     private svc: UsersService,
     private audit: AuditService,
     private config: ConfigService,
+    @InjectDataSource() private db: DataSource,
   ) {}
 
   @Get()
@@ -253,5 +258,89 @@ export class AdminUsersController {
       },
     }).catch(() => {});
     return result;
+  }
+
+  /**
+   * 离职移交：把一个账号名下可转移的资源转给另一个账号。
+   *
+   * 转移：个人素材、生成记录、应用授权、待核对渲染、资源额度（目标取两者之和）。
+   * 不转移：用量账本历史（留在原账号，原账号额度清零但保留行，外键因此仍然成立）、
+   * 通知、偏好、审计日志、会话——这些属于个人身份或事实记录，跟着人走没有意义。
+   * 短剧项目文件存放在 sidecar 的账号工作区里，属于文件系统迁移，不在本次范围。
+   */
+  @Post(':id/transfer')
+  @ApiOperation({ summary: '离职移交：把该账号的资源转交给另一个账号' })
+  @ApiResponse({ status: 200, description: '移交结果与各项数量' })
+  async transferOwnership(
+    @Param('id') id: string,
+    @Body() body: { targetId?: string; reason?: string },
+    @Req() req: any,
+  ) {
+    const sourceId = String(id ?? '').trim();
+    const targetId = String(body?.targetId ?? '').trim();
+    const reason = String(body?.reason ?? '').trim();
+    if (!UUID_RE.test(sourceId)) throw new BadRequestException('来源账号不是合法 UUID');
+    if (!UUID_RE.test(targetId)) throw new BadRequestException('目标账号不是合法 UUID');
+    if (sourceId === targetId) throw new BadRequestException('不能把资源移交给同一个账号');
+    if (!reason || reason.length > 200) throw new BadRequestException('必须填写移交原因（1-200 字）');
+
+    const outcome = await this.db.transaction('READ COMMITTED', async tx => {
+      const [source] = await tx.query(
+        `SELECT id, username, "isActive" FROM users WHERE id = $1 FOR UPDATE`, [sourceId]);
+      const [target] = await tx.query(
+        `SELECT id, username, "isActive" FROM users WHERE id = $1 FOR UPDATE`, [targetId]);
+      if (!source) throw new NotFoundException('来源账号不存在');
+      if (!target) throw new NotFoundException('目标账号不存在');
+      if (!target.isActive) throw new BadRequestException('目标账号已停用，不能接收移交');
+
+      const count = async (sql: string, args: any[]) =>
+        (await tx.query(`${sql} RETURNING 1`, args)).length;
+      const counts: Record<string, number> = {};
+
+      counts.memeAssets = await count(
+        `UPDATE meme_assets SET "userId" = $1 WHERE "userId" = $2`, [targetId, sourceId]);
+      counts.memeGenerations = await count(
+        `UPDATE meme_generations SET "userId" = $1 WHERE "userId" = $2`, [targetId, sourceId]);
+      // 同一服务两边都有授权时保留目标的，不覆盖接任者已有的权限
+      counts.permissions = (await tx.query(
+        `UPDATE service_permissions p SET "userId" = $1
+         WHERE p."userId" = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM service_permissions t
+             WHERE t."userId" = $1 AND t."serviceId" = p."serviceId")
+         RETURNING 1`, [targetId, sourceId])).length;
+      // 目标已经持有的服务：来源那份是重复授权，直接并掉，不给离职账号留残留
+      counts.permissionsMerged = (await tx.query(
+        `DELETE FROM service_permissions WHERE "userId" = $1 RETURNING 1`, [sourceId])).length;
+      counts.renderRequests = await count(
+        `UPDATE resource_render_requests SET owner_id = $1 WHERE owner_id = $2`, [targetId, sourceId]);
+
+      const budgets = await tx.query(
+        `SELECT resource, capacity, period FROM resource_budgets WHERE owner_id = $1 FOR UPDATE`,
+        [sourceId]);
+      for (const row of budgets) {
+        await tx.query(`INSERT INTO resource_budgets(owner_id, resource, capacity, period)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (owner_id, resource) DO UPDATE SET
+            capacity = resource_budgets.capacity + EXCLUDED.capacity,
+            revision = resource_budgets.revision + 1`,
+          [targetId, row.resource, row.capacity, row.period]);
+        await tx.query(`UPDATE resource_budgets SET capacity = 0, revision = revision + 1
+          WHERE owner_id = $1 AND resource = $2`, [sourceId, row.resource]);
+      }
+      counts.budgets = budgets.length;
+      return { moved: counts, sourceName: source.username, targetName: target.username };
+    });
+
+    await this.audit.log({
+      action: 'transferOwnership',
+      resource: 'user',
+      resourceId: sourceId,
+      targetName: `${outcome.sourceName} → ${outcome.targetName}`,
+      severity: 'critical',
+      details: { targetId, reason, moved: outcome.moved, actor: req.user?.id },
+    }).catch(() => {});
+
+    return { transferred: outcome.moved, sourceId, targetId, reason };
   }
 }
