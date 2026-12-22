@@ -30,3 +30,21 @@ export async function reviewMemeStorage(tx: Pick<EntityManager,'query'>, owner: 
     FROM registered FULL JOIN events USING(operation_id)`, [owner]);
   return summary;
 }
+
+/** Registered files with no storage ledger entry at all — the backfill candidates. */
+export async function listUnmeteredMemeStorage(tx: Pick<EntityManager,'query'>, owner: string, limit = 100) {
+  const size = Math.min(Math.max(Math.trunc(limit) || 1, 1), 100);
+  return tx.query(`WITH files AS (
+      SELECT 'asset:' || "fileName"::text AS operation_id, "sizeBytes" AS bytes
+      FROM meme_assets WHERE "userId"=$1 AND "fileName" IS NOT NULL
+      UNION ALL
+      SELECT 'output:' || id::text, "sizeBytes" FROM meme_generations
+      WHERE "userId"=$1 AND status='succeeded' AND "fileName" IS NOT NULL
+    )
+    SELECT f.operation_id AS "operationId", f.bytes::text AS bytes
+    FROM files f
+    WHERE f.bytes BETWEEN 1 AND 10485760
+      AND NOT EXISTS (SELECT 1 FROM resource_events e WHERE e.owner_id=$1
+        AND e.resource='storage_bytes' AND e.operation_id=f.operation_id)
+    ORDER BY f.operation_id LIMIT $2`, [owner, size]);
+}

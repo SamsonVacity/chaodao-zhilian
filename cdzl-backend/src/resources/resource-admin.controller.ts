@@ -1,10 +1,11 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get,
-  Header, NotFoundException, Param, ParseUUIDPipe, Put, Req } from '@nestjs/common';
+  Header, NotFoundException, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Roles } from '../common/guards/jwt-auth.guard';
 import { User } from '../users/entities/user.entity';
-import { reviewMemeStorage } from './storage-review';
+import { listUnmeteredMemeStorage, reviewMemeStorage } from './storage-review';
 import { changeResource } from './ledger';
+import { resourceBalances } from './balances';
 import { MemeAsset } from '../meme/entities/meme-asset.entity';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -31,10 +32,47 @@ export class ResourceAdminController {
     return this.db.transaction('REPEATABLE READ', async tx => {
       if (!await tx.getRepository(User).existsBy({id:owner})) throw new NotFoundException('账号不存在');
       const report = await reviewMemeStorage(tx, owner);
-      if (typeof report.orphans === 'string') {
-        try { report.orphans = JSON.parse(report.orphans); } catch { report.orphans = []; }
-      }
       return { owner, ...report };
+    });
+  }
+
+  /**
+   * Backfill storage charges for files registered before the ledger existed.
+   * Dry run is the default; a real run charges every candidate in one transaction,
+   * so a partial budget shortfall changes nothing at all.
+   */
+  @Post(':owner/meme-storage-review/backfill')
+  @Header('Cache-Control','private, no-store')
+  async backfillMemeStorage(@Req() req: Principal, @Param('owner', ParseUUIDPipe) owner: string,
+    @Body() body: {dryRun?: unknown; confirm?: unknown}) {
+    const actor = admin(req);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('请求体无效');
+    const dryRun = body.dryRun === true;
+    if (!dryRun && body.confirm !== true) throw new BadRequestException('请先预览并确认补记');
+    return this.db.transaction(dryRun ? 'REPEATABLE READ' : 'READ COMMITTED', async tx => {
+      const account = await tx.getRepository(User).findOne({
+        select: {id:true}, where: {id:owner}, ...(dryRun ? {} : {lock: {mode:'pessimistic_write'}}),
+      });
+      if (!account) throw new NotFoundException('账号不存在');
+      const candidates = await listUnmeteredMemeStorage(tx, owner);
+      const totalBytes = candidates.reduce((sum,row)=>sum+BigInt(row.bytes), 0n);
+      const storage = (await resourceBalances(tx, owner)).find(row=>row.resource==='storage_bytes');
+      const remaining = storage ? BigInt(storage.remaining) : null;
+      if (dryRun) return { dryRun:true, count:candidates.length, totalBytes:totalBytes.toString(),
+        remaining:remaining===null?null:remaining.toString(),
+        fits:remaining===null?null:totalBytes<=remaining, candidates };
+      if (remaining === null) throw new ForbiddenException('未配置存储预算，无法补记历史用量');
+      if (totalBytes > remaining) throw new ForbiddenException('补记后将超出存储预算，请先调整额度');
+      for (const row of candidates) {
+        const key = {owner, resource:'storage_bytes', operation:row.operationId} as const;
+        await changeResource(tx, key, 'reserved', Number(row.bytes));
+        await changeResource(tx, key, 'settled', Number(row.bytes));
+      }
+      await tx.query(`INSERT INTO resource_admin_actions(actor_id,owner_id,action,resource,operation_id,reason)
+        VALUES($1,$2,'backfill_storage','storage_bytes',$3,$4) ON CONFLICT DO NOTHING`,
+        [actor, owner, `backfill:${new Date().toISOString()}`,
+          `补记 ${candidates.length} 个历史文件，共 ${totalBytes} 字节`]);
+      return { dryRun:false, charged:candidates.length, totalBytes:totalBytes.toString() };
     });
   }
 

@@ -2,7 +2,7 @@ CREATE TABLE resource_admin_actions (
   id bigserial PRIMARY KEY,
   actor_id uuid NOT NULL,
   owner_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('recover_storage')),
+  action text NOT NULL CHECK (action IN ('recover_storage','backfill_storage')),
   resource text NOT NULL CHECK (resource='storage_bytes'),
   operation_id text NOT NULL,
   reason text NOT NULL,
