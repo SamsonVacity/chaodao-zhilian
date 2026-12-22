@@ -83,9 +83,13 @@ class Config:
         self.data_root = pathlib.Path(
             _expand(os.getenv("DRAMA_DATA_ROOT", "~/.cdzl-drama/projects"))
         )
-        # drama-skills 安装位置：可以是仓库根，也可以是 ~/.claude/skills
+        # drama-skills 安装位置。默认用仓库自带的 cdzl-drama/skills/——
+        # 上游12个 short-drama* 技能 + 本项目自建的 short-drama-director 与增强
+        # references，已随代码入库。不再默认指向 ~/.claude/skills（本机不存在）
+        # 或临时解压目录（会被清理）：那两种都可能让流水线找不到 SKILL.md。
+        repo_skills = pathlib.Path(__file__).resolve().parent.parent.parent / "skills"
         self.skills_home = pathlib.Path(
-            _expand(os.getenv("DRAMA_SKILLS_HOME", "~/.claude/skills"))
+            _expand(os.getenv("DRAMA_SKILLS_HOME", str(repo_skills)))
         )
         # 兼容两种布局：<home>/skills/<name>/SKILL.md 与 <home>/<name>/SKILL.md
         # 未配置时留空：不再假装存在本地 Ollama；llm_configured=False → 前端显示「未接入模型」。

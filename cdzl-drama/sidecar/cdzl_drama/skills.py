@@ -1,9 +1,19 @@
-"""技能装载器：从磁盘读 drama-skills 的 SKILL.md，不复制、不改写。
+"""技能装载器：从磁盘读 SKILL.md，不复制、不改写。
 
-为什么不在本仓库 vendor 一份：
-  1. drama-skills 是 MIT 第三方项目，vendoring 会让升级变成手工合并；
-  2. 它的价值在 SKILL.md + references + scripts，运行时读磁盘即可，改一行都不用；
-  3. cdzl 铁律「应用不进 monorepo」，服务只依赖路径，不依赖内容。
+技能随仓库入库（``cdzl-drama/skills/``），含两部分：
+  1. 上游 drama-skills 的 12 个 ``short-drama*`` 技能（MIT / CC-BY-4.0，保留署名）；
+  2. 本项目自建与增强：``short-drama-director`` 整个技能，以及各技能
+     ``references/`` 下的结构模型、对白去 AI 味、断章公式、综合审查清单、
+     分镜字段/词库等。来源与许可见各技能内的 ``EXTERNAL-SOURCES.md``。
+
+为什么改回入库（原设计是「不 vendor，只依赖路径」）：
+  1. 原默认路径 ``~/.claude/skills`` 在部署机上并不存在，实际内容散落在临时
+     解压目录里，随时可能被清理——流水线会直接 ``FileNotFoundError``；
+  2. 技能已经是本项目的交付物：规则同源、时长档位、漫剧专用规则都要改它，
+     与消费它的代码同历史才能回溯「这版规则是谁、什么时候改的」；
+  3. 上游仍是独立项目，按目录比对即可看到我们改了什么，出处不丢。
+
+要覆盖到别的位置，设 ``DRAMA_SKILLS_HOME`` 即可（本模块不关心内容来自哪）。
 """
 
 import hashlib
