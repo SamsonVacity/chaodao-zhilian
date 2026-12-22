@@ -8,6 +8,7 @@ import { AccountActivityReader } from './account-activity-reader';
 import { AccountActivityController } from './account-activity.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AccountRecoveryService } from './account-recovery.service';
 import { MfaService } from './mfa.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
@@ -36,7 +37,7 @@ import { InviteCodeModule } from '../invites/invite-code.module';
   ],
   controllers: [AuthController, AccountActivityController],
   providers: [
-    AuthService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist,
+    AuthService, AccountRecoveryService, MfaService, JwtStrategy, LocalStrategy, LoginRateLimiter, TokenBlacklist,
     {
       provide: AccountActivity,
       inject: [DataSource],

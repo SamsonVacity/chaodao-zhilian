@@ -13,6 +13,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Response } from 'express';
 import { AuthService } from './auth.service';
 import { MfaService } from './mfa.service';
+import { AccountRecoveryService } from './account-recovery.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -55,6 +56,7 @@ export class AuthController {
     private authService: AuthService,
     private mfaService: MfaService,
     private audit: AuditService,
+    private recovery: AccountRecoveryService,
   ) {}
 
   @Post('register')
@@ -241,6 +243,45 @@ export class AuthController {
     @Body() body: { password?: string },
   ) {
     return this.authService.closeAccount(userId, body?.password ?? '');
+  }
+
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '申请密码重置邮件（邮箱不存在也返回成功）' })
+  async forgotPassword(@Body() body: { email?: string }) {
+    return this.recovery.requestPasswordReset(body?.email);
+  }
+
+  @Public()
+  @Post('password/reset')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '用一次性令牌重置密码' })
+  async resetWithToken(@Body() body: { token?: string; newPassword?: string }) {
+    return this.recovery.resetPassword(body?.token, body?.newPassword);
+  }
+
+  @Post('email/send-verification')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '发送邮箱验证信' })
+  async sendVerification(@CurrentUser('id') userId: string) {
+    return this.recovery.sendEmailVerification(userId);
+  }
+
+  @Post('email/verify')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '用一次性令牌完成邮箱验证' })
+  async verifyEmail(@CurrentUser('id') userId: string, @Body() body: { token?: string }) {
+    return this.recovery.verifyEmail(userId, body?.token);
+  }
+
+  @Get('email/status')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '当前邮箱与验证状态' })
+  async emailStatus(@CurrentUser('id') userId: string) {
+    return this.recovery.emailStatus(userId);
   }
 
   @Get('verify')
