@@ -24,10 +24,10 @@ export class ResourceAdminController {
     admin(req);
     return this.db.transaction('REPEATABLE READ', async tx => {
       if (!await tx.getRepository(User).existsBy({id: owner})) throw new NotFoundException('账号不存在');
-      const budgets = await tx.query(`SELECT resource,capacity::text,revision::text FROM resource_budgets
+      const budgets = await tx.query(`SELECT resource,capacity::text,revision::text,period FROM resource_budgets
         WHERE owner_id=$1 ORDER BY resource`, [owner]);
       const changes = await tx.query(`SELECT resource,revision::text,actor_id AS "actorId",
-        previous_capacity::text AS "previousCapacity",capacity::text,reason,changed_at AS "changedAt"
+        previous_capacity::text AS "previousCapacity",previous_period AS "previousPeriod",period,capacity::text,reason,changed_at AS "changedAt"
         FROM resource_budget_changes WHERE owner_id=$1 ORDER BY changed_at DESC LIMIT 30`, [owner]);
       return { owner, budgets, changes };
     });
@@ -39,27 +39,30 @@ export class ResourceAdminController {
     @Param('resource') resource: string, @Body() body: Record<string,unknown>) {
     const actor = admin(req);
     if (!['meme_generation','drama_video','storage_bytes'].includes(resource) || !body ||
-        Object.keys(body).sort().join(',') !== 'capacity,reason,revision' || !valid(body.capacity) ||
+        !['capacity,reason,revision','capacity,period,reason,revision'].includes(Object.keys(body).sort().join(',')) || !valid(body.capacity) ||
+        (body.period !== undefined && (typeof body.period !== 'string' || !['daily','monthly','lifetime'].includes(body.period) ||
+          (resource === 'storage_bytes' && body.period !== 'lifetime'))) ||
         !valid(body.revision) || typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 200) {
       throw new BadRequestException('请提供有效额度、版本和变更原因');
     }
-    const {capacity,revision} = body;
+    const {capacity,revision,period:requested} = body;
     const reason = body.reason.trim();
     return this.db.transaction('READ COMMITTED', async tx => {
       // Lock the account even on first configuration, when there is no budget row yet.
       const account = await tx.getRepository(User).findOne({select:{id:true},where:{id:owner},lock:{mode:'pessimistic_write'}});
       if (!account) throw new NotFoundException('账号不存在');
-      const [old] = await tx.query(`SELECT capacity::text, revision::text FROM resource_budgets
+      const [old] = await tx.query(`SELECT capacity::text, revision::text, period FROM resource_budgets
         WHERE owner_id=$1 AND resource=$2 FOR UPDATE`, [owner,resource]);
       if ((old?.revision ?? '0') !== revision) throw new ConflictException('预算已变化，请刷新后重新确认');
-      if (old?.capacity === capacity) return {owner,resource,capacity,revision,changed:false};
-      const [saved] = await tx.query(`INSERT INTO resource_budgets(owner_id,resource,capacity) VALUES ($1,$2,$3)
-        ON CONFLICT(owner_id,resource) DO UPDATE SET capacity=EXCLUDED.capacity,revision=resource_budgets.revision+1
-        RETURNING revision::text`, [owner,resource,capacity]);
+      const period = requested ?? old?.period ?? 'lifetime';
+      if (old?.capacity === capacity && old.period === period) return {owner,resource,capacity,period,revision,changed:false};
+      const [saved] = await tx.query(`INSERT INTO resource_budgets(owner_id,resource,capacity,period) VALUES ($1,$2,$3,$4)
+        ON CONFLICT(owner_id,resource) DO UPDATE SET capacity=EXCLUDED.capacity,period=EXCLUDED.period,revision=resource_budgets.revision+1
+        RETURNING revision::text`, [owner,resource,capacity,period]);
       await tx.query(`INSERT INTO resource_budget_changes
-        (owner_id,resource,revision,actor_id,previous_capacity,capacity,reason) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [owner,resource,saved.revision,actor,old?.capacity ?? null,capacity,reason]);
-      return {owner,resource,capacity,revision:saved.revision,changed:true};
+        (owner_id,resource,revision,actor_id,previous_capacity,capacity,reason,previous_period,period) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [owner,resource,saved.revision,actor,old?.capacity ?? null,capacity,reason,old?.period ?? null,period]);
+      return {owner,resource,capacity,period,revision:saved.revision,changed:true};
     });
   }
 }

@@ -17,7 +17,7 @@ try {
   page.setDefaultTimeout(5000)
   const base=server.resolvedUrls.local[0],writes=[]
   const resource='storage_bytes',capacity='9007199254740997'
-  const state={resource,capacity,revision:'1'}
+  const state={resource,capacity,revision:'1',period:'lifetime'}
   await page.route('**/*',r=>{
     const req=r.request(),u=new URL(req.url())
     if(u.origin!==new URL(base).origin)return r.abort()
@@ -31,7 +31,7 @@ try {
         return r.fulfill({json:{code:200,data:{owner,...state,changed:true}}})
       }
       const changes=writes.length?[{...state,actorId:'admin',previousCapacity:capacity,reason:'fixture-change',changedAt:new Date().toISOString()}]:[]
-      return r.fulfill({json:{code:200,data:{owner,budgets:[state],changes}}})
+      return r.fulfill({json:{code:200,data:{owner,budgets:[state,{resource:'drama_video',capacity:'5',period:'daily',revision:'1'}],changes}}})
     }
     if(req.method()==='GET'&&(u.pathname==='/'||u.pathname.startsWith('/assets/')))return r.continue()
     return r.abort()
@@ -40,6 +40,7 @@ try {
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   const review=async value=>{
     await click('调整存储空间（字节）')
+    assert.equal(await page.locator('select').count(),0)
     await page.getByPlaceholder('非负整数').fill(value)
     await page.getByPlaceholder('必填，记录在调整历史中').fill('fixture-change')
     await click('核对调整')
@@ -50,7 +51,11 @@ try {
   assert.equal(writes.length,0);await review('0');await click('确认保存')
   await page.getByText('已保存并核对最新预算').waitFor()
   await page.getByText(/操作人 admin/).waitFor()
-  assert.deepEqual(writes,[['b',{capacity:'0',revision:'1',reason:'fixture-change'}]])
+  assert.deepEqual(writes,[['b',{capacity:'0',period:'lifetime',revision:'1',reason:'fixture-change'}]])
+  await click('调整短剧视频次数')
+  await page.getByLabel('额度周期').selectOption('monthly')
+  await page.getByPlaceholder('必填，记录在调整历史中').fill('period-only')
+  await click('核对调整');await page.getByText(/5 每日 → 5 每月/).waitFor();await click('取消')
   await review('10');await click('确认保存');await page.getByText(/预算已被其他管理员修改/).waitFor()
   assert.equal(writes.length,2);assert.equal(writes[1][1].revision,'2')
   console.log('budget precision, switch, confirmation, history and stale revision PASS')

@@ -27,7 +27,7 @@ test('Shanghai periods follow reservation time; late results never charge or cre
     await change('now','reserved',2);
     await assert.rejects(change('more','reserved',1),{status:403});
     await change('now','settled',1);
-    assert.deepEqual(await balance(),{resource,capacity:'3',reserved:'1',settled:'1',remaining:'1'});
+    assert.deepEqual(await balance(),{resource,period,capacity:'3',reserved:'1',settled:'1',remaining:'1'});
     await change('more','reserved',1);
     assert.equal((await balance()).remaining,'0');
   }

@@ -24,8 +24,8 @@ test('administrator budget changes require current revision and commit with audi
   let role='user';app.use((req,res,next)=>{req.user={id:actor,role};next()});
   await app.listen(0,'127.0.0.1');
   const url=(await app.getUrl())+'/admin/resource-budgets/'+owner;
-  const write=async(status,revision,capacity,extra={})=>{
-    const r=await fetch(url+'/storage_bytes',{method:'PUT',headers:{'content-type':'application/json'},
+  const write=async(status,revision,capacity,extra={},key='storage_bytes')=>{
+    const r=await fetch(url+'/'+key,{method:'PUT',headers:{'content-type':'application/json'},
       body:JSON.stringify({capacity,revision,reason:'fixture',...extra})});
     assert.equal(r.status,status);return r.json();
   };
@@ -37,7 +37,15 @@ test('administrator budget changes require current revision and commit with audi
   await db.exec(`ALTER TABLE resource_budget_changes ADD CONSTRAINT fixture_reject CHECK (revision < 3)`);
   await write(500,'2','15');
   const {budgets,changes}=await (await fetch(url)).json();
-  assert.deepEqual(budgets,[{resource:'storage_bytes',capacity:'0',revision:'2'}]);
+  assert.deepEqual(budgets,[{resource:'storage_bytes',capacity:'0',revision:'2',period:'lifetime'}]);
   assert.equal(changes.length,2);assert.equal(changes[0].actorId,actor);
   assert.equal(changes[0].previousCapacity,'9007199254740997');assert.equal(changes[1].previousCapacity,null);
+  await write(400,'2','1',{period:'daily'});
+  await write(400,'0','5',{period:'weekly'},'drama_video');
+  await write(200,'0','5',{period:'daily'},'drama_video');
+  const changed=await write(200,'1','5',{period:'monthly'},'drama_video');
+  assert.equal(changed.revision,'2');assert.equal(changed.changed,true);
+  assert.equal((await write(200,'2','5',{},'drama_video')).period,'monthly');
+  const [recent]=(await (await fetch(url)).json()).changes;
+  assert.equal(recent.previousPeriod,'daily');assert.equal(recent.period,'monthly');
 });

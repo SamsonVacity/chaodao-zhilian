@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {readFileSync}=require('node:fs');
@@ -30,7 +30,7 @@ test('personal balance HTTP endpoint scopes to principal and distinguishes unava
   await db.exec(readFileSync(join(__dirname,'src/resources/ledger.sql'),'utf8'));
   assert.deepEqual(await get(200),[]);
   await db.query(`INSERT INTO resource_budgets VALUES ($1,'meme_generation',3),($2,'storage_bytes',9007199254740997)`,[a,b]);
-  assert.deepEqual(await get(200),[{resource:'meme_generation',capacity:'3',reserved:'0',settled:'0',remaining:'3'}]);
+  assert.deepEqual(await get(200),[{resource:'meme_generation',period:'lifetime',capacity:'3',reserved:'0',settled:'0',remaining:'3'}]);
   principal={id:b,role:'user'};
   assert.equal((await get(200))[0].remaining,'9007199254740997');
 });

@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {readFileSync}=require('node:fs');
@@ -18,8 +18,8 @@ test('balances keep open holds separate from actual usage and preserve exact byt
   await apply(a,'two','reserved',8);await apply(a,'two','released',0);
   await apply(a,'three','reserved',3);await apply(b,'three','reserved',60);
   assert.deepEqual(await resourceBalances(port(db),a),[
-    {resource:'drama_video',capacity:'0',reserved:'0',settled:'0',remaining:'0'},
-    {resource:'storage_bytes',capacity:'9007199254740997',reserved:'3',settled:'4',remaining:'9007199254740990'}]);
+    {resource:'drama_video',period:'lifetime',capacity:'0',reserved:'0',settled:'0',remaining:'0'},
+    {resource:'storage_bytes',period:'lifetime',capacity:'9007199254740997',reserved:'3',settled:'4',remaining:'9007199254740990'}]);
   assert.equal((await resourceBalances(port(db),b))[0].remaining,'40');
   assert.deepEqual(await resourceBalances(port(db),randomUUID()),[]);
   await db.query(`UPDATE resource_budgets SET capacity=2 WHERE owner_id=$1 AND resource='storage_bytes'`,[a]);

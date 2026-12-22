@@ -3,6 +3,7 @@ import type { EntityManager } from 'typeorm';
 import type { ResourceKey } from './ledger';
 
 export interface ResourceBalance {
+  period: 'daily' | 'monthly' | 'lifetime';
   resource: ResourceKey['resource'];
   capacity: string;
   reserved: string;
@@ -36,7 +37,7 @@ export async function resourceBalances(
     throw new BadRequestException('Missing account for resource balance');
   }
   return tx.query(`WITH totals AS (${budgetUsage(false)})
-    SELECT resource, capacity::text, reserved::text, settled::text,
+    SELECT resource, period, capacity::text, reserved::text, settled::text,
       GREATEST(capacity-reserved-settled,0)::text AS remaining
     FROM totals ORDER BY resource`, [owner]);
 }

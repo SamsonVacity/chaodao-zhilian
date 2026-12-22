@@ -1,4 +1,4 @@
-﻿import {createRequire} from 'node:module'
+import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 import {mkdtemp} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -40,7 +40,8 @@ try {
   await page.getByRole('alert').waitFor()
   assert.equal(await page.locator('article').count(),0)
   console.log('reduced capacity clamps to zero; inconsistent remaining balance rejected PASS')
-  data=[{...row,resource:'meme_generation',capacity:'9',remaining:'2'}];await refresh.click()
+  data=[{...row,resource:'meme_generation',period:'daily',capacity:'9',remaining:'2'}];await refresh.click()
+  await page.getByText(/每日（北京时间）/).waitFor()
   await page.getByText('表情生成次数').waitFor()
   await page.evaluate(()=>window.select(''))
   assert.equal(await page.locator('article').count(),0)
