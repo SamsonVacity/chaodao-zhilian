@@ -635,6 +635,16 @@ export interface DramaProjectSummary {
   progress?: { episodes: number; passed: number; total: number }
 }
 
+/** 按（阶段, 技能指纹）聚合的门禁通过率——换一版 SKILL.md 前后一比就知道有没有用 */
+export interface DramaSkillStat {
+  stage: string
+  skill_digest: string
+  attempts: number
+  passed: number
+  pass_rate: number | null
+  last_at: string
+}
+
 export interface DramaProjectDetail {
   id: string
   title: string
@@ -648,6 +658,7 @@ export interface DramaProjectDetail {
   comfy?: any
   has_template?: boolean
   progress?: { episodes: number; passed: number; total: number }
+  skill_stats?: DramaSkillStat[]
 }
 
 export interface DramaHealth {

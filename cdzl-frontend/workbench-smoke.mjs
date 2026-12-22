@@ -66,6 +66,8 @@ try {
         chars:STATUS[id]==='passed'?1200:0,
         gate:STATUS[id]==='passed'?{ok:true,reasons:[],blocked_by:[],warnings:[],issues:[],missing:[]}
           :{ok:false,reasons:['上游阶段尚未通过'],blocked_by:[],warnings:[],issues:[],missing:[]}})),
+      // 技能版本 × 通过率：让「按指纹统计」在首屏就能被看见
+      skill_stats:[{stage:'assets',skill_digest:'abc123def456',attempts:3,passed:2,pass_rate:0.667,last_at:'2026-12-22 10:00:00'}],
     }],
     [/\/drama\/stages$/, {stages:STAGES.map(id=>({id,name:NAMES[id],doc:NAMES[id]+'.md'}))}],
     [/\/drama\/skills$/, {root:'skills',skills:{}}],
@@ -97,6 +99,12 @@ try {
   await page.evaluate(()=>window.go('demo'))
   await page.waitForTimeout(900)
   await page.waitForTimeout(800)
+  // 技能版本 × 通过率：数据来自 episodes[ep]["steps"] 的聚合，必须真的显示在阶段头
+  await page.locator('.wb-rail .wb-stg',{hasText:'视觉设定'}).click()
+  await page.waitForTimeout(300)
+  const rate=await page.locator('.wb-shd-rate').innerText()
+  assert.match(rate,/通过 2\/3/,'阶段头要显示技能通过率，实际='+rate)
+
   // 出图区只在 图片提示词 / 分镜 阶段出现：切过去截一张，核对操作效率与信息层级
   await page.getByRole('button',{name:/图片提示词/}).click()
   await page.waitForTimeout(500)

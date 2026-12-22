@@ -326,6 +326,20 @@ const depList = computed(() => {
   })
 })
 
+/**
+ * 当前阶段按技能指纹的门禁通过率。
+ * 换一版 SKILL.md 指纹就变，两版各跑几集一比——「这次改技能有没有用」
+ * 第一次变成可查的数，而不是靠感觉。同一阶段有多个指纹时取最近一次。
+ */
+const stageSkillStat = computed(() => {
+  const sid = curStage.value?.id
+  const rows = proj.value?.skill_stats || []
+  if (!sid || !rows.length) return null
+  const mine = rows.filter((r) => r.stage === sid)
+  if (!mine.length) return null
+  return [...mine].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))[0]
+})
+
 const STATUS_META: Record<string, { label: string; cls: string }> = {
   passed: { label: '已通过', cls: 'ok' },
   draft: { label: '有草稿', cls: 'draft' },
@@ -1798,6 +1812,14 @@ watch(pipeRunning, (now, before) => {
                 <!-- 右组：技术细节与集级动作——别和阶段身份挤在同一行 -->
                 <div class="wb-shd-r">
                   <span
+                    v-if="stageSkillStat"
+                    class="wb-shd-rate"
+                    :title="`本阶段按技能版本统计的门禁通过率；指纹 ${stageSkillStat.skill_digest} 换版后会变`"
+                  >
+                    技能 {{ stageSkillStat.skill_digest.slice(0, 6) }}
+                    · 通过 {{ stageSkillStat.passed }}/{{ stageSkillStat.attempts }}
+                  </span>
+                  <span
                     v-if="inject?.skill"
                     class="wb-shd-skill"
                     title="本步注入的技能；换版后指纹会变，通过率按指纹统计"
@@ -2856,6 +2878,8 @@ watch(pipeRunning, (now, before) => {
 .wb-shd b { font-size: 13.5px; color: var(--wb-t1); }
 .wb-shd-doc { font-size: 11.5px; color: var(--wb-t3); }
 .wb-shd-n { font-size: 11.5px; color: var(--wb-t3); font-variant-numeric: tabular-nums; }
+/* 技能版本 × 通过率：等宽数字，换版前后一眼可比 */
+.wb-shd-rate { font-size: 11px; color: var(--wb-t3); font-variant-numeric: tabular-nums; opacity: 0.9; }
 .wb-shd-st {
   font-size: 10.5px;
   border-radius: 999px;
