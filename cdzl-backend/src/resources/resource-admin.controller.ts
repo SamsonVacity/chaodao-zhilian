@@ -4,6 +4,10 @@ import { DataSource } from 'typeorm';
 import { Roles } from '../common/guards/jwt-auth.guard';
 import { User } from '../users/entities/user.entity';
 import { reviewMemeStorage } from './storage-review';
+import { changeResource } from './ledger';
+import { MemeAsset } from '../meme/entities/meme-asset.entity';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 
 type Principal = { user?: { id?: string; role?: string } };
 function admin(req: Principal) {
@@ -17,6 +21,7 @@ function valid(value: unknown): value is string {
 @Roles('admin')
 @Controller('admin/resource-budgets')
 export class ResourceAdminController {
+  private readonly memeStorageDir = path.resolve(process.env.MEME_STORAGE_DIR || path.join(process.cwd(),'data','meme'));
   constructor(private readonly db: DataSource) {}
 
   @Get(':owner/meme-storage-review')
@@ -25,7 +30,51 @@ export class ResourceAdminController {
     admin(req);
     return this.db.transaction('REPEATABLE READ', async tx => {
       if (!await tx.getRepository(User).existsBy({id:owner})) throw new NotFoundException('账号不存在');
-      return {owner, ...await reviewMemeStorage(tx, owner)};
+      const report = await reviewMemeStorage(tx, owner);
+      if (typeof report.orphans === 'string') {
+        try { report.orphans = JSON.parse(report.orphans); } catch { report.orphans = []; }
+      }
+      return { owner, ...report };
+    });
+  }
+
+  @Put(':owner/meme-storage-review/recover')
+  @Header('Cache-Control','private, no-store')
+  async recoverMemeAsset(@Req() req: Principal,@Param('owner',ParseUUIDPipe) owner: string,
+    @Body() body: {fileName?:unknown;sizeBytes?:unknown}) {
+    const actor=admin(req);
+    if(typeof body?.fileName!=='string' || !/^asset-[A-Za-z0-9-]{1,210}\.(png|gif|webp|jpg|jpeg)$/i.test(body.fileName) ||
+       !Number.isSafeInteger(body.sizeBytes) || Number(body.sizeBytes)<0 || Number(body.sizeBytes)>10*1024*1024) {
+      throw new BadRequestException('素材恢复请求无效');
+    }
+    const fileName=body.fileName,size=Number(body.sizeBytes);
+    const fullPath=path.resolve(this.memeStorageDir,fileName);
+    if(path.dirname(fullPath)!==this.memeStorageDir) throw new BadRequestException('素材名称无效');
+    return this.db.transaction('READ COMMITTED',async tx=>{
+      const user=await tx.getRepository(User).findOne({select:{id:true},where:{id:owner},lock:{mode:'pessimistic_write'}});
+      if(!user)throw new NotFoundException('账号不存在');
+      const existing=await tx.getRepository(MemeAsset).findOne({where:{userId:owner,fileName},lock:{mode:'pessimistic_write'}});
+      if(existing) {
+        if(existing.sizeBytes===size)return {owner,fileName,id:existing.id,changed:false};
+        throw new ConflictException('该文件已登记但大小不一致');
+      }
+      const stat=await fs.lstat(fullPath).catch(error=>error?.code==='ENOENT'?null:Promise.reject(error));
+      if(!stat || !stat.isFile() || stat.isSymbolicLink() || stat.size!==size) throw new ConflictException('文件已变化或无法确认，请重新扫描');
+      if(size>0) {
+        const [charge]=await tx.query(`SELECT state,units FROM resource_events WHERE owner_id=$1
+          AND resource='storage_bytes' AND operation_id=$2 ORDER BY seq DESC LIMIT 1`,[owner,`asset:${fileName}`]);
+        if(charge?.state==='reserved')throw new ConflictException('文件计量尚未完成');
+        if(charge?.state!=='settled') {
+          await changeResource(tx,{owner,resource:'storage_bytes',operation:`recover:${fileName}`},'reserved',size);
+          await changeResource(tx,{owner,resource:'storage_bytes',operation:`recover:${fileName}`},'settled',size);
+        }
+      }
+      const repo=tx.getRepository(MemeAsset);
+      const saved=await repo.save(repo.create({userId:owner,fileName,originalName:fileName.slice(0,255),mimeType:
+        ({png:'image/png',gif:'image/gif',webp:'image/webp',jpg:'image/jpeg',jpeg:'image/jpeg'} as const)[fileName.split('.').pop()!.toLowerCase()],sizeBytes:size}));
+      await tx.query(`INSERT INTO resource_admin_actions(actor_id,owner_id,action,resource,operation_id,reason)
+        VALUES($1,$2,'recover_storage','storage_bytes',$3,$4) ON CONFLICT DO NOTHING`,[actor,owner,`recover:${fileName}`,'reconciled orphan file']);
+      return {owner,fileName,id:saved.id,changed:true};
     });
   }
 
