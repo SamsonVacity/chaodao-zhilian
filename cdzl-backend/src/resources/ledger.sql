@@ -11,6 +11,7 @@ CREATE TABLE resource_events (
   owner_id uuid NOT NULL,
   resource text NOT NULL,
   operation_id text NOT NULL CHECK (length(btrim(operation_id)) > 0),
+  reference_operation text,
   state text NOT NULL CHECK (state IN ('reserved','settled','released')),
   units bigint NOT NULL CHECK (units >= 0),
   delta bigint NOT NULL,

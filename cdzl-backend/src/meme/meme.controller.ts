@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
@@ -51,6 +52,12 @@ export class MemeController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   upload(@Req() req: any, @UploadedFile() file: any) {
     return this.svc.uploadAsset(req.user.id, file);
+  }
+
+  @Delete('assets/:id')
+  @ApiOperation({ summary: '删除本人上传的私人素材并返还已结算存储空间' })
+  deleteAsset(@Req() req: any, @Param('id') id: string) {
+    return this.svc.deleteAsset(req.user.id,id);
   }
 
   @Post('generations')

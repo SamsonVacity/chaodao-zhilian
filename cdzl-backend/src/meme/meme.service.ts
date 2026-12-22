@@ -12,10 +12,11 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { promises as fs } from 'fs';
 import { randomUUID } from 'node:crypto';
 import * as path from 'path';
@@ -63,6 +64,7 @@ const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(png|gif|webp|jpe?g)$/;
 export class MemeService implements OnModuleInit {
   private readonly logger = new Logger('Meme');
   private readonly storageDir = path.resolve(process.env.MEME_STORAGE_DIR || path.join(process.cwd(), 'data', 'meme'));
+  private readonly resourceDb?: DataSource;
   private readonly maxAssetBytes = 10 * 1024 * 1024;
   private readonly maxOutputBytes = 10 * 1024 * 1024;
   private readonly dailyLimit = Number(process.env.MEME_DAILY_LIMIT || 50);
@@ -110,7 +112,8 @@ export class MemeService implements OnModuleInit {
     @InjectRepository(MemeGeneration)
     private readonly generations: Repository<MemeGeneration>,
     private readonly sidecar: MemeSidecarService,
-  ) {}
+    @Optional() resourceDb?: DataSource,
+  ) { this.resourceDb = resourceDb; }
 
   async onModuleInit(): Promise<void> {
     await fs.mkdir(this.storageDir, { recursive: true });
@@ -203,7 +206,7 @@ export class MemeService implements OnModuleInit {
     };
     let asset: MemeAsset;
     if (process.env.MEME_STORAGE_LEDGER === 'enabled') {
-      const key = { owner: userId, resource: 'storage_bytes', operation: fileName } as const;
+      const key = { owner: userId, resource: 'storage_bytes', operation: `asset:${fileName}` } as const;
       asset = await this.assets.manager.transaction('READ COMMITTED', async tx => {
         await changeResource(tx, key, 'reserved', sizeBytes);
         try {
@@ -226,6 +229,51 @@ export class MemeService implements OnModuleInit {
       mimeType,
       sizeBytes,
     };
+  }
+
+  /** Delete one private source and release only its previously settled ledger entry. */
+  async deleteAsset(userId: string, id: string) {
+    if (!userId?.trim()) throw new ForbiddenException('缺少素材归属');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundException('素材不存在');
+    if (process.env.MEME_STORAGE_LEDGER === 'enabled' && !this.resourceDb) {
+      throw new ServiceUnavailableException('素材删除服务暂不可用');
+    }
+    const db = this.resourceDb ?? this.assets.manager.connection;
+    return db.transaction('READ COMMITTED', async tx => {
+      const repo = tx.getRepository(MemeAsset);
+      const asset = await repo.findOne({where:{id,userId},lock:{mode:'pessimistic_write'}});
+      if (!asset) throw new NotFoundException('素材不存在');
+      if (process.env.MEME_STORAGE_LEDGER !== 'enabled') {
+        const removed = await repo.delete({id,userId});
+        if (removed.affected !== 1) throw new ConflictException('素材状态已变化');
+        await fs.unlink(path.join(this.storageDir,asset.fileName)).catch(error => {
+          if (error?.code !== 'ENOENT') this.logger.warn('素材已从列表删除，但文件回收待核对');
+        });
+        return {deleted:true, releasedBytes:0};
+      }
+      const source = path.join(this.storageDir,asset.fileName);
+      const tombstone = path.join(this.storageDir,`.deleted-${randomUUID()}`);
+      await fs.rename(source,tombstone).catch(error => {
+        if (error?.code === 'ENOENT') throw new ConflictException('素材文件不存在，请先核对存储记录');
+        throw error;
+      });
+      try {
+        const removed = await repo.delete({id,userId});
+        if (removed.affected !== 1) throw new ConflictException('素材状态已变化');
+        const event = await tx.query(`SELECT state FROM resource_events WHERE owner_id=$1
+          AND resource='storage_bytes' AND operation_id=$2 ORDER BY seq DESC LIMIT 1`,[userId,`asset:${asset.fileName}`]);
+        if (event[0]?.state === 'settled' && asset.sizeBytes > 0) {
+          await tx.query(`INSERT INTO resource_events(owner_id,resource,operation_id,state,units,delta,reference_operation)
+            VALUES($1,'storage_bytes',$2,'refunded',$3,(-$3::bigint),$4) ON CONFLICT(owner_id,resource,operation_id,state) DO NOTHING`,
+            [userId,`delete:${id}`,asset.sizeBytes,`asset:${asset.fileName}`]);
+        }
+      } catch (error) {
+        await fs.rename(tombstone,source).catch(() => this.logger.error('素材删除事务回滚，文件恢复失败，需人工核对'));
+        throw error;
+      }
+      await fs.unlink(tombstone).catch(() => this.logger.warn('素材记录已删除，待核对回收文件'));
+      return {deleted:true,releasedBytes:asset.sizeBytes};
+    });
   }
 
   async loopPreference(userId: string, loopGif?: boolean): Promise<{ loopGif: boolean | null }> {
