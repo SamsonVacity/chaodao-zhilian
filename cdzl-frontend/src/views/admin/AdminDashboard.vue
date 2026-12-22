@@ -75,6 +75,36 @@
       </template>
     </div>
 
+    <!-- ===== 异常活动：基于审计规则的统计 ===== -->
+    <div class="overview-row" v-loading="anomalyLoading">
+      <div class="overview-head">
+        <span class="overview-title">异常活动 · 近 {{ anomalyWindow }} 小时</span>
+        <div class="anomaly-actions">
+          <select v-model.number="anomalyHours" class="anomaly-hours" @change="loadAnomalies">
+            <option :value="1">近 1 小时</option>
+            <option :value="24">近 24 小时</option>
+            <option :value="168">近 7 天</option>
+          </select>
+          <button class="overview-refresh" type="button" :disabled="anomalyLoading" @click="loadAnomalies">刷新</button>
+        </div>
+      </div>
+      <p v-if="anomalyError" class="overview-error" role="alert">{{ anomalyError }}</p>
+      <template v-else-if="anomalies">
+        <p v-if="!anomalyTotal()" class="ov-empty">当前窗口内没有触发任何异常规则。</p>
+        <div v-else class="anomaly-grid">
+          <div v-for="rule in anomalies.rules" :key="rule.key" class="anomaly-rule">
+            <h4>{{ rule.label }} <small>阈值 {{ rule.threshold }} 次</small></h4>
+            <p v-if="!rule.rows.length" class="ov-empty">未触发</p>
+            <ul v-else class="ov-list">
+              <li v-for="row in rule.rows" :key="row.userId">
+                {{ row.username || row.userId }} · {{ row.events }} 次 · 最近 {{ fmtTime(row.lastSeen) }}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- ===== 第 2 层：4 核心指标 + 快捷操作 ===== -->
     <div class="metrics-row">
       <div class="metric-card" v-for="m in coreMetrics" :key="m.label">
@@ -281,6 +311,36 @@ const loadOverview = async () => {
     overviewError.value = err?.response?.data?.message || '资源总览读取失败'
   } finally {
     overviewLoading.value = false
+  }
+}
+
+// ========== 异常活动（基于审计规则） ==========
+const anomalies = ref<any>(null)
+const anomalyLoading = ref(false)
+const anomalyError = ref('')
+const anomalyHours = ref(24)
+const anomalyWindow = () => anomalies.value?.windowHours ?? anomalyHours.value
+const anomalyTotal = () =>
+  (anomalies.value?.rules ?? []).reduce((sum: number, rule: any) => sum + (rule.rows?.length ?? 0), 0)
+const fmtTime = (value: unknown) => {
+  const date = value ? new Date(String(value)) : null
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString('zh-CN') : '—'
+}
+
+const loadAnomalies = async () => {
+  anomalyLoading.value = true
+  anomalyError.value = ''
+  try {
+    const res: any = await adminRequest.get('/admin/activity/anomalies',
+      { params: { hours: anomalyHours.value } })
+    const data = res?.data ?? res
+    if (!Array.isArray(data?.rules)) throw new Error('invalid anomalies')
+    anomalies.value = data
+  } catch (err: any) {
+    anomalies.value = null
+    anomalyError.value = err?.response?.data?.message || '异常活动读取失败'
+  } finally {
+    anomalyLoading.value = false
   }
 }
 
@@ -579,6 +639,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
   void loadOverview()
+  void loadAnomalies()
   await fetchData()
   refreshTimer = setInterval(fetchData, 60000)
 })
@@ -628,6 +689,14 @@ onUnmounted(() => {
 .ov-tables h4 { margin: 0 0 6px; font-size: 13px; opacity: 0.8; }
 .ov-empty { font-size: 13px; opacity: 0.6; margin: 0; }
 .ov-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; }
+.anomaly-actions { display: flex; gap: 8px; align-items: center; }
+.anomaly-hours {
+  background: transparent; color: inherit; border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px;
+}
+.anomaly-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.anomaly-rule h4 { margin: 0 0 6px; font-size: 13px; }
+.anomaly-rule h4 small { font-weight: 400; opacity: 0.55; margin-left: 6px; }
 .status-bar {
   display: flex;
   align-items: center;
