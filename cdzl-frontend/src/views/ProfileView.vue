@@ -53,6 +53,9 @@
         <PendingRenders v-if="activeTab === 'resources' && user?.id" :key="`pending:${user.id}`" />
         <ResourceHistory v-if="activeTab === 'resources' && user?.id" :owner="String(user.id)" />
       </el-tab-pane>
+      <el-tab-pane label="模型用量" name="model-usage" lazy>
+        <ModelUsagePanel v-if="activeTab === 'model-usage' && user?.id" :key="`usage:${user.id}`" />
+      </el-tab-pane>
 
       <!-- 修改密码 -->
       <el-tab-pane label="修改密码" name="password">
@@ -246,6 +249,7 @@
 import ResourceBalances from '@/components/ResourceBalances.vue'
 import PendingRenders from '@/components/PendingRenders.vue'
 import ResourceHistory from '@/components/ResourceHistory.vue'
+import ModelUsagePanel from '@/components/ModelUsagePanel.vue'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'

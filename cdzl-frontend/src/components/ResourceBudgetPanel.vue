@@ -28,6 +28,7 @@
       </form>
       <StorageReview v-if="!resource" :key="owner" :owner="owner" />
       <AssetRecoveryPanel v-if="!resource" :key="`recovery:${owner}`" :owner="owner" />
+      <ModelUsagePanel v-if="!resource" :key="`model:${owner}`" :owner="owner" />
       <h3>调整记录 · 最近 30 条</h3>
       <p v-if="!snapshot.changes.length">暂无调整记录</p>
       <article v-for="row in snapshot.changes" :key="`${row.resource}:${row.revision}`">
@@ -43,6 +44,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import request from '@/api/request'
 import StorageReview from './StorageReview.vue'
 import AssetRecoveryPanel from './AssetRecoveryPanel.vue'
+import ModelUsagePanel from './ModelUsagePanel.vue'
 const props = defineProps<{owner:string; username:string}>()
 const labels = {meme_generation:'表情生成次数', drama_video:'短剧视频次数', storage_bytes:'存储空间（字节）'}
 type Key = keyof typeof labels
