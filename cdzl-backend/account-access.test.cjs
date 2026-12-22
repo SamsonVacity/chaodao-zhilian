@@ -1,4 +1,4 @@
-﻿const {test} = require('node:test');
+const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {JwtService} = require('@nestjs/jwt');
@@ -39,6 +39,6 @@ test('real strategy preserves private session identity and both access paths rej
     await assert.rejects(service.verifyWithRefresh(jwt.sign(invalid)),UnauthorizedException);
   }
   state = 'missing';
-  assert.equal((await strategy.validate(claims)).id,'owner');
-  assert.equal((await strategy.validate({sub:'owner'})).id,'owner');
+  await assert.rejects(strategy.validate(claims),UnauthorizedException);
+  await assert.rejects(strategy.validate({sub:'owner'}),UnauthorizedException);
 });
