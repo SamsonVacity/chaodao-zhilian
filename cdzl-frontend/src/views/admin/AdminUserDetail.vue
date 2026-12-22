@@ -76,6 +76,14 @@
               :user-id="String(user.id)" />
           </div>
         </el-tab-pane>
+        <el-tab-pane v-if="grantOperator.user?.role === 'admin' && grantOperator.isLoggedIn" label="资源预算" name="resource-budgets" lazy>
+          <div class="tab-content">
+            <p v-if="userLoading" role="status">正在加载目标账号…</p>
+            <p v-else-if="!user.id || String(user.id) !== String(grantRoute.params.id)" role="alert">无法确认目标账号，请重新选择。</p>
+            <ResourceBudgetPanel v-else-if="activeTab === 'resource-budgets'"
+              :key="`${grantOperator.user.id}:${user.id}`" :owner="String(user.id)" :username="user.username" />
+          </div>
+        </el-tab-pane>
         <!-- Token 列表 -->
         <el-tab-pane label="关联 Token" name="tokens">
           <div class="tab-content">
@@ -235,6 +243,7 @@
 <script setup lang="ts">
 import WorkshopGrantPanel from '@/components/WorkshopGrantPanel.vue'
 import WorkshopGrantHistory from '@/components/WorkshopGrantHistory.vue'
+import ResourceBudgetPanel from '@/components/ResourceBudgetPanel.vue'
 import { ref as grantRef } from 'vue'
 const grantHistoryRevision = grantRef(0)
 import { useAuthStore as useGrantOperator } from '@/stores/auth'
