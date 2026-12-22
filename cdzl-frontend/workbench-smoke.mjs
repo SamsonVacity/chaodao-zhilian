@@ -19,6 +19,11 @@ import {createPinia} from 'pinia'
 import {createRouter,createMemoryHistory,RouterView} from 'vue-router'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+// 这三份是 main.ts 引的全局样式：drama-theme.css 就是短剧工坊的明暗主题层。
+// 漏了它，页面背景是亮的而 naive-ui 按 theme 取暗色令牌 → 白字白底，按钮隐形。
+import './assets/styles/main.scss'
+import './assets/styles/drama-theme.css'
+import './assets/styles/drama-code.css'
 import Workbench from './views/drama/DramaWorkbenchView.vue'
 const router=createRouter({history:createMemoryHistory(),routes:[
   {path:'/drama/:id',component:Workbench,name:'DramaWorkbench'},
@@ -67,11 +72,14 @@ try {
     [/\/drama\/health$/, {ok:true}],
     [/\/drama\/trash$/, {trash:[]}],
     [/\/drama\/[^/]+\/doc\/[^/]+$/, {stage:'write',text:'# 演示\n\n第一集：主角登场。',chars:12}],
-    [/\/drama\/pipeline$/, {episodes:{},plan:[],llm:{}}],
+    // 按后缀匹配：真实路径带项目 id（/drama/projects/:id/pipeline），写死前缀匹配不到，
+    // pipe.llm 变 undefined 会让模板里的 pipe?.llm.base_url 直接抛错
+    [/\/pipeline$/, {episodes:{},plan:[],llm:{configured:true,model:'mock-model',base_url:'http://127.0.0.1:9'}}],
     [/\/drama\/[^/]+\/versions$/, []],
     [/\/drama\/[^/]+\/images/, {entries:[],items:[]}],
     [/\/drama\/memory/, {items:[]}],
-    [/\/drama\/llm/, {}],
+    // llm_configured 必须在这一层给：组件先读 llmCfg，{} 是 truthy 会短路掉 pipeline 分支
+    [/\/drama\/llm/, {llm_configured:true,llm_model:'mock-model',llm_base_url:'http://127.0.0.1:9',llm_stages:{}}],
     [/\/models\//, {items:[],data:[]}],
     [/\/drama\/renders/, {items:[],jobs:[]}],
   ]
@@ -100,7 +108,17 @@ try {
   await page.waitForTimeout(300)
   const depGoto=await page.locator('.wb-blank').innerText()
   assert.ok(/视觉设定|导演定调|分集剧本/.test(depGoto),'点依赖芯片要跳到那一步，实际='+depGoto.slice(0,80))
-  const diag=await page.evaluate(()=>({href:location.href,hasGo:typeof window.go,html:document.body.innerHTML.slice(0,300)}))
+  const diag=await page.evaluate(()=>{
+    const act=document.querySelector('.wb-orch-act')
+    const btns=[...(act?.querySelectorAll('button')||[])].map(b=>{
+      const cs=getComputedStyle(b),r=b.getBoundingClientRect()
+      return {t:(b.innerText||'').trim().slice(0,10),color:cs.color,bg:cs.backgroundColor,
+        bd:cs.borderColor,vis:cs.visibility,op:cs.opacity,w:Math.round(r.width),h:Math.round(r.height),
+        disabled:b.disabled}
+    })
+    return {href:location.href,hasGo:typeof window.go,btns,
+      opt:document.querySelector('.wb-orch-opt')?.innerText||'(missing)'}
+  })
   console.log('--- diag ---'); console.log(JSON.stringify(diag,null,1))
   console.log('--- body chars='+text.length+' ---')
   console.log(text.slice(0,600))
@@ -109,6 +127,9 @@ try {
   // 调试用：CDZL_SCREENSHOT=<路径> 时把首屏存下来，改版前后对比看
   if(process.env.CDZL_SCREENSHOT){
     await page.screenshot({path:process.env.CDZL_SCREENSHOT,fullPage:false})
+    // 局部图：整页缩放后小按钮看不清，编排条单独截一张用来核对对比度
+    const orch=page.locator('.wb-orch')
+    if(await orch.count()) await orch.screenshot({path:process.env.CDZL_SCREENSHOT.replace(/\.png$/,'-orch.png')})
     console.log('screenshot -> '+process.env.CDZL_SCREENSHOT)
   }
   console.log('workbench mounts without pageerror; body chars='+text.length)

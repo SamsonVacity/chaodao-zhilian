@@ -1817,73 +1817,79 @@ watch(pipeRunning, (now, before) => {
                 </el-dialog>
               </div>
 
-              <!-- 编排条：模式 + 三个动作（一键跑本集 / 跑这一步 / 停止） -->
+              <!-- 编排条：左＝主操作（这一步怎么跑），右＝只影响批量跑的选项 -->
               <div class="wb-orch">
-                <select
-                  v-model="pipeMode"
-                  class="wb-proj wb-mode"
-                  :disabled="pipeBusy || pipeRunning"
-                  title="逐步确认 = 跑完一步停下等人看；全自动 = 一直推到卡住"
-                >
-                  <option value="step">逐步确认</option>
-                  <option value="auto">全自动</option>
-                </select>
-                <n-button
-                  size="tiny"
-                  type="primary"
-                  :loading="pipeBusy"
-                  :disabled="pipeBusy || pipeRunning || !llmConfigured"
-                  :title="llmConfigured ? '按依赖顺序一路跑，只跑当前这一集' : '未接入模型'"
-                  @click="runPipeline({ mode: 'auto' })"
-                >
-                  一键跑本集
-                </n-button>
-                <n-button
-                  size="tiny"
-                  quaternary
-                  :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
-                  :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
-                  @click="runSeries"
-                >
-                  整季连跑
-                </n-button>
-                <n-button
-                  size="tiny"
-                  :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
-                  :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
-                  @click="runPipeline({ mode: 'step', stage: curStage?.id })"
-                >
-                  跑这一步
-                </n-button>
-                <n-button
-                  v-if="pipeBusy || pipeRunning"
-                  size="small"
-                  type="error"
-                  @click="stopPipelineRun"
-                >
-                  停止生成
-                </n-button>
-                <span
-                  v-if="pipeRunning && !pipeBusy"
-                  class="wb-orch-busy"
-                  title="服务端还有一条流水线在跑（可能是别的页面开的），可点右侧「停止生成」"
-                >
-                  服务端在跑 · 可停止
-                </span>
-                <label
-                  style="font-size: 11px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap"
-                  title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
-                >
-                  <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
-                  含可选阶段
-                </label>
-                <input
-                  v-model="instruction"
-                  class="wb-instr"
-                  :disabled="pipeBusy || pipeRunning"
-                  placeholder="额外指令（可留空）"
-                  title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
-                />
+                <div class="wb-orch-act">
+                  <select
+                    v-model="pipeMode"
+                    class="wb-proj wb-mode"
+                    :disabled="pipeBusy || pipeRunning"
+                    title="逐步确认 = 跑完一步停下等人看；全自动 = 一直推到卡住"
+                  >
+                    <option value="step">逐步确认</option>
+                    <option value="auto">全自动</option>
+                  </select>
+                  <!-- 跑这一步是逐阶段迭代里用得最多的动作，升为主按钮 -->
+                  <n-button
+                    size="small"
+                    type="primary"
+                    :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
+                    :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
+                    @click="runPipeline({ mode: 'step', stage: curStage?.id })"
+                  >
+                    跑这一步
+                  </n-button>
+                  <n-button
+                    size="small"
+                    :loading="pipeBusy"
+                    :disabled="pipeBusy || pipeRunning || !llmConfigured"
+                    :title="llmConfigured ? '按依赖顺序一路跑，只跑当前这一集' : '未接入模型'"
+                    @click="runPipeline({ mode: 'auto' })"
+                  >
+                    一键跑本集
+                  </n-button>
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
+                    :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
+                    @click="runSeries"
+                  >
+                    整季连跑
+                  </n-button>
+                  <n-button
+                    v-if="pipeBusy || pipeRunning"
+                    size="small"
+                    type="error"
+                    @click="stopPipelineRun"
+                  >
+                    停止生成
+                  </n-button>
+                  <span
+                    v-if="pipeRunning && !pipeBusy"
+                    class="wb-orch-busy"
+                    title="服务端还有一条流水线在跑（可能是别的页面开的），可点右侧「停止生成」"
+                  >
+                    服务端在跑 · 可停止
+                  </span>
+                </div>
+                <!-- 选项只作用于「一键跑本集 / 整季连跑」，和主操作分开放，别让人以为它影响「跑这一步」 -->
+                <div class="wb-orch-opt">
+                  <label
+                    style="font-size: 11px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap"
+                    title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
+                  >
+                    <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
+                    含可选阶段
+                  </label>
+                  <input
+                    v-model="instruction"
+                    class="wb-instr"
+                    :disabled="pipeBusy || pipeRunning"
+                    placeholder="额外指令（可留空）"
+                    title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
+                  />
+                </div>
               </div>
 
               <!-- 依赖之外被拦住（原著分析要求先拆解）：光把按钮变灰不够，要把原因和去处摆出来 -->
@@ -3046,6 +3052,19 @@ watch(pipeRunning, (now, before) => {
   flex: none;
 }
 .wb-orch .wb-mode { max-width: 104px; }
+/* 左：主操作（模式 + 跑这一步 + 一键跑本集 + 整季连跑 + 停止） */
+.wb-orch-act { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* 右：只影响批量跑的选项。用 auto 推到右边，窄屏换行后也不会孤零零卡在中间 */
+.wb-orch-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  min-width: 200px;
+  max-width: 460px;
+  margin-left: auto;
+}
+.wb-orch-opt .wb-instr { flex: 1 1 auto; min-width: 130px; }
 /* 额外指令：一行窄输入，不抢文档区的地方 */
 .wb-instr {
   flex: 1 1 160px;
