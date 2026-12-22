@@ -18,12 +18,14 @@ interface UsageEvent {
   result: any;
   estimated: boolean;
   cost: number | null;
+  /** 请求规格，例如图片的 1024x1024；拿不到就不记，不编造 */
+  spec?: string | null;
 }
 
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
 export async function appendModelUsage(db: Pick<EntityManager, 'query'>, event: UsageEvent) {
-  const { context, owner, model, kind, success, result, estimated, cost } = event;
+  const { context, owner, model, kind, success, result, estimated, cost, spec } = event;
   const image = kind === 'image';
   const usage = result?.usage;
   const split = count(usage?.prompt_tokens) && count(usage?.completion_tokens);
@@ -34,9 +36,10 @@ export async function appendModelUsage(db: Pick<EntityManager, 'query'>, event: 
   // Rate-card estimates are not provider invoices. No price or incomplete usage is not zero cost.
   const complete = image || (split && quantity === usage.prompt_tokens + usage.completion_tokens);
   const rated = success && quantity !== null && complete && cost !== null && Number.isFinite(cost) && cost >= 0 ? cost : null;
+  const normalized = typeof spec === 'string' && /^[0-9]{1,5}x[0-9]{1,5}$/.test(spec.trim()) ? spec.trim() : null;
   await db.query(`INSERT INTO resource_model_usage
-    (event_id,owner_id,model,kind,success,unit,quantity,source,rated_cost,app,context_tag,task_ref)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (event_id) DO NOTHING`,
+    (event_id,owner_id,model,kind,success,unit,quantity,source,rated_cost,app,context_tag,task_ref,spec)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (event_id) DO NOTHING`,
     [context.id,owner,model,kind,success,image ? 'images' : 'tokens',quantity,source,rated,
-      context.app,context.tag,context.taskRef]);
+      context.app,context.tag,context.taskRef,normalized]);
 }

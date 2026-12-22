@@ -5,6 +5,8 @@ CREATE TABLE resource_model_usage (
   app text NOT NULL DEFAULT 'unknown',
   context_tag varchar(120),
   task_ref varchar(100),
+  -- 请求规格（如图片 1024x1024）：只记请求参数，不记提示词或模型输出
+  spec varchar(64),
   model text NOT NULL,
   kind text NOT NULL,
   success boolean NOT NULL,

@@ -42,6 +42,7 @@ const BACKEND_SQL = [
 /** 网关脚本依赖自己的用量表，必须在后端脚本之后执行以验证共库不冲突。 */
 const GATEWAY_SQL = [
   'cdzl-models/src/proxy/model-usage.sql',
+  'cdzl-models/src/proxy/model-usage-spec.sql',
   'cdzl-models/src/proxy/model-budget.sql',
 ];
 
@@ -148,9 +149,10 @@ async function verifyDatabase(client) {
 
   const columns = await client.query(`SELECT table_name || '.' || column_name AS key FROM information_schema.columns
     WHERE table_schema='public' AND ((table_name='resource_budgets' AND column_name IN ('revision','period'))
-      OR (table_name='resource_events' AND column_name='reference_operation'))`);
-  if (columns.rows.length !== 3) throw new Error('升级列缺失: ' + JSON.stringify(columns.rows));
-  step('升级脚本补齐 revision / period / reference_operation');
+      OR (table_name='resource_events' AND column_name='reference_operation')
+      OR (table_name='resource_model_usage' AND column_name='spec'))`);
+  if (columns.rows.length !== 4) throw new Error('升级列缺失: ' + JSON.stringify(columns.rows));
+  step('升级脚本补齐 revision / period / reference_operation / spec');
 
   const trigger = await client.query(`SELECT tgname FROM pg_trigger
     WHERE NOT tgisinternal AND tgrelid='resource_events'::regclass`);

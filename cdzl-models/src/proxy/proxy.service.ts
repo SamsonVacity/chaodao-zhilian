@@ -980,8 +980,10 @@ export class ProxyService {
 
       if (process.env.MODEL_USAGE_LEDGER === 'enabled' && token?.linkedUserId) {
         try {
+          const requestedSize = String((requestBody as any)?.size ?? '').trim();
           await appendModelUsage(this.logRepo.manager, {
             context, owner: token.linkedUserId, model, kind: type, success, result, estimated, cost: ratedCost,
+            spec: type === 'image' && /^\d{1,5}x\d{1,5}$/.test(requestedSize) ? requestedSize : null,
           });
         } catch {
           this.logger.warn('模型用量记录写入失败，继续原有日志与额度处理');
