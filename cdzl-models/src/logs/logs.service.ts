@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, IsNull } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
@@ -338,6 +338,75 @@ export class LogsService {
       cost: parseFloat(row.cost) || 0,
       requests: parseInt(row.requests) || 0,
     }));
+  }
+
+  /**
+   * 按账号归集模型用量（P4 统一资源中心）。
+   *
+   * 数据来自 resource_model_usage：上游报告值、本地估算值与未知值分开统计，
+   * 参考成本只累计有费率的记录，未知成本单独计数，避免把"查不到"当成 0。
+   * 用量表由网关自己的 model-usage.sql 建立；未建表时返回 available:false，
+   * 让调用方明确区分"没有用量"和"账本尚未启用"。
+   */
+  async getResourceUsageByOwner(query: { owner?: string; startDate?: string; endDate?: string }) {
+    const owner = (query.owner || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(owner)) {
+      throw new BadRequestException('无效的账号编号');
+    }
+    const params: unknown[] = [owner];
+    let where = 'owner_id = $1';
+    const appendDate = (field: '>=' | '<=', value: string | undefined, label: string) => {
+      if (!value) return;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new BadRequestException(`无效的${label}`);
+      params.push(date);
+      where += ` AND created_at ${field} $${params.length}`;
+    };
+    appendDate('>=', query.startDate, '开始时间');
+    appendDate('<=', query.endDate, '结束时间');
+    const empty = {
+      available: false,
+      totals: { requests:'0', succeeded:'0', tokenQuantity:'0', imageQuantity:'0',
+        estimatedTokenQuantity:'0', unknownQuantityRequests:'0', ratedCost:'0',
+        unknownCostRequests:'0', lastUsed:null as string | null },
+      byModel: [], byApp: [], recent: [],
+    };
+    try {
+      const [totals] = await this.logRepo.manager.query(`SELECT count(*)::text AS requests,
+          count(*) FILTER (WHERE success)::text AS succeeded,
+          COALESCE(sum(quantity) FILTER (WHERE unit='tokens'),0)::text AS "tokenQuantity",
+          COALESCE(sum(quantity) FILTER (WHERE unit='images'),0)::text AS "imageQuantity",
+          COALESCE(sum(quantity) FILTER (WHERE unit='tokens' AND source='estimated'),0)::text AS "estimatedTokenQuantity",
+          count(*) FILTER (WHERE quantity IS NULL)::text AS "unknownQuantityRequests",
+          COALESCE(sum(rated_cost),0)::text AS "ratedCost",
+          count(*) FILTER (WHERE rated_cost IS NULL)::text AS "unknownCostRequests",
+          max(created_at) AS "lastUsed"
+        FROM resource_model_usage WHERE ${where}`, params);
+      const groupBy = (dimensions: string) => `SELECT ${dimensions},
+          count(*)::text AS requests,
+          count(*) FILTER (WHERE success)::text AS succeeded,
+          COALESCE(sum(quantity),0)::text AS quantity,
+          COALESCE(sum(quantity) FILTER (WHERE source='estimated'),0)::text AS "estimatedQuantity",
+          count(*) FILTER (WHERE quantity IS NULL)::text AS "unknownQuantityRequests",
+          COALESCE(sum(rated_cost),0)::text AS "ratedCost",
+          count(*) FILTER (WHERE rated_cost IS NULL)::text AS "unknownCostRequests",
+          max(created_at) AS "lastUsed"
+        FROM resource_model_usage WHERE ${where} GROUP BY ${dimensions}
+        ORDER BY "lastUsed" DESC LIMIT 50`;
+      const byModel = await this.logRepo.manager.query(groupBy('model, kind, unit'), params);
+      const byApp = await this.logRepo.manager.query(groupBy('app'), params);
+      const recent = await this.logRepo.manager.query(`SELECT event_id::text AS id, app, model, kind,
+          success, unit, quantity::text AS quantity, source, rated_cost::text AS "ratedCost",
+          task_ref AS "taskRef", context_tag AS "contextTag", created_at AS "createdAt"
+        FROM resource_model_usage WHERE ${where}
+        ORDER BY created_at DESC, event_id DESC LIMIT 50`, params);
+      return { available: true, totals, byModel, byApp, recent };
+    } catch (error: any) {
+      if (error?.code === '42P01') return empty;
+      if (error instanceof BadRequestException) throw error;
+      this.logger.warn(`模型用量账本查询失败: ${error?.message || error}`);
+      throw new ServiceUnavailableException('模型用量账本暂不可用');
+    }
   }
 
   /**
