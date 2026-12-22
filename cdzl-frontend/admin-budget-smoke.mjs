@@ -18,9 +18,17 @@ try {
   const base=server.resolvedUrls.local[0],writes=[]
   const resource='storage_bytes',capacity='9007199254740997'
   const state={resource,capacity,revision:'1',period:'lifetime'}
+  let reviews=0
   await page.route('**/*',r=>{
     const req=r.request(),u=new URL(req.url())
     if(u.origin!==new URL(base).origin)return r.abort()
+    if(req.method()==='GET' && u.pathname.endsWith('/meme-storage-review')){
+      reviews++
+      const owner=reviews<3?'a':'b'
+      return r.fulfill({json:{code:200,data:{owner,registeredFiles:'2',knownBytes:'9007199254740999',
+        settledBytes:'9007199254740999',unknownSizes:owner==='a'?'1':'0',unmeteredFiles:'0',
+        unmeteredBytes:'0',unmatchedCharges:'0',conflicts:'0'}}})
+    }
     const match=u.pathname.match(/^\/api\/v1\/admin\/resource-budgets\/([ab])(?:\/storage_bytes)?$/)
     if(match){
       const owner=match[1]
@@ -46,8 +54,14 @@ try {
     await click('核对调整')
   }
   await page.getByText('9,007,199,254,740,997',{exact:true}).waitFor()
+  assert.equal(reviews,0)
+  await click('核对表情存储');await page.getByText(/存在待核实记录/).waitFor()
+  assert.equal(await page.getByText('9,007,199,254,740,999',{exact:true}).count(),2)
   await review('0');await page.evaluate(()=>window.select('b'))
   await page.getByText('9,007,199,254,740,997',{exact:true}).waitFor()
+  await click('核对表情存储');await page.getByText(/未能核对当前账号/).waitFor()
+  assert.equal(await page.locator('dd').count(),0)
+  await click('核对表情存储');await page.getByText(/未发现差异/).waitFor()
   assert.equal(writes.length,0);await review('0');await click('确认保存')
   await page.getByText('已保存并核对最新预算').waitFor()
   await page.getByText(/操作人 admin/).waitFor()
