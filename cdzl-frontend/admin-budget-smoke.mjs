@@ -18,7 +18,7 @@ try {
   const base=server.resolvedUrls.local[0],writes=[]
   const resource='storage_bytes',capacity='9007199254740997'
   const state={resource,capacity,revision:'1',period:'lifetime'}
-  let reviews=0
+  let reviews=0,backfillPreviews=0,backfillRuns=0
   const recoverWrites=[]
   const orphanName='asset-01234567-89ab-cdef-0123-456789abcdef.png'
   await page.route('**/*',r=>{
@@ -26,10 +26,23 @@ try {
     if(u.origin!==new URL(base).origin)return r.abort()
     if(req.method()==='GET' && u.pathname.endsWith('/meme-storage-review')){
       reviews++
-      const owner=reviews<3?'a':'b'
+      const owner=reviews<4?'a':'b'
       return r.fulfill({json:{code:200,data:{owner,registeredFiles:'2',knownBytes:'9007199254740999',
-        settledBytes:'9007199254740999',unknownSizes:owner==='a'?'1':'0',unmeteredFiles:'0',
-        unmeteredBytes:'0',unmatchedCharges:'0',conflicts:'0'}}})
+        settledBytes:'9007199254740999',unknownSizes:owner==='a'?'1':'0',unmeteredFiles:owner==='a'?'2':'0',
+        unmeteredBytes:owner==='a'?'32':'0',unmatchedCharges:'0',conflicts:'0'}}})
+    }
+    if(req.method()==='POST' && u.pathname.endsWith('/meme-storage-review/backfill')){
+      const body=req.postDataJSON()
+      if(body?.dryRun===true){
+        backfillPreviews++
+        return r.fulfill({json:{code:200,data:{dryRun:true,count:2,totalBytes:'32',remaining:'100',fits:true,
+          candidates:[{operationId:'asset:a.png',bytes:'12'},{operationId:'asset:b.png',bytes:'20'}]}}})
+      }
+      if(body?.confirm===true){
+        backfillRuns++
+        return r.fulfill({json:{code:200,data:{dryRun:false,charged:2,totalBytes:'32'}}})
+      }
+      return r.fulfill({status:400,json:{message:'confirm required'}})
     }
     if(req.method()==='GET' && u.pathname.endsWith('/meme-storage-orphans')){
       return r.fulfill({json:{code:200,data:{count:1,items:[{name:orphanName,sizeBytes:17}]}}})
@@ -71,6 +84,12 @@ try {
   assert.deepEqual(recoverWrites,[['a',{fileName:orphanName,sizeBytes:17}]])
   await click('核对表情存储');await page.getByText(/存在待核实记录/).waitFor()
   assert.equal(await page.getByText('9,007,199,254,740,999',{exact:true}).count(),2)
+  await click('补记未计量用量')
+  await page.getByText(/确认补记 2 个文件，共 32 字节/).waitFor()
+  assert.equal(await page.getByText(/补记后可用余额：68 字节/).count(),1)
+  await click('确认补记')
+  await page.getByText(/已补记 2 个文件，共 32 字节/).waitFor()
+  assert.deepEqual([backfillPreviews,backfillRuns],[1,1])
   await review('0');await page.evaluate(()=>window.select('b'))
   await page.getByText('9,007,199,254,740,997',{exact:true}).waitFor()
   await click('核对表情存储');await page.getByText(/未能核对当前账号/).waitFor()
@@ -86,5 +105,5 @@ try {
   await click('核对调整');await page.getByText(/5 每日 → 5 每月/).waitFor();await click('取消')
   await review('10');await click('确认保存');await page.getByText(/预算已被其他管理员修改/).waitFor()
   assert.equal(writes.length,2);assert.equal(writes[1][1].revision,'2')
-  console.log('budget precision, switch, confirmation, history, stale revision and orphan recovery PASS')
+  console.log('budget precision, switch, confirmation, history, stale revision, orphan recovery and storage backfill PASS')
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}
