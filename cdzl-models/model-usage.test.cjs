@@ -4,6 +4,7 @@ const {randomUUID}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const {ProxyService}=require('./src/proxy/proxy.service');
+const {usageContext}=require('./src/proxy/model-usage');
 const prefix=process.env.CDZL_PG_FIXTURE;
 test('gateway meters linked usage independently of the existing quota and log pipeline',{skip:!prefix},async t=>{
   const {PGlite}=require(require.resolve('@electric-sql/pglite',{paths:[prefix]}));
@@ -28,7 +29,15 @@ test('gateway meters linked usage independently of the existing quota and log pi
   assert.deepEqual(rows.map(r=>[r.model,r.quantity,r.source,r.rated_cost]),[
     ['a',10,'reported','0.25'],['b',5,'estimated','0.25'],['c',null,'unknown',null],['d',1,'reported','0.2'],['e',9,'reported',null],
   ]);
+  const context=usageContext('drama:fixture:story:EP01','job-1');
+  const log=ctx=>proxy.recordLog(token,'fixture','chat',{},10,false,undefined,ctx.tag,{},false,ctx);
+  await log(context);await log(context);
+  await log(usageContext(context.tag,'job-1'));
+  const scoped=await db.query(`SELECT app,context_tag,task_ref,count(*)::int AS n FROM resource_model_usage
+    WHERE owner_id=$1 AND model='fixture' GROUP BY app,context_tag,task_ref`,[token.linkedUserId]);
+  assert.deepEqual(scoped.rows,[{app:'drama',context_tag:context.tag,task_ref:'job-1',n:2}]);
+  assert.equal(usageContext('other','bad ref').taskRef,null);
   await db.exec('DROP TABLE resource_model_usage');
   await record('f',{usage:{total_tokens:1}});
-  assert.equal(logs.length,6);assert.deepEqual(debits,[10,5,6,9,1]);
+  assert.equal(logs.length,9);assert.deepEqual(debits,[10,5,6,9,1]);
 });

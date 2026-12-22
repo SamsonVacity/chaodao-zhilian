@@ -2,6 +2,9 @@
 CREATE TABLE resource_model_usage (
   event_id uuid PRIMARY KEY,
   owner_id uuid NOT NULL,
+  app text NOT NULL DEFAULT 'unknown',
+  context_tag varchar(120),
+  task_ref varchar(100),
   model text NOT NULL,
   kind text NOT NULL,
   success boolean NOT NULL,

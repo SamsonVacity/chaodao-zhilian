@@ -17,8 +17,7 @@ import { RateLimiterService } from '../tokens/rate-limiter.service';
 import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 import { fetchProxy } from '../common/outbound-proxy';
 import { Request, Response } from 'express';
-import { randomUUID } from 'node:crypto';
-import { appendModelUsage } from './model-usage';
+import { appendModelUsage, usageContext } from './model-usage';
 
 interface ProxyRequest {
   model: string;
@@ -182,6 +181,7 @@ export class ProxyService {
     const body = req.body as ProxyRequest;
     // 来源标签：调用方在 X-CDZL-Tag 里说明「哪个应用/项目/阶段」，用量日志据此归账
     const tag = sanitizeTag(req.headers[TAG_HEADER]);
+    const metering = usageContext(tag, req.headers['x-cdzl-task']);
 
     if (!body.model) {
       throw new BadRequestException('请指定模型名称');
@@ -299,7 +299,7 @@ export class ProxyService {
 
         if (isStream) {
           this.rateLimiterService.recordRequest(token.id, estimatedTokens);
-          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel, type, tag);
+          await this.streamProxy(channel, url, headers, proxyBody, res, token, logModel, type, tag, metering);
         } else {
           const result = await this.nonStreamProxy(channel, url, headers, proxyBody);
           const latency = Date.now() - startTime;
@@ -315,7 +315,7 @@ export class ProxyService {
             this.metricsService.recordTokens(channel.id, totalTokens);
           }
           this.rateLimiterService.recordRequest(token.id, totalTokens || estimatedTokens);
-          await this.recordLog(token, logModel, type, result, latency, true, undefined, tag, proxyBody);
+          await this.recordLog(token, logModel, type, result, latency, true, undefined, tag, proxyBody, false, metering);
           this.webhooksService.trigger(WebhookEvent.REQUEST_SUCCESS, {
             model: logModel, channel: channel.name, latency, tokens: totalTokens,
           });
@@ -363,7 +363,7 @@ export class ProxyService {
     }
 
     const latency = Date.now() - startTime;
-    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag, body);
+    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag, body, false, metering);
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
       model: logModel, error: lastError?.message,
     });
@@ -524,6 +524,7 @@ export class ProxyService {
     model: string,
     type: string = 'chat',
     tag: string | null = null,
+    context = usageContext(tag),
   ): Promise<void> {
     const streamStartTime = Date.now();
     let firstTokenLatency = 0;
@@ -697,6 +698,7 @@ export class ProxyService {
       tag,
       undefined,
       estimated,
+      context,
     );
   }
 
@@ -709,6 +711,7 @@ export class ProxyService {
   private async handleMultipartImage(req: Request, res: Response, kind: 'edits' | 'variations') {
     const token = (req as any).token as Token;
     const tag = sanitizeTag(req.headers[TAG_HEADER]);
+    const context = usageContext(tag, req.headers['x-cdzl-task']);
     const startedAt = Date.now();
 
     const raw = await this.readRequestBody(req);
@@ -777,6 +780,7 @@ export class ProxyService {
         upstream.ok ? undefined : buf.toString('utf8').slice(0, 300),
         tag,
         { n: this.extractMultipartField(raw, 'n') },
+        false, context,
       );
       this.metricsService.recordOutcome(channel.id, upstream.ok, latency);
 
@@ -801,6 +805,7 @@ export class ProxyService {
         error?.message,
         tag,
         {},
+        false, context,
       );
       throw new ServiceUnavailableException(
         `图片${kind === 'edits' ? '编辑' : '变体'}请求失败：${error?.message || '上游不可达'}`,
@@ -908,6 +913,7 @@ export class ProxyService {
     tag: string | null = null,
     requestBody?: any,
     estimated = false,
+    context = usageContext(tag),
   ) {
     try {
       const promptTokens = result?.usage?.prompt_tokens || 0;
@@ -946,7 +952,7 @@ export class ProxyService {
       if (process.env.MODEL_USAGE_LEDGER === 'enabled' && token?.linkedUserId) {
         try {
           await appendModelUsage(this.logRepo.manager, {
-            id: randomUUID(), owner: token.linkedUserId, model, kind: type, success, result, estimated, cost: ratedCost,
+            context, owner: token.linkedUserId, model, kind: type, success, result, estimated, cost: ratedCost,
           });
         } catch {
           this.logger.warn('模型用量记录写入失败，继续原有日志与额度处理');
