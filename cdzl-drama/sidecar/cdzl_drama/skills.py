@@ -66,14 +66,24 @@ class Skill:
     def pick_references(
         self, budget: int = 12000, prefer: Optional[Sequence[str]] = None
     ) -> List[Tuple[str, str]]:
+        picked, _dropped = self.pick_references_with_report(budget, prefer)
+        return picked
+
+    def pick_references_with_report(
+        self, budget: int = 12000, prefer: Optional[Sequence[str]] = None
+    ) -> Tuple[List[Tuple[str, str]], List[str]]:
         """按需附带参考文件：阶段指定的优先，其次小文件优先，控制总预算。
 
         `prefer` 是阶段显式点名的文件名（如 merged-review-checklist.md），
         保证加强版规则一定进上下文；其余按体量从小到大补位。
+
+        同时返回**被预算挤掉的文件名**。原来只 `continue` 掉，模型和用户都不知道
+        少了哪份资料——事后排查「为什么这次没按规则写」时完全无从下手，
+        而 `build_prompt` 的统计里明明写着要报「有没有被预算截断」。
         """
         refs = self.references()
         if not refs:
-            return []
+            return [], []
         pref = [str(x) for x in (prefer or [])]
         pref_rank = {name: i for i, name in enumerate(pref)}
 
@@ -81,6 +91,7 @@ class Skill:
             return (0 if p.name in pref_rank else 1, pref_rank.get(p.name, 0), p.stat().st_size)
 
         picked: List[Tuple[str, str]] = []
+        dropped: List[str] = []
         used = 0
         for p in sorted(refs, key=sort_key):
             try:
@@ -88,10 +99,11 @@ class Skill:
             except OSError:
                 continue
             if used + len(text) > budget:
+                dropped.append(p.name)
                 continue
             picked.append((p.name, text))
             used += len(text)
-        return picked
+        return picked, dropped
 
 
 def skills_root() -> pathlib.Path:

@@ -692,6 +692,8 @@ def test_pipeline():
             return []
         def pick_references(self, budget=12000, prefer=None):
             return []
+        def pick_references_with_report(self, budget=12000, prefer=None):
+            return [], []
         def digest(self):
             return "deadbeef1234"
 
@@ -1117,6 +1119,9 @@ def test_source_extract():
 
         def pick_references(self, budget=12000, prefer=None):
             return []
+
+        def pick_references_with_report(self, budget=12000, prefer=None):
+            return [], []
 
         def digest(self):
             return "deadbeef1234"

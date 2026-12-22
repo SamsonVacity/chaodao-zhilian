@@ -911,7 +911,7 @@ def build_prompt(
     这些数字不落进事件里，界面上就只能靠猜。
     """
     body = skill.body()
-    refs = skill.pick_references(prefer=stage.refs)
+    refs, refs_dropped = skill.pick_references_with_report(prefer=stage.refs)
     system = body
     refs_chars = 0
     refs_injected = 0
@@ -954,6 +954,8 @@ def build_prompt(
         "skill": stage.skill,
         "skill_chars": len(body),
         "refs_count": len(refs),
+        # 被预算挤掉的参考文件：不报出来，「为什么这次没按规则写」就永远查不到
+        "refs_dropped": refs_dropped,
         "refs_injected": refs_injected,
         "refs_chars": refs_chars,
         "upstream_count": upstream.count("### 上游文档："),
