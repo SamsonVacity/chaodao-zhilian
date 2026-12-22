@@ -36,9 +36,23 @@ try {
     const errors=[];page.on('pageerror',e=>errors.push(e.message))
     let calls=0,owner='alice'
     const closes=[]
+    const emailSends=[],emailTokens=[]
     await page.route('**/*',r=>{
       const req=r.request(),u=new URL(req.url())
       if(u.origin!==new URL(base).origin)return r.abort()
+      if(req.method()==='POST'&&u.pathname==='/api/v1/auth/email/send-verification'){
+        emailSends.push(1)
+        return r.fulfill({json:{code:200,data:{sent:true}}})
+      }
+      if(req.method()==='POST'&&u.pathname==='/api/v1/auth/email/verify'){
+        emailTokens.push(req.postDataJSON()?.token)
+        return r.fulfill({json:{code:200,data:{message:'邮箱已验证'}}})
+      }
+      if(u.pathname==='/api/v1/auth/email/status'){
+        return r.fulfill({json:{code:200,data:{
+          email:owner==='alice'?'alice@example.com':null,
+          verified:emailTokens.length>0}}})
+      }
       if(req.method()==='POST'&&u.pathname==='/api/v1/auth/account/close'){
         closes.push(req.postDataJSON()?.password)
         return r.fulfill({json:{code:200,data:{message:'账号已注销'}}})
@@ -70,6 +84,18 @@ try {
       return r.abort()
     })
     await page.goto(base,{waitUntil:'networkidle'})
+    // 邮箱验证：读状态 → 发信 → 粘贴令牌完成验证
+    await page.getByRole('button',{name:'发送验证信'}).waitFor()
+    assert.equal(await page.getByText('未验证').count(),1)
+    await page.getByRole('button',{name:'发送验证信'}).click()
+    await page.getByText(/验证信已发送/).waitFor()
+    await page.getByPlaceholder('粘贴验证信中的令牌').fill('b'.repeat(64))
+    await page.getByRole('button',{name:'完成验证'}).click()
+    await page.getByText('邮箱已验证。').waitFor()
+    await page.locator('.el-tag',{hasText:'已验证'}).waitFor()
+    assert.deepEqual(emailSends,[1])
+    assert.deepEqual(emailTokens,['b'.repeat(64)])
+    console.log(width,'email verification status, send and token confirm PASS')
     const tab=page.getByRole('tab',{name:'资源额度'})
     await tab.waitFor();assert.equal(calls,0)
     await tab.click()

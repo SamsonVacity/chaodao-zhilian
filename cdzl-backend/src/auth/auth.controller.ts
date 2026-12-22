@@ -269,12 +269,13 @@ export class AuthController {
     return this.recovery.sendEmailVerification(userId);
   }
 
+  @Public()
   @Post('email/verify')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '用一次性令牌完成邮箱验证' })
-  async verifyEmail(@CurrentUser('id') userId: string, @Body() body: { token?: string }) {
-    return this.recovery.verifyEmail(userId, body?.token);
+  async verifyEmail(@Body() body: { token?: string }) {
+    return this.recovery.verifyEmail(body?.token);
   }
 
   @Get('email/status')

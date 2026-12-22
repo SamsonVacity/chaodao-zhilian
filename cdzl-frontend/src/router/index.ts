@@ -49,6 +49,11 @@ const routes: RouteRecordRaw[] = [
     name: 'ResetPassword',
     component: () => import('@/views/ResetPasswordView.vue'),
   },
+  {
+    path: '/verify-email',
+    name: 'VerifyEmail',
+    component: () => import('@/views/VerifyEmailView.vue'),
+  },
 
   // 个人中心
   {

@@ -43,6 +43,31 @@
             <el-descriptions-item label="注册时间">{{ formatTime(user?.createdAt) || '未知' }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
+        <!-- 邮箱验证 -->
+        <el-card class="verify-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>邮箱验证</span>
+              <el-tag v-if="emailState.loading" type="info" size="small">读取中</el-tag>
+              <el-tag v-else-if="emailState.verified" type="success" size="small">已验证</el-tag>
+              <el-tag v-else type="warning" size="small">未验证</el-tag>
+            </div>
+          </template>
+          <p class="hint-note" v-if="!emailState.email">账号还没有邮箱，请先点右上角「编辑」填写邮箱。</p>
+          <template v-else>
+            <p class="hint-note">
+              当前邮箱：{{ emailState.email }}。
+              <template v-if="!emailState.verified">验证链接 24 小时内有效，且只能使用一次。</template>
+            </p>
+            <div v-if="!emailState.verified" class="verify-actions">
+              <el-button type="primary" :loading="sending" @click="sendVerification">发送验证信</el-button>
+              <el-input v-model="verifyToken" class="verify-input" placeholder="粘贴验证信中的令牌" />
+              <el-button type="primary" :loading="verifying" @click="submitVerify">完成验证</el-button>
+            </div>
+          </template>
+          <p v-if="emailNotice" role="status" class="hint-note">{{ emailNotice }}</p>
+          <p v-if="emailError" role="alert" class="error-note">{{ emailError }}</p>
+        </el-card>
       </el-tab-pane>
       <el-tab-pane label="资源额度" name="resources" lazy>
         <ResourceBalances
@@ -474,6 +499,67 @@ const submitCloseAccount = async () => {
 }
 
 // ========== 两步验证 ==========
+// ========== 邮箱验证 ==========
+const emailState = reactive({ loading: true, email: null as string | null, verified: false })
+const verifyToken = ref('')
+const sending = ref(false)
+const verifying = ref(false)
+const emailNotice = ref('')
+const emailError = ref('')
+
+const loadEmailStatus = async () => {
+  emailState.loading = true
+  try {
+    const res: any = await request.get('/auth/email/status')
+    const data = res?.data ?? res
+    emailState.email = typeof data?.email === 'string' ? data.email : null
+    emailState.verified = data?.verified === true
+    emailError.value = ''
+  } catch (err: any) {
+    emailError.value = parseApiError(err) || '邮箱状态读取失败'
+  } finally {
+    emailState.loading = false
+  }
+}
+
+const sendVerification = async () => {
+  sending.value = true
+  emailNotice.value = ''
+  emailError.value = ''
+  try {
+    await request.post('/auth/email/send-verification')
+    emailNotice.value = '验证信已发送（当前为合成邮件通道，信件写入 mail_outbox 表）。'
+  } catch (err: any) {
+    emailError.value = parseApiError(err) || '发送失败'
+  } finally {
+    sending.value = false
+  }
+}
+
+const submitVerify = async () => {
+  const token = verifyToken.value.trim()
+  if (!token) {
+    emailError.value = '请粘贴验证信中的令牌'
+    return
+  }
+  verifying.value = true
+  emailNotice.value = ''
+  emailError.value = ''
+  try {
+    await request.post('/auth/email/verify', { token })
+    emailNotice.value = '邮箱已验证。'
+    verifyToken.value = ''
+    await loadEmailStatus()
+  } catch (err: any) {
+    emailError.value = parseApiError(err) || '验证失败，链接可能已过期'
+  } finally {
+    verifying.value = false
+  }
+}
+
+void loadEmailStatus()
+
+// ========== 两步验证 ==========
 const mfaReadState = ref<'loading' | 'ready' | 'error'>('loading')
 const mfaStatus = reactive({ enabled: false, recoveryCodesLeft: null as number | null })
 const mfaLoading = ref(false)
@@ -818,6 +904,11 @@ function profilePasswordScore(value: string): number {
 .optional-profile summary { cursor: pointer; margin-bottom: 18px; }
 .profile-page .danger-card { margin-top: 16px; border-color: var(--el-color-danger-light-7); }
 .danger-note { font-size: 13px; line-height: 1.7; color: var(--text-regular); margin: 0 0 14px; }
+.profile-page .verify-card { margin-top: 16px; }
+.hint-note { font-size: 13px; line-height: 1.7; color: var(--text-regular); margin: 0 0 12px; }
+.error-note { font-size: 13px; color: var(--el-color-danger); margin-top: 10px; }
+.verify-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.verify-actions .verify-input { flex: 1 1 240px; min-width: 200px; }
 @media(max-width:680px) {
   .profile-page .account-banner { flex-wrap: wrap; gap: 12px; }
   .account-banner .security-link { width: 100%; }

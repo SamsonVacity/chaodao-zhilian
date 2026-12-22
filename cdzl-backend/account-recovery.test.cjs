@@ -71,10 +71,9 @@ test('account recovery issues single-use tokens through the synthetic outbox',{s
   assert.equal(verifyMail[0].recipient,'alice@example.com');
   const verifyToken=tokenOf(verifyMail[0].body);
   assert.deepEqual(await service.emailStatus(alice),{email:'alice@example.com',verified:false});
-  await assert.rejects(service.verifyEmail(bob,verifyToken),/无效或已过期/,'别人的令牌不能用也不能烧掉');
   assert.deepEqual(await service.emailStatus(alice),{email:'alice@example.com',verified:false});
-  assert.equal((await service.verifyEmail(alice,verifyToken)).message,'邮箱已验证');
+  assert.equal((await service.verifyEmail(verifyToken)).message,'邮箱已验证');
   assert.deepEqual(await service.emailStatus(alice),{email:'alice@example.com',verified:true});
-  await assert.rejects(service.verifyEmail(alice,verifyToken),/无效或已过期/);
+  await assert.rejects(service.verifyEmail(verifyToken),/无效或已过期/);
   assert.deepEqual(await service.emailStatus(bob),{email:null,verified:false});
 });

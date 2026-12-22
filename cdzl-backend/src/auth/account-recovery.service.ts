@@ -134,10 +134,13 @@ export class AccountRecoveryService {
     return { sent: true };
   }
 
-  /** 用一次性令牌完成邮箱验证。 */
-  async verifyEmail(userId: string, token: unknown): Promise<{ message: string }> {
-    if (!userId) throw new UnauthorizedException('缺少登录身份');
-    await this.consume(token, 'email_verify', userId);
+  /**
+   * 用一次性令牌完成邮箱验证。邮件链接会在未登录的浏览器里打开，
+   * 所以这一步只凭令牌本身：令牌是 256 位随机值且用过即废，
+   * 持有它就等于能收到这封信。
+   */
+  async verifyEmail(token: unknown): Promise<{ message: string }> {
+    await this.consume(token, 'email_verify');
     return { message: '邮箱已验证' };
   }
 
