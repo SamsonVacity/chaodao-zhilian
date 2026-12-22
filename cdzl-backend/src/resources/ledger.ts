@@ -1,5 +1,6 @@
-﻿import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
+import { budgetUsage } from './balances';
 
 export type ResourceKey = { owner: string; resource: 'meme_generation' | 'drama_video' | 'storage_bytes'; operation: string };
 type State = 'reserved' | 'settled' | 'released';
@@ -29,16 +30,19 @@ export async function changeResource(tx: Port, key: ResourceKey, target: State, 
   const [entry] = await tx.query(`SELECT state, units FROM resource_events
     WHERE owner_id=$1 AND resource=$2 AND operation_id=$3 ORDER BY seq DESC LIMIT 1`, identity);
   if (entry?.state === target && BigInt(entry.units) === BigInt(amount)) return { state: target, applied: false };
+  let reservedAt: string | null = null;
   if (target === 'reserved') {
     if (entry) throw new ConflictException('Resource operation already exists');
-    const [balance] = await tx.query(`SELECT COALESCE(SUM(delta),0) AS used FROM resource_events
-      WHERE owner_id=$1 AND resource=$2`, scope);
+    const [balance] = await tx.query(`WITH totals AS (${budgetUsage(true)})
+      SELECT reserved+settled AS used, statement_timestamp()::text AS instant FROM totals`, scope);
+    reservedAt = balance.instant;
     if (BigInt(balance.used) + BigInt(amount) > BigInt(budget.capacity)) throw new ForbiddenException('Resource quota exceeded');
   } else if (entry?.state !== 'reserved' || BigInt(amount) > BigInt(entry.units)) {
     throw new ConflictException('No matching open reservation');
   }
   const delta = BigInt(amount) - BigInt(entry?.units ?? 0);
-  await tx.query(`INSERT INTO resource_events(owner_id,resource,operation_id,state,units,delta)
-    VALUES($1,$2,$3,$4,$5,$6)`, [...identity,target,amount,delta.toString()]);
+  await tx.query(`INSERT INTO resource_events(owner_id,resource,operation_id,state,units,delta,created_at)
+    VALUES($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz,statement_timestamp()))`,
+    [...identity,target,amount,delta.toString(),reservedAt]);
   return { state: target, applied: true };
 }

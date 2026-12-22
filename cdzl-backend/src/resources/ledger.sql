@@ -2,6 +2,8 @@ CREATE TABLE resource_budgets (
   owner_id uuid NOT NULL,
   resource text NOT NULL CHECK (resource IN ('meme_generation','drama_video','storage_bytes')),
   capacity bigint NOT NULL CHECK (capacity >= 0),
+  period text NOT NULL DEFAULT 'lifetime' CHECK (period='lifetime' OR
+    (resource <> 'storage_bytes' AND period IN ('daily','monthly'))),
   PRIMARY KEY(owner_id,resource)
 );
 CREATE TABLE resource_events (
