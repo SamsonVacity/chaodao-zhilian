@@ -90,9 +90,11 @@ export class PermissionsService {
   async getUserPermissionForService(userId: string, serviceId: string): Promise<PermissionLevel | null> {
     if (!this.validId(userId) || !this.validId(serviceId)) return null;
     // Recheck the persisted account on each access decision, without loading profile fields.
+    // The primary key must stay selected: with a relation filter TypeORM builds a
+    // distinctAlias query whose ORDER BY references <entity>_id.
     const perm = await this.permRepo.findOne({
       where: { userId, serviceId, user: { isActive: true, deletedAt: IsNull() } },
-      select: { userId: true, serviceId: true, level: true },
+      select: { id: true, userId: true, serviceId: true, level: true },
     });
     if (!perm || perm.userId !== userId || perm.serviceId !== serviceId) return null;
     return this.validLevel(perm.level) ? perm.level : null;
