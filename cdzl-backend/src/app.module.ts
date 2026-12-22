@@ -26,6 +26,7 @@ import { AnnouncementModule } from './announcements/announcement.module';
 import { DramaModule } from './drama/drama.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { MemeModule } from './meme/meme.module';
+import { PreferencesModule } from './preferences/preferences.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { HealthController } from './health.controller';
@@ -111,6 +112,7 @@ import { HealthController } from './health.controller';
     DramaModule,        // 短剧进度看板（只读透传 sidecar）
     NotificationsModule, // 个人通知（任务中心）
     MemeModule,          // 表情工坊（用户功能 + 渲染 sidecar）
+    PreferencesModule,   // 个人偏好（主题等，服务端同步）
   ],
   controllers: [HealthController],
   providers: [

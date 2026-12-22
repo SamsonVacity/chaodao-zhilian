@@ -12,14 +12,24 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
+import { useThemeStore } from './stores/theme'
 import GlobalStarfieldBg from './components/GlobalStarfieldBg.vue'
 import { applyPerformanceDowngrade } from './utils/performance'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
+
+// 登录态一出现就把服务端偏好同步下来：进站恢复和登录成功都会经过这里。
+// 服务端没有这项偏好时，主题会把自己当前的本地值推上去完成迁移。
+watch(
+  () => authStore.token,
+  (token) => { if (token) void themeStore.syncFromServer() },
+  { immediate: true },
+)
 
 onMounted(() => {
   applyPerformanceDowngrade()

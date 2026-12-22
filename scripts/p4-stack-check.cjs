@@ -36,6 +36,7 @@ const BACKEND_SQL = [
   'cdzl-backend/src/resources/resource-admin-actions.sql',
   'cdzl-backend/src/resources/render-budget.sql',
   'cdzl-backend/meme-loop-preference.sql',
+  'cdzl-backend/src/preferences/user-preferences.sql',
 ];
 /** 网关脚本依赖自己的用量表，必须在后端脚本之后执行以验证共库不冲突。 */
 const GATEWAY_SQL = [
@@ -136,7 +137,7 @@ async function verifyDatabase(client) {
   const owner = '10000000-0000-4000-8000-000000000001';
   const tables = ['resource_budgets', 'resource_events', 'resource_budget_changes', 'resource_admin_actions',
     'resource_render_requests', 'meme_loop_preferences', 'resource_model_usage',
-    'resource_model_budgets', 'resource_model_budget_changes'];
+    'resource_model_budgets', 'resource_model_budget_changes', 'user_preferences'];
   const found = await client.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name = ANY($1)`, [tables]);
   const missing = tables.filter(name => !found.rows.some(row => row.table_name === name));
