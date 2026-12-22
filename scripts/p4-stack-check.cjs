@@ -13,7 +13,7 @@
  */
 const { spawn, spawnSync } = require('node:child_process');
 const { mkdtemp, readFile, writeFile, mkdir, rm } = require('node:fs/promises');
-const { existsSync } = require('node:fs');
+const { existsSync, appendFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { createRequire } = require('node:module');
@@ -44,7 +44,13 @@ const GATEWAY_SQL = [
 ];
 
 const steps = [];
-function step(name, detail) { steps.push({ name, detail }); console.log(`  ok  ${name}${detail ? ` — ${detail}` : ''}`); }
+const traceFile = process.env.CDZL_STACK_TRACE;
+function trace(message) { if (traceFile) appendFileSync(traceFile, `${new Date().toISOString()} ${message}\n`); }
+function step(name, detail) {
+  steps.push({ name, detail });
+  console.log(`  ok  ${name}${detail ? ` — ${detail}` : ''}`);
+  trace(`ok ${name}${detail ? ` — ${detail}` : ''}`);
+}
 
 async function ensureEngine(prefix) {
   const pkg = `@embedded-postgres/${PLATFORM}@${ENGINE_VERSION}`;
@@ -177,6 +183,180 @@ async function verifyDatabase(client) {
   step('网关额度与用量表可读');
 }
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const tail = text => String(text).slice(-1500);
+const crypto = require('node:crypto');
+const runningServices = [];
+
+async function startService({ label, entry, cwd, env, url, timeoutMs = 120000 }) {
+  const child = spawn(process.execPath, [entry], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  runningServices.push({ child, label });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`${label} 进程提前退出（${child.exitCode}）:\n${tail(output)}`);
+    try {
+      const response = await fetch(url, { redirect: 'manual' });
+      if (response.status > 0 && response.status < 600) return { child, output: () => output };
+    } catch { /* 尚未开始监听 */ }
+    await sleep(400);
+  }
+  child.kill();
+  throw new Error(`${label} 启动超时:\n${tail(output)}`);
+}
+
+async function stopService(service) {
+  if (!service || service.child.exitCode !== null) return;
+  const exited = new Promise(resolve => service.child.once('exit', resolve));
+  service.child.kill();
+  // Never let teardown hang: if the child ignores the signal, move on.
+  await Promise.race([exited, sleep(8000)]);
+}
+
+async function expectStatus(label, url, expected, init) {
+  const response = await fetch(url, init);
+  const text = await response.text();
+  if (!expected.includes(response.status)) {
+    throw new Error(`${label}: 期望 ${expected.join('/')}，实际 ${response.status} — ${text.slice(0, 400)}`);
+  }
+  return { status: response.status, text };
+}
+
+/** 进程都读 cwd 下的 .env；同时把关键变量放进子进程环境，避免读到仓库里的真实 .env。 */
+async function makeCwd(prefix, name, vars) {
+  const cwd = join(prefix, name);
+  await mkdir(cwd, { recursive: true });
+  await writeFile(join(cwd, '.env'), Object.entries(vars).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+  return cwd;
+}
+
+async function runStack(client, server, prefix) {
+  const backendEntry = join(root, 'cdzl-backend', 'dist', 'main.js');
+  const gatewayEntry = join(root, 'cdzl-models', 'dist', 'main.js');
+  for (const [name, entry] of [['后端', backendEntry], ['模型网关', gatewayEntry]]) {
+    if (!existsSync(entry)) throw new Error(`缺少 ${name} 构建产物，请先执行 npm run build：${entry}`);
+  }
+  step('后端与网关构建产物已就绪');
+
+  const jwtSecret = crypto.randomBytes(32).toString('hex');
+  const storageDir = join(prefix, 'meme-storage');
+  await mkdir(storageDir, { recursive: true });
+  const common = {
+    DB_TYPE: 'postgres', DB_HOST: '127.0.0.1', DB_PORT: String(server.port),
+    DB_USERNAME: server.user, DB_PASSWORD: server.password, DB_DATABASE: DATABASE,
+    DB_SYNCHRONIZE: 'true', LOG_LEVEL: 'error', JWT_SECRET: jwtSecret,
+    CORS_ORIGINS: 'http://localhost:18000', NODE_ENV: 'development',
+  };
+  const backendVars = {
+    ...common, APP_PREFIX: '/api/v1', MEME_BASE_URL: 'http://127.0.0.1:1',
+    MEME_REQUEST_TIMEOUT_MS: '3000', MEME_STORAGE_DIR: storageDir,
+    MEME_QUEUE_SWEEP_MS: '1000', MEME_TASK_LEASE_MS: '60000',
+  };
+
+  console.log('\n[4/6] 初始化实体表结构');
+  const prepPort = await freePort();
+  const prepCwd = await makeCwd(prefix, 'schema-prep', backendVars);
+  const prep = await startService({ label: '结构初始化', entry: backendEntry, cwd: prepCwd,
+    env: { ...process.env, ...backendVars, APP_PORT: String(prepPort) },
+    url: `http://127.0.0.1:${prepPort}/api/v1/health` });
+  await expectStatus('结构初始化 /health', `http://127.0.0.1:${prepPort}/api/v1/health`, [200]);
+  await stopService(prep);
+  step('实体表结构已同步到临时库');
+
+  const taskOwner = crypto.randomUUID();
+  await client.query(`INSERT INTO users (id, username, password) VALUES ($1, $2, $3)`,
+    [taskOwner, 'p4-' + crypto.randomBytes(6).toString('hex'), 'p4-placeholder']);
+  const taskId = crypto.randomUUID();
+  await client.query(`INSERT INTO meme_generations (id,"userId","templateKey",status)
+    VALUES ($1,$2,'stack-check','queued')`, [taskId, taskOwner]);
+  step('已写入待处理的生成任务', taskId);
+
+  console.log('\n[5/6] 启动两个后端进程');
+  const ports = [await freePort(), await freePort()];
+  const backends = [];
+  for (const [index, port] of ports.entries()) {
+    const cwd = await makeCwd(prefix, `backend-${index}`, backendVars);
+    backends.push(await startService({ label: `后端 ${String.fromCharCode(65 + index)}`, entry: backendEntry, cwd,
+      env: { ...process.env, ...backendVars, APP_PORT: String(port) },
+      url: `http://127.0.0.1:${port}/api/v1/health` }));
+  }
+  for (const [index, port] of ports.entries()) {
+    await expectStatus(`后端 ${String.fromCharCode(65 + index)} /health`, `http://127.0.0.1:${port}/api/v1/health`, [200]);
+  }
+  step('两个后端进程均已通过健康检查', ports.join(' / '));
+
+  const claimDeadline = Date.now() + 60000;
+  let task;
+  while (Date.now() < claimDeadline) {
+    task = (await client.query('SELECT status,error FROM meme_generations WHERE id=$1', [taskId])).rows[0];
+    if (task && (task.status === 'failed' || task.status === 'succeeded')) break;
+    await sleep(500);
+  }
+  if (!task || task.status !== 'failed') throw new Error(`任务未在超时内结束: ${JSON.stringify(task)}`);
+  const pattern = new RegExp(`generation ${taskId}`, 'g');
+  const attempts = backends.reduce((sum, svc) => sum + (svc.output().match(pattern) || []).length, 0);
+  if (attempts !== 1) throw new Error(`期望只有一个进程执行该任务，实际 ${attempts} 次`);
+  step('双进程原子领取：同一任务只被执行一次', `attempts=${attempts}`);
+
+  console.log('\n[6/6] 启动模型网关并联调');
+  const gatewayPort = await freePort();
+  const gatewayCwd = await makeCwd(prefix, 'gateway', { ...common, MODEL_USAGE_LEDGER: 'enabled' });
+  const gateway = await startService({ label: '模型网关', entry: gatewayEntry, cwd: gatewayCwd,
+    env: { ...process.env, ...common, MODEL_USAGE_LEDGER: 'enabled', PORT: String(gatewayPort) },
+    url: `http://127.0.0.1:${gatewayPort}/health` });
+  await expectStatus('网关 /health', `http://127.0.0.1:${gatewayPort}/health`, [200]);
+  step('模型网关已通过健康检查', String(gatewayPort));
+
+  const modelOwner = crypto.randomUUID();
+  trace('seed token: start');
+  await client.query(`INSERT INTO tokens(name,"key","linkedUserId",models)
+    VALUES ('p4-stack','sk-p4-stack',$1,'gpt-test')`, [modelOwner]);
+  trace('seed token: done');
+  await client.query(`INSERT INTO resource_model_budgets(owner_id,period,token_capacity,image_capacity)
+    VALUES ($1,'lifetime',0,NULL)`, [modelOwner]);
+  trace('seed budget: done');
+  // expiresIn 的字符串会被 ms 当成毫秒；300 秒必须用数字。
+  const selfToken = jwtSecretModule().sign({ sub: modelOwner, role: 'user' }, jwtSecret, { expiresIn: 300 });
+  trace('jwt signed');
+  try {
+    jwtSecretModule().verify(selfToken, jwtSecret);
+  } catch (error) {
+    throw new Error(`本地 JWT 校验失败: ${error.message}`);
+  }
+  trace('jwt verified locally');
+  try {
+    trace('budget request: start');
+    await expectStatus('网关本人额度查询',
+      `http://127.0.0.1:${gatewayPort}/api/v1/models/budgets/me`, [200],
+      { headers: { Authorization: `Bearer ${selfToken}` } });
+    trace('budget request: done');
+  } catch (error) {
+    throw new Error(`${error.message}\n--- 网关输出尾部 ---\n${tail(gateway.output())}`);
+  }
+  step('网关额度接口可读（真实数据库）');
+
+  const gate = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/models/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer sk-p4-stack', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'gpt-test', messages: [] }),
+  });
+  const gateText = await gate.text();
+  if (gate.status !== 403 || !gateText.includes('模型调用额度不足')) {
+    throw new Error(`额度门禁未生效: ${gate.status} ${gateText.slice(0, 400)}`);
+  }
+  step('网关在调用上游之前拦截超额度请求', 'HTTP 403，未发起任何模型调用');
+
+  await stopService(gateway);
+  for (const svc of backends) await stopService(svc);
+  step('全部进程已正常停止');
+}
+
+function jwtSecretModule() {
+  return createRequire(join(root, 'cdzl-models', 'package.json'))('jsonwebtoken');
+}
+
 async function main() {
   const dbOnly = process.argv.includes('--db-only');
   console.log('P4 独立集成检查');
@@ -184,14 +364,14 @@ async function main() {
   const prefix = await mkdtemp(join(tmpdir(), 'cdzl-stack-'));
   let server;
   try {
-    console.log('\n[1/3] 准备临时 PostgreSQL');
+    console.log('\n[1/6] 准备临时 PostgreSQL');
     const bin = await ensureEngine(prefix);
     step('临时引擎已就绪', `@embedded-postgres/${PLATFORM}@${ENGINE_VERSION}`);
 
     server = await startPostgres(prefix, bin);
     step('全新 PostgreSQL 实例已启动', `127.0.0.1:${server.port}`);
 
-    console.log('\n[2/3] 按序执行全部 SQL 脚本');
+    console.log('\n[2/6] 按序执行全部 SQL 脚本');
     const admin = await connect(server, 'postgres');
     await admin.query(`CREATE DATABASE ${DATABASE}`);
     await admin.end();
@@ -202,15 +382,19 @@ async function main() {
         await client.query(sql);
         step('已执行', relative);
       }
-      console.log('\n[3/3] 断言表结构与约束行为');
+      console.log('\n[3/6] 断言表结构与约束行为');
       await verifyDatabase(client);
+      if (dbOnly) {
+        console.log(`\nPASS：${steps.length} 项检查全部通过（数据库 ${DATABASE}）`);
+        return;
+      }
+      await runStack(client, server, prefix);
       console.log(`\nPASS：${steps.length} 项检查全部通过（数据库 ${DATABASE}）`);
-      if (dbOnly) return;
-      console.log('\n提示：进程联调阶段尚未接入，用 --db-only 结束本次数据库检查。');
     } finally {
       await client.end().catch(() => {});
     }
   } finally {
+    for (const service of runningServices) await stopService(service).catch(() => {});
     if (server) await server.stop().catch(() => {});
     await rm(prefix, { recursive: true, force: true }).catch(() => {});
   }
