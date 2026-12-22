@@ -177,6 +177,32 @@ export class ProxyService {
     return trimmed.split(',').map((m) => m.trim()).filter(Boolean);
   }
 
+  /**
+   * Model budget admission, checked before any upstream dispatch.
+   * It only measures while the usage ledger is on, and only for linked accounts.
+   */
+  private async enforceModelBudget(token: Token, type: string, body: ProxyRequest, estimatedTokens: number): Promise<void> {
+    if (process.env.MODEL_USAGE_LEDGER !== 'enabled' || !token.linkedUserId) return;
+    const unit = type === 'image' ? 'images' : 'tokens';
+    const needed = type === 'image'
+      ? Math.max(1, Math.floor(Number((body as any).n) || 1))
+      : Math.max(1, estimatedTokens);
+    let check;
+    try {
+      check = await checkModelBudget(this.logRepo.manager, {owner: token.linkedUserId, unit, needed});
+    } catch (error: any) {
+      // Best effort, matching usage logging: never take the gateway down over a budget read.
+      this.logger.warn(`模型额度检查失败: ${error?.message || error}`);
+      check = {available:false, allowed:true, used:'0', capacity:'0', remaining:'0'};
+    }
+    if (!check.allowed) {
+      throw new HttpException(
+        `模型调用额度不足：已用 ${check.used}，上限 ${check.capacity}，剩余 ${check.remaining}`,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
   private async handleProxy(req: Request, res: Response, type: string) {
     const token = (req as any).token as Token;
     const body = req.body as ProxyRequest;
@@ -215,28 +241,7 @@ export class ProxyService {
       throw new HttpException(rateCheck.reason || '请求过于频繁，请稍后重试', HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    // Model budget is a pre-dispatch guard rail. It only works while the usage
-    // ledger that measures it is enabled, and only for accounts with a budget row.
-    if (process.env.MODEL_USAGE_LEDGER === 'enabled' && token.linkedUserId) {
-      const unit = type === 'image' ? 'images' : 'tokens';
-      const needed = type === 'image'
-        ? Math.max(1, Math.floor(Number((body as any).n) || 1))
-        : Math.max(1, estimatedTokens);
-      let check;
-      try {
-        check = await checkModelBudget(this.logRepo.manager, {owner: token.linkedUserId, unit, needed});
-      } catch (error: any) {
-        // Best effort, matching usage logging: never take the gateway down over a budget read.
-        this.logger.warn(`模型额度检查失败: ${error?.message || error}`);
-        check = {available:false, allowed:true, used:'0', capacity:'0', remaining:'0'};
-      }
-      if (!check.allowed) {
-        throw new HttpException(
-          `模型调用额度不足：已用 ${check.used}，上限 ${check.capacity}，剩余 ${check.remaining}`,
-          HttpStatus.FORBIDDEN,
-        );
-      }
-    }
+    await this.enforceModelBudget(token, type, body, estimatedTokens);
 
     const isStream = body.stream === true;
     const group = (req as any).group || 'default';
