@@ -90,6 +90,29 @@
             </el-form-item>
           </el-form>
         </el-card>
+        <!-- 危险操作：注销账号 -->
+        <el-card class="danger-card" shadow="never">
+          <template #header>注销账号</template>
+          <p class="danger-note">
+            注销后本账号立即无法登录，所有设备会话同时失效，且不可恢复。
+            已生成的项目、素材、表情与短剧成片会作为管理员历史资产继续保留，
+            不再与本账号关联，也无法再通过本账号访问。
+          </p>
+          <el-form @submit.prevent>
+            <el-form-item label="登录密码">
+              <el-input
+                v-model="closeForm.password"
+                type="password"
+                show-password
+                autocomplete="current-password"
+                placeholder="当前登录密码"
+              />
+            </el-form-item>
+            <el-button type="danger" :loading="closing" @click="submitCloseAccount">
+              注销账号
+            </el-button>
+          </el-form>
+        </el-card>
       </el-tab-pane>
       <!-- 两步验证 -->
       <el-tab-pane label="两步验证" name="mfa">
@@ -254,12 +277,14 @@ import ModelUsagePanel from '@/components/ModelUsagePanel.vue'
 import ModelBudgetPanel from '@/components/ModelBudgetPanel.vue'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { parseApiError } from '@/utils/api-error'
 import { useAuthStore } from '@/stores/auth'
+import { useRouter } from 'vue-router'
 import request from '@/api/request'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const user = computed(() => authStore.user)
 
 const activeTab = ref('info')
@@ -415,6 +440,37 @@ const handleChangePassword = async () => {
       passwordLoading.value = false
     }
   })
+}
+
+// ========== 注销账号 ==========
+const closeForm = reactive({ password: '' })
+const closing = ref(false)
+
+const submitCloseAccount = async () => {
+  if (!closeForm.password) {
+    ElMessage.warning('请输入登录密码')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '注销后账号立即无法登录且不可恢复，确定继续吗？',
+      '注销账号',
+      { type: 'warning', confirmButtonText: '确认注销', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  closing.value = true
+  try {
+    await request.post('/auth/account/close', { password: closeForm.password })
+    ElMessage.success('账号已注销')
+    authStore.logout()
+    await router.push('/login')
+  } catch (err: any) {
+    ElMessage.error(parseApiError(err) || '注销失败')
+  } finally {
+    closing.value = false
+  }
 }
 
 // ========== 两步验证 ==========
@@ -760,6 +816,8 @@ function profilePasswordScore(value: string): number {
 .password-guide { width: 100%; margin-top: 6px; }
 .password-guide meter { width: 100%; display: block; margin-bottom: 4px; }
 .optional-profile summary { cursor: pointer; margin-bottom: 18px; }
+.profile-page .danger-card { margin-top: 16px; border-color: var(--el-color-danger-light-7); }
+.danger-note { font-size: 13px; line-height: 1.7; color: var(--text-regular); margin: 0 0 14px; }
 @media(max-width:680px) {
   .profile-page .account-banner { flex-wrap: wrap; gap: 12px; }
   .account-banner .security-link { width: 100%; }

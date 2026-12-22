@@ -1,4 +1,4 @@
-﻿// Actual profile page, local-only browser with a synthetic Pinia principal and stubbed HTTP.
+// Actual profile page, local-only browser with a synthetic Pinia principal and stubbed HTTP.
 import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 import {mkdtemp} from 'node:fs/promises'
@@ -14,7 +14,12 @@ import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import {useAuthStore} from './stores/auth'
 import Profile from './views/ProfileView.vue'
-const app=createApp(Profile).use(createPinia()).use(ElementPlus)
+import {createRouter,createMemoryHistory} from 'vue-router'
+const router=createRouter({history:createMemoryHistory(),routes:[
+  {path:'/',component:{template:'<div/>'}},
+  {path:'/login',component:{template:'<div/>'}},
+  {path:'/profile',component:{template:'<div/>'}}]})
+const app=createApp(Profile).use(createPinia()).use(ElementPlus).use(router)
 const auth=useAuthStore()
 window.selectAccount=id=>{auth.user={id,username:id,role:'user'}}
 window.selectAccount('alice')
@@ -30,9 +35,15 @@ try {
     page.setDefaultTimeout(4000)
     const errors=[];page.on('pageerror',e=>errors.push(e.message))
     let calls=0,owner='alice'
+    const closes=[]
     await page.route('**/*',r=>{
       const req=r.request(),u=new URL(req.url())
-      if(u.origin!==new URL(base).origin||req.method()!=='GET')return r.abort()
+      if(u.origin!==new URL(base).origin)return r.abort()
+      if(req.method()==='POST'&&u.pathname==='/api/v1/auth/account/close'){
+        closes.push(req.postDataJSON()?.password)
+        return r.fulfill({json:{code:200,data:{message:'账号已注销'}}})
+      }
+      if(req.method()!=='GET')return r.abort()
       if(u.pathname==='/api/v1/resources/me/pending-renders'&&!u.search){
         const baseRow={projectId:'fixture-project',createdAt:new Date().toISOString()}
         const items=owner==='alice'?[
@@ -92,5 +103,34 @@ try {
     assert.equal(await panel.locator('article').count(),0)
     assert.deepEqual(errors,[]);await page.close()
     console.log(width,'profile lazy balances, tab cleanup, reload and owner isolation PASS')
+    // 注销账号：两次确认，取消不发请求，确认才带密码调用接口
+    const closePage=await browser.newPage({serviceWorkers:'block',viewport:{width,height:850}})
+    closePage.setDefaultTimeout(4000)
+    const closeErrors=[];closePage.on('pageerror',e=>closeErrors.push(e.message))
+    await closePage.route('**/*',r=>{
+      const req=r.request(),u=new URL(req.url())
+      if(u.origin!==new URL(base).origin)return r.abort()
+      if(req.method()==='POST'&&u.pathname==='/api/v1/auth/account/close'){
+        closes.push(req.postDataJSON()?.password)
+        return r.fulfill({json:{code:200,data:{message:'账号已注销'}}})
+      }
+      if(req.method()!=='GET')return r.abort()
+      if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return r.continue()
+      return r.fulfill({json:{code:200,data:{id:'alice',username:'alice',role:'user'}}})
+    })
+    await closePage.goto(base,{waitUntil:'networkidle'})
+    await closePage.getByRole('tab',{name:'修改密码'}).click()
+    await closePage.getByPlaceholder('当前登录密码').fill('correct-horse')
+    await closePage.getByRole('button',{name:'注销账号',exact:true}).click()
+    await closePage.locator('.el-message-box').getByRole('button',{name:'取消'}).click()
+    await closePage.waitForTimeout(120)
+    assert.deepEqual(closes,[],'取消确认不能发注销请求')
+    await closePage.getByRole('button',{name:'注销账号',exact:true}).click()
+    await closePage.locator('.el-message-box').getByRole('button',{name:'确认注销'}).click()
+    await closePage.getByText('账号已注销').waitFor()
+    assert.deepEqual(closes,['correct-horse'])
+    assert.deepEqual(closeErrors,[])
+    await closePage.close()
+    console.log(width,'account close cancel, password confirmation and receipt PASS')
   }
 } finally {await browser?.close();server.httpServer.closeAllConnections();await server.close()}

@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   UnauthorizedException,
   ConflictException,
   Logger,
@@ -357,6 +358,29 @@ export class AuthService {
     await this.usersService.update(userId, { password: hashedPassword, refreshToken: null } as any);
     // 【安全加固】改密即吊销 refreshToken，旧设备无法再续期
     return { message: '密码已修改' };
+  }
+
+  /**
+   * 注销当前账号：本人发起，必须输入登录密码确认。
+   * 复用 UsersService.remove 的软删除事务——停用、清空续期令牌、吊销全部会话、
+   * 保护最后一个管理员，语义与管理员删除完全一致。
+   *
+   * 归属资源保留策略：不物理删除。按多用户模型，已生成的项目、素材、表情与
+   * 短剧成片继续存在并作为管理员历史资产；登录与续期会因为 isActive=false 被拒，
+   * 权限查询也已经限定 user.isActive AND user.deletedAt IS NULL，
+   * 因此本人与他人都无法再通过这个账号访问这些资源。
+   */
+  async closeAccount(userId: string, password: string) {
+    const user = await this.usersService.findByIdWithPassword(userId);
+    if (!user) throw new UnauthorizedException('用户不存在');
+    if (typeof password !== 'string' || !password) {
+      throw new BadRequestException('请输入登录密码确认注销');
+    }
+    if (!verifyPassword(password, user.password)) {
+      throw new UnauthorizedException('密码错误');
+    }
+    await this.usersService.remove(userId);
+    return { message: '账号已注销' };
   }
 
   async verifyToken(token: string) {

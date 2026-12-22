@@ -232,6 +232,17 @@ export class AuthController {
     return { message: '密码修改成功' };
   }
 
+  @Post('account/close')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '注销当前账号（软删除，保留历史资产）' })
+  async closeAccount(
+    @CurrentUser('id') userId: string,
+    @Body() body: { password?: string },
+  ) {
+    return this.authService.closeAccount(userId, body?.password ?? '');
+  }
+
   @Get('verify')
   @Public()
   @ApiOperation({ summary: '验证 Token + 自动续期（供 Nginx auth_request 及前端轮询使用）' })
