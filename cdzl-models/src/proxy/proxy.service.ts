@@ -17,6 +17,8 @@ import { RateLimiterService } from '../tokens/rate-limiter.service';
 import { getDefaultBaseUrl, normalizeBaseUrl } from '../common/providers';
 import { fetchProxy } from '../common/outbound-proxy';
 import { Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import { appendModelUsage } from './model-usage';
 
 interface ProxyRequest {
   model: string;
@@ -672,6 +674,7 @@ export class ProxyService {
     //（不能把 base64 长度当字符，否则一张图 >30 万 token，直接把额度扣穿）。
     let billedPrompt = promptTokens;
     let billedCompletion = completionTokens;
+    const estimated = !totalTokens;
     if (!totalTokens) {
       billedPrompt = billedPrompt || this.estimatePromptTokens(body.messages as any[]);
       billedCompletion = billedCompletion || Math.ceil(outputChars / 4);
@@ -692,6 +695,8 @@ export class ProxyService {
       true,
       undefined,
       tag,
+      undefined,
+      estimated,
     );
   }
 
@@ -902,6 +907,7 @@ export class ProxyService {
     errorMessage?: string,
     tag: string | null = null,
     requestBody?: any,
+    estimated = false,
   ) {
     try {
       const promptTokens = result?.usage?.prompt_tokens || 0;
@@ -911,6 +917,7 @@ export class ProxyService {
       let cost = 0;
       let imageCount = 0;
       let quotaCost = 0;
+      let ratedCost: number | null = null;
 
       if (type === 'image') {
         // 图片接口没有 token usage：按「张数 × 模型单价」计费，
@@ -922,6 +929,9 @@ export class ProxyService {
             const unitPrice = Number(modelRow?.imagePrice) || 0;
             const quotaPerImage = Number(modelRow?.imageQuota) || 0;
             cost = unitPrice * imageCount;
+            if (modelRow?.imagePrice != null && Number.isFinite(Number(modelRow.imagePrice)) && Array.isArray(result?.data)) {
+              ratedCost = unitPrice * result.data.length;
+            }
             quotaCost = quotaPerImage * imageCount;
           } catch {
             // 模型没登记或查不到价格：记 0，不影响日志落库
@@ -930,8 +940,18 @@ export class ProxyService {
       } else {
         const rate = await this.ratesService.findRate(model);
         cost = this.ratesService.calculateCost(model, promptTokens, completionTokens, rate);
+        if (rate) ratedCost = cost;
       }
 
+      if (process.env.MODEL_USAGE_LEDGER === 'enabled' && token?.linkedUserId) {
+        try {
+          await appendModelUsage(this.logRepo.manager, {
+            id: randomUUID(), owner: token.linkedUserId, model, kind: type, success, result, estimated, cost: ratedCost,
+          });
+        } catch {
+          this.logger.warn('模型用量记录写入失败，继续原有日志与额度处理');
+        }
+      }
       this.logsBufferService.add({
         tokenId: token?.id,
         tokenName: token?.name || 'unknown',
