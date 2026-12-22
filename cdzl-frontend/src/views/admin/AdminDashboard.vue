@@ -21,6 +21,60 @@
       </div>
     </div>
 
+    <!-- ===== 资源总览：全部账号的额度、用量与存储 ===== -->
+    <div class="overview-row" v-loading="overviewLoading">
+      <div class="overview-head">
+        <span class="overview-title">资源总览</span>
+        <button class="overview-refresh" type="button" :disabled="overviewLoading" @click="loadOverview">刷新</button>
+      </div>
+      <p v-if="overviewError" class="overview-error" role="alert">{{ overviewError }}</p>
+      <template v-else-if="overview">
+        <div class="overview-grid">
+          <div class="ov-item">
+            <span>账号</span>
+            <strong>{{ overview.accounts.total }}</strong>
+            <small>活跃 {{ overview.accounts.active }} · 已注销 {{ overview.accounts.closed }}</small>
+          </div>
+          <div class="ov-item">
+            <span>存储素材</span>
+            <strong>{{ overview.storage.assets }}</strong>
+            <small>{{ fmtBytes(overview.storage.bytes) }} · {{ overview.storage.owners }} 个账号</small>
+          </div>
+          <div class="ov-item">
+            <span>生成队列</span>
+            <strong>{{ queueTotal() }}</strong>
+            <small>排队 {{ queueCount('queued') }} · 在途 {{ queueCount('processing') }}</small>
+          </div>
+          <div class="ov-item">
+            <span>模型用量</span>
+            <strong>{{ overview.modelUsage.available ? fmt(overview.modelUsage.quantity) : '—' }}</strong>
+            <small v-if="overview.modelUsage.available">{{ overview.modelUsage.events }} 次 · 参考成本 {{ Number(overview.modelUsage.ratedCost || 0).toFixed(4) }}</small>
+            <small v-else>用量表尚未创建</small>
+          </div>
+        </div>
+        <div class="ov-tables">
+          <div>
+            <h4>额度配置（按资源与周期）</h4>
+            <p v-if="!overview.budgets.length" class="ov-empty">尚未配置任何额度。</p>
+            <ul v-else class="ov-list">
+              <li v-for="row in overview.budgets" :key="`${row.resource}:${row.period}`">
+                {{ row.resource }} · {{ row.period }} · {{ row.accounts }} 个账号 · 上限合计 {{ fmt(row.capacity) }}
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h4>累计结算用量</h4>
+            <p v-if="!overview.settled.length" class="ov-empty">尚无结算记录。</p>
+            <ul v-else class="ov-list">
+              <li v-for="row in overview.settled" :key="row.resource">
+                {{ row.resource }} · {{ row.accounts }} 个账号 · 合计 {{ fmt(row.units) }}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- ===== 第 2 层：4 核心指标 + 快捷操作 ===== -->
     <div class="metrics-row">
       <div class="metric-card" v-for="m in coreMetrics" :key="m.label">
@@ -195,6 +249,41 @@ const loading = ref(false)
 const services = ref<AdminService[]>([])
 const auditStats = ref<AuditStats | null>(null)
 const userStats = ref<{ total: number; active: number; byRole: any[] }>({ total: 0, active: 0, byRole: [] })
+
+// ========== 资源总览 ==========
+const overview = ref<any>(null)
+const overviewLoading = ref(false)
+const overviewError = ref('')
+const fmt = (value: unknown) => {
+  try { return BigInt(String(value ?? 0)).toLocaleString('zh-CN') } catch { return String(value ?? 0) }
+}
+const fmtBytes = (value: unknown) => {
+  const bytes = Number(value ?? 0)
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+const queueCount = (status: string) =>
+  Number((overview.value?.queue ?? []).find((row: any) => row.status === status)?.n ?? 0)
+const queueTotal = () =>
+  (overview.value?.queue ?? []).reduce((sum: number, row: any) => sum + Number(row.n ?? 0), 0)
+
+const loadOverview = async () => {
+  overviewLoading.value = true
+  overviewError.value = ''
+  try {
+    const res: any = await adminRequest.get('/admin/resource-budgets/overview')
+    const data = res?.data ?? res
+    if (!data?.accounts) throw new Error('invalid overview')
+    overview.value = data
+  } catch (err: any) {
+    overview.value = null
+    overviewError.value = err?.response?.data?.message || '资源总览读取失败'
+  } finally {
+    overviewLoading.value = false
+  }
+}
+
 const collapsed = ref(true)
 const trendDays = ref(7)
 
@@ -489,6 +578,7 @@ const renderCollapsedCharts = async () => {
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
+  void loadOverview()
   await fetchData()
   refreshTimer = setInterval(fetchData, 60000)
 })
@@ -514,6 +604,30 @@ onUnmounted(() => {
 // ========================================
 // 第 1 层：系统状态横条
 // ========================================
+.overview-row {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.overview-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.overview-title { font-size: 14px; font-weight: 600; }
+.overview-refresh {
+  background: none; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px;
+  color: inherit; padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
+.overview-refresh:disabled { opacity: 0.5; cursor: default; }
+.overview-error { color: var(--el-color-danger); font-size: 13px; margin: 0; }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.ov-item { display: flex; flex-direction: column; gap: 4px; }
+.ov-item span { font-size: 12px; opacity: 0.65; }
+.ov-item strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.ov-item small { font-size: 12px; opacity: 0.6; }
+.ov-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+.ov-tables h4 { margin: 0 0 6px; font-size: 13px; opacity: 0.8; }
+.ov-empty { font-size: 13px; opacity: 0.6; margin: 0; }
+.ov-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; }
 .status-bar {
   display: flex;
   align-items: center;

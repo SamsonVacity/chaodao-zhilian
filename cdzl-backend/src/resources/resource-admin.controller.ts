@@ -141,6 +141,41 @@ export class ResourceAdminController {
     return {count:items.length,items};
   }
 
+  /**
+   * 平台资源总览：把全部账号的额度、用量与存储聚合成一页。
+   * 用量是累计结算（跨周期口径一致），额度按资源+周期分组，避免把每日额度和终身额度相加。
+   */
+  @Get('overview')
+  @Header('Cache-Control', 'private, no-store')
+  async overview(@Req() req: Principal) {
+    admin(req);
+    const accounts = await this.db.query(`SELECT count(*)::int AS total,
+      count(*) FILTER (WHERE "isActive")::int AS active,
+      count(*) FILTER (WHERE "deletedAt" IS NOT NULL)::int AS closed FROM users`);
+    const budgets = await this.db.query(`SELECT resource, period,
+      count(*)::int AS accounts, COALESCE(SUM(capacity),0)::text AS capacity
+      FROM resource_budgets GROUP BY resource, period ORDER BY resource, period`);
+    const settled = await this.db.query(`SELECT resource,
+      count(DISTINCT owner_id)::int AS accounts, COALESCE(SUM(units),0)::text AS units
+      FROM resource_events WHERE state='settled' GROUP BY resource ORDER BY resource`);
+    const storage = await this.db.query(`SELECT count(*)::int AS assets,
+      COALESCE(SUM("sizeBytes"),0)::text AS bytes, count(DISTINCT "userId")::int AS owners
+      FROM meme_assets`);
+    const queue = await this.db.query(`SELECT status, count(*)::int AS n FROM meme_generations
+      WHERE status IN ('queued','processing') GROUP BY status ORDER BY status`);
+    let modelUsage: {available:boolean;events:number;quantity:string;ratedCost:string};
+    try {
+      const [row] = await this.db.query(`SELECT count(*)::int AS events,
+        COALESCE(SUM(quantity),0)::text AS quantity, COALESCE(SUM(rated_cost),0)::text AS "ratedCost"
+        FROM resource_model_usage`);
+      modelUsage = {available:true,...row};
+    } catch (error:any) {
+      if (error?.code !== '42P01') throw error;
+      modelUsage = {available:false,events:0,quantity:'0',ratedCost:'0'};
+    }
+    return {accounts:accounts[0],budgets,settled,storage:storage[0],queue,modelUsage};
+  }
+
   @Get(':owner')
   @Header('Cache-Control', 'private, no-store')
   async list(@Req() req: Principal, @Param('owner', ParseUUIDPipe) owner: string) {
