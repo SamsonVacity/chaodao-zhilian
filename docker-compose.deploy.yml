@@ -53,6 +53,10 @@ services:
     # 主后端 → cdzl-drama sidecar 的独立服务身份：必须与 sidecar 的 drama-service.env 一致；
     # 缺失/不合规时短剧请求一律 503「短剧服务身份配置不可用」。
     - DRAMA_SERVICE_KEY=${DRAMA_SERVICE_KEY:-}
+    # 工坊授权绑定：services 表里 drama-workshop / meme-studio 的服务 UUID（两者必须不同）。
+    # 缺失或冲突时对应工坊的接口一律 503「工坊授权服务编号未配置或配置冲突」。
+    - DRAMA_PERMISSION_SERVICE_ID=${DRAMA_PERMISSION_SERVICE_ID:-}
+    - MEME_PERMISSION_SERVICE_ID=${MEME_PERMISSION_SERVICE_ID:-}
     - MEME_DAILY_LIMIT=${MEME_DAILY_LIMIT:-50}
     - MEME_MAX_CONCURRENT=${MEME_MAX_CONCURRENT:-2}
     # 黑名单用临时文件 + rename 落盘，必须挂目录（单文件 bind mount 上 rename 会 EBUSY）
