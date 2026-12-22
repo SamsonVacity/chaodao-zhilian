@@ -12,6 +12,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  OnModuleDestroy,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -61,7 +62,7 @@ export interface MemeGenerationView {
 const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(png|gif|webp|jpe?g)$/;
 
 @Injectable()
-export class MemeService implements OnModuleInit {
+export class MemeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Meme');
   private readonly storageDir = path.resolve(process.env.MEME_STORAGE_DIR || path.join(process.cwd(), 'data', 'meme'));
   private readonly resourceDb?: DataSource;
@@ -71,6 +72,9 @@ export class MemeService implements OnModuleInit {
   private readonly maxConcurrent = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT || 2));
   private readonly queue: string[] = [];
   private readonly queueOwners = new Map<string, string>();
+  private readonly activeIds = new Set<string>();
+  private sweepTimer?: ReturnType<typeof setInterval>;
+  private sweeping = false;
   private readonly waitingOwners: string[] = [];
   private lastDispatched?: string;
 
@@ -134,6 +138,56 @@ export class MemeService implements OnModuleInit {
       this.queueTask(row.id, row.userId);
     }
     if (this.queue.length) void this.pump();
+    const sweepMs = Number(process.env.MEME_QUEUE_SWEEP_MS || 15000);
+    if (Number.isFinite(sweepMs) && sweepMs >= 1000) {
+      if (this.sweepTimer) clearInterval(this.sweepTimer);
+      this.sweepTimer = setInterval(() => { void this.sweepQueue(); }, sweepMs);
+      this.sweepTimer.unref?.();
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = undefined;
+  }
+
+  /**
+   * Cross-instance queue sync: pull tasks other workers enqueued, and put back
+   * processing rows whose lease expired (worker crashed mid-render).
+   * The atomic claim in runGeneration still decides who actually renders.
+   */
+  async sweepQueue(): Promise<void> {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      const leaseMs = Number(process.env.MEME_TASK_LEASE_MS || 900000);
+      if (Number.isFinite(leaseMs) && leaseMs >= 60000) {
+        const cutoff = new Date(Date.now() - leaseMs);
+        const stale = await this.generations.find({
+          where: { status: 'processing' }, order: { updatedAt: 'ASC' }, take: 100,
+        });
+        for (const row of stale) {
+          if (!row.updatedAt || new Date(row.updatedAt).getTime() > cutoff.getTime()) continue;
+          if (typeof row.id !== 'string' || !row.id.trim() || typeof row.userId !== 'string' || !row.userId.trim()) continue;
+          const result = await this.generations.update(
+            { id: row.id, status: 'processing' },
+            { status: 'queued', error: '任务租约超时，已重新排队' },
+          );
+          if (result.affected === 1) this.queueTask(row.id, row.userId);
+        }
+      }
+      const queued = await this.generations.find({ where: { status: 'queued' }, order: { createdAt: 'ASC' }, take: 200 });
+      for (const row of queued) {
+        if (this.queueOwners.has(row.id) || this.activeIds.has(row.id)) continue;
+        if (typeof row.id !== 'string' || !row.id.trim() || typeof row.userId !== 'string' || !row.userId.trim()) continue;
+        this.queueTask(row.id, row.userId);
+      }
+      if (this.queue.length) void this.pump();
+    } catch (error: any) {
+      this.logger.warn(`表情队列同步失败: ${error?.message || error}`);
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   /** 模板列表：sidecar 是源，白名单落库后再交给前端。 */
@@ -590,8 +644,10 @@ export class MemeService implements OnModuleInit {
     while (this.active < this.maxConcurrent && this.queue.length) {
       const id = this.nextTask();
       this.active += 1;
+      this.activeIds.add(id);
       void this.runGeneration(id).finally(() => {
         this.active -= 1;
+        this.activeIds.delete(id);
         void this.pump();
       });
     }
