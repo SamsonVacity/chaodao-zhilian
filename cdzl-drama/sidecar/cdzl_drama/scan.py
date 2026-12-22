@@ -203,6 +203,46 @@ def scan_episode(proj_dir: pathlib.Path, ep: str, records: dict) -> dict:
     return {"episode": ep, "cells": cells, "next_action": next_action(cells)}
 
 
+def skill_gate_stats(records: dict) -> list:
+    """按（阶段, 技能指纹）聚合门禁通过率——技能升级的 A/B 依据。
+
+    ``_record`` 每跑一步就往 ``episodes[ep]["steps"]`` 追加一条，里面带
+    ``skill_digest`` 与 ``gate_ok``。同一个阶段换一版 SKILL.md，digest 会变，
+    通过率跟着变；没有这个聚合，「这次改技能有没有用」就只能靠感觉。
+
+    只统计**有 digest 的步骤**：老记录没有这个字段，混进来会把新旧版本搅在一起。
+    """
+    agg = {}
+    for ep_data in (records or {}).values():
+        if not isinstance(ep_data, dict):
+            continue
+        for step in ep_data.get("steps") or []:
+            if not isinstance(step, dict) or not step.get("stage"):
+                continue
+            digest = step.get("skill_digest")
+            if not digest:
+                continue
+            key = (step["stage"], digest)
+            slot = agg.setdefault(key, {
+                "stage": step["stage"], "skill_digest": digest,
+                "attempts": 0, "passed": 0, "last_at": "",
+            })
+            slot["attempts"] += 1
+            if step.get("gate_ok"):
+                slot["passed"] += 1
+            at = str(step.get("at") or "")
+            if at > slot["last_at"]:
+                slot["last_at"] = at
+    out = []
+    for key in sorted(agg):
+        slot = agg[key]
+        slot["pass_rate"] = (
+            round(slot["passed"] / slot["attempts"], 3) if slot["attempts"] else None
+        )
+        out.append(slot)
+    return out
+
+
 def list_shots(ep_dir: pathlib.Path, videos: List[dict]) -> List[dict]:
     """本集镜头清单（从分镜.md 抽），并标出哪些已经有成片。
 
@@ -411,6 +451,8 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
         "videos": videos,
         # 原著拆解进度（没导入原著的项目为 None，前端据此不显示章节目录）
         "source": source,
+        # 技能版本 × 门禁通过率（换 SKILL.md 前后对比用）
+        "skill_stats": skill_gate_stats(records),
         "summary": {
             "episode_count": len(rows),
             "stage_count": len(STAGES),
