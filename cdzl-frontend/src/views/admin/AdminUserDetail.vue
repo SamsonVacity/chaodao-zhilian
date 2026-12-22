@@ -85,6 +85,59 @@
               :key="`${grantOperator.user.id}:${user.id}`" :owner="String(user.id)" :username="user.username" />
           </div>
         </el-tab-pane>
+        <!-- 全景档案：账号、权限、额度、用量、存储、待核对任务与审计一页看完 -->
+        <el-tab-pane label="全景档案" name="panorama" lazy>
+          <div class="tab-content">
+            <p v-if="panoramaLoading" role="status">正在汇总该账号的全景信息…</p>
+            <p v-else-if="panoramaError" role="alert">{{ panoramaError }}</p>
+            <template v-else-if="panorama">
+              <el-descriptions :column="2" border size="small">
+                <el-descriptions-item label="账号">
+                  {{ panorama.account.nickname || panorama.account.username }}（{{ panorama.account.username }}）
+                </el-descriptions-item>
+                <el-descriptions-item label="状态">{{ panorama.account.isActive ? '正常' : '已停用' }}</el-descriptions-item>
+                <el-descriptions-item label="角色">{{ panorama.account.role }}</el-descriptions-item>
+                <el-descriptions-item label="邮箱">{{ panorama.account.email || '未绑定' }}</el-descriptions-item>
+                <el-descriptions-item label="素材">{{ panorama.storage.assets }} 个 · {{ fmt(panorama.storage.bytes) }} 字节</el-descriptions-item>
+                <el-descriptions-item label="应用授权">{{ panorama.permissions.length }} 项</el-descriptions-item>
+              </el-descriptions>
+
+              <h4 class="pano-title">资源额度</h4>
+              <p v-if="!panorama.budgets.length" class="pano-hint">尚未配置任何资源额度。</p>
+              <ul v-else class="pano-list">
+                <li v-for="row in panorama.budgets" :key="row.resource">
+                  {{ row.resource }} · {{ row.period }} · 上限 {{ fmt(row.capacity) }} · 已用 {{ fmt(row.reserved) }} · 剩余 {{ fmt(row.remaining) }}
+                </li>
+              </ul>
+
+              <h4 class="pano-title">模型用量</h4>
+              <p v-if="!panorama.modelUsage.available" class="pano-hint">模型用量表尚未创建。</p>
+              <p v-else-if="!panorama.modelUsage.rows.length" class="pano-hint">暂无模型用量。</p>
+              <ul v-else class="pano-list">
+                <li v-for="row in panorama.modelUsage.rows" :key="`${row.kind}:${row.unit}`">
+                  {{ row.kind }} / {{ row.unit }} · {{ fmt(row.quantity) }}（{{ row.events }} 次）· 参考成本 {{ Number(row.ratedCost || 0).toFixed(4) }}
+                </li>
+              </ul>
+
+              <h4 class="pano-title">待核对任务</h4>
+              <p v-if="!panorama.pending.renders.length && !panorama.pending.memeTasks.length" class="pano-hint">没有待核对的生成任务。</p>
+              <ul v-else class="pano-list">
+                <li v-for="row in panorama.pending.renders" :key="`${row.projectId}:${row.episode}`">
+                  视频 {{ row.projectId }} / {{ row.episode }} · {{ row.phase }}{{ row.spec ? ` · ${row.spec}` : '' }}{{ row.duration_seconds ? ` · ${row.duration_seconds} 秒` : '' }}
+                </li>
+                <li v-for="row in panorama.pending.memeTasks" :key="row.status">
+                  表情任务 {{ row.status }} · {{ row.n }} 个
+                </li>
+              </ul>
+
+              <h4 class="pano-title">最近审计</h4>
+              <p v-if="!panorama.audit.length" class="pano-hint">暂无审计记录。</p>
+              <ul v-else class="pano-list">
+                <li v-for="row in panorama.audit" :key="row.id">{{ row.createdAt }} · {{ row.action }} · {{ row.resource }}{{ row.targetName ? ` · ${row.targetName}` : '' }}</li>
+              </ul>
+            </template>
+          </div>
+        </el-tab-pane>
         <!-- Token 列表 -->
         <el-tab-pane label="关联 Token" name="tokens">
           <div class="tab-content">
@@ -287,7 +340,7 @@ import { useAuthStore as useGrantOperator } from '@/stores/auth'
 import { useRoute as useGrantRoute } from 'vue-router'
 const grantOperator = useGrantOperator()
 const grantRoute = useGrantRoute()
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, User, Message, Clock, Timer, Edit, View, DataLine, TrendCharts, Coin, Wallet } from '@element-plus/icons-vue'
@@ -536,6 +589,36 @@ const handleTransfer = async () => {
   }
 }
 
+// ========== 全景档案 ==========
+const panorama = ref<any>(null)
+const panoramaLoading = ref(false)
+const panoramaError = ref('')
+const fmt = (value: unknown) => {
+  try { return BigInt(String(value ?? 0)).toLocaleString('zh-CN') } catch { return String(value ?? 0) }
+}
+
+const loadPanorama = async () => {
+  if (!userId.value) return
+  panoramaLoading.value = true
+  panoramaError.value = ''
+  try {
+    const res: any = await request.get(`/admin/users/${userId.value}/panorama`)
+    const data = res?.data ?? res
+    if (!data?.account) throw new Error('invalid panorama')
+    panorama.value = data
+  } catch (err: any) {
+    panorama.value = null
+    panoramaError.value = err?.response?.data?.message || '全景档案读取失败'
+  } finally {
+    panoramaLoading.value = false
+  }
+}
+
+// 懒加载：只有真的点开这个页签才拉取，不给每次进详情页都加请求
+watch(() => activeTab.value, tab => {
+  if (tab === 'panorama' && !panorama.value && !panoramaLoading.value) void loadPanorama()
+})
+
 const goBack = () => {
   router.push({ name: 'AdminUsers' })
 }
@@ -556,6 +639,10 @@ onMounted(() => {
   gap: 16px;
 }
 
+.pano-title { margin: 18px 0 8px; font-size: 14px; color: var(--el-text-color-primary); }
+.pano-hint { font-size: 13px; color: var(--text-regular); margin: 0; }
+.pano-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.9; color: var(--text-regular); }
+.pano-list li { overflow-wrap: anywhere; }
 .back-bar {
   :deep(.el-button) {
     color: rgba(255, 255, 255, 0.55);

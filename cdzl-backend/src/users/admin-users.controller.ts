@@ -25,6 +25,7 @@ import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto, UpdateUserDto, QueryUsersDto } from './dto/create-user.dto';
 import { pick, diffObject } from '../audit/audit-rules';
 import { Roles } from '../common/guards/jwt-auth.guard';
+import { resourceBalances } from '../resources/balances';
 
 /** 用户审计快照字段：只留决定权限与身份的字段，password 等敏感列不落日志 */
 const USER_SNAPSHOT_FIELDS = ['username', 'nickname', 'email', 'role', 'roleId', 'isActive', 'mfaEnabled'];
@@ -268,6 +269,65 @@ export class AdminUsersController {
    * 通知、偏好、审计日志、会话——这些属于个人身份或事实记录，跟着人走没有意义。
    * 短剧项目文件存放在 sidecar 的账号工作区里，属于文件系统迁移，不在本次范围。
    */
+  /**
+   * 用户全景档案：一页看完账号、权限、额度、用量、存储、待核对任务与审计。
+   * 模型用量表由网关维护，与后端共库时才有；没建表就如实返回 available:false。
+   */
+  @Get(':id/panorama')
+  @ApiOperation({ summary: '用户全景档案（账号/权限/额度/用量/存储/待核对/审计）' })
+  async panorama(@Param('id') id: string) {
+    if (!UUID_RE.test(id)) throw new BadRequestException('用户 ID 不是合法 UUID');
+    const account = await this.db.query(
+      `SELECT id, username, nickname, email, role, "isActive",
+              "createdAt"::text AS "createdAt", "lastLoginAt"::text AS "lastLoginAt"
+       FROM users WHERE id = $1`, [id]);
+    if (!account.length) throw new NotFoundException('用户不存在');
+
+    const permissions = await this.db.query(
+      `SELECT "serviceId", level, "grantedBy"::text AS "grantedBy", "updatedAt"::text AS "updatedAt"
+       FROM service_permissions WHERE "userId" = $1 ORDER BY "serviceId"`, [id]);
+    const budgets = await resourceBalances(this.db, id);
+
+    const storage = await this.db.query(
+      `SELECT count(*)::int AS assets, COALESCE(SUM("sizeBytes"),0)::text AS bytes
+       FROM meme_assets WHERE "userId" = $1`, [id]);
+
+    let modelUsage: { available: boolean; rows: any[] };
+    try {
+      const rows = await this.db.query(
+        `SELECT kind, unit, count(*)::int AS events, COALESCE(SUM(quantity),0)::text AS quantity,
+                COALESCE(SUM(rated_cost),0)::text AS "ratedCost"
+         FROM resource_model_usage WHERE owner_id = $1
+         GROUP BY kind, unit ORDER BY kind, unit`, [id]);
+      modelUsage = { available: true, rows };
+    } catch (error: any) {
+      if (error?.code !== '42P01') throw error;
+      modelUsage = { available: false, rows: [] };
+    }
+
+    const memeTasks = await this.db.query(
+      `SELECT status, count(*)::int AS n FROM meme_generations
+       WHERE "userId" = $1 AND status IN ('queued','processing') GROUP BY status`, [id]);
+    const renders = await this.db.query(
+      `SELECT project_id AS "projectId", episode, phase, task_id AS "taskId", spec, duration_seconds,
+              created_at::text AS "createdAt"
+       FROM resource_render_requests
+       WHERE owner_id = $1 AND phase IN ('submitting','acknowledged','unconfirmed')
+       ORDER BY created_at DESC LIMIT 20`, [id]);
+
+    const audit = await this.audit.findAll({ userId: id, page: 1, limit: 10 });
+
+    return {
+      account: account[0],
+      permissions,
+      budgets,
+      storage: storage[0],
+      modelUsage,
+      pending: { memeTasks, renders },
+      audit: audit?.data ?? [],
+    };
+  }
+
   @Post(':id/transfer')
   @ApiOperation({ summary: '离职移交：把该账号的资源转交给另一个账号' })
   @ApiResponse({ status: 200, description: '移交结果与各项数量' })
