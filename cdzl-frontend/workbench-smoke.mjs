@@ -79,7 +79,7 @@ try {
     [/\/drama\/[^/]+\/images/, {entries:[],items:[]}],
     [/\/drama\/memory/, {items:[]}],
     // llm_configured 必须在这一层给：组件先读 llmCfg，{} 是 truthy 会短路掉 pipeline 分支
-    [/\/drama\/llm/, {llm_configured:true,llm_model:'mock-model',llm_base_url:'http://127.0.0.1:9',llm_stages:{}}],
+    [/\/drama\/llm/, {llm_configured:true,image_configured:true,llm_model:'mock-model',llm_base_url:'http://127.0.0.1:9',llm_stages:{}}],
     [/\/models\//, {items:[],data:[]}],
     [/\/drama\/renders/, {items:[],jobs:[]}],
   ]
@@ -97,6 +97,15 @@ try {
   await page.evaluate(()=>window.go('demo'))
   await page.waitForTimeout(900)
   await page.waitForTimeout(800)
+  // 出图区只在 图片提示词 / 分镜 阶段出现：切过去截一张，核对操作效率与信息层级
+  await page.getByRole('button',{name:/图片提示词/}).click()
+  await page.waitForTimeout(500)
+  const imgSec=page.locator('.wb-img')
+  assert.ok(await imgSec.count()>0,'切到图片提示词阶段要出现出图区')
+  if(process.env.CDZL_SCREENSHOT){
+    await imgSec.screenshot({path:process.env.CDZL_SCREENSHOT.replace(/\.png$/,'-img.png')})
+  }
+
   const text=await page.locator('body').innerText()
   // 行为断言：切到被锁的「分镜与首帧」，空状态必须列出等待中的上游阶段并可点。
   // 只断言「页面有内容」挡不住「依赖芯片渲染不出来」这类回归。
