@@ -55,6 +55,7 @@
         <el-button size="small" @click="handleEdit">
           <el-icon><Edit /></el-icon> 编辑
         </el-button>
+        <el-button size="small" type="warning" @click="openTransfer">离职移交</el-button>
       </div>
     </div>
 
@@ -235,6 +236,42 @@
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 离职移交弹窗 -->
+    <el-dialog v-model="transferVisible" title="离职移交" width="560px">
+      <el-alert type="warning" :closable="false" show-icon
+        title="把该账号名下的个人素材、生成记录、应用授权、待核对渲染与资源额度转交给另一个账号"
+        description="用量账本历史、通知、偏好与审计记录留在原账号；短剧项目文件存放在渲染服务的账号工作区，不在本次移交范围。" />
+      <el-form label-width="90px" style="margin-top:12px;">
+        <el-form-item label="接收账号">
+          <el-select
+            v-model="transferForm.targetId"
+            filterable
+            remote
+            clearable
+            :remote-method="loadTargets"
+            :loading="targetLoading"
+            placeholder="搜索用户名"
+            style="width:100%;"
+          >
+            <el-option
+              v-for="item in targetOptions"
+              :key="item.id"
+              :label="`${item.nickname || item.username}（${item.username}）`"
+              :value="String(item.id)"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="移交原因">
+          <el-input v-model="transferForm.reason" maxlength="200" show-word-limit
+            placeholder="必填，会写入审计日志" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="transferVisible = false">取消</el-button>
+        <el-button type="primary" :loading="transferSaving" @click="handleTransfer">确认移交</el-button>
       </template>
     </el-dialog>
   </div>
@@ -437,6 +474,65 @@ const handleSave = async () => {
   } catch {
   } finally {
     saving.value = false
+  }
+}
+
+// ========== 离职移交 ==========
+const transferVisible = ref(false)
+const transferSaving = ref(false)
+const targetLoading = ref(false)
+const targetOptions = ref<{ id: string; username: string; nickname?: string }[]>([])
+const transferForm = reactive({ targetId: '', reason: '' })
+
+const loadTargets = async (search = '') => {
+  targetLoading.value = true
+  try {
+    const res: any = await request.get('/admin/users', { params: { page: 1, limit: 50, search } })
+    const data = res?.data ?? res
+    const list = Array.isArray(data) ? data : (data?.list ?? data?.users ?? data?.items ?? [])
+    targetOptions.value = list
+      .filter((item: any) => item && item.id && String(item.id) !== String(userId.value))
+      .map((item: any) => ({ id: String(item.id), username: item.username, nickname: item.nickname }))
+  } catch {
+    targetOptions.value = []
+  } finally {
+    targetLoading.value = false
+  }
+}
+
+const openTransfer = () => {
+  transferForm.targetId = ''
+  transferForm.reason = ''
+  transferVisible.value = true
+  void loadTargets()
+}
+
+const handleTransfer = async () => {
+  if (!transferForm.targetId) {
+    ElMessage.warning('请选择接收账号')
+    return
+  }
+  if (!transferForm.reason.trim()) {
+    ElMessage.warning('请填写移交原因')
+    return
+  }
+  transferSaving.value = true
+  try {
+    const res: any = await request.post(`/admin/users/${userId.value}/transfer`, {
+      targetId: transferForm.targetId,
+      reason: transferForm.reason.trim(),
+    })
+    const data = res?.data ?? res
+    const moved = data?.transferred ?? {}
+    const summary = Object.entries(moved)
+      .map(([key, value]) => `${key} ${value}`)
+      .join('、')
+    ElMessage.success(summary ? `移交完成：${summary}` : '移交完成')
+    transferVisible.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message || '移交失败')
+  } finally {
+    transferSaving.value = false
   }
 }
 
