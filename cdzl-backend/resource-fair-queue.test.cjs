@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {MemeService}=require('./src/meme/meme.service');
 test('pump rotates accounts, preserves per-account order and ignores duplicate queued IDs',async()=>{
@@ -15,9 +15,10 @@ test('pump rotates accounts, preserves per-account order and ignores duplicate q
 });
 test('a newly waiting account gets the next free slot after a busy account',()=>{
   const service=new MemeService({},{},{},{});
+  const pick=()=>service.nextTask(()=>true)?.id;
   service.queueTask('first','alice');service.queueTask('second','alice');
-  assert.equal(service.nextTask(),'first');
+  assert.equal(pick(),'first');
   service.queueTask('third','bob');
-  assert.equal(service.nextTask(),'third');
-  assert.equal(service.nextTask(),'second');
+  assert.equal(pick(),'third');
+  assert.equal(pick(),'second');
 });

@@ -43,7 +43,7 @@ test('queue sweep imports tasks from other workers and recovers an abandoned lea
   // 'mine' is dispatched here: gone from the local queue, still queued in the DB
   // until the atomic claim lands. The sweep must not hand it out a second time.
   service.queueTask('mine','alice');
-  assert.equal(service.nextTask(),'mine');
+  assert.deepEqual(service.nextTask(()=>true),{id:'mine',owner:'alice'});
   service.activeIds.add('mine');
 
   await service.sweepQueue();

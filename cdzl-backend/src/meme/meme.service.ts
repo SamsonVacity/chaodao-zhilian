@@ -59,6 +59,16 @@ export interface MemeGenerationView {
   createdAt: Date;
 }
 
+/** 提交后立刻回给前端的排队状态，用于「已达个人并发上限」提示。 */
+export interface MemeQueueStatus {
+  /** 本人当前在途（含其他实例）的任务数 */
+  active: number;
+  /** 本人同时在途上限 */
+  limit: number;
+  /** 本人仍在排队的任务数（含刚提交的这条） */
+  waiting: number;
+}
+
 const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(png|gif|webp|jpe?g)$/;
 
 @Injectable()
@@ -70,6 +80,8 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
   private readonly maxOutputBytes = 10 * 1024 * 1024;
   private readonly dailyLimit = Number(process.env.MEME_DAILY_LIMIT || 50);
   private readonly maxConcurrent = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT || 2));
+  /** 每个账号同时在途的任务数上限；查库判定，多实例下也按同一个口径算。 */
+  private readonly perUserLimit = Math.max(1, Number(process.env.MEME_MAX_CONCURRENT_PER_USER || 1));
   private readonly queue: string[] = [];
   private readonly queueOwners = new Map<string, string>();
   private readonly activeIds = new Set<string>();
@@ -86,10 +98,17 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Rotate owners while preserving each owner's submission order. */
-  private nextTask(): string {
+  private nextTask(allowed: (owner: string) => boolean): { id: string; owner: string } | null {
+    if (!this.waitingOwners.length) return null;
     if (this.waitingOwners.length > 1 && this.waitingOwners[0] === this.lastDispatched) {
       this.waitingOwners.push(this.waitingOwners.shift()!);
     }
+    // 跳过本轮不允许派发的账号；全部不允许时返回 null，交给下一轮调度
+    const guard = this.waitingOwners.length;
+    for (let i = 0; i < guard && !allowed(this.waitingOwners[0]); i += 1) {
+      this.waitingOwners.push(this.waitingOwners.shift()!);
+    }
+    if (!allowed(this.waitingOwners[0])) return null;
     const owner = this.waitingOwners.shift()!;
     const index = this.queue.findIndex(id => this.queueOwners.get(id) === owner);
     if (index < 0) throw new Error('Inconsistent meme queue');
@@ -99,7 +118,7 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
       this.waitingOwners.push(owner);
     }
     this.lastDispatched = owner;
-    return id;
+    return { id, owner };
   }
 
   private resultFileName(id: string, ext: string): string {
@@ -468,7 +487,7 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
 
   private async enqueueGeneration(
     userId: string, dto: CreateGenerationDto, texts: string[], assetIds: string[],
-  ): Promise<MemeGenerationView> {
+  ): Promise<MemeGenerationView & { queue: MemeQueueStatus }> {
     const draft = this.generations.create({
       userId,
       templateKey: dto.templateKey,
@@ -491,8 +510,10 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
       row = admitted.task;
     } else row = await this.generations.save(draft);
     this.queueTask(row.id, userId);
+    // 先取状态再起调度：pump 会先把任务从本地队列里取走，取早了 waiting 会读成0
+    const queue = await this.queueStatus(userId);
     void this.pump();
-    return this.toView(row);
+    return { ...this.toView(row), queue };
   }
 
   async getGeneration(userId: string, id: string): Promise<MemeGenerationView> {
@@ -641,16 +662,70 @@ export class MemeService implements OnModuleInit, OnModuleDestroy {
   }
 
   private pump(): void {
+    void this.dispatchLoop().catch(error => {
+      this.logger.error(`表情队列调度失败: ${error?.message || error}`);
+    });
+  }
+
+  /**
+   * 派发循环。个人并发上限查库判定——只数本进程内存里的在途任务，在多实例下会算少；
+   * 查 meme_generations 里 status='processing' 的行数才是全局口径。
+   * 到上限的账号本轮放进 blocked 直接跳过，避免把任务取出来又原地打转。
+   */
+  private async dispatchLoop(): Promise<void> {
+    const blocked = new Set<string>();
     while (this.active < this.maxConcurrent && this.queue.length) {
-      const id = this.nextTask();
+      // 先占住槽位再做异步查询，否则并发的两轮都会以为还有空位而超发
       this.active += 1;
-      this.activeIds.add(id);
-      void this.runGeneration(id).finally(() => {
+      const next = this.nextTask(owner => !blocked.has(owner));
+      if (!next) {
         this.active -= 1;
-        this.activeIds.delete(id);
-        void this.pump();
+        break;
+      }
+      if (await this.userAtLimit(next.owner)) {
+        this.active -= 1;
+        blocked.add(next.owner);
+        this.queueTask(next.id, next.owner);
+        continue;
+      }
+      this.activeIds.add(next.id);
+      void this.runGeneration(next.id).finally(() => {
+        this.active -= 1;
+        this.activeIds.delete(next.id);
+        this.pump();
       });
     }
+  }
+
+  /** 本人在途任务数：查库而不是查内存，多实例下也是同一个口径。 */
+  private async userActiveCount(owner: string): Promise<number> {
+    const rows = await this.generations.manager.query(
+      `SELECT count(*)::int AS n FROM meme_generations WHERE "userId" = $1 AND status = 'processing'`,
+      [owner]);
+    return Number(rows?.[0]?.n ?? 0);
+  }
+
+  private async userAtLimit(owner: string): Promise<boolean> {
+    try {
+      return (await this.userActiveCount(owner)) >= this.perUserLimit;
+    } catch {
+      // 读不到就按原样放行，队列不能因为一次查询失败卡死
+      return false;
+    }
+  }
+
+  private async queueStatus(owner: string): Promise<MemeQueueStatus> {
+    let active = 0;
+    try {
+      active = await this.userActiveCount(owner);
+    } catch {
+      active = 0;
+    }
+    return {
+      active,
+      limit: this.perUserLimit,
+      waiting: this.queue.filter(id => this.queueOwners.get(id) === owner).length,
+    };
   }
 
   private async runGeneration(id: string): Promise<void> {

@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const fs=require('node:fs/promises');
@@ -30,9 +30,9 @@ test('generation budget follows the real queue through failure, retry and storag
   const submit=()=>svc.createGeneration(owner,{templateKey:'demo',texts:[],assetIds:[]});
   const states=async()=> (await db.query(`SELECT state FROM resource_events WHERE resource='meme_generation' ORDER BY seq`)).rows.map(r=>r.state);
   await submit();await assert.rejects(submit(),{status:403});assert.equal(svc.queue.length,1);
-  await svc.runGeneration(svc.nextTask());assert.deepEqual(await states(),['reserved','released']);
+  await svc.runGeneration(svc.nextTask(()=>true).id);assert.deepEqual(await states(),['reserved','released']);
   assert.deepEqual(await fs.readdir(svc.storageDir),[]);
-  size=4;await submit();const id=svc.nextTask();await svc.runGeneration(id);await svc.runGeneration(id);
+  size=4;await submit();const id=svc.nextTask(()=>true).id;await svc.runGeneration(id);await svc.runGeneration(id);
   assert.deepEqual(await states(),['reserved','released','reserved','settled']);
   assert.equal((await fs.readdir(svc.storageDir)).length,1);
   await assert.rejects(submit(),{status:403});assert.equal(svc.queue.length,0);
