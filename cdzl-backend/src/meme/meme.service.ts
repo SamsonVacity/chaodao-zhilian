@@ -601,8 +601,14 @@ export class MemeService implements OnModuleInit {
     if (typeof id !== 'string' || !id.trim()) return;
     const row = await this.generations.findOne({ where: { id } });
     if (!row || row.id !== id || row.status !== 'queued' || typeof row.userId !== 'string' || !row.userId.trim()) return;
+    // Claim atomically: a second worker instance must not render the same task twice.
+    const claimed = await this.generations.update(
+      { id, userId: row.userId, status: 'queued' },
+      { status: 'processing', error: null },
+    );
+    if (claimed.affected !== 1) return;
     row.status = 'processing';
-    await this.generations.save(row);
+    row.error = null;
 
     try {
       const assetIds: string[] = JSON.parse(row.assetIdsJson || '[]');
@@ -702,10 +708,8 @@ export class MemeService implements OnModuleInit {
             if (saved.affected !== 1) throw new BadRequestException('任务状态已变化');
             if (meterStorage) await changeResource(tx, key, 'settled', bytes);
           } catch (error) {
-            const [committed] = await tx.query('SELECT status,"fileName" FROM meme_generations WHERE id=$1 AND userId=$2',[id,row.userId]);
-            if (handle && !(committed?.status === 'succeeded' && committed.fileName === fileName)) {
-              await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
-            }
+            // The transaction rolls back, so a file this worker created is never published.
+            if (handle) await fs.unlink(destination).catch(() => this.logger.warn('生成暂存文件待核对'));
             throw error;
           }
         });

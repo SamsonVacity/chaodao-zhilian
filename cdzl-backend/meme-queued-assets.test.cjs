@@ -1,4 +1,4 @@
-﻿const {test} = require('node:test');
+const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const {tmpdir} = require('node:os');
@@ -17,7 +17,9 @@ test('queued meme jobs recheck every slot before upload and preserve input order
       if(where.id==='missing')return null;
       return {id:where.id,userId:where.id==='other'?'bob':'alice',fileName:where.id+'.png',mimeType:'image/png'};
     },
-  }, {findOne:async()=>row,save:async item=>item}, {
+  }, {findOne:async()=>row,save:async item=>item,
+    update:async (where,patch)=>{const ok=!!row&&Object.entries(where).every(([k,v])=>row[k]===v);
+      if(ok)Object.assign(row,patch);return {affected:ok?1:0}}}, {
     async uploadImage(bytes){calls.push(bytes.toString());return bytes.toString();},
     async generate(_,images){calls.push(images);return 'result';},
     async fetchImage(){return {contentType:'image/gif',buffer:Buffer.from('fixture')};},

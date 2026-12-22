@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {tmpdir}=require('node:os');
@@ -14,7 +14,9 @@ test('an unavailable second image stops the whole batch before the first upload'
   const calls=[];
   let row;
   const service=new MemeService({}, {findOne:async({where})=>({...where,fileName:where.id+'.png'})},
-    {findOne:async()=>row,save:async item=>item},
+    {findOne:async()=>row,save:async item=>item,
+      update:async (where,patch)=>{const ok=!!row&&Object.entries(where).every(([k,v])=>row[k]===v);
+        if(ok)Object.assign(row,patch);return {affected:ok?1:0}}},
     {uploadImage:async()=>calls.push('upload'),generate:async()=>calls.push('generate')});
   service.storageDir=dir;
   service.logger={warn(){}};

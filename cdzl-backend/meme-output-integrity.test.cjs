@@ -14,6 +14,8 @@ test('invalid responses never publish; a restored task cannot overwrite an exist
   const service=new MemeService({}, {findOne:async()=>null}, {
     findOne:async({where})=>Object.entries(where).every(([k,v])=>row[k]===v)?row:null,
     save:async item=>item,
+    update:async (where,patch)=>{const ok=!!row&&Object.entries(where).every(([k,v])=>row[k]===v);
+      if(ok)Object.assign(row,patch);return {affected:ok?1:0}},
   },{generate:async()=> 'fixture',fetchImage:async()=>result});
   service.storageDir=dir;
   service.logger={warn(){}};
