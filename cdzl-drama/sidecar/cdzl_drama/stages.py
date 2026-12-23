@@ -70,7 +70,7 @@ STAGES: List[Stage] = [
         required_sections=["分集"],
         hint="读「原著」页已拆章节的逐章提取，给出改编价值判定与分集候选；"
              "导入过原著的项目要先拆解至少开头几章。没有原著可跳过。",
-        max_tokens=8192,
+        max_tokens=12288,
     ),
     Stage(
         id="breakdown",
@@ -81,7 +81,7 @@ STAGES: List[Stage] = [
         optional=True,
         min_chars=400,
         hint="有对标爆款剧时拆它的集长、镜长、开场与集尾，反推提示词。",
-        max_tokens=8192,
+        max_tokens=12288,
     ),
     Stage(
         id="develop",
@@ -94,7 +94,9 @@ STAGES: List[Stage] = [
         hint="产出本集分集大纲；需要时（首集 / 地图缺失或与计划集数不一致）在文末附分集地图 "
              "JSONL 区块（集 ↔ 原著章节区间 + 钩子/爽点），系统拆出存成 "
              "项目开发/source-analysis/episode-map.jsonl 并经官方 check-map 门禁。",
-        max_tokens=12288,
+        # 除分集大纲正文外，首集/计划变动时还要在文末输出整张分集地图 JSONL；
+        # 计划集数多时地图本身就有几千字，12288 余量偏紧，给到 16384。
+        max_tokens=16384,
         refs=["structure-models.md", "style-fit-index.md"],
     ),
     Stage(
@@ -108,7 +110,7 @@ STAGES: List[Stage] = [
         entry_pattern=r"^#{2,4}[ \t]+(?:[A-Za-z0-9]+-)*EP\d+-SC\d+(?=[\s·]|$)",
         entry_hint="每个场景以 `## EP001-SC001 内 · 地点 · 时间` 开头，至少写 1 场",
         hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。参考钩子/断章公式与对白去 AI 味清单。",
-        max_tokens=12288,
+        max_tokens=16384,
         # 顺序＝注入优先级。批1 吸收的剧作工艺排最前：预算内能带进
         # 场景工艺 + 两份既有参考；其余仍入库备查，装不下的由 refs_dropped 报出。
         refs=[
@@ -133,7 +135,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["角色"],
         hint="人物造型、场景机位、道具状态，以及跨镜连戏锁的固定短语。",
-        max_tokens=8192,
+        max_tokens=12288,
         extra_skills=["short-drama-manga-style", "short-drama-asset-reference"],
     ),
     Stage(
@@ -220,7 +222,7 @@ STAGES: List[Stage] = [
         hint="独立审查剧本、分镜、视频提示词与视觉设定：按 merged-review-checklist 输出"
              "结论（APPROVE / APPROVE_WITH_NOTES / PROVISIONAL / REVISE）与问题单"
              "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
-        max_tokens=8192,
+        max_tokens=12288,
         refs=["merged-review-checklist.md", "continuity-ledger.md"],
         extra_skills=["short-drama-qa-rubric"],
     ),
@@ -239,8 +241,9 @@ EXTRACT_STAGE = Stage(
     skill="short-drama-novel-analyze",
     doc="ch-N-extract.md",
     deps=[],
-    # 一章正文 + 提取结果中文量不小，4096 容易写到一半被截断；与其它文档阶段同样留余量。
-    max_tokens=8192,
+    # 一章正文 + 提取结果中文量不小，4096 容易写到一半被截断；线上典型单章提取
+    # 约 1.9k tokens，遇到内容多的章节能到 4.2k，提到 12288 给长章留足余量。
+    max_tokens=12288,
     hint="按官方逐章提取格式，一章一份 ch-N-extract.md；拆解结果供「原著分析」取用。",
 )
 
@@ -255,7 +258,10 @@ BOOK_STAGE = Stage(
     skill="short-drama-novel-analyze",
     doc="story-units.md",
     deps=[],
-    max_tokens=12288,
+    # reduce 一次要同时吐出 story-units / characters / world / adaptation-value
+    # 四份文档，整本书汇总时篇幅远大于单集文档，12288 容易在第四份写半截；
+    # 给到 24576（模型 1M 上下文，输入预算不受影响）。
+    max_tokens=24576,
     hint="把已拆章节按 10–20 章分段汇总，再合并成全书产物：剧情单元与爽点、人物、"
          "世界观、改编取舍与分集候选（episode-candidates.jsonl）。",
 )
