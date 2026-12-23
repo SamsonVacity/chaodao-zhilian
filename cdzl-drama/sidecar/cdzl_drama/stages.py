@@ -160,7 +160,8 @@ STAGES: List[Stage] = [
              "峰值段要有一档 ≥15s 的长选择。",
         max_tokens=4096,
         refs=["shot-fields.md", "cinematic-lexicon.md"],
-        extra_skills=["short-drama-shot-people"],
+        # 打戏走专用方法（构思先于画面、五阶尺度、五维交替），文戏走主技能
+        extra_skills=["short-drama-shot-people", "short-drama-combat"],
     ),
     Stage(
         id="video-prompts",

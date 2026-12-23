@@ -42,6 +42,22 @@ license: MIT
 - 跨场连戏锁语法：[跨场连戏与连戏锁指南](../short-drama-assets/references/continuity-and-locks.md)
 - 分镜字段与人物列：[分镜字段与九列表模板](../short-drama-storyboard/references/shot-fields.md)
 
+## 画风卡：选卡优先，自定义兜底
+
+**先问要不要自己写**，而不是上来就生成——多数项目并不需要从零定义画风。
+
+| 路径 | 什么时候用 | 怎么落 |
+|---|---|---|
+| **选卡** | 项目有既定题材/影调（悬疑、甜宠、玄幻…） | 从风格库里挑**同赛道 2–4 张**候选给创作者选；选定后整块写进风格板 |
+| **自定义** | 选卡都不满意，或项目要差异化 | 按四组字段（材质/色板/线条/镜头语言）逐项手写，**每组必须带禁改项** |
+
+**兜底是硬要求**：任何时候都要保留"都不满意，我自己写画风"这条出路——
+风格是创作者的决定，不是库的决定。
+
+> **方法来源**：选卡优先 + 自定义兜底的机制学习自
+> [lixiaoxiao9888-create/manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill)
+> 的画风锁体系（MIT），**经消化后重写，未照搬原文**；署名见本目录 `EXTERNAL-SOURCES.md`。
+
 ## 完成标准
 
 《视觉设定.md》里有完整的风格板四组字段、每组带禁改项、已标记冻结；现有生图提示词的风格描述与风格板逐字一致。完成后可移交 `short-drama-assets` 继续拆角色，或 `short-drama-image-prompts` 出图。

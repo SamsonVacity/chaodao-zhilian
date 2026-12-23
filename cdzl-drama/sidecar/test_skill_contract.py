@@ -69,7 +69,8 @@ class SkillContractTest(unittest.TestCase):
         """
         wired = {extra for stage in STAGES for extra in stage.extra_skills}
         for name in ("short-drama-manga-style", "short-drama-asset-reference",
-                     "short-drama-shot-people", "short-drama-qa-rubric"):
+                     "short-drama-shot-people", "short-drama-qa-rubric",
+                     "short-drama-combat"):
             with self.subTest(skill=name):
                 self.assertIn(name, wired,
                               f"{name} 没有被任何阶段注入，等于没接进流水线")
