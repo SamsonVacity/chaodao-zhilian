@@ -496,7 +496,6 @@ const save = async () => {
 
 const pipe = ref<PipelineSnapshot | null>(null)
 const pipeBusy = ref(false)
-const pipeMode = ref<'step' | 'auto'>('step')
 const pipeLive = ref<PipelineStep[]>([])
 const pipeSkips = ref<string[]>([])
 const pipeCur = ref<{ stage: string; name: string; index: number; total: number; ep?: string } | null>(null)
@@ -1700,6 +1699,43 @@ watch(pipeRunning, (now, before) => {
         </button>
         <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
 
+        <!-- 集级批量操作：一键跑本集属于「这一集」，不属于下面某一个阶段；
+             放在分集列表下面，和阶段里的「跑这一步」分开，切阶段时按钮不会跟着换位置 -->
+        <template v-if="tab === 'pipeline'">
+          <div class="wb-batch">
+            <div class="wb-batch-hd">本集操作</div>
+            <n-button
+              size="small"
+              type="primary"
+              secondary
+              block
+              :loading="pipeBusy"
+              :disabled="pipeBusy || pipeRunning || !llmConfigured"
+              :title="llmConfigured ? '按依赖顺序把本集必需阶段一路跑完：已通过的自动跳过，卡在门禁即停' : '未接入模型'"
+              @click="runPipeline({ mode: 'auto' })"
+            >
+              一键跑本集
+            </n-button>
+            <n-button
+              size="tiny"
+              quaternary
+              block
+              :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
+              :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
+              @click="runSeries"
+            >
+              整季连跑
+            </n-button>
+            <label
+              class="wb-batch-opt"
+              title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
+            >
+              <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
+              含可选阶段
+            </label>
+          </div>
+        </template>
+
         <!-- 本集阶段：竖排走完八步，画草图时就是这一栏 -->
         <template v-if="tab === 'pipeline' && stages.length">
           <div class="wb-rail-hd wb-rail-hd2">
@@ -1863,18 +1899,9 @@ watch(pipeRunning, (now, before) => {
                 </el-dialog>
               </div>
 
-              <!-- 编排条：左＝主操作（这一步怎么跑），右＝只影响批量跑的选项 -->
+              <!-- 编排条：只放「当前这一步」的操作；整集/整季批量操作在左栏分集下方（集级） -->
               <div class="wb-orch">
                 <div class="wb-orch-act">
-                  <select
-                    v-model="pipeMode"
-                    class="wb-proj wb-mode"
-                    :disabled="pipeBusy || pipeRunning"
-                    title="逐步确认 = 跑完一步停下等人看；全自动 = 一直推到卡住"
-                  >
-                    <option value="step">逐步确认</option>
-                    <option value="auto">全自动</option>
-                  </select>
                   <!-- 跑这一步是逐阶段迭代里用得最多的动作，升为主按钮 -->
                   <n-button
                     size="small"
@@ -1884,24 +1911,6 @@ watch(pipeRunning, (now, before) => {
                     @click="runPipeline({ mode: 'step', stage: curStage?.id })"
                   >
                     跑这一步
-                  </n-button>
-                  <n-button
-                    size="small"
-                    :loading="pipeBusy"
-                    :disabled="pipeBusy || pipeRunning || !llmConfigured"
-                    :title="llmConfigured ? '按依赖顺序一路跑，只跑当前这一集' : '未接入模型'"
-                    @click="runPipeline({ mode: 'auto' })"
-                  >
-                    一键跑本集
-                  </n-button>
-                  <n-button
-                    size="tiny"
-                    quaternary
-                    :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
-                    :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
-                    @click="runSeries"
-                  >
-                    整季连跑
                   </n-button>
                   <n-button
                     v-if="pipeBusy || pipeRunning"
@@ -1919,21 +1928,13 @@ watch(pipeRunning, (now, before) => {
                     服务端在跑 · 可停止
                   </span>
                 </div>
-                <!-- 选项只作用于「一键跑本集 / 整季连跑」，和主操作分开放，别让人以为它影响「跑这一步」 -->
                 <div class="wb-orch-opt">
-                  <label
-                    style="font-size: 11px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap"
-                    title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
-                  >
-                    <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
-                    含可选阶段
-                  </label>
                   <input
                     v-model="instruction"
                     class="wb-instr"
                     :disabled="pipeBusy || pipeRunning"
-                    placeholder="额外指令（可留空）"
-                    title="给模型的额外要求，例如：女主改成失忆，节奏再快一点"
+                    placeholder="本次运行的额外指令（可留空）"
+                    title="给模型的额外要求，作用于本次「跑这一步」或左栏的本集/整季运行，例如：女主改成失忆，节奏再快一点"
                   />
                 </div>
               </div>
@@ -2866,6 +2867,32 @@ watch(pipeRunning, (now, before) => {
   flex-direction: column;
   gap: 4px;
 }
+/* 集级批量操作：和分集列表相邻，与阶段内的「跑这一步」在视觉上分开 */
+.wb-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 2px 10px;
+  margin: 2px 0 4px;
+  border-top: 1px solid var(--wb-line);
+  border-bottom: 1px solid var(--wb-line);
+}
+.wb-batch-hd {
+  font-size: 11.5px;
+  color: var(--wb-t3);
+  padding: 0 4px 2px;
+  letter-spacing: 0.04em;
+}
+.wb-batch-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--wb-t2);
+  padding: 0 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
 /* 危险操作：单独一行并留出上边距，别和上面两个导航链接长一个样 */
 .wb-rail-del { align-self: flex-start; margin-top: 8px; }
 .wb-link {
@@ -3121,10 +3148,9 @@ watch(pipeRunning, (now, before) => {
   /* 弹性列里高度固定：不加这一条，文档一长这几行会被按比例压扁 */
   flex: none;
 }
-.wb-orch .wb-mode { max-width: 104px; }
-/* 左：主操作（模式 + 跑这一步 + 一键跑本集 + 整季连跑 + 停止） */
+/* 左：主操作（跑这一步 + 停止）；批量操作在左栏集级区 */
 .wb-orch-act { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-/* 右：只影响批量跑的选项。用 auto 推到右边，窄屏换行后也不会孤零零卡在中间 */
+/* 右：本次运行的额外指令。用 auto 推到右边，窄屏换行后也不会孤零零卡在中间 */
 .wb-orch-opt {
   display: flex;
   align-items: center;
