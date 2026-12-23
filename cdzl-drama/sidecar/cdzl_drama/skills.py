@@ -45,10 +45,21 @@ class Skill:
         return FRONTMATTER.sub("", text).strip()
 
     def references(self) -> List[pathlib.Path]:
+        """参考资料：`references/` 目录 + 平级的 `reference.md`。
+
+        摸底 screenwriting-skills 时发现它把参考资料放在**平级 `reference.md`**（单文件），
+        而不是 `references/` 目录——按旧实现这类文件会被静默丢掉，正是
+        `pick_references_with_report` 要暴露的那类「悄悄少了份资料」问题。
+        两种布局都认：吸收谁家的技能都不必先改它的目录结构。
+        """
+        found: List[pathlib.Path] = []
         refs = self.path / "references"
-        if not refs.is_dir():
-            return []
-        return sorted(p for p in refs.rglob("*.md") if p.is_file())
+        if refs.is_dir():
+            found.extend(p for p in sorted(refs.rglob("*.md")) if p.is_file())
+        sibling = self.path / "reference.md"
+        if sibling.is_file():
+            found.append(sibling)
+        return found
 
     def digest(self) -> str:
         """SKILL.md 的指纹（sha1 前 12 位）。
