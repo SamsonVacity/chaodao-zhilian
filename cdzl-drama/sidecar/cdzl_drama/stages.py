@@ -146,7 +146,8 @@ STAGES: List[Stage] = [
         min_entries=3,
         entry_prefix="IMG-",
         hint="角色/场景/道具参考图提示词，每条带 IMG-* 编号，便于导出绑定。",
-        max_tokens=12288,
+        # 线上成稿已到 2 万字节（约 8 千字），12288 余量偏紧，给到 16384。
+        max_tokens=16384,
         extra_skills=["short-drama-asset-reference"],
     ),
     Stage(
@@ -160,8 +161,9 @@ STAGES: List[Stage] = [
         hint="按项目导演风格（brief.director_style）完成导演定调 → 节奏规划 → 剧本微调建议；"
              "输出七项视听决策、母题意象、分场节奏波浪与分镜策略（不逐一写分镜表）。",
         # 导演定调要写七项视听决策、分场节奏表、剧本微调建议与分镜策略，
-        # 中文成稿常 5000～8000 字（线上实测旧稿 13.6KB），4096 必然写半截被截断。
-        max_tokens=12288,
+        # 中文成稿常 5000～8000 字（线上实测旧稿 13.6KB，近期 20KB），4096 必然写半截被截断；
+        # 12288 对长稿也偏紧，给到 16384。
+        max_tokens=16384,
         refs=["director-playbook.md", "director-lenses.md", "scene-criteria.md"],
         # director-lenses.md 有 14.9KB，旧的 12000 预算装不下，长期被整份丢掉
         refs_budget=25000,
@@ -178,9 +180,9 @@ STAGES: List[Stage] = [
         hint="依据「导演定调」逐句落镜：九列分镜表（镜号/时长/角度/景别/画面内容/场景/声音/叙事目的/首帧提示词），"
              "每条带 SHOT-* 编号。时长只写档位值 5/8/10/15/20/30 秒，合计对齐单集目标 ±10%；"
              "峰值段要有一档 ≥15s 的长选择。",
-        # 100s 单集通常 12～18 个镜头，每镜九列 + 首帧提示词，4096 必然写半截被截断；
-        # 给出富余预算（仍受全局 max_tokens_cap 保护）。
-        max_tokens=12288,
+        # 100s 单集通常 12～18 个镜头，每镜九列 + 首帧提示词，中文实测 1.3 万字
+        # （15s 长镜头多时更长），12288 已出现线上截断；再留一倍余量，仍受全局 max_tokens_cap 保护。
+        max_tokens=24576,
         # format-spec.md 是未拍场次/画外/出场设定等精确语法的出处，必须进上下文；
         # 预算调到放得下三份参考（7k+5.4k+2.4k 字）。
         refs=["format-spec.md", "shot-fields.md", "cinematic-lexicon.md"],
@@ -199,8 +201,9 @@ STAGES: List[Stage] = [
         entry_prefix="MOTION-",
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
-        # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级。
-        max_tokens=12288,
+        # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级甚至更大
+        # （线上实测 2.4 万字），与分镜同样留足预算，避免写到最后一个镜头被截断。
+        max_tokens=24576,
         # format-spec.md 给出 MOTION 必填字段（分镜编号/时长/生成方式/可复制提示词）的精确写法
         refs=["format-spec.md", "feed-gate.md"],
         refs_budget=14000,
