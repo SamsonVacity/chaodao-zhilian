@@ -170,6 +170,9 @@ const proj = ref<DramaProjectDetail | null>(null)
 const ep = ref(String(route.query.ep || ''))
 const stageId = ref('')
 let initialStage = typeof route.query.stage === 'string' ? route.query.stage : ''
+/** 改了画幅后从项目页带 ?ratioRerun=1&from=…&to=… 过来：加载完项目再弹「是否重跑相关阶段」 */
+const RATIO_RERUN_STAGES = ['assets', 'image-prompts', 'director', 'storyboard', 'video-prompts']
+let ratioQueryHandled = false
 
 
 /** 当前阶段的文档 */
@@ -362,6 +365,10 @@ const loadProject = async () => {
     proj.value = d
     if (!ep.value || !d.episodes.includes(ep.value)) {
       ep.value = d.episode || d.episodes[0] || ''
+    }
+    if (!ratioQueryHandled) {
+      ratioQueryHandled = true
+      maybeOpenRatioRerun(d)
     }
     if (initialStage) {
       if (d.stages.some(s => s.id === initialStage)) stageId.value = initialStage
@@ -1949,6 +1956,60 @@ const rerunDirectorForStyle = async () => {
   await runPipeline({ mode: 'step', stage: 'director' })
 }
 
+// ---------- 画幅变更（写入 brief.aspect_ratio，并同步 short-drama.json），已有文档仍按旧画幅 ----------
+
+const ratioRerunOpen = ref(false)
+const ratioRerun = ref<null | {
+  oldLabel: string
+  newLabel: string
+  stages: { id: string; name: string }[]
+  blockReason: string
+}>(null)
+
+/** 项目列表改完画幅跳过来时：只对当前集已有内容的受影响阶段弹确认，顺便清掉 URL 参数防刷新重弹 */
+const maybeOpenRatioRerun = (d: DramaProjectDetail) => {
+  if (route.query.ratioRerun !== '1') return
+  const from = typeof route.query.from === 'string' ? route.query.from : ''
+  const to = typeof route.query.to === 'string' ? route.query.to : (d.brief?.aspect_ratio || '')
+  const q = { ...route.query }
+  delete q.ratioRerun
+  delete q.from
+  delete q.to
+  void router.replace({ query: q })
+  const stages = RATIO_RERUN_STAGES
+    .map((id) => d.stages.find((s) => s.id === id))
+    .filter((s): s is DramaStageState => !!s && ((s.chars || 0) > 0 || s.status === 'passed'))
+  if (!stages.length) return
+  const blocked = stages.find((s) => !s.can_run)
+  ratioRerun.value = {
+    oldLabel: from || '旧画幅',
+    newLabel: to || '新画幅',
+    stages: stages.map((s) => ({ id: s.id, name: s.name })),
+    blockReason: blocked ? (blocked.block_reason || `「${blocked.name}」上游还没通过，暂不能重跑`) : '',
+  }
+  ratioRerunOpen.value = true
+}
+
+/** 确认按新画幅依次强制重跑受影响阶段（已通过的也会重写；旧稿由服务端自动存版本历史） */
+const rerunRatioStages = async () => {
+  const v = ratioRerun.value
+  ratioRerunOpen.value = false
+  ratioRerun.value = null
+  if (!v || pipeBusy.value || !v.stages.length) return
+  msg.info(`正在按新画幅「${v.newLabel}」依次重跑：${v.stages.map((s) => s.name).join(' → ')}…（可随时停止）`)
+  await runPipeline({ mode: 'step', stages: v.stages.map((s) => s.id) })
+}
+
+/** 已有文档时选了「稍后自己重跑」：设置已保存，提醒文档还是旧画幅 */
+const dismissRatioRerun = () => {
+  ratioRerunOpen.value = false
+  const v = ratioRerun.value
+  ratioRerun.value = null
+  msg.warning(
+    `画幅已保存${v ? `为「${v.newLabel}」` : ''}；已有文档仍是旧画幅，需要时进工作台重跑相关阶段`,
+  )
+}
+
 // ---------- 导演风格推荐（develop 读完原著后给出，见 skill 的 style-fit-index.md） ----------
 
 const styleSuggestion = ref<{ style: string; reason: string } | null>(null)
@@ -3315,6 +3376,36 @@ watch(pipeRunning, (now, before) => {
               :loading="pipeBusy"
               @click="rerunDirectorForStyle"
             >重新生成导演定调</n-button>
+          </div>
+        </template>
+      </n-modal>
+
+      <!-- ---------- 改画幅后重跑相关阶段确认（当前集已有受影响文档才弹） ---------- -->
+      <n-modal v-model:show="ratioRerunOpen" preset="card" title="画幅已更改" style="max-width: 480px">
+        <template v-if="ratioRerun">
+          <p class="wb-rerun-t">
+            画幅已从「{{ ratioRerun.oldLabel }}」改为「<b>{{ ratioRerun.newLabel }}</b>」；已有文档仍按旧画幅生成，只改设置不会改动它们。
+          </p>
+          <p class="wb-rerun-t">
+            是否立即按新画幅依次重跑：
+            <b>{{ ratioRerun.stages.map((s) => s.name).join(' → ') }}</b>？
+          </p>
+          <p class="wb-rerun-note">
+            每一步都会重新生成并覆盖当前文档（旧稿先存入版本历史，可回滚）；会连续调用模型，耗时较长，可随时点「停止生成」。
+            重跑完成前，未列出的下游阶段仍对应旧画幅。
+          </p>
+          <p v-if="ratioRerun.blockReason" class="wb-rerun-err">暂不能重跑：{{ ratioRerun.blockReason }}</p>
+        </template>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary :disabled="pipeBusy" @click="dismissRatioRerun">稍后自己重跑</n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :disabled="pipeBusy || !!(ratioRerun && ratioRerun.blockReason)"
+              :loading="pipeBusy"
+              @click="rerunRatioStages"
+            >重跑相关阶段</n-button>
           </div>
         </template>
       </n-modal>

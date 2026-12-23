@@ -385,6 +385,7 @@ def _run_episode(
     stage_id: Optional[str] = None,
     include_optional: bool = False,
     overwrite: bool = False,
+    stages: Optional[List[str]] = None,
 ) -> Iterator[Tuple[str, dict]]:
     """跑单集流水线，逐事件 yield (event, payload)。事件名与前端约定：
 
@@ -397,11 +398,23 @@ def _run_episode(
         step_error      {stage, name, message}
         pipeline_done   {ep, status, reason, awaiting, ran, next, passed, total}
 
+    stages 给定时（按 STAGES 顺序排好）：只依次重跑这些阶段，即使它们已经通过门禁
+    也强制重写（旧稿由 write_doc 自动快照）；每步仍要过依赖检查与门禁，卡住即停。
+    用来在改了画幅这类全局设定后，把受影响的既有文档一次性刷新到新设定。
+
     status 取值：done / awaiting / stopped / blocked / error。
     """
     mode = "auto" if str(mode).lower() == "auto" else "step"
     only: Optional[Set[str]] = None
-    if stage_id:
+    pending: Optional[List[str]] = None
+    if stages:
+        bad = [s for s in stages if s not in BY_ID]
+        if bad:
+            yield ("error", {"message": f"阶段不存在：{'、'.join(str(x) for x in bad)}"})
+            return
+        order = {s.id: i for i, s in enumerate(STAGES)}
+        pending = sorted({s for s in stages}, key=lambda x: order.get(x, len(order)))
+    elif stage_id:
         if stage_id not in BY_ID:
             yield ("error", {"message": f"阶段不存在：{stage_id}"})
             return
@@ -430,7 +443,8 @@ def _run_episode(
     })
     save_state(proj, data)
 
-    planned = plan(proj, ep, include_optional or only is not None)
+    requested: List[str] = list(pending) if pending is not None else []
+    planned = pending if pending is not None else plan(proj, ep, include_optional or only is not None)
     yield ("pipeline_start", {
         "ep": ep,
         "mode": mode,
@@ -447,7 +461,7 @@ def _run_episode(
 
     # 可选阶段跳过要说一声：不然用户看着 plan 里没有原著分析，
     # 会以为流水线忘了这一步
-    if only is None and not include_optional:
+    if only is None and pending is None and not include_optional:
         passed = proj.passed(ep)
         for s in STAGES:
             if s.optional and s.id not in passed:
@@ -467,7 +481,10 @@ def _run_episode(
                     proj, data, ep, "stopped", f"一次最多推进 {MAX_STEPS} 步，剩下的请再跑一次"))
                 return
 
-            stage = BY_ID[sorted(only)[0]] if only else _pick(proj, ep, include_optional)
+            if pending is not None:
+                stage = BY_ID[pending[0]]
+            else:
+                stage = BY_ID[sorted(only)[0]] if only else _pick(proj, ep, include_optional)
             if stage is None:
                 # 三种收尾：全通 / 只剩可选阶段（auto 不跑它们）/ 上游没过导致全锁
                 rest = plan(proj, ep, True)
@@ -486,8 +503,9 @@ def _run_episode(
                         proj, data, ep, "blocked", "没有可以推进的阶段：上游还没通过门禁"))
                 return
 
-            # 点名跑某一步时也要过依赖检查：否则用户能在没大纲的情况下直接让模型写剧本
-            if only and not proj.can_run(stage, ep):
+            # 点名跑某一步（或强制重跑指定阶段）时也要过依赖检查：
+            # 否则用户能在没大纲的情况下直接让模型写剧本
+            if (only or pending is not None) and not proj.can_run(stage, ep):
                 # 依赖之外还有别的拦截原因时（比如原著分析要求先拆解），先把那个说清楚
                 reason = proj.block_reason(stage, ep)
                 msg = reason or (
@@ -664,6 +682,16 @@ def _run_episode(
                 ))
                 return
 
+            if pending is not None:
+                # 强制重跑列表：不因已通过而跳过，也不像 step 那样跑一步就停
+                pending.pop(0)
+                if not pending:
+                    names = "、".join(BY_ID[i].name for i in requested)
+                    yield ("pipeline_done", _finish(
+                        proj, data, ep, "done", f"已重跑：{names}"))
+                    return
+                continue
+
             if mode == "step":
                 yield ("pipeline_done", _finish(
                     proj, data, ep, "awaiting",
@@ -699,10 +727,12 @@ def run(
     include_optional: bool = False,
     overwrite: bool = False,
     all_episodes: bool = False,
+    stages: Optional[List[str]] = None,
 ) -> Iterator[Tuple[str, dict]]:
     """跑流水线。
 
     - 默认只跑当前这一集（step / auto 都可），行为与以前完全一致。
+    - stages=[…]：只依次强制重跑列出的阶段（可覆盖已通过文档），供改画幅等全局设定后刷新。
     - all_episodes=True（「整季连跑」）：按分集顺序，对每一集跑 auto 全流程；
       某一集全部必需阶段通过后自动进入下一集；任何一集卡住（门禁没过 / 需要确认 /
       出错 / 被停止）立即停在整个系列，并报出是哪一集。已完成的集/阶段会跳过，
@@ -715,7 +745,7 @@ def run(
     if not all_episodes:
         yield from _run_episode(
             proj, ep, mode=mode, instruction=instruction, stage_id=stage_id,
-            include_optional=include_optional, overwrite=overwrite,
+            include_optional=include_optional, overwrite=overwrite, stages=stages,
         )
         return
 

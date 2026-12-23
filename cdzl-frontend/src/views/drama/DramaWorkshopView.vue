@@ -20,6 +20,7 @@ import {
   createDramaProject,
   deleteDramaProject,
   getDramaHealth,
+  getDramaProject,
   getDramaTrash,
   listDramaProjects,
   updateDramaProject,
@@ -337,9 +338,30 @@ const submit = async () => {
       title: form.title.trim(),
       brief: buildBrief(),
     })
-    msg.success('已保存')
+    const savedId = target.value!.id
+    const oldRatio = (target.value!.brief?.aspect_ratio || '9:16').trim()
+    const ratioChanged = mode.value === 'edit' && oldRatio !== form.aspect_ratio
+    msg.success(ratioChanged ? '已保存，画幅已同步到项目清单' : '已保存')
     modalOpen.value = false
     await load()
+    if (ratioChanged) {
+      // 已有文档还按旧画幅生成：带参数进工作台，由工作台列出受影响的阶段并弹一键重跑确认
+      try {
+        const det = await getDramaProject(savedId)
+        const affected = ['assets', 'image-prompts', 'director', 'storyboard', 'video-prompts']
+        const hasDoc = (det.stages || []).some(
+          (s) => affected.includes(s.id) && ((s.chars || 0) > 0 || s.status === 'passed'),
+        )
+        if (hasDoc) {
+          await router.push({
+            path: `/drama/${savedId}`,
+            query: { tab: 'pipeline', ratioRerun: '1', from: oldRatio || '', to: form.aspect_ratio },
+          })
+        }
+      } catch {
+        // 详情拉不到就只保存，不拿提示拦住用户
+      }
+    }
   } catch (e: any) {
     msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {

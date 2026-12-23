@@ -549,17 +549,51 @@ class Project:
             applied["title"] = title
         if "brief" in patch and patch["brief"] is not None:
             incoming = patch["brief"] if isinstance(patch["brief"], dict) else {}
-            brief = dict(self.meta.get("brief") or {})
+            previous = dict(self.meta.get("brief") or {})
+            brief = dict(previous)
             for k, v in incoming.items():
                 if v is None:
                     continue
                 brief[str(k)] = str(v)
             applied["brief"] = brief
+            if brief.get("aspect_ratio") and brief.get("aspect_ratio") != previous.get("aspect_ratio"):
+                # 官方清单 short-drama.json 的 format.aspect_ratio 才是规则 / 看板认的画幅；
+                # 只改 .cdzl-drama.json 的 brief 会让两处长期不一致（同步结果只回给调用方，不写进 meta）。
+                if self._sync_manifest_aspect_ratio(brief["aspect_ratio"]):
+                    applied["manifest_aspect_ratio"] = brief["aspect_ratio"]
         if not applied:
             return {}
-        self.meta.update(applied)
+        self.meta.update({k: v for k, v in applied.items() if k != "manifest_aspect_ratio"})
         self.save()
         return applied
+
+    def _sync_manifest_aspect_ratio(self, ratio: str) -> bool:
+        """把 brief.aspect_ratio 同步进 short-drama.json 的 format.aspect_ratio。
+
+        清单缺失 / 损坏时不硬造文件（官方规则会把它当无清单项目处理），
+        返回是否真的改了文件。
+        """
+        p = self.path / f"{META_STEM}.json"
+        if not p.is_file():
+            return False
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        fmt = data.get("format")
+        if not isinstance(fmt, dict):
+            fmt = {}
+            data["format"] = fmt
+        if fmt.get("aspect_ratio") == ratio:
+            return False
+        fmt["aspect_ratio"] = ratio
+        try:
+            p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            return False
+        return True
 
     def _to_trash(self, path: pathlib.Path, tag: str) -> pathlib.Path:
         """把一个路径移进回收目录，返回它的新位置。"""

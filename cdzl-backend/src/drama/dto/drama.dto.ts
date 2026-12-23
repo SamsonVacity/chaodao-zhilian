@@ -6,7 +6,7 @@
  * 但危险操作（删项目）必须显式确认，不能靠默认值蒙混过去。
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 /** 简报：建项目时的一次性设定（语言、画幅、集数、时长等） */
 export class DramaBriefDto {
@@ -132,6 +132,16 @@ export class RunPipelineDto {
   @IsOptional()
   @IsString()
   stage?: string;
+
+  @ApiPropertyOptional({
+    description: '强制依次重跑指定阶段（可覆盖已通过文档），如改画幅后刷新 视觉设定→导演定调→分镜→视频提示词',
+    type: [String],
+    example: ['assets', 'director', 'storyboard', 'video-prompts'],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  stages?: string[];
 
   @ApiPropertyOptional({ description: '给模型的额外指令' })
   @IsOptional()

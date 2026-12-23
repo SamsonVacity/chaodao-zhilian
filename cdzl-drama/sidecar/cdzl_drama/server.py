@@ -885,6 +885,12 @@ class Handler(WorkspaceHTTPHandler):
         gen = None
         try:
             mode = (body.get("mode") or "step").lower()
+            raw_stages = body.get("stages")
+            stage_list = (
+                [str(x) for x in raw_stages if isinstance(x, str) and x.strip()]
+                if isinstance(raw_stages, list)
+                else None
+            )
             gen = pipeline.run(
                 proj,
                 episode,
@@ -894,6 +900,7 @@ class Handler(WorkspaceHTTPHandler):
                 include_optional=bool(body.get("include_optional")),
                 overwrite=bool(body.get("overwrite")),
                 all_episodes=bool(body.get("all_episodes")),
+                stages=stage_list or None,
             )
             for event, payload in gen:
                 self._sse(event, payload)

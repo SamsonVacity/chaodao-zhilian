@@ -1075,6 +1075,8 @@ export interface RunPipelineOptions {
   mode?: 'step' | 'auto'
   /** 点名只跑某一步 */
   stage?: string
+  /** 强制依次重跑指定阶段（可覆盖已通过文档）：如改画幅后刷新受影响阶段 */
+  stages?: string[]
   instruction?: string
   /** 连可选阶段（原著分析 / 对标拆解）一起跑 */
   include_optional?: boolean

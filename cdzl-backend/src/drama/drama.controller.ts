@@ -1061,6 +1061,7 @@ export class DramaController {
         mode: dto?.mode || 'step',
         instruction: dto?.instruction || '',
         stage: dto?.stage || '',
+        stages: Array.isArray(dto?.stages) ? dto!.stages.filter((s) => typeof s === 'string' && s) : undefined,
         include_optional: dto?.include_optional === true,
         overwrite: dto?.overwrite === true,
         all_episodes: dto?.all_episodes === true,
