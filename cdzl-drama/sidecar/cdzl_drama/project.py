@@ -911,7 +911,8 @@ def build_prompt(
     这些数字不落进事件里，界面上就只能靠猜。
     """
     body = skill.body()
-    refs, refs_dropped = skill.pick_references_with_report(prefer=stage.refs)
+    refs, refs_dropped = skill.pick_references_with_report(
+        budget=stage.refs_budget, prefer=stage.refs)
     system = body
     # 漫剧专用的补充技能跟着对应阶段一起进提示词（画风 / 资产卡 / 人物列 / 判分）。
     # 一个阶段只有一个主 skill，这些是第二份正文；加载不到就跳过，
@@ -928,10 +929,13 @@ def build_prompt(
     if refs:
         listing = "\n".join(f"- {name}（{len(text)} 字）" for name, text in refs)
         system += f"\n\n## 本技能可用的参考资料\n{listing}"
-        for name, text in refs[:3]:
-            injected = text[:7000]
-            system += f"\n\n### 参考：{name}\n{injected}"
-            refs_chars += len(injected)
+        # 整份注入，不再按「前 3 个 × 7000 字符」截断。旧启发式有两个问题：
+        # ① pick 阶段已按预算累计筛过，能走到这里的总和必然 ≤ 预算，截断是多余的；
+        # ② 它让「列在参考资料清单里」与「真的进上下文」变成两件事——清单说有，
+        #    模型实际只看到前 7000 字。装不下的在 pick 阶段就进了 refs_dropped。
+        for name, text in refs:
+            system += f"\n\n### 参考：{name}\n{text}"
+            refs_chars += len(text)
             refs_injected += 1
 
     upstream = project.context_for(stage, episode)

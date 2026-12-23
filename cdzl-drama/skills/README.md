@@ -38,3 +38,33 @@ short-drama-<环节>/
    「模型按新格式写、lint 按旧格式打回」的死锁。
 3. 新增技能：在本目录建 `short-drama-<名字>/SKILL.md`，然后在 `stages.py` 的
    `STAGES` 里引用它（`skill` 字段）。
+
+## 融合来源（B · 模块化吸收）
+
+技能层不再只有 drama-skills 一家。以下为已吸收的外部来源，**全部原文保留 + 逐文件署名**：
+
+| 批次 | 来源 | 许可 | 落点 | 状态 |
+|---|---|---|---|---|
+| **批1 剧作工艺** | [jtydhr88/screenwriting-skills](https://github.com/jtydhr88/screenwriting-skills) | MIT ©2026 Terry Jia | `short-drama-write/references/sw-*.md`（11 个文件，约226KB） | ✅ 已入库并注入 |
+
+**批1 注入机制**：`stages.py` 的 `Stage.refs_budget` 控制每阶段参考预算（默认12000，`write` 调到50000、`director` 调到25000）；
+`refs` 列表的**顺序即注入优先级**。预算装不下的进 `refs_dropped` 上报，**不再静默丢弃**。
+
+> 本次顺带修掉一个既有缺陷：旧实现按「前3 个 × 7000 字符」截断注入，导致
+> **`write` 的 `dialogue-doctor-anti-ai.md` 与 `director` 的 `director-lenses.md` 长期只进清单、不进上下文**。
+> 现改为「按预算整份注入」——`pick` 阶段已累计筛过，能走到这里的总和必然 ≤ 预算。
+
+**当前 `write` 阶段实测**：注入10 个 /49975 字，含 `sw-scene-craft`、`sw-dialogue`、`sw-story-structure`
+三份剧作工艺正文；`sw-premise-theme`、`sw-character-conflict`、`sw-workflow-terms` 等因预算被挤掉（已上报），
+**提高 `refs_budget` 即可解锁**。
+
+### 待吸收（已摸底，等批次推进）
+
+| 批次 | 来源 | 许可 | 计划落点 |
+|---|---|---|---|
+| 批2b 分镜三层 | [eternityspring/shuohao-skills](https://github.com/eternityspring/shuohao-skills) `novel-storyboard` | Apache-2.0（需保留 NOTICE） | `short-drama-storyboard/references/` — **前置：批2a 节拍层** |
+| 批3 打戏+画风锁 | [lixiaoxiao9888-create/manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill) | MIT（**建议重写方法不搬原文**，见对照表5 节） | 新增 `short-drama-combat` + 扩 `short-drama-manga-style` |
+| 批4 质检+投喂 | 同上 `sd-qc-engine` / `sd-feed-engine` | 同上 | `short-drama-review/` / `short-drama-video-prompts/` |
+
+> **体量提醒**：漫剧老李仅总控 `references/` 就 **949KB**（单文件154KB），而 `write` 阶段预算50000 字符
+> ≈ 它的5%。**整包搬必然失败**——只能「按阶段点名」或「提炼成 `lint.py` 规则」。
