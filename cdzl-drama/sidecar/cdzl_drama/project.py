@@ -167,6 +167,8 @@ class Project:
                    if isinstance(b, dict) and (not b.get("intent") or not b.get("emotion"))]
         if not pending:
             return True
+        # 待填集合只存 (场序, 拍序)：元素是含 dict 的 tuple，不能直接进 set（dict 不可哈希）。
+        pending_keys = {(si, bi) for si, bi, _b in pending}
 
         try:
             source = self.doc_path(BY_ID["write"], episode).read_text(encoding="utf-8")
@@ -177,7 +179,9 @@ class Project:
         for si, s in enumerate(scenes):
             listing.append(f"场次 {s.get('scene_id')}")
             for bi, b in enumerate(s.get("beats") or []):
-                flag = "（待填）" if (si, bi, b) in {(a, c, d) for a, c, d in pending} else ""
+                if not isinstance(b, dict):
+                    continue
+                flag = "（待填）" if (si, bi) in pending_keys else ""
                 speakers = "、".join(b.get("speakers") or []) or "无"
                 listing.append(f"  {b.get('beat_id')} 开端={b.get('open')} 说话人={speakers}{flag}")
 

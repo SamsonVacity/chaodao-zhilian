@@ -245,5 +245,58 @@ class ShotClaimLintTest(unittest.TestCase):
         self.assertEqual(res.issues, [])
 
 
+class LabelBeatsRunTest(unittest.TestCase):
+    """回归：有「待填」节拍时必须真的走到模型并回填。
+
+    旧实现把含 dict 的 tuple 塞进 set 求成员，任何待填都会抛 TypeError
+    （被 pipeline 的 except 吞掉 → intent/emotion 永远为空、BT-004 常亮）。
+    """
+
+    def test_labels_pending_beats_and_keeps_boundaries(self):
+        import json
+        import tempfile
+        from unittest import mock
+
+        from cdzl_drama import llm
+        from cdzl_drama.config import config
+        from cdzl_drama.project import Project
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        ep = root / "剧集" / "EP001"
+        ep.mkdir(parents=True)
+        (ep / "剧本.md").write_text(
+            "# EP001\n\n## EP001-SC001 内 · 教室 · 日\n\n林昭：走。\n", encoding="utf-8")
+        beats = {
+            "episode": "EP001",
+            "scenes": [{"scene_id": "EP001-SC001", "beats": [
+                {"beat_id": "B01", "block_range": [0, 1], "open": "speech",
+                 "speakers": ["林昭"], "intent": "", "emotion": ""},
+                {"beat_id": "B02", "block_range": [2, 2], "open": "action",
+                 "speakers": [], "intent": "已填", "emotion": ""},
+            ]}],
+        }
+        (ep / "节拍.json").write_text(json.dumps(beats, ensure_ascii=False), encoding="utf-8")
+
+        reply = json.dumps(
+            {"B01": {"intent": "林昭起身离开", "emotion": "压着 → 松"}},
+            ensure_ascii=False)
+        with mock.patch.object(type(config), "llm_configured",
+                               new_callable=mock.PropertyMock, return_value=True), \
+                mock.patch.object(llm, "complete", return_value=reply) as fake:
+            changed = Project(root, {}).label_beats("EP001")
+
+        self.assertTrue(changed)
+        self.assertEqual(fake.call_count, 1)
+        saved = json.loads((ep / "节拍.json").read_text(encoding="utf-8"))
+        b01, b02 = saved["scenes"][0]["beats"]
+        self.assertEqual(b01["intent"], "林昭起身离开")
+        self.assertEqual(b01["emotion"], "压着 → 松")
+        self.assertEqual(b01["block_range"], [0, 1])   # 边界不被模型改
+        self.assertEqual(b02["intent"], "已填")        # 已填字段不覆盖
+        self.assertEqual(b02["emotion"], "")
+
+
 if __name__ == "__main__":
     unittest.main()
