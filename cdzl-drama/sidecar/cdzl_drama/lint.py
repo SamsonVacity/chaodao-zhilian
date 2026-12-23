@@ -57,7 +57,9 @@ _VOLATILE = [
     (re.compile(r"[^\s:：,，。；、]+?\.md\b"), "<DOC>"),
     (re.compile(r"\d+"), "<N>"),
 ]
-PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填|待补全)")
+PLACEHOLDER = re.compile(
+    r"(?:TODO|FIXME|TBD|待补充|待填写|待补全|待定|占位符|占位内容|占位文本|占位标记|[（(\[【]占位[）)\]】])"
+)
 
 REVIEW_VERDICTS = ("APPROVE", "APPROVE_WITH_NOTES", "PROVISIONAL", "REVISE")
 REVIEW_LEVELS = ("Blocker", "Major", "Minor", "Note")

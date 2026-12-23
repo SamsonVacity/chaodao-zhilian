@@ -17,13 +17,15 @@ from . import llm, pipeline
 from .config import config
 from .project import (
     Project,
+    align_video_durations,
     build_prompt,
     fix_durations,
     is_skeleton_text,
     load_skill_for,
+    resolve_pending_refs_to_text2video,
     strip_copyable_intruders,
 )
-from .stages import Stage
+from .stages import BY_ID, Stage
 
 # 修复是重写整篇文档：输出预算下限按阶段建议，按原文长度补足，封顶防失控。
 _FIX_MAX_OUTPUT = 16384
@@ -66,12 +68,14 @@ def _issue_text(blockers: List[dict]) -> str:
     return "\n".join(lines)
 
 
-def _autofix(text: str, stage: Stage, target: Optional[float]) -> tuple:
-    """确定性格式修复：清掉可复制提示词小节侵入行；分镜时长吸附档位并对齐目标。"""
+def _autofix(text: str, stage: Stage, target: Optional[float], storyboard_text: str = "") -> tuple:
+    """确定性修复：清可复制提示词小节侵入行；分镜时长吸附档位并凑目标；视频提示词时长对齐分镜。"""
     text, removed = strip_copyable_intruders(text)
     adjusted = False
     if stage.id == "storyboard":
         text, adjusted = fix_durations(text, target)
+    elif stage.id == "video-prompts" and storyboard_text:
+        text, adjusted = align_video_durations(text, storyboard_text)
     return text, removed, adjusted
 
 
@@ -203,6 +207,18 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
     """让模型按门禁问题单修（最多两轮）；覆盖前自动快照，改完立刻重跑门禁。"""
     before_raw = proj.read_doc(stage, episode)
     before = "" if is_skeleton_text(before_raw) else before_raw
+    storyboard_text = ""
+    if stage.id == "video-prompts":
+        # 分镜里的「待补参考图」不改掉，视频提示词每条 MOTION 都会被官方 checker
+        # 判「仍有待补参考图」；自动流水线没有实图可等，纯待补声明转成文生视频。
+        sb_stage = BY_ID.get("storyboard")
+        if sb_stage is not None:
+            sb = proj.read_doc(sb_stage, episode)
+            sb2, n_pending = resolve_pending_refs_to_text2video(sb)
+            if n_pending:
+                proj.write_doc(sb_stage, episode, sb2)
+                sb = sb2
+            storyboard_text = sb
     gate = proj.gate(stage, episode)
     if gate.get("ok") and before:
         return {
@@ -224,7 +240,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
     if before:
         # 先做确定性修复：可复制提示词小节内的非 `>` 行（官方必然判不过）、
         # 分镜时长档位与合计目标；修完若门禁直接通过就不必再调模型。
-        before, removed, adjusted = _autofix(before, stage, target)
+        before, removed, adjusted = _autofix(before, stage, target, storyboard_text)
         cleaned += removed
         if removed or adjusted:
             proj.write_doc(stage, episode, before)
@@ -246,7 +262,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
             raise GateFixError(reason)
         messages, _inject = build_prompt(stage, skill, proj, episode, instruction)
         text = _ask(messages, stage, tag, 0)
-        text, removed, _adjusted = _autofix(text, stage, target)
+        text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
         cleaned += removed
         if not text:
             raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")
@@ -262,7 +278,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         messages = build_fix_messages(stage, skill, proj, episode, before, blockers, instruction)
         text = _ask(messages, stage, tag, len(before))
         # 模型仍可能把小节内的分隔线/档位外时长写回来：写回前同样修掉，再让真实门禁判定
-        text, removed, _adjusted = _autofix(text, stage, target)
+        text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
         cleaned += removed
         if not text:
             raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")

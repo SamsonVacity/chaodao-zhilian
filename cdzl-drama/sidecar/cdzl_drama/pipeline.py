@@ -40,10 +40,12 @@ from . import llm
 from .config import config
 from .project import (
     Project,
+    align_video_durations,
     build_prompt,
     fix_durations,
     is_skeleton_text,
     load_skill_for,
+    resolve_pending_refs_to_text2video,
     strip_copyable_intruders,
 )
 from .stages import BY_ID, STAGES, Stage
@@ -503,6 +505,19 @@ def _run_episode(
             # 「一键跑本集」（auto）必须能一路跑到底：已有但未过门禁的旧稿不暂停询问，
             # 直接重跑本阶段；write_doc 覆盖前会自动快照旧稿，可在版本历史里回滚。
 
+            storyboard_text = ""
+            if stage.id == "video-prompts":
+                # 分镜还挂着「待补参考图」时视频提示词无法收尾（官方 checker 会拦每条
+                # MOTION）。自动流水线没有实图可等：纯待补声明改为明确的文生视频并落盘分镜。
+                sb_stage = BY_ID.get("storyboard")
+                if sb_stage is not None:
+                    sb = proj.read_doc(sb_stage, ep)
+                    sb2, n_pending = resolve_pending_refs_to_text2video(sb)
+                    if n_pending:
+                        proj.write_doc(sb_stage, ep, sb2)
+                        sb = sb2
+                    storyboard_text = sb
+
             # ---- 装技能 ----
             try:
                 skill = load_skill_for(stage)
@@ -608,6 +623,9 @@ def _run_episode(
             # 模型常写 6s/9s 或只写 8 个 5s（43s 对 100s），这里确定性纠到合规。
             if stage.id == "storyboard":
                 text, _ = fix_durations(text, proj.target_seconds())
+            elif stage.id == "video-prompts" and storyboard_text:
+                # 每条 MOTION 的时长必须与对应 SHOT 完全相等：以分镜为准对齐
+                text, _ = align_video_durations(text, storyboard_text)
             proj.write_doc(stage, ep, text)
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))

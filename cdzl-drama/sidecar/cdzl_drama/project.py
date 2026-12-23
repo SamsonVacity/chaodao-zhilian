@@ -30,7 +30,9 @@ META_STEM = "short-drama"
 ERROR_LINE = re.compile(
     r"^(ERROR|WARNING)\s*[:：]\s*(?:([^\s:：]+?\.md|[A-Z][A-Z0-9]+-[A-Z0-9-]+)\s*[:：]\s*)?(.*)$"
 )
-PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填|待补全)")
+PLACEHOLDER = re.compile(
+    r"(?:TODO|FIXME|TBD|待补充|待填写|待补全|待定|占位符|占位内容|占位文本|占位标记|[（(\[【]占位[）)\]】])"
+)
 
 # 官方 creator_markdown_check.py 的 REQUIRED_DOCUMENTS（与其保持一致）。
 # 只用来告诉前端「哪些文档还没写，所以相关规则没核对」——不参与判定。
@@ -1104,6 +1106,66 @@ ID_RULES = {
     "director": "至少写 `## 导演定调`（风格选择、七项视听决策、母题意象）与 `## 节奏规划`（分场情节/情感节奏与转折），再给 `## 剧本微调建议` 与 `## 分镜策略`；不要逐一写分镜表正文。",
     "review": "文首写 `- 范围：`、`- 结论：APPROVE|APPROVE_WITH_NOTES|PROVISIONAL|REVISE`、`- 复核方式：独立审稿 或 自检`；每条问题单 `## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>`，逐行写 `- 位置：` `- 证据：` `- 影响：` `- 修改要求：` `- 规则：`；只指出问题，不直接改写原稿。",
 }
+
+
+_PENDING_NO_REF_RE = re.compile(
+    r"^([ \t]*-[ \t]*输入参考图[ \t]*[：:][ \t]*)无[（(]待补参考图[^）)]*[）)][ \t]*$",
+    re.MULTILINE,
+)
+
+
+def resolve_pending_refs_to_text2video(text: str) -> Tuple[str, int]:
+    """分镜里纯 `无（待补参考图：…）` 的输入参考图声明改成 `无（文生视频）`。
+
+    自动流水线没有实拍参考图可等：带着「待补参考图」进入视频提示词阶段，
+    官方 checker 会判每条 MOTION「仍有待补参考图，不能生成最终视频提示词」。
+    只改纯待补声明（已有真实 REF/PLAN 槽位的行不动）；返回 (新文本, 改动行数)。
+    """
+    if not text or "待补参考图" not in text:
+        return text, 0
+    return _PENDING_NO_REF_RE.subn(r"\1无（文生视频）", text)
+
+
+def align_video_durations(text: str, storyboard_text: str) -> Tuple[str, bool]:
+    """视频提示词每条 MOTION 的 `- 时长：` 对齐到对应 SHOT 的时长（分镜为准）。"""
+    shot_dur: Dict[str, str] = {}
+    for m in re.finditer(
+        r"^##[ \t]+(SHOT-[A-Z0-9-]+)[^\n]*\n(.*?)(?=^##[ \t]|\Z)",
+        storyboard_text or "", re.MULTILINE | re.DOTALL,
+    ):
+        dm = re.search(
+            r"^[ \t]*-[ \t]*时长[ \t]*[：:][ \t]*(\d+(?:\.\d+)?)[ \t]*(?:s|秒)?",
+            m.group(2), re.MULTILINE,
+        )
+        if dm:
+            shot_dur[m.group(1)] = f"{float(dm.group(1)):g}s"
+    if not shot_dur or not text:
+        return text, False
+    out: List[str] = []
+    pos = 0
+    changed = False
+    for m in re.finditer(
+        r"^##[ \t]+MOTION-[A-Z0-9-]+[^\n]*\n.*?(?=^##[ \t]|\Z)",
+        text, re.MULTILINE | re.DOTALL,
+    ):
+        block = m.group(0)
+        sm = re.search(r"^[ \t]*-[ \t]*分镜[ \t]*[：:][ \t]*(SHOT-[A-Z0-9-]+)", block, re.MULTILINE)
+        want = shot_dur.get(sm.group(1)) if sm else None
+        if not want:
+            continue
+        new_block, n = re.subn(
+            r"^([ \t]*-[ \t]*时长[ \t]*[：:][ \t]*)\d+(?:\.\d+)?[ \t]*(?:s|秒)?",
+            lambda mm: f"{mm.group(1)}{want}", block, count=1, flags=re.MULTILINE,
+        )
+        if n and new_block != block:
+            out.append(text[pos:m.start()])
+            out.append(new_block)
+            pos = m.end()
+            changed = True
+    if not changed:
+        return text, False
+    out.append(text[pos:])
+    return "".join(out), True
 
 
 DURATION_TIERS = (5, 8, 10, 15, 20, 30)

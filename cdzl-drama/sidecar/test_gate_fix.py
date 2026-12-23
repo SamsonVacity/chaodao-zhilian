@@ -407,6 +407,37 @@ class DurationAutofixTest(unittest.TestCase):
         self.assertTrue(90 <= sum(vals) <= 110, vals)
 
 
+class VideoStageAutofixTest(unittest.TestCase):
+    def test_resolve_pending_refs_only_touches_plain_pending(self):
+        from cdzl_drama.project import resolve_pending_refs_to_text2video
+        text = (
+            "## SHOT-EP001-001 · a\n- 输入参考图：无（待补参考图：苏砚工装中近景）\n"
+            "## SHOT-EP001-002 · b\n- 输入参考图：REF-r1（顺序：1）· 图/a.png《a》"
+            "（用途：外貌；控制：全；不得控制：无）；待补参考图：背面\n"
+        )
+        out, n = resolve_pending_refs_to_text2video(text)
+        self.assertEqual(n, 1)
+        self.assertIn("- 输入参考图：无（文生视频）", out)
+        self.assertIn("REF-r1", out, "已有真实槽位的行不能动")
+
+    def test_align_video_durations_syncs_motion_to_shot(self):
+        from cdzl_drama.project import align_video_durations
+        sb = "## SHOT-EP001-001 · a\n- 时长：15s\n\n## SHOT-EP001-002 · b\n- 时长：8s\n"
+        video = (
+            "## MOTION-EP001-001 · a\n- 分镜：SHOT-EP001-001\n- 时长：10s\n\n"
+            "## MOTION-EP001-002 · b\n- 分镜：SHOT-EP001-002\n- 时长：10s\n"
+        )
+        out, changed = align_video_durations(video, sb)
+        self.assertTrue(changed)
+        self.assertEqual(re.findall(r"- 时长：(\d+s)", out), ["15s", "8s"])
+
+    def test_placeholder_pattern_ignores_ordinary_zhanwei_prose(self):
+        from cdzl_drama import lint
+        self.assertIsNone(lint.PLACEHOLDER.search("静默已在标秒时段内占位。"))
+        self.assertIsNotNone(lint.PLACEHOLDER.search("此处待补充"))
+        self.assertIsNotNone(lint.PLACEHOLDER.search("【占位】"))
+
+
 class HardStageRulesTest(unittest.TestCase):
     def test_storyboard_rules_pin_duration_tiers_and_scene_coverage(self):
         from cdzl_drama.project import hard_stage_rules
