@@ -574,6 +574,18 @@ def _run_episode(
                     memory.on_stage_done(proj, stage.id, ep)
                 except Exception:  # noqa: BLE001
                     pass
+                # write 过门禁 → 切节拍（结构切分不调模型，副产物喂下游）
+                if stage.id == "write":
+                    try:
+                        proj.split_beats(ep)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    # 再让模型补 intent/emotion（只贴标签不改边界；没接模型就跳过，
+                    # 由 BT-004 报 warning 兜底）
+                    try:
+                        proj.label_beats(ep)
+                    except Exception:  # noqa: BLE001
+                        pass
             reasons = gate.get("reasons") or []
             _record(data, ep, {
                 "stage": stage.id, "name": stage.name,

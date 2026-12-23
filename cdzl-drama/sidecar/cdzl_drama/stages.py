@@ -33,6 +33,11 @@ class Stage:
     model: Optional[str] = None
     # 优先注入 references 的文件名（按此顺序优先占用提示词参考预算）。
     refs: List[str] = field(default_factory=list)
+    # 本阶段的参考预算（字符）。默认 12000 与历史行为一致；点名参考合计超预算的
+    # 阶段（write / director）必须调高，否则排在后面的点名文件会被整份丢掉——
+    # 这是批1 吸收剧作工艺时暴露的既有缺陷：write 的 anti-AI、director 的
+    # director-lenses 长期落在 12000 预算之外。
+    refs_budget: int = 12000
     # 本阶段额外注入的技能正文。一个阶段只能有一个主 skill，但漫剧专用的
     # 画风/资产卡/人物列/判分规则要跟着对应阶段一起进提示词——不加这个字段，
     # 新建的技能永远不会被流水线读到，只能给人看。
@@ -86,7 +91,20 @@ STAGES: List[Stage] = [
         required_sections=["场景"],
         hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。参考钩子/断章公式与对白去 AI 味清单。",
         max_tokens=8192,
-        refs=["cliffhanger-formulas.md", "dialogue-doctor-anti-ai.md"],
+        # 顺序＝注入优先级。批1 吸收的剧作工艺排最前：预算内能带进
+        # 场景工艺 + 两份既有参考；其余仍入库备查，装不下的由 refs_dropped 报出。
+        refs=[
+            "sw-scene-craft.md",
+            "cliffhanger-formulas.md",
+            "dialogue-doctor-anti-ai.md",
+            "sw-scene-craft-reference.md",
+            "sw-dialogue.md",
+            "sw-story-structure.md",
+            "sw-premise-theme.md",
+            "sw-character-conflict.md",
+            "sw-workflow-terms.md",
+        ],
+        refs_budget=50000,
     ),
     Stage(
         id="assets",
@@ -125,6 +143,8 @@ STAGES: List[Stage] = [
              "输出七项视听决策、母题意象、分场节奏波浪与分镜策略（不逐一写分镜表）。",
         max_tokens=4096,
         refs=["director-playbook.md", "director-lenses.md", "scene-criteria.md"],
+        # director-lenses.md 有 14.9KB，旧的 12000 预算装不下，长期被整份丢掉
+        refs_budget=25000,
     ),
     Stage(
         id="storyboard",
@@ -140,7 +160,8 @@ STAGES: List[Stage] = [
              "峰值段要有一档 ≥15s 的长选择。",
         max_tokens=4096,
         refs=["shot-fields.md", "cinematic-lexicon.md"],
-        extra_skills=["short-drama-shot-people"],
+        # 打戏走专用方法（构思先于画面、五阶尺度、五维交替），文戏走主技能
+        extra_skills=["short-drama-shot-people", "short-drama-combat"],
     ),
     Stage(
         id="video-prompts",
@@ -154,6 +175,8 @@ STAGES: List[Stage] = [
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
         max_tokens=4096,
+        refs=["feed-gate.md"],
+        extra_skills=[],
     ),
     Stage(
         id="review",
@@ -167,7 +190,7 @@ STAGES: List[Stage] = [
              "结论（APPROVE / APPROVE_WITH_NOTES / PROVISIONAL / REVISE）与问题单"
              "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
         max_tokens=4096,
-        refs=["merged-review-checklist.md"],
+        refs=["merged-review-checklist.md", "continuity-ledger.md"],
         extra_skills=["short-drama-qa-rubric"],
     ),
 ]
