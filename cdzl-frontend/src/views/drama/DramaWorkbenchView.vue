@@ -1456,6 +1456,30 @@ const applyDirectorStyle = async (value: string) => {
   }
 }
 
+// ---------- 导演风格推荐（develop 读完原著后给出，见 skill 的 style-fit-index.md） ----------
+
+const styleSuggestion = ref<{ style: string; reason: string } | null>(null)
+
+const parseStyleSuggestion = (text: string): { style: string; reason: string } | null => {
+  const style = text.match(/^\s*-\s*推荐导演风格\s*[：:]\s*(.+)$/m)?.[1]?.trim()
+  if (!style) return null
+  const reason = text.match(/^\s*-\s*推荐理由\s*[：:]\s*(.+)$/m)?.[1]?.trim() || ''
+  return { style, reason }
+}
+
+const loadStyleSuggestion = async () => {
+  styleSuggestion.value = null
+  if (!pid.value) return
+  try {
+    const d = await getDramaStageDoc(pid.value, 'develop', ep.value || undefined)
+    styleSuggestion.value = parseStyleSuggestion(d?.text || '')
+  } catch {
+    // 没跑到 develop 或读不到：推荐是加分项，不阻断任何东西
+  }
+}
+
+watch(pid, loadStyleSuggestion, { immediate: true })
+
 // ---------- 连载记忆（7 份文件 + 22 项一致性检查） ----------
 
 const memLoading = ref(false)
@@ -2333,6 +2357,28 @@ watch(pipeRunning, (now, before) => {
                 <dl class="wb-kv">
                   <dt>导演风格</dt>
                   <dd>{{ proj.brief?.director_style || '按题材自动' }}</dd>
+                  <!--
+                    原著分析推荐：develop 阶段按 style-fit-index.md 从 20 位导演里选，
+                    写成 `- 推荐导演风格：X`。创作者通常不知道该选哪个——这里直接把
+                    结论摆出来并给一键采用，而不是让人对着 20 个名字猜。
+                  -->
+                  <template v-if="styleSuggestion && styleSuggestion.style !== (proj.brief?.director_style || '')">
+                    <dt>原著分析推荐</dt>
+                    <dd class="wb-kv-rec">
+                      <span class="wb-style-v">{{ styleSuggestion.style }}</span>
+                      <button
+                        type="button"
+                        class="wb-link"
+                        title="写入项目简报，供「导演定调」与「分镜」阶段使用"
+                        @click="applyDirectorStyle(styleSuggestion.style)"
+                      >采用</button>
+                      <span
+                        v-if="styleSuggestion.reason"
+                        class="wb-kv-s"
+                        :title="styleSuggestion.reason"
+                      >{{ styleSuggestion.reason }}</span>
+                    </dd>
+                  </template>
                   <dt>画幅 / 时长</dt>
                   <dd>{{ proj.brief?.aspect_ratio || '—' }} · {{ proj.brief?.target_seconds || '—' }} 秒/集</dd>
                   <dt>集数</dt>
@@ -3280,6 +3326,14 @@ watch(pipeRunning, (now, before) => {
   font-variant-numeric: tabular-nums;
 }
 .wb-kv-s { color: var(--wb-t3); font-size: 10.5px; }
+/* 原著分析推荐：结论一眼可读，理由收进 title 并省略——速览卡不该被一句话撑爆 */
+.wb-kv-rec { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.wb-kv-rec .wb-kv-s {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* 「默认」小标：这一项服务器没有配置过，用的是代码里的默认值 */
 .wb-kv-def {
   margin-left: 6px;
