@@ -16,7 +16,7 @@ import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
 
-from . import lint, skills
+from . import lint, llm, skills
 from .config import config
 from .stages import BY_ID, STAGES, Stage, deps_satisfied, stage_states
 
@@ -140,6 +140,113 @@ class Project:
         root = skills.skills_root()
         p = root / "short-drama" / "scripts" / name
         return p if p.is_file() else None
+
+    def label_beats(self, episode: str) -> bool:
+        """给节拍补 intent / emotion：**模型只贴标签，不改边界**。
+
+        为什么这么分：边界是**结构问题**（场次、动作段、说话人切换——`beat_split`
+        用规则切，机检得住）；intent/emotion 是**理解问题**（只有模型判得了）。
+        反过来让模型划线，会出现"把戏切碎/切丢且无法机检"。
+
+        没接模型、返回看不懂、超时——一律保持空，由 `BT-004` 报 warning，
+        **不阻断主流程**（节拍的结构价值不依赖这两个字段）。
+        """
+        if not config.llm_configured:
+            return False
+        target = self.ep_dir(episode) / "节拍.json"
+        if not target.is_file():
+            return False
+        try:
+            doc = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+
+        scenes = [s for s in doc.get("scenes", []) if isinstance(s, dict)]
+        pending = [(si, bi, b) for si, s in enumerate(scenes)
+                   for bi, b in enumerate(s.get("beats") or [])
+                   if isinstance(b, dict) and (not b.get("intent") or not b.get("emotion"))]
+        if not pending:
+            return True
+
+        try:
+            source = self.doc_path(BY_ID["write"], episode).read_text(encoding="utf-8")
+        except OSError:
+            return False
+
+        listing = []
+        for si, s in enumerate(scenes):
+            listing.append(f"场次 {s.get('scene_id')}")
+            for bi, b in enumerate(s.get("beats") or []):
+                flag = "（待填）" if (si, bi, b) in {(a, c, d) for a, c, d in pending} else ""
+                speakers = "、".join(b.get("speakers") or []) or "无"
+                listing.append(f"  {b.get('beat_id')} 开端={b.get('open')} 说话人={speakers}{flag}")
+
+        prompt = (
+            "下面是短剧剧本和它已切好的节拍。请为**标了「（待填）」的节拍**各填两个字段：\n"
+            "- intent：一句话说清这个节拍里角色在做什么（动作，不是情绪）\n"
+            "- emotion：一句话说清情绪走向（如「麻木 → 松动」）\n\n"
+            "只输出 JSON，格式：{\"B01\": {\"intent\": \"…\", \"emotion\": \"…\"}, …}，"
+            "不要解释，不要改节拍边界，不要给没标待填的节拍。\n\n"
+            f"## 剧本\n{source}\n\n## 节拍\n" + "\n".join(listing)
+        )
+        try:
+            raw = llm.complete([{"role": "user", "content": prompt}],
+                               stage=BY_ID["write"], tag=f"beats:{episode}")
+        except Exception:  # noqa: BLE001 — 模型不可用时静默降级，BT-004 兜底
+            return False
+
+        filled = _extract_json_object(raw)
+        if not isinstance(filled, dict):
+            return False
+        changed = False
+        for _si, _bi, b in pending:
+            item = filled.get(str(b.get("beat_id")))
+            if not isinstance(item, dict):
+                continue
+            for key in ("intent", "emotion"):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip() and not b.get(key):
+                    b[key] = value.strip()
+                    changed = True
+        if changed:
+            try:
+                target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+                                  encoding="utf-8")
+            except OSError:
+                return False
+        return changed
+
+    def _skill_script(self, skill: str, script: str) -> Optional[pathlib.Path]:
+        """定位任意技能下的脚本（`_run_tool` 只认 short-drama/scripts，不够用）。"""
+        path = skills.skills_root() / skill / "scripts" / script
+        return path if path.is_file() else None
+
+    def split_beats(self, episode: str) -> Optional[dict]:
+        """write 过门禁后切节拍 → `剧集/<EP>/节拍.json`。
+
+        这是 write 的**副产物**：结构切分不调模型（边界由规则切），
+        产出的节拍号是下游 `storyboard` 认领、`director` 锚点的共同地基。
+        **失败不阻断主流程**——切不出节拍只是少一层对账，剧本照样能往下走。
+        """
+        script = self._skill_script("short-drama-write", "beat_split.py")
+        if script is None:
+            return None
+        source = self.doc_path(BY_ID["write"], episode)
+        if not source.is_file():
+            return None
+        proc = subprocess.run(
+            [sys.executable, str(script), "--script", str(source), "--episode", episode],
+            capture_output=True, timeout=60,
+            cwd=str(self.path) if self.path.is_dir() else None,
+        )
+        out = (proc.stdout + proc.stderr).decode("utf-8", "replace").strip()
+        target = source.parent / "节拍.json"
+        if not target.is_file():
+            return {"ok": False, "output": out}
+        try:
+            return json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"ok": False, "output": out}
 
     def _run_tool(self, script: str, args: List[str]) -> Tuple[int, str]:
         path = self.tool_script(script)
@@ -873,7 +980,48 @@ class Project:
                 f"### 上游文档：{name}（已截断，原 {len(text)} 字）\n"
                 f"{text[: int(share * 0.7)]}\n…（中略）…\n{text[-int(share * 0.3):]}"
             )
+        # 节拍层：write 的副产物，必须让下游看见——分镜要按节拍号认领
+        # （`- 认领节拍：B01-B03`），导演要按 intent/emotion 做锚点。
+        # 看不到节拍号，SC-001/CL-* 就只能靠模型瞎猜编号。
+        beats_file = self.ep_dir(episode) / "节拍.json"
+        if beats_file.is_file():
+            try:
+                beats_text = beats_file.read_text(encoding="utf-8")
+            except OSError:
+                beats_text = ""
+            if beats_text.strip():
+                out.append(f"### 上游数据：{EPISODE_DIR}/{episode}/节拍.json\n{beats_text}")
         return "\n\n".join(out)
+
+
+def _extract_json_object(raw: str) -> Optional[dict]:
+    """从模型返回里抠出第一个 JSON 对象——容错，不猜。
+
+    模型常在 JSON 外面包 ```json 围栏或加一句解释；抠不出就返回 None，
+    由调用方降级（BT-004 继续报 warning），**绝不半解析半信**。
+    """
+    if not raw:
+        return None
+    text = raw.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    if fence:
+        text = fence.group(1)
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    obj = json.loads(text[start:i + 1])
+                except ValueError:
+                    return None
+                return obj if isinstance(obj, dict) else None
+    return None
 
 
 def load_skill_for(stage: Stage):

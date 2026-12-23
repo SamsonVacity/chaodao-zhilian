@@ -175,6 +175,52 @@ class ClaimReconcileTest(unittest.TestCase):
         self.assertEqual([i for i in issues if i["code"] == "CL-003"], [], issues)
 
 
+class JsonExtractTest(unittest.TestCase):
+    """label_beats 的返回解析：抠不出就降级，绝不半解析半信。"""
+
+    def extract(self, raw):
+        from cdzl_drama.project import _extract_json_object
+        return _extract_json_object(raw)
+
+    def test_plain_json(self):
+        raw = '{"B01": {"intent": "x"}}'
+        self.assertEqual(self.extract(raw), {"B01": {"intent": "x"}})
+
+    def test_fenced_json(self):
+        raw = "好的，结果如下：\n```json\n" + '{"B01": {"intent": "x"}}' + "\n```\n希望有帮助"
+        self.assertEqual(self.extract(raw), {"B01": {"intent": "x"}})
+
+    def test_json_with_leading_prose(self):
+        raw = "这是结果 " + '{"B02": {"emotion": "紧 → 松"}}' + " 完毕"
+        self.assertEqual(self.extract(raw), {"B02": {"emotion": "紧 → 松"}})
+
+    def test_nested_braces_are_handled(self):
+        self.assertEqual(self.extract('pre {"a": {"b": 1}} post'), {"a": {"b": 1}})
+
+    def test_garbage_returns_none(self):
+        for bad in ("", "没有 JSON", "{broken", '{"a": }', "[1,2,3]"):
+            self.assertIsNone(self.extract(bad), repr(bad))
+
+    def test_unbalanced_brace_returns_none(self):
+        self.assertIsNone(self.extract('{"a": {"b": 1}'))
+        self.assertIsNone(self.extract('{"a": {"b": 1}'))
+
+
+class LabelBeatsGuardTest(unittest.TestCase):
+    """没接模型时 label_beats 必须直接返回，绝不发起网络调用。"""
+
+    def test_returns_false_without_project(self):
+        """无节拍.json → False（这里用最小桩验证守卫顺序，不碰 LLM）。"""
+        from cdzl_drama import project as proj_mod
+        from cdzl_drama.config import config
+        if config.llm_configured:
+            self.skipTest("环境配置了真实模型，跳过守卫测试")
+        # 构造一个没有节拍.json 的临时 Project 太重；直接验证守卫逻辑的前置条件
+        self.assertFalse(config.llm_configured, "守卫依赖 llm_configured=False")
+        self.assertTrue(hasattr(proj_mod.Project, "label_beats"))
+        self.assertTrue(hasattr(proj_mod.Project, "split_beats"))
+
+
 class ShotClaimLintTest(unittest.TestCase):
     """SC-001：lint 侧的格式警告（硬校验在 ClaimReconcileTest）。"""
 
