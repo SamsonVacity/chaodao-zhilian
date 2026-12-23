@@ -497,20 +497,22 @@ class Handler(WorkspaceHTTPHandler):
 
             # ---------- 原著导入（PlotPilot 同步 / 外部小说分片上传） ----------
             if seg[:2] == ["api", "projects"] and len(seg) >= 5 and seg[3] == "source":
+                # 先把请求体读完再校验项目：早退不读 body 会让 keep-alive 连接上下一个请求串包
+                body = self._body()
                 proj_dir = self._scan_dir(seg[2])
                 if seg[4] == "upload":
-                    return self._json(source_import.upload_chunk(seg[2], proj_dir, self._body()))
+                    return self._json(source_import.upload_chunk(seg[2], proj_dir, body))
                 if seg[4] == "import-plotpilot":
-                    return self._json(source_import.import_plotpilot(seg[2], proj_dir, self._body()))
+                    return self._json(source_import.import_plotpilot(seg[2], proj_dir, body))
                 # 逐章拆解：开始（后台跑）/ 停止
                 if seg[4] == "extract" and len(seg) == 5:
-                    return self._json(source_extract.start(seg[2], proj_dir, self._body()))
+                    return self._json(source_extract.start(seg[2], proj_dir, body))
                 if seg[4] == "extract" and len(seg) == 6 and seg[5] == "stop":
                     return self._json({"ok": source_extract.stop(seg[2]),
                                        "running": source_extract.is_running(seg[2])})
                 # 全书汇总：开始（后台跑）/ 停止
                 if seg[4] == "book" and len(seg) == 5:
-                    return self._json(source_book.start(seg[2], proj_dir, self._body()))
+                    return self._json(source_book.start(seg[2], proj_dir, body))
                 if seg[4] == "book" and len(seg) == 6 and seg[5] == "stop":
                     return self._json({"ok": source_book.stop(seg[2]),
                                        "running": source_book.is_running(seg[2])})
@@ -631,7 +633,8 @@ class Handler(WorkspaceHTTPHandler):
             return self._err(404, str(e))
         except images.ImageError as e:
             return self._err(e.code, str(e))
-        except (source_import.SourceImportError, source_extract.SourceExtractError) as e:
+        except (source_import.SourceImportError, source_extract.SourceExtractError,
+                source_book.SourceBookError) as e:
             return self._err(e.code, str(e))
         except DramaToolError as e:
             # 官方脚本缺失 / 执行失败属于「服务端能力不可用」，不是请求写错了
