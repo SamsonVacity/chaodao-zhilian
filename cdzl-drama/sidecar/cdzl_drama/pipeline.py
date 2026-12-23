@@ -15,8 +15,11 @@
 
 3. **默认逐步确认**。mode=step 跑完一步就停，把结论摆出来等人看。
 
-4. **auto 遇到「有内容但没通过门禁」会停下来问**。那种文档多半是手写的，
-   自动跑会直接覆盖。要覆盖必须显式 overwrite=true。
+4. **auto 一路跑到底**。遇到「已有内容但没通过门禁」的旧稿不暂停：
+   重新生成并覆盖（覆盖前 write_doc 自动快照旧稿，版本历史可回滚）；
+   只有门禁真没过、或模型/服务出错时才停下。
+   卡在门禁时不糊弄用户：step_done / 落盘都带结构化问题单，前端给出
+   「自己改」或「让 AI 修复」两条路（AI 修复见 gate_fix.py）。
 
 5. **可选阶段默认跳过**。原著分析 / 对标拆解是「有素材才做」，项目里没导原著
    还去跑，纯烧 token。要跑就 include_optional=true 或直接点名 stage。
@@ -305,6 +308,28 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+def after_stage_pass(proj: Project, stage: Stage, ep: str) -> None:
+    """阶段刚过门禁后的副作用：落记忆、切节拍、贴情绪标签。
+
+    流水线生成通过后要走，门禁卡住经「AI 修复」通过后也要走 ——
+    两条路径共用这一处，免得修复过的稿子少了节拍/记忆，下游跟着缺料。
+    """
+    try:
+        from . import memory
+        memory.on_stage_done(proj, stage.id, ep)
+    except Exception:  # noqa: BLE001
+        pass
+    if stage.id == "write":
+        try:
+            proj.split_beats(ep)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proj.label_beats(ep)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _finish(proj: Project, data: dict, ep: str, status_: str, reason: str = "") -> dict:
     """收尾：把结论落盘，并算一下下一条该谁。"""
     st = data["episodes"].setdefault(ep, {})
@@ -468,19 +493,8 @@ def _run_episode(
             if is_skeleton_text(existing):
                 # 只有骨架（scaffold 预建的 `<!-- 待补全 -->`）不算已有草稿，直接生成
                 existing = ""
-            if (
-                existing
-                and mode == "auto"
-                and not overwrite
-                and stage.id not in proj.passed(ep)
-            ):
-                # 有内容却没通过门禁 —— 多半是手写稿。自动跑会直接覆盖掉。
-                yield ("pipeline_done", _finish(
-                    proj, data, ep, "awaiting",
-                    f"「{stage.name}」已有 {len(existing)} 字内容但没通过门禁，"
-                    f"自动跑会覆盖它；确认后点「覆盖已有内容并继续」（点「跑这一步」不会覆盖）",
-                ))
-                return
+            # 「一键跑本集」（auto）必须能一路跑到底：已有但未过门禁的旧稿不暂停询问，
+            # 直接重跑本阶段；write_doc 覆盖前会自动快照旧稿，可在版本历史里回滚。
 
             # ---- 装技能 ----
             try:
@@ -568,29 +582,20 @@ def _run_episode(
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))
             if ok:
-                # 阶段通过后把新产生的硬事实追加回连载记忆（不覆盖手写内容）
-                try:
-                    from . import memory
-                    memory.on_stage_done(proj, stage.id, ep)
-                except Exception:  # noqa: BLE001
-                    pass
-                # write 过门禁 → 切节拍（结构切分不调模型，副产物喂下游）
-                if stage.id == "write":
-                    try:
-                        proj.split_beats(ep)
-                    except Exception:  # noqa: BLE001
-                        pass
-                    # 再让模型补 intent/emotion（只贴标签不改边界；没接模型就跳过，
-                    # 由 BT-004 报 warning 兜底）
-                    try:
-                        proj.label_beats(ep)
-                    except Exception:  # noqa: BLE001
-                        pass
+                after_stage_pass(proj, stage, ep)
             reasons = gate.get("reasons") or []
+            # 本阶段的结构化问题单（编号 / 定位 / 怎么改）：卡门禁时前端拿它
+            # 告诉用户「为什么卡」，也是「让 AI 修复」要解决的问题清单。
+            stage_issues = [
+                i for i in (gate.get("issues") or [])
+                if isinstance(i, dict) and i.get("stage") == stage.id
+                and i.get("level") == "blocker"
+            ][:12]
             _record(data, ep, {
                 "stage": stage.id, "name": stage.name,
                 "status": "passed" if ok else "failed",
                 "chars": len(text), "gate_ok": ok, "gate_reasons": reasons[:6],
+                "gate_issues": stage_issues,
                 "at": _now(), "duration_ms": duration,
                 "skill": stage.skill, "skill_digest": digest,
             })
@@ -600,7 +605,7 @@ def _run_episode(
 
             yield ("step_done", {
                 "ep": ep, "stage": stage.id, "name": stage.name, "chars": len(text),
-                "gate": {"ok": ok, "reasons": reasons[:6]},
+                "gate": {"ok": ok, "reasons": reasons[:6], "issues": stage_issues},
                 "duration_ms": duration, "skill_digest": digest,
             })
 

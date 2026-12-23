@@ -19,7 +19,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import export, images, llm, pipeline, scan, skills, source_extract, source_import
+from . import export, gate_fix, images, llm, pipeline, scan, skills, source_extract, source_import
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -570,6 +570,17 @@ class Handler(WorkspaceHTTPHandler):
                     ok = pipeline.stop(pid, ep)
                     return self._json({"ok": ok, "ep": ep,
                                        "running": pipeline.is_running(pid, ep)})
+                if action == "gate" and len(seg) == 6 and seg[5] == "fix":
+                    # 门禁卡住 → 让 AI 按问题单改一版再重跑门禁（单轮，不谎报通过）。
+                    # 走 SSE + 心跳：修复要模型重写整份文档，可能几分钟，普通 JSON
+                    # 请求会被链路上 15s 的 proxy_read_timeout 掐断。
+                    stage = BY_ID.get(seg[4])
+                    if not stage:
+                        return self._err(404, "阶段不存在")
+                    ep = self._ep(q, proj)
+                    if pipeline.busy(proj.meta.get("id", ""), ep):
+                        return self._err(409, f"{ep} 正在跑流水线，先停止或等它跑完再修")
+                    return self._run_gate_fix(proj, stage, ep, self._body())
                 if action == "gate" and len(seg) == 5:
                     stage = BY_ID.get(seg[4])
                     if not stage:
@@ -803,6 +814,27 @@ class Handler(WorkspaceHTTPHandler):
             proj.write_doc(stage, episode, text)
             gate = proj.gate(stage, episode)
             self._sse("done", {"chars": len(text), "gate": gate})
+        finally:
+            stop_beat.set()
+
+    def _run_gate_fix(self, proj: Project, stage, episode: str, body: dict):
+        """门禁卡住后的 AI 修复（SSE）：心跳保活，修完发 fix_done / error。"""
+        self._sse_open()
+        stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        try:
+            try:
+                res = gate_fix.fix(proj, stage, episode, str(body.get("instruction") or ""))
+            except (gate_fix.GateFixError, llm.LLMError) as e:
+                return self._sse("error", {"message": str(e)})
+            self._sse("fix_done", res)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            try:
+                self._sse("error", {"message": f"AI 修复失败：{e}"})
+            except Exception:  # noqa: BLE001
+                pass
         finally:
             stop_beat.set()
 

@@ -32,11 +32,13 @@ import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import request from '@/api/request'
+import type { DramaGateFixResult } from '@/api/drama'
 import {
   createDramaEpisode,
   deleteDramaEpisode,
   deleteDramaStageDoc,
   gateDramaStage,
+  fixDramaGate,
   exportDramaEpisode,
   getDramaPipeline,
   getDramaProject,
@@ -478,6 +480,11 @@ const save = async () => {
     editing.value = false
     await loadProject()
     if (isImageStage.value) void loadImageEntries()
+    // 用户选择「我自己改」修门禁卡点：保存后立刻重查门禁；过了就接着把本集跑完
+    const b = pipeBlock.value
+    if (b && curStage.value && b.stage === curStage.value.id) {
+      await recheckBlockedGate(b)
+    }
   } catch (e: any) {
     msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {
@@ -500,7 +507,20 @@ const pipeLive = ref<PipelineStep[]>([])
 const pipeSkips = ref<string[]>([])
 const pipeCur = ref<{ stage: string; name: string; index: number; total: number; ep?: string } | null>(null)
 const pipeNotice = ref<{ kind: 'info' | 'ok' | 'warn' | 'bad'; text: string } | null>(null)
-const pipeAskOverwrite = ref(false)
+/**
+ * 门禁卡点：一键跑本集 / 只跑门禁因为这一步没过门禁停下时记在这里。
+ * reasons / issues 是 sidecar 给的真实原因，界面必须摆明白「为什么卡」，
+ * 并给两条出路：自己改（保存后自动重查门禁）或让 AI 按问题单修（修完继续跑流水）。
+ */
+type PipeBlock = {
+  stage: string
+  name: string
+  ep: string
+  reasons: string[]
+  issues: DramaGateIssue[]
+}
+const pipeBlock = ref<PipeBlock | null>(null)
+const fixBusy = ref(false)
 let pipeAbort: AbortController | null = null
 
 /** 服务端还有任务在跑（可能是别的标签页/别的电脑开的） */
@@ -881,17 +901,23 @@ const loadPipeline = async () => {
   if (!pid.value) return
   try {
     pipe.value = await getDramaPipeline(pid.value, ep.value || undefined)
-    // 刷新/切页回来时，服务端可能正停在「已有草稿、要不要覆盖」这一步。
-    // 不把确认条摆出来，用户只看到停着的状态，会以为一键跑本集没反应。
+    if (pipeBusy.value || pipeLive.value.length) return
     const st: any = (pipe.value as any)?.state
-    if (
-      !pipeBusy.value
-      && !pipeLive.value.length
-      && st?.status === 'awaiting'
-      && /覆盖/.test(String(st.reason || ''))
-    ) {
-      pipeNotice.value = { kind: 'warn', text: st.reason }
-      pipeAskOverwrite.value = true
+    const steps: any[] = Array.isArray(st?.steps) ? st.steps : []
+    const last = steps[steps.length - 1]
+    // 上次停在门禁（刷新 / 切页回来）：把「卡在哪一步、为什么卡、两条出路」恢复出来，
+    // 否则用户只看到停着的状态，以为一键跑本集没反应，或者又得自己瞎猜哪里错了。
+    if (st?.status === 'blocked' && last && (last.status === 'failed' || last.gate_ok === false)) {
+      pipeBlock.value = {
+        stage: last.stage || stageId.value,
+        name: last.name || last.stage || '当前阶段',
+        ep: st.ep || ep.value || '',
+        reasons: Array.isArray(last.gate_reasons) ? last.gate_reasons : [],
+        issues: Array.isArray(last.gate_issues) ? last.gate_issues : [],
+      }
+      pipeNotice.value = { kind: 'warn', text: st.reason || '' }
+    } else if (st?.status !== 'blocked') {
+      pipeBlock.value = null
     }
   } catch {
     // 快照只服务提示，拿不到不影响创作
@@ -903,8 +929,91 @@ const handleDone = (d: any) => {
   const kind =
     d.status === 'done' ? 'ok' : d.status === 'error' ? 'bad' : d.status === 'blocked' ? 'warn' : 'info'
   pipeNotice.value = { kind, text: d.reason || STATUS_TEXT[d.status] || '' }
-  // 自动跑被「已有草稿」挡住：给一个显式的覆盖按钮，绝不自作主张覆盖
-  pipeAskOverwrite.value = d.status === 'awaiting' && /覆盖/.test(String(d.reason || ''))
+  // 卡门禁的细节（原因 / 问题单）在 step_done 里已记进 pipeBlock；
+  // 只有非 blocked 的收尾才清掉它（done / stopped / error）。
+  if (d.status !== 'blocked') pipeBlock.value = null
+}
+
+/** 自己改完 / 重新检查：只重算卡住这一步的门禁，过了就接着把本集跑完 */
+const recheckBlockedGate = async (b: PipeBlock) => {
+  if (!pid.value) return
+  try {
+    const r: any = await gateDramaStage(pid.value, b.stage, b.ep || ep.value || undefined)
+    const gv = toGateView(r, b.stage)
+    if (stageId.value === b.stage) gateResult.value = gv
+    if (r?.ok) {
+      pipeBlock.value = null
+      pipeNotice.value = { kind: 'ok', text: `「${b.name}」门禁已通过，继续跑本集流水线…` }
+      void runPipeline({ mode: 'auto' })
+    } else {
+      pipeBlock.value = {
+        ...b,
+        reasons: r?.reasons || gv.errors || [],
+        issues: gv.blockers.length ? gv.blockers : (Array.isArray(r?.issues) ? r.issues : []),
+      }
+      pipeNotice.value = {
+        kind: 'warn',
+        text: `「${b.name}」门禁仍未通过：还有 ${pipeBlock.value.reasons.length || pipeBlock.value.issues.length} 个必须改的问题`,
+      }
+    }
+  } catch (e: any) {
+    msg.error('门禁检查失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+/** 让 AI 按门禁问题单修这一步（单轮）：修完重跑门禁，通过就继续把本集跑完 */
+const fixBlockedStage = async () => {
+  const b = pipeBlock.value
+  if (!b || fixBusy.value || pipeBusy.value || !pid.value) return
+  fixBusy.value = true
+  pipeNotice.value = { kind: 'info', text: `AI 正在按门禁问题单修复「${b.name}」…` }
+  try {
+    let r: DramaGateFixResult | null = null
+    let streamErr = ''
+    await fixDramaGate(
+      pid.value,
+      b.stage,
+      b.ep || ep.value || '',
+      '',
+      (e) => {
+        if (e.event === 'fix_done') r = e.data as DramaGateFixResult
+        else if (e.event === 'error') streamErr = String((e.data as any)?.message || 'AI 修复失败')
+      },
+    )
+    if (!r) throw new Error(streamErr || 'AI 修复没有返回结果')
+    if (stageId.value === b.stage) await loadDoc()
+    await loadProject()
+    const gv = toGateView(
+      { ok: r.ok, reasons: r.reasons, issues: r.issues, warnings: r.warnings, blocked_by: r.blocked_by, missing: r.missing },
+      b.stage,
+    )
+    if (stageId.value === b.stage) gateResult.value = gv
+    if (r.ok) {
+      const name = r.name || b.name
+      pipeBlock.value = null
+      pipeNotice.value = { kind: 'ok', text: `AI 已修复「${name}」并通过门禁，继续跑本集流水线…` }
+      void runPipeline({ mode: 'auto' })
+    } else {
+      const blockers = gv.blockers.length
+        ? gv.blockers
+        : ((r.issues || []).filter((i) => i.level === 'blocker') as DramaGateIssue[])
+      pipeBlock.value = {
+        ...b,
+        reasons: (r.reasons && r.reasons.length ? r.reasons : gv.errors) || [],
+        issues: blockers,
+      }
+      pipeNotice.value = {
+        kind: 'warn',
+        text: `AI 已改了一版，但「${b.name}」门禁还没过（剩 ${pipeBlock.value.reasons.length || blockers.length} 个必须改）：可以自己改，或再点一次让 AI 接着修`,
+      }
+    }
+  } catch (e: any) {
+    const m = e?.response?.data?.message || e?.message || 'AI 修复失败'
+    pipeNotice.value = { kind: 'bad', text: 'AI 修复失败：' + m }
+    msg.error('AI 修复失败：' + m)
+  } finally {
+    fixBusy.value = false
+  }
 }
 
 const runPipeline = async (opts: RunPipelineOptions) => {
@@ -916,7 +1025,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   pipeSkips.value = []
   pipeCur.value = null
   pipeNotice.value = null
-  pipeAskOverwrite.value = false
+  pipeBlock.value = null
   pipeAbort = new AbortController()
   // 额外指令与「包含可选阶段」是编排条上的状态，按钮回调只传模式/阶段名，
   // 在这里统一合并进去 —— 以前漏了这一步，输入框填了等于没填。
@@ -963,6 +1072,17 @@ const runPipeline = async (opts: RunPipelineOptions) => {
         })
         pipeCur.value = null
         gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
+        if (d.gate && !d.gate.ok) {
+          // 卡在门禁：记下原因与问题单，界面给出「自己改 / 让 AI 修」两条路
+          const gv = gateResult.value
+          pipeBlock.value = {
+            stage: d.stage,
+            name: d.name || d.stage,
+            ep: d.ep || ep.value || '',
+            reasons: d.gate.reasons || gv?.errors || [],
+            issues: Array.isArray(d.gate.issues) ? d.gate.issues : (gv?.blockers || []),
+          }
+        }
       } else if (e.event === 'step_error') {
         pipeNotice.value = {
           kind: 'bad',
@@ -1019,6 +1139,18 @@ const runGate = async () => {
     // toGateView 负责把它整理成展示模型：结构化问题单优先，旧的字符串数组兜底。
     const r: any = await gateDramaStage(pid.value, curStage.value.id, ep.value || undefined)
     gateResult.value = toGateView(r, curStage.value.id)
+    if (gateResult.value.ok) {
+      pipeBlock.value = null
+    } else {
+      // 手动只跑门禁没过，同样给出「为什么卡 + 自己改 / 让 AI 修」
+      pipeBlock.value = {
+        stage: curStage.value.id,
+        name: curStage.value.name,
+        ep: ep.value || '',
+        reasons: gateResult.value.errors || [],
+        issues: gateResult.value.blockers,
+      }
+    }
   } catch (e: any) {
     msg.error('门禁执行失败：' + (e?.response?.data?.message || e?.message || e))
   }
@@ -1963,30 +2095,55 @@ watch(pipeRunning, (now, before) => {
                 </span>
               </div>
 
-              <!-- 自动跑被「已有草稿」挡住：整条提示 + 明确动作。以前是个 11px 的小胶囊，
-                   点了一键跑本集像没反应，用户根本不知道要再点一次确认 -->
-              <div v-if="pipeAskOverwrite && !pipeBusy" class="wb-ask" role="alert">
+              <!-- 门禁卡点：明确告诉用户「卡在哪、为什么卡、两条出路」——
+                   ① 我自己改（保存后自动重查门禁并继续） ② 让 AI 按问题单修（修完自动继续） -->
+              <div v-if="pipeBlock && !editing" class="wb-ask wb-block" role="alert">
                 <div class="wb-ask-t">
-                  <strong>一键跑本集已暂停：这一步已有未过门禁的内容</strong>
-                  <span>{{ pipeNotice?.text || '自动跑会覆盖当前文档，确认后才继续。' }}</span>
+                  <strong>
+                    「{{ pipeBlock.name }}」门禁未通过，流水线卡在这一步
+                    <span v-if="fixBusy" class="wb-block-busy">· AI 修复中…</span>
+                  </strong>
+                  <span v-if="pipeBlock.reasons.length" class="wb-block-reasons">
+                    {{ pipeBlock.reasons.slice(0, 3).join('；') }}
+                  </span>
+                  <ul v-if="pipeBlock.issues.length" class="wb-block-iss">
+                    <li v-for="(it, i) in pipeBlock.issues.slice(0, 4)" :key="it.id + '|' + it.ref + '|' + i">
+                      <code>{{ it.id }}</code>
+                      <span v-if="it.ref || it.doc" class="wb-block-ref">{{ it.ref || it.doc }}</span>
+                      {{ it.message }}
+                      <em v-if="it.fix">改法：{{ it.fix }}</em>
+                    </li>
+                    <li v-if="pipeBlock.issues.length > 4" class="wb-block-more">
+                      还有 {{ pipeBlock.issues.length - 4 }} 条，见下方完整问题单
+                    </li>
+                  </ul>
+                  <span class="wb-block-tip">
+                    可以自己点「编辑」改完保存（会自动重查门禁并接着跑），也可以让 AI 按问题单替你修。
+                  </span>
                 </div>
                 <div class="wb-ask-act">
                   <n-button
                     size="small"
                     type="warning"
-                    @click="runPipeline({ mode: 'auto', overwrite: true })"
+                    :loading="fixBusy"
+                    :disabled="pipeBusy || fixBusy"
+                    @click="fixBlockedStage"
                   >
-                    覆盖已有内容并继续
+                    {{ fixBusy ? 'AI 修复中…' : '让 AI 修复并继续' }}
                   </n-button>
-                  <n-button size="small" quaternary @click="pipeAskOverwrite = false; pipeNotice = null">
-                    先不覆盖
+                  <n-button
+                    size="small"
+                    :disabled="fixBusy || pipeBusy"
+                    @click="editing = true"
+                  >
+                    我自己改
                   </n-button>
                 </div>
               </div>
 
-              <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 覆盖确认 -->
+              <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 卡点提示 -->
               <div
-                v-if="pipeLive.length || pipeSkips.length || pipeCur || (pipeNotice && !pipeAskOverwrite) || pipeAskOverwrite"
+                v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice"
                 class="wb-steps"
               >
                 <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
@@ -1998,7 +2155,7 @@ watch(pipeRunning, (now, before) => {
                 <span v-if="pipeCur" class="wb-pstep cur">
                   {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
                 </span>
-                <span v-if="pipeNotice && !pipeAskOverwrite" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
+                <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
               </div>
 
               <!-- 文档区：生成时整块换成流式正文，跑完落盘再显示文件内容 -->
@@ -3243,7 +3400,35 @@ watch(pipeRunning, (now, before) => {
   color: var(--dr-warn-text);
 }
 .wb-ask-t strong { font-size: 12.5px; }
-.wb-ask-act { display: flex; align-items: center; gap: 6px; flex: none; }
+.wb-ask-act { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; }
+/* 门禁卡点：整条醒目提示，把原因与两条出路都摆出来，别让用户猜 */
+.wb-block { align-items: flex-start; }
+.wb-block .wb-ask-t { gap: 4px; }
+.wb-block-busy { font-weight: 400; opacity: 0.85; }
+.wb-block-reasons { font-size: 11.5px; line-height: 1.55; opacity: 0.95; word-break: break-word; }
+.wb-block-iss {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.wb-block-iss li { word-break: break-word; }
+.wb-block-iss code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.12);
+  margin-right: 4px;
+}
+.wb-block-ref { opacity: 0.8; margin-right: 4px; }
+.wb-block-iss em { font-style: normal; opacity: 0.85; margin-left: 4px; }
+.wb-block-more, .wb-block-tip { font-size: 11px; opacity: 0.8; }
+.wb-block-tip { display: block; margin-top: 2px; }
 
 /* 本次运行的步骤流水 */
 .wb-steps {

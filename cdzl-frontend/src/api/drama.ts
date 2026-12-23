@@ -726,6 +726,43 @@ export const deleteDramaStageDoc = (id: string, stage: string, ep?: string) =>
 export const gateDramaStage = (id: string, stage: string, ep?: string) =>
   http.post<any>(`/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}`, {}, { params: { ep }, timeout: 60000 }).then((r) => unwrap<any>(r.data))
 
+export interface DramaGateFixResult {
+  ok: boolean
+  stage: string
+  name?: string
+  doc?: string
+  ep?: string
+  chars?: number
+  already?: boolean
+  fixed?: boolean
+  reasons?: string[]
+  issues?: DramaGateIssue[]
+  warnings?: string[]
+  blocked_by?: string[]
+  missing?: string[]
+  at?: string
+}
+
+/**
+ * 门禁未通过时让 AI 按问题单修复文档并重跑门禁（SSE）。
+ * 事件：error {message} / fix_done（DramaGateFixResult）。
+ * 走 SSE 是为了服务端心跳保活：修复要模型重写整份文档，可能几分钟。
+ */
+export const fixDramaGate = (
+  id: string,
+  stage: string,
+  ep: string,
+  instruction: string,
+  onEvent: (e: DramaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  ssePost(
+    `${apiBase()}/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}/fix?ep=${encodeURIComponent(ep)}`,
+    { instruction: instruction || '' },
+    onEvent,
+    signal,
+  )
+
 /** 导出本集提示词包（写 `导出/EPxxx/prompt-pack.json`；有 `模板.json` 时同时渲染 ComfyUI 工作流） */
 export const exportDramaEpisode = (id: string, ep?: string, body?: any) =>
   http
@@ -858,6 +895,8 @@ export interface PipelineStep {
   chars: number
   gate_ok: boolean
   gate_reasons?: string[]
+  /** 本阶段的结构化门禁问题单（卡点时用来告诉用户「为什么卡」） */
+  gate_issues?: DramaGateIssue[]
   at?: string
   duration_ms?: number
   skill?: string

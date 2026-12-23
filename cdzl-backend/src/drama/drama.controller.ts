@@ -960,6 +960,26 @@ export class DramaController {
     );
   }
 
+  @Post('projects/:id/gate/:stage/fix')
+  @SkipThrottle()
+  @ApiOperation({ summary: '门禁未通过时让 AI 按问题单修复文档并重跑门禁（SSE）' })
+  async fixGate(
+    @Res() res: Response,
+    @Param('id') id: string,
+    @Param('stage') stage: string,
+    @Body() body?: { instruction?: string },
+    @Query('ep') ep?: string,
+  ): Promise<void> {
+    // 修复要模型按问题单重写整份文档再重跑官方门禁（可能几分钟）：
+    // 走 SSE 透传，sidecar 每 5 秒发心跳，不会被链路上的读超时掐断。
+    await this.svc.streamSse(
+      res,
+      `/api/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}/fix?ep=${encodeURIComponent(ep || '')}`,
+      { instruction: body?.instruction || '' },
+      600000,
+    );
+  }
+
   // ================= 流水线编排 =================
   // 「逐步确认」和「一键跑本集」都走 sidecar 的 pipeline：多阶段串在一条 SSE 里，
   // 每一步单独发 step_start / step_done，前端能看见现在在第几步。
