@@ -169,7 +169,10 @@ STAGES: List[Stage] = [
         # 100s 单集通常 12～18 个镜头，每镜九列 + 首帧提示词，4096 必然写半截被截断；
         # 给出富余预算（仍受全局 max_tokens_cap 保护）。
         max_tokens=12288,
-        refs=["shot-fields.md", "cinematic-lexicon.md"],
+        # format-spec.md 是未拍场次/画外/出场设定等精确语法的出处，必须进上下文；
+        # 预算调到放得下三份参考（7k+5.4k+2.4k 字）。
+        refs=["format-spec.md", "shot-fields.md", "cinematic-lexicon.md"],
+        refs_budget=22000,
         # 打戏走专用方法（构思先于画面、五阶尺度、五维交替），文戏走主技能
         extra_skills=["short-drama-shot-people", "short-drama-combat"],
     ),

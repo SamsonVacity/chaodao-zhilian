@@ -11,13 +11,14 @@
 """
 
 from dataclasses import replace
-from typing import List
+from typing import List, Optional
 
 from . import llm, pipeline
 from .config import config
 from .project import (
     Project,
     build_prompt,
+    fix_durations,
     is_skeleton_text,
     load_skill_for,
     strip_copyable_intruders,
@@ -65,6 +66,15 @@ def _issue_text(blockers: List[dict]) -> str:
     return "\n".join(lines)
 
 
+def _autofix(text: str, stage: Stage, target: Optional[float]) -> tuple:
+    """确定性格式修复：清掉可复制提示词小节侵入行；分镜时长吸附档位并对齐目标。"""
+    text, removed = strip_copyable_intruders(text)
+    adjusted = False
+    if stage.id == "storyboard":
+        text, adjusted = fix_durations(text, target)
+    return text, removed, adjusted
+
+
 def build_fix_messages(
     stage: Stage, skill, proj: Project, episode: str,
     before: str, blockers: List[dict], instruction: str = "",
@@ -82,6 +92,8 @@ def build_fix_messages(
         "- 问题单要求增删镜头、补条目或调整总时长时，必须按技能规范真正重新规划并写全每一条，"
         "不要只改个别数字交差；\n"
         "- 如果原文有截断迹象（例如最后一条只写了半句、缺首帧提示词正文或结尾），按技能规范补完整；\n"
+        "- 不要新增技能规范里没有的字段或小节（不要自造 `画外清单：`、`待建档连戏物件：` 这类行），"
+        "原文没有的字段不要加；\n"
         "- 不要删减与问题无关的原有内容；\n"
         "- 只输出文档正文本身，不要解释、不要道歉、不要用 ``` 代码围栏包起来。\n"
         "\n【格式硬约束（官方 checker 只认这一种）】\n"
@@ -90,6 +102,19 @@ def build_fix_messages(
         "- 分隔线只能放到下一个 `##`/`###` 标题之前，或直接删掉，绝不能留在这些 `###` 小节内。\n"
         "\n【本阶段技能规范】\n" + skill_body
     )
+    # 参考文档里有「未拍场次」「画外」「九列字段」的精确语法；生成时 build_prompt 会带，
+    # 修复时以前漏了，模型只能凭记忆编格式（写错画外清单/未拍场次语法）。
+    picker = getattr(skill, "pick_references_with_report", None)
+    if callable(picker):
+        try:
+            refs, _dropped = picker(
+                budget=getattr(stage, "refs_budget", None) or 18000,
+                prefer=stage.refs,
+            )
+        except Exception:  # noqa: BLE001
+            refs = []
+        for name, text in refs:
+            system += f"\n\n### 参考：{name}\n{text}"
     parts = [
         "【门禁未通过的问题（必须全部解决）】",
         _issue_text(blockers),
@@ -97,6 +122,24 @@ def build_fix_messages(
         "必须把这些行（常见是 `---` 分隔线）从对应 `###` 小节删掉或移到下一个标题之前。"
         "若问题单要求增删镜头或调整总时长，按问题单与技能规范把整份文档重新规划后完整输出。",
     ]
+    joined = "\n".join(str(b.get("message") or "") for b in blockers)
+    hints = []
+    if "未拍场次" in joined:
+        hints.append(
+            "未拍场次写法：放在第一个 `## SHOT-` 之前，独占一行："
+            "`- 未拍场次：EP001-SC003（理由：……）`；场景 ID 后必须是全角括号里的理由"
+            "（不要写场景名、破折号或冒号解释），多个用全角分号 `；` 分隔。"
+        )
+    if "画外" in joined:
+        hints.append(
+            "画外写法：不要另起「画外清单：」行。只有 `视觉设定.md` 已有条目在镜头正文提到但未入画时，"
+            "才在该镜 `- 出场设定：` 行末尾追加 `；画外：<人物|造型|地点|道具>「<名称>」`；"
+            "未建档的自造名称不要写进出场设定或画外。"
+        )
+    if "时长" in joined:
+        hints.append("时长写法：`- 时长：<秒>s`，数值只能是 5/8/10/15/20/30。")
+    if hints:
+        parts += [""] + hints
     target = None
     if proj is not None:
         try:
@@ -177,12 +220,13 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         }
 
     cleaned = 0
+    target = proj.target_seconds()
     if before:
-        # 先做确定性格式清理：可复制提示词小节内混入的 `---`、备注等非 `>` 行
-        # 官方 checker 必然判不过，清完若门禁直接通过就不必再调模型。
-        before, removed = strip_copyable_intruders(before)
+        # 先做确定性修复：可复制提示词小节内的非 `>` 行（官方必然判不过）、
+        # 分镜时长档位与合计目标；修完若门禁直接通过就不必再调模型。
+        before, removed, adjusted = _autofix(before, stage, target)
         cleaned += removed
-        if removed:
+        if removed or adjusted:
             proj.write_doc(stage, episode, before)
             gate = proj.gate(stage, episode)
             if gate.get("ok"):
@@ -202,7 +246,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
             raise GateFixError(reason)
         messages, _inject = build_prompt(stage, skill, proj, episode, instruction)
         text = _ask(messages, stage, tag, 0)
-        text, removed = strip_copyable_intruders(text)
+        text, removed, _adjusted = _autofix(text, stage, target)
         cleaned += removed
         if not text:
             raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")
@@ -217,8 +261,8 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         blockers = _blockers(gate, stage)
         messages = build_fix_messages(stage, skill, proj, episode, before, blockers, instruction)
         text = _ask(messages, stage, tag, len(before))
-        # 模型仍可能把小节内的分隔线写回来：写回前同样清掉，再让真实门禁判定
-        text, removed = strip_copyable_intruders(text)
+        # 模型仍可能把小节内的分隔线/档位外时长写回来：写回前同样修掉，再让真实门禁判定
+        text, removed, _adjusted = _autofix(text, stage, target)
         cleaned += removed
         if not text:
             raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")

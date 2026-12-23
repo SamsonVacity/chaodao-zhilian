@@ -7,6 +7,7 @@
 """
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -369,6 +370,41 @@ class RepairRoundsTest(unittest.TestCase):
         system = messages[0]["content"]
         self.assertIn("截断", system)
         self.assertIn("增删镜头", system)
+
+
+class DurationAutofixTest(unittest.TestCase):
+    def test_fix_durations_maps_tiers_and_hits_target_range(self):
+        from cdzl_drama.project import DURATION_TIERS, fix_durations
+        text = "# EP001 分镜\n\n" + "\n".join(
+            f"## SHOT-EP001-{i:03d}\n- 时长：{d}s"
+            for i, d in enumerate([6, 6, 6, 6, 9, 9, 9, 6, 9, 12, 12], 1)
+        )
+        fixed, changed = fix_durations(text, 100.0)
+        self.assertTrue(changed)
+        vals = [int(v) for v in re.findall(r"- 时长：(\d+)s", fixed)]
+        self.assertEqual(len(vals), 11)
+        self.assertTrue(all(v in DURATION_TIERS for v in vals), vals)
+        self.assertGreaterEqual(sum(vals), 90)
+        self.assertLessEqual(sum(vals), 110)
+        self.assertEqual(fix_durations(fixed, 100.0), (fixed, False), "已合规不应再改")
+
+    def test_fix_durations_without_target_only_snaps_tiers(self):
+        from cdzl_drama.project import fix_durations
+        fixed, changed = fix_durations("- 时长：6s\n- 时长：9s\n- 时长：5s", None)
+        self.assertTrue(changed)
+        self.assertEqual(re.findall(r"- 时长：(\d+)s", fixed), ["5", "8", "5"])
+
+    def test_fix_durations_short_storyboard_8_shots_reaches_target(self):
+        from cdzl_drama.project import DURATION_TIERS, fix_durations
+        text = "\n".join(
+            f"## SHOT-EP001-{i:03d}\n- 时长：{d}s"
+            for i, d in enumerate([5, 5, 6, 6, 6, 8, 8, 6], 1)
+        )
+        fixed, changed = fix_durations(text, 100.0)
+        self.assertTrue(changed)
+        vals = [int(v) for v in re.findall(r"- 时长：(\d+)s", fixed)]
+        self.assertTrue(all(v in DURATION_TIERS for v in vals), vals)
+        self.assertTrue(90 <= sum(vals) <= 110, vals)
 
 
 class HardStageRulesTest(unittest.TestCase):

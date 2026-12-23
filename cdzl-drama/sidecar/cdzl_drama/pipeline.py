@@ -41,6 +41,7 @@ from .config import config
 from .project import (
     Project,
     build_prompt,
+    fix_durations,
     is_skeleton_text,
     load_skill_for,
     strip_copyable_intruders,
@@ -603,6 +604,10 @@ def _run_episode(
             # 可复制提示词小节内只允许 `>` 引用行：把模型顺手带进来的 `---`、
             # 备注等非引用行清掉，避免合规提示词被官方 checker 判成「整块不算引用块」。
             text, _cleaned = strip_copyable_intruders(text)
+            # 分镜时长是硬性档位（5/8/10/15/20/30）且合计要对齐单集目标：
+            # 模型常写 6s/9s 或只写 8 个 5s（43s 对 100s），这里确定性纠到合规。
+            if stage.id == "storyboard":
+                text, _ = fix_durations(text, proj.target_seconds())
             proj.write_doc(stage, ep, text)
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))

@@ -1106,6 +1106,72 @@ ID_RULES = {
 }
 
 
+DURATION_TIERS = (5, 8, 10, 15, 20, 30)
+_DURATION_LINE_RE = re.compile(
+    r"^([ \t]*[-*+][ \t]*时长[ \t]*[：:][ \t]*)(\d+(?:\.\d+)?)\s*(?:s|秒)?([ \t]*)$",
+    re.MULTILINE,
+)
+
+
+def fix_durations(text: str, target_seconds: Optional[float]) -> Tuple[str, bool]:
+    """把 `- 时长：Xs` 的镜头时长修到合法档位并对齐单集目标（±10%）。
+
+    模型经常写出 6s/9s/12s 这类档位外数值，或 8 个 5s 镜头合计 43s 对不上
+    100s 目标。这里做确定性数值修复：先吸附到最近的合法档位，再逐镜上调/
+    下调一档把合计拉进 [90%, 110%] 区间。只改时长数字，不动其它内容；
+    返回 (新文本, 是否有改动)。无法对齐时仍保留已改成的合法档位。
+    """
+    matches = list(_DURATION_LINE_RE.finditer(text))
+    if not matches:
+        return text, False
+    values = [float(m.group(2)) for m in matches]
+    tiers = list(DURATION_TIERS)
+    new = [min(tiers, key=lambda t: (abs(t - v), t)) for v in values]
+    if target_seconds and target_seconds > 0:
+        lo, hi = target_seconds * 0.9, target_seconds * 1.1
+        total = sum(new)
+        for _ in range(500):
+            if total >= lo:
+                break
+            best = None
+            for i, v in enumerate(new):
+                idx = tiers.index(v)
+                if idx + 1 < len(tiers):
+                    nv = tiers[idx + 1]
+                    if total + (nv - v) <= hi and (best is None or nv - v > best[0]):
+                        best = (nv - v, i, nv)
+            if best is None:
+                break
+            _, i, nv = best
+            total += nv - new[i]
+            new[i] = nv
+        for _ in range(500):
+            if total <= hi:
+                break
+            best = None
+            for i, v in enumerate(new):
+                idx = tiers.index(v)
+                if idx - 1 >= 0:
+                    nv = tiers[idx - 1]
+                    if total - (v - nv) >= lo and (best is None or v - nv > best[0]):
+                        best = (v - nv, i, nv)
+            if best is None:
+                break
+            _, i, nv = best
+            total -= new[i] - nv
+            new[i] = nv
+    if new == values:
+        return text, False
+    out = []
+    pos = 0
+    for m, nv in zip(matches, new):
+        out.append(text[pos:m.start()])
+        out.append(f"{m.group(1)}{nv:g}s{m.group(3)}")
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out), True
+
+
 def hard_stage_rules(stage_id: str, target_seconds: Optional[float]) -> List[str]:
     """生成时写进「本次任务」的硬约束。
 
