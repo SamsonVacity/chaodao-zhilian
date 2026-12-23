@@ -33,8 +33,9 @@ class Stage:
     entry_hint: str = ""
     hint: str = ""
     # 这一阶段的输出上限与模型。留空就走全局默认（DRAMA_LLM_MAX_TOKENS / DRAMA_LLM_MODEL）。
-    # 为什么按阶段给：剧本一集要 3000～8000 字，用全局 2048 会被截在中间；
-    # 而分析、提示词这类结构化产出 4096 就够，给太多只会让模型灌水。
+    # 为什么按阶段给：中文一集剧本/分镜/导演定调动辄 4000～8000 字，用全局 2048 或旧版
+    # 4096 会被截在中间；现在统一给中文产出留足余量（上限只是天花板，模型写完会自己停，
+    # 不会再靠小上限逼它「灌水」）。撞上限时 pipeline 会明确报截断、绝不落半截稿。
     max_tokens: Optional[int] = None
     model: Optional[str] = None
     # 优先注入 references 的文件名（按此顺序优先占用提示词参考预算）。
@@ -62,7 +63,7 @@ STAGES: List[Stage] = [
         required_sections=["分集"],
         hint="读「原著」页已拆章节的逐章提取，给出改编价值判定与分集候选；"
              "导入过原著的项目要先拆解至少开头几章。没有原著可跳过。",
-        max_tokens=4096,
+        max_tokens=8192,
     ),
     Stage(
         id="breakdown",
@@ -73,7 +74,7 @@ STAGES: List[Stage] = [
         optional=True,
         min_chars=400,
         hint="有对标爆款剧时拆它的集长、镜长、开场与集尾，反推提示词。",
-        max_tokens=4096,
+        max_tokens=8192,
     ),
     Stage(
         id="develop",
@@ -84,7 +85,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["分集"],
         hint="产出分集地图：每集阶段性结果 + 下集钩子。可参考结构模型与题材模板。",
-        max_tokens=4096,
+        max_tokens=8192,
         refs=["structure-models.md", "style-fit-index.md"],
     ),
     Stage(
@@ -98,7 +99,7 @@ STAGES: List[Stage] = [
         entry_pattern=r"^#{2,4}[ \t]+(?:[A-Za-z0-9]+-)*EP\d+-SC\d+(?=[\s·]|$)",
         entry_hint="每个场景以 `## EP001-SC001 内 · 地点 · 时间` 开头，至少写 1 场",
         hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。参考钩子/断章公式与对白去 AI 味清单。",
-        max_tokens=8192,
+        max_tokens=12288,
         # 顺序＝注入优先级。批1 吸收的剧作工艺排最前：预算内能带进
         # 场景工艺 + 两份既有参考；其余仍入库备查，装不下的由 refs_dropped 报出。
         refs=[
@@ -123,7 +124,7 @@ STAGES: List[Stage] = [
         min_chars=600,
         required_sections=["角色"],
         hint="人物造型、场景机位、道具状态，以及跨镜连戏锁的固定短语。",
-        max_tokens=4096,
+        max_tokens=8192,
         extra_skills=["short-drama-manga-style", "short-drama-asset-reference"],
     ),
     Stage(
@@ -136,7 +137,7 @@ STAGES: List[Stage] = [
         min_entries=3,
         entry_prefix="IMG-",
         hint="角色/场景/道具参考图提示词，每条带 IMG-* 编号，便于导出绑定。",
-        max_tokens=4096,
+        max_tokens=12288,
         extra_skills=["short-drama-asset-reference"],
     ),
     Stage(
@@ -149,7 +150,9 @@ STAGES: List[Stage] = [
         required_sections=["导演定调", "节奏规划"],
         hint="按项目导演风格（brief.director_style）完成导演定调 → 节奏规划 → 剧本微调建议；"
              "输出七项视听决策、母题意象、分场节奏波浪与分镜策略（不逐一写分镜表）。",
-        max_tokens=4096,
+        # 导演定调要写七项视听决策、分场节奏表、剧本微调建议与分镜策略，
+        # 中文成稿常 5000～8000 字（线上实测旧稿 13.6KB），4096 必然写半截被截断。
+        max_tokens=12288,
         refs=["director-playbook.md", "director-lenses.md", "scene-criteria.md"],
         # director-lenses.md 有 14.9KB，旧的 12000 预算装不下，长期被整份丢掉
         refs_budget=25000,
@@ -205,7 +208,7 @@ STAGES: List[Stage] = [
         hint="独立审查剧本、分镜、视频提示词与视觉设定：按 merged-review-checklist 输出"
              "结论（APPROVE / APPROVE_WITH_NOTES / PROVISIONAL / REVISE）与问题单"
              "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
-        max_tokens=4096,
+        max_tokens=8192,
         refs=["merged-review-checklist.md", "continuity-ledger.md"],
         extra_skills=["short-drama-qa-rubric"],
     ),
@@ -224,7 +227,8 @@ EXTRACT_STAGE = Stage(
     skill="short-drama-novel-analyze",
     doc="ch-N-extract.md",
     deps=[],
-    max_tokens=4096,
+    # 一章正文 + 提取结果中文量不小，4096 容易写到一半被截断；与其它文档阶段同样留余量。
+    max_tokens=8192,
     hint="按官方逐章提取格式，一章一份 ch-N-extract.md；拆解结果供「原著分析」取用。",
 )
 
