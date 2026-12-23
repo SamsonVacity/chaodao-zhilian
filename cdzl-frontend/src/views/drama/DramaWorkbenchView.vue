@@ -199,6 +199,11 @@ const sourceBanner = computed(() => {
   const name = s.source_name || '未命名原著'
   const total = s.chapter_count || 0
   const done = s.done || 0
+  const analyzePassed =
+    proj.value?.stages?.find((x) => x.id === 'analyze')?.status === 'passed'
+  const analyzeHint = analyzePassed
+    ? '「原著分析」已通过；之后补拆了更多章，想刷新分集候选可点该阶段重新生成。'
+    : '直接点「一键跑本集」会先自动跑「原著分析」；想让分集候选更准可继续拆。'
   if (done <= 0) {
     return {
       kind: 'warn' as const,
@@ -216,7 +221,7 @@ const sourceBanner = computed(() => {
       detail:
         `按计划 ${est.episodes} 集 × ${est.target_seconds}s，每集约消化 ${est.per_ep_low}–${est.per_ep_high} 章` +
         `${est.calibrated ? '（按已拆章节的实际情节密度校准）' : '（经验估算，拆出章节后会校准）'}。` +
-        '直接点「一键跑本集」会先自动跑「原著分析」；想让分集候选更准可继续拆。',
+        analyzeHint,
       go: true,
     }
   }
@@ -224,7 +229,9 @@ const sourceBanner = computed(() => {
     return {
       kind: 'ok' as const,
       title: `原著已拆 ${done}/${total} 章，达到建议范围（约 ${est.low}–${est.high} 章）`,
-      detail: '一键跑本集会先自动跑「原著分析」（只读逐章提取），再进入故事开发。',
+      detail: analyzePassed
+        ? '「原著分析」已通过；可以继续补拆后续章节。'
+        : '一键跑本集会先自动跑「原著分析」（只读逐章提取），再进入故事开发。',
       go: false,
     }
   }
