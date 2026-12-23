@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -123,16 +124,20 @@ def build_beats(screenplay: bytes, episode: str) -> dict[str, Any]:
     blocks, review = parse_script_blocks(screenplay)
     scenes: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
+    # 节拍号全集唯一（跨场递增），不按场重来——否则 `认领节拍：B01` 在有两个
+    # 场次的集里就是歧义的，对账无从下手。测试 test_all_claimed_in_order 曾抓到这点。
+    counter = 0
 
     for scene_id, group in _scene_groups(blocks):
         ranges = propose_beats(group)
         beats = []
-        for n, (start, end) in enumerate(ranges, 1):
+        for start, end in ranges:
+            counter += 1
             window = group[start:end + 1]
             speakers = sorted({b["speaker"] for b in window
                                if b.get("kind") == _SPEECH and b.get("speaker")})
             beats.append({
-                "beat_id": f"B{n:02d}",
+                "beat_id": f"B{counter:02d}",
                 "block_range": [start, end],
                 "open": _beat_open(window),
                 "speakers": speakers,
@@ -197,12 +202,114 @@ def build_beats(screenplay: bytes, episode: str) -> dict[str, Any]:
     }
 
 
+def check_claims(beats_doc: dict, shots_md: str) -> list[dict[str, Any]]:
+    """对账：分镜的「认领节拍」↔ 节拍.json。
+
+    这是批2b 的核心——shuohao 三层结构的价值全在这一步：
+    **每个节拍恰好被一个镜头认领、顺序不乱**。剧本改了重跑，失效的镜头当场点名。
+
+    规则（全是 blocker，因为对账本身就是为了拦住不一致）：
+      CL-001  每个 SHOT 必须声明认领（lint 的 SC-001 只警告，这里才是硬校验）
+      CL-002  认领的节拍号必须真实存在
+      CL-003  每个节拍恰好被认领一次（重复或遗漏都算）
+      CL-004  认领顺序与剧本顺序一致（不许跳着认）
+    """
+    issues: list[dict[str, Any]] = []
+    all_beats = [b["beat_id"] for s in beats_doc.get("scenes", []) for b in s["beats"]]
+    known = set(all_beats)
+
+    shots = _split_shots(shots_md)
+    if not shots:
+        return issues
+
+    claimed_by: dict[str, list[str]] = {}
+    for shot_id, body in shots:
+        m = _CLAIM_RE.search(body)
+        if not m:
+            issues.append({"code": "CL-001", "level": "blocker", "ref": shot_id,
+                           "message": "镜头未声明认领节拍"})
+            continue
+        for bid in _expand_claim(m.group(1)):
+            if bid not in known:
+                issues.append({"code": "CL-002", "level": "blocker", "ref": shot_id,
+                               "message": f"认领了不存在的节拍 {bid}"})
+            claimed_by.setdefault(bid, []).append(shot_id)
+
+    # CL-003 每拍恰好一次
+    for bid in all_beats:
+        n = len(claimed_by.get(bid, []))
+        if n == 0:
+            issues.append({"code": "CL-003", "level": "blocker", "ref": bid,
+                           "message": f"节拍 {bid} 没有被任何镜头认领"})
+        elif n > 1:
+            issues.append({"code": "CL-003", "level": "blocker", "ref": bid,
+                           "message": f"节拍 {bid} 被 {n} 个镜头重复认领：" +
+                                      "、".join(claimed_by[bid])})
+
+    # CL-004 顺序：按镜头出现顺序收集认领序列，检查是否为剧本序列的子序列且递增
+    order = {b: i for i, b in enumerate(all_beats)}
+    seen_idx, last = [], -1
+    for shot_id, body in shots:
+        m = _CLAIM_RE.search(body)
+        if not m:
+            continue
+        for bid in _expand_claim(m.group(1)):
+            if bid in order:
+                seen_idx.append(order[bid])
+    if seen_idx != sorted(seen_idx):
+        issues.append({"code": "CL-004", "level": "blocker",
+                       "message": "镜头认领顺序与剧本节拍顺序不一致（跳着认了）"})
+    return issues
+
+
+_CLAIM_RE = re.compile(r"^[-*+]\s*认领节拍\s*[：:]\s*([A-Z0-9\-–—,\s]+)$", re.MULTILINE)
+
+
+def _expand_claim(raw: str) -> list[str]:
+    """`B01-B03` → ['B01','B02','B03']；`B01、B03` → ['B01','B03']。"""
+    out: list[str] = []
+    for part in re.split(r"[,，、]", raw):
+        part = part.strip()
+        m = re.fullmatch(r"(B\d{2})\s*[-–—]\s*(B\d{2})", part)
+        if m:
+            a, b = int(m.group(1)[1:]), int(m.group(2)[1:])
+            out.extend(f"B{n:02d}" for n in range(min(a, b), max(a, b) + 1))
+        elif part:
+            out.append(part)
+    return out
+
+
+def _split_shots(md: str) -> list[tuple[str, str]]:
+    """按 `## SHOT-...` 切分镜稿，返回 [(镜头号, 正文)]。
+
+    去 BOM：Windows 编辑器（含 PowerShell 的 `Set-Content -Encoding UTF8`）常在
+    文件头写 `\ufeff`，会让第一行的 `startswith("## ")` 判空——**整份稿只认出
+    后面的镜头，第一个被静默漏掉**。解析器那边（duration_estimate._decode_lines）
+    早就有这层容错，这里不能没有。
+    """
+    out: list[tuple[str, str]] = []
+    cur_id, buf = None, []
+    for line in (md or "").lstrip("\ufeff").splitlines():
+        if line.startswith("## "):
+            if cur_id:
+                out.append((cur_id, "\n".join(buf)))
+            m = re.match(r"^##\s+(SHOT-[A-Za-z0-9-]+)", line)
+            cur_id, buf = (m.group(1) if m else None), [line]
+        else:
+            buf.append(line)
+    if cur_id:
+        out.append((cur_id, "\n".join(buf)))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Markdown 剧本 → 节拍.json")
     ap.add_argument("--script", required=True, help="剧本.md 路径")
     ap.add_argument("--episode", default="", help="集号，缺省从文件名推断")
     ap.add_argument("--out", default="", help="输出路径，缺省写到剧本同目录的 节拍.json")
     ap.add_argument("--check", action="store_true", help="只校验，不落盘")
+    ap.add_argument("--claims", default="",
+                    help="对账模式：给定分镜稿，核对「认领节拍」与节拍.json 是否一致")
     args = ap.parse_args(argv)
 
     path = Path(args.script)
@@ -213,6 +320,30 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     episode = args.episode or path.parent.name
+
+    # 对账模式：节拍以磁盘上的 节拍.json 为准（那是分镜实际认领的依据），
+    # 不重新切——剧本改了但没重跑 beat_split 时，对账必须暴露这个不一致。
+    if args.claims:
+        beats_path = Path(args.out) if args.out else path.parent / "节拍.json"
+        if not beats_path.is_file():
+            print(f"找不到 {beats_path}，先跑一次不带 --claims 的 beat_split", file=sys.stderr)
+            return 2
+        beats_doc = json.loads(beats_path.read_text(encoding="utf-8"))
+        try:
+            shots_md = Path(args.claims).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"读不到分镜稿：{exc}", file=sys.stderr)
+            return 2
+        issues = check_claims(beats_doc, shots_md)
+        for issue in issues:
+            print(f"  ✗ [{issue['code']}] {issue.get('ref','')} {issue['message']}",
+                  file=sys.stderr)
+        blockers = [i for i in issues if i["level"] == "blocker"]
+        print(f"对账：{len(shots_md) and len(_split_shots(shots_md))} 个镜头 · "
+              f"节拍 {beats_doc.get('totals',{}).get('beats','?')} 个 · "
+              f"阻断 {len(blockers)}")
+        return 1 if blockers else 0
+
     result = build_beats(raw, episode)
 
     for issue in result["issues"]:

@@ -12,7 +12,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "short-drama-write" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from beat_split import build_beats, propose_beats  # noqa: E402
+from beat_split import build_beats, check_claims, propose_beats  # noqa: E402
 
 
 FULL = """# EP001
@@ -50,11 +50,12 @@ class BeatSplitTest(unittest.TestCase):
         ids = [s["scene_id"] for s in r["scenes"]]
         self.assertEqual(ids, ["EP001-SC001", "EP001-SC002"], "场次顺序要保持出现顺序")
 
-    def test_beat_ids_restart_per_scene(self):
+    def test_beat_ids_are_unique_across_scenes(self):
+        """节拍号全集唯一——按场重来的话 `认领节拍：B01` 就是歧义的。"""
         r = build_beats(FULL.encode("utf-8"), "EP001")
-        for scene in r["scenes"]:
-            self.assertEqual([b["beat_id"] for b in scene["beats"]],
-                             [f"B{n:02d}" for n in range(1, len(scene["beats"]) + 1)])
+        ids = [b["beat_id"] for s in r["scenes"] for b in s["beats"]]
+        self.assertEqual(len(ids), len(set(ids)), f"节拍号重复：{ids}")
+        self.assertEqual(ids[0], "B01", "从 B01 起编")
 
     def test_boundary_rules_fire(self):
         """三条边界规则都要真的生效：换说话人 / 台词后接动作 / 转场标记。"""
@@ -101,6 +102,101 @@ class BeatSplitTest(unittest.TestCase):
         self.assertEqual(r["totals"]["scenes"], 0)
         self.assertEqual(r["totals"]["beats"], 0)
         self.assertTrue(r["ok"], "空剧本不该报阻断")
+
+
+class ClaimReconcileTest(unittest.TestCase):
+    """批2b：分镜「认领节拍」↔ 节拍.json 的对账（CL-001..004）。"""
+
+    @staticmethod
+    def _beats():
+        return build_beats(FULL.encode("utf-8"), "EP001")
+
+    @staticmethod
+    def _shot(n, claim=None):
+        line = f"- 认领节拍：{claim}\n" if claim else ""
+        return f"## SHOT-EP001-{n:03d} · 镜{n}\n\n{line}| 时长 | 5s |\n"
+
+    @staticmethod
+    def _all_shots(beats, start=1):
+        """给每个节拍派一个镜头，镜号全局递增（不能按场重来，会撞号）。"""
+        out, n = [], start - 1
+        for s in beats["scenes"]:
+            for b in s["beats"]:
+                n += 1
+                out.append(ClaimReconcileTest._shot(n, b["beat_id"]))
+        return "".join(out)
+
+    def test_all_claimed_in_order_is_clean(self):
+        beats = self._beats()
+        issues = check_claims(beats, self._all_shots(beats))
+        self.assertEqual([i for i in issues if i["level"] == "blocker"], [], issues)
+
+    def test_missing_claim_is_blocker(self):
+        beats = self._beats()
+        issues = check_claims(beats, self._shot(1))
+        self.assertIn("CL-001", {i["code"] for i in issues}, issues)
+
+    def test_unknown_beat_id_is_blocker(self):
+        beats = self._beats()
+        issues = check_claims(beats, self._shot(1, "B99"))
+        self.assertIn("CL-002", {i["code"] for i in issues}, issues)
+
+    def test_unclaimed_beat_is_blocker(self):
+        """只认领第一个节拍，其余必须点名——这正是对账的价值。"""
+        beats = self._beats()
+        first = beats["scenes"][0]["beats"][0]["beat_id"]
+        issues = check_claims(beats, self._shot(1, first))
+        codes = [i for i in issues if i["code"] == "CL-003"]
+        self.assertTrue(codes, issues)
+        self.assertTrue(any("没有被任何镜头认领" in i["message"] for i in codes), issues)
+
+    def test_double_claim_is_blocker(self):
+        beats = self._beats()
+        first = beats["scenes"][0]["beats"][0]["beat_id"]
+        shots = self._shot(1, first) + self._shot(2, first)
+        issues = check_claims(beats, shots)
+        self.assertTrue(any("重复认领" in i["message"] for i in issues
+                            if i["code"] == "CL-003"), issues)
+
+    def test_out_of_order_claim_is_blocker(self):
+        beats = self._beats()
+        ids = [b["beat_id"] for s in beats["scenes"] for b in s["beats"]]
+        # 反着认：先认最后一个，再认第一个
+        shots = self._shot(1, ids[-1]) + self._shot(2, ids[0])
+        issues = check_claims(beats, shots)
+        self.assertIn("CL-004", {i["code"] for i in issues}, issues)
+
+    def test_range_claim_expands(self):
+        beats = self._beats()
+        ids = [b["beat_id"] for s in beats["scenes"] for b in s["beats"]]
+        # 一个镜头认领全部（连续区间写法）
+        shots = self._shot(1, f"{ids[0]}-{ids[-1]}")
+        issues = check_claims(beats, shots)
+        self.assertEqual([i for i in issues if i["code"] == "CL-003"], [], issues)
+
+
+class ShotClaimLintTest(unittest.TestCase):
+    """SC-001：lint 侧的格式警告（硬校验在 ClaimReconcileTest）。"""
+
+    @staticmethod
+    def _lint(text: str):
+        from cdzl_drama import lint
+        res = lint.LintResult()
+        lint.lint_shot_claims(res, text, "分镜.md", "storyboard")
+        return res
+
+    def test_missing_claim_warns(self):
+        res = self._lint("## SHOT-EP001-001 · 开场\n\n| 时长 | 5s |\n")
+        self.assertEqual([i.id for i in res.issues], ["SC-001"], res.issues)
+        self.assertEqual(res.issues[0].level, "warning")
+
+    def test_claimed_shot_is_clean(self):
+        res = self._lint("## SHOT-EP001-001 · 开场\n\n- 认领节拍：B01-B02\n")
+        self.assertEqual(res.issues, [])
+
+    def test_no_shots_means_no_complaint(self):
+        res = self._lint("还没写分镜")
+        self.assertEqual(res.issues, [])
 
 
 if __name__ == "__main__":

@@ -28,7 +28,9 @@
                     所以同一类问题跨文档、跨集数、跨次数都是同一个编号。
 ``DR-<3位序号>``   导演定调（director）自有规则。
 ``RV-<3位序号>``   成片审查（review）自有规则。
-``DU-<3位序号>``   时长规则（storyboard / video-prompts 共用，档位与单集时长）。
+``DU-<3位序号>``   时长规则（storyboard / video-prompts 共用，档位、单集合计、段上限）。
+``BT-<3位序号>``   节拍规则（由 beat_split.py 校验，脚本侧报告，不进本模块）。
+``SC-<3位序号>``   分镜认领节拍（storyboard）。
 ``GN-<3位序号>``   通用（占位内容等）。
 """
 
@@ -198,6 +200,49 @@ def lint_duration(res: "LintResult", text: str, doc: str, stage: str,
                 message=f"峰值段（50%–83%）没有 ≥{middle}s 的镜头",
                 fix="SOP 要求峰值段是「被逼到边缘的长选择」，给它一档长的",
             ))
+
+    # DU-005 段（GROUP）≤15s：一次生成的物理上限。
+    # shuohao 与漫剧老李都把「段」定为单次生成单位且 ≤15s（模型卡里 minimax-h3
+    # 4–15、seedance-2.0 4–15）。我们没有独立的段实体，但 `GROUP-` 就是同一件事——
+    # 分组时长超过 15s 没有模型能一次出，必须拆组。
+    for eid, secs in parsed:
+        if eid.startswith("GROUP-") and secs > _MAX_SEGMENT_SECONDS:
+            res.add(Issue(
+                id="DU-005", level="blocker", source="sidecar", doc=doc, ref=eid, stage=stage,
+                message=f"分组时长 {secs:g}s 超过单次生成上限 {_MAX_SEGMENT_SECONDS}s",
+                fix=f"把该组拆成多个 ≤{_MAX_SEGMENT_SECONDS}s 的组，或减少成员镜头",
+            ))
+
+
+# 段（单次生成）的时长上限。与模型卡里 minimax-h3 / seedance-2.0 的 max 对齐。
+_MAX_SEGMENT_SECONDS = 15
+
+# `- 认领节拍：B01-B03` 或 `- 认领节拍：B02`
+_SHOT_CLAIM = re.compile(
+    r"^[-*+]\s*认领节拍\s*[：:]\s*B\d{2}(?:\s*[-–—]\s*B\d{2})?\s*$", re.MULTILINE)
+
+
+def lint_shot_claims(res: "LintResult", text: str, doc: str, stage: str) -> None:
+    """SC-001：每个 SHOT 必须声明它认领哪些节拍。
+
+    为什么是警告不是阻断：这是**新增字段**，既有分镜稿一条都没有——一上来就
+    blocker 会让所有存量产出立刻过不了门禁。先警告把格式立起来，等存量清完
+    再升级（对账的严格性由 `beat_split.py --claims` 单独保证，那边是硬校验）。
+    """
+    shots = [(eid, body) for eid, body in _split_entries(text) if eid.startswith("SHOT-")]
+    if not shots:
+        return                      # 还没写分镜，不报
+    missing = [eid for eid, body in shots if not _SHOT_CLAIM.search(body)]
+    if not missing:
+        return
+    shown = "、".join(missing[:5]) + ("…" if len(missing) > 5 else "")
+    res.add(Issue(
+        id="SC-001", level="warning", source="sidecar", doc=doc,
+        ref=missing[0], stage=stage,
+        message=f"{len(missing)}/{len(shots)} 个镜头没有声明认领节拍（{shown}）",
+        fix="每镜加一行 `- 认领节拍：B01-B03`（节拍编号见 节拍.json）；"
+            "对账由 beat_split.py --claims 执行",
+    ))
 
 
 @dataclass
@@ -434,5 +479,7 @@ def lint(stage_id: str, text: str, doc: str = "",
     doc = doc or _DEFAULT_DOC.get(stage_id, "")
     if stage_id in ("storyboard", "video-prompts"):
         lint_duration(res, text, doc, stage_id, target_seconds)
+    if stage_id == "storyboard":
+        lint_shot_claims(res, text, doc, stage_id)
     _lint_placeholder(res, text, doc, stage_id)
     return res
