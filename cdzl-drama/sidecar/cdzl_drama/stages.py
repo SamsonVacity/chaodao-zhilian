@@ -22,9 +22,15 @@ class Stage:
     min_chars: int = 400
     # 文档必须包含的小标题关键词（结构门禁，宁松不严，免得挡住正常产出）
     required_sections: List[str] = field(default_factory=list)
-    # 提示词类阶段要求的最少条目数（按 ID 前缀计数）
+    # 需要按结构标题计数的阶段（如剧本场景）要求的最少条目数
     min_entries: int = 0
+    # 条目 ID 前缀固定时用 entry_prefix（如 SHOT-）；ID 含集号等可变前缀时用
+    # entry_pattern 正则（如剧本场景 `## EP001-SC001 内 · 地点 · 时间`）。
+    # 门禁不能拿「场景」这种自然语言关键词做子串匹配——技能规定的标题格式
+    # 里根本没有这两个字，合规产出会被误拦。
     entry_prefix: Optional[str] = None
+    entry_pattern: Optional[str] = None
+    entry_hint: str = ""
     hint: str = ""
     # 这一阶段的输出上限与模型。留空就走全局默认（DRAMA_LLM_MAX_TOKENS / DRAMA_LLM_MODEL）。
     # 为什么按阶段给：剧本一集要 3000～8000 字，用全局 2048 会被截在中间；
@@ -88,7 +94,9 @@ STAGES: List[Stage] = [
         doc="剧本.md",
         deps=["develop"],
         min_chars=800,
-        required_sections=["场景"],
+        min_entries=1,
+        entry_pattern=r"^#{2,4}[ \t]+(?:[A-Za-z0-9]+-)*EP\d+-SC\d+(?=[\s·]|$)",
+        entry_hint="每个场景以 `## EP001-SC001 内 · 地点 · 时间` 开头，至少写 1 场",
         hint="可拍剧本：场景标题、动作、对白、钩子，够片场直接用。参考钩子/断章公式与对白去 AI 味清单。",
         max_tokens=8192,
         # 顺序＝注入优先级。批1 吸收的剧作工艺排最前：预算内能带进

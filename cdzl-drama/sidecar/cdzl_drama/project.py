@@ -920,7 +920,16 @@ class Project:
                     stage=stage.id, message=f"缺少必要小节：{', '.join(missing)}",
                     fix="补上 " + "、".join(f"`## {s}`" for s in missing),
                 ))
-        if stage.entry_prefix:
+        if stage.entry_pattern:
+            found = len(re.findall(stage.entry_pattern, text, re.MULTILINE))
+            if found < stage.min_entries:
+                out.append(lint.Issue(
+                    id="GN-004", level="blocker", source="sidecar", doc=stage.doc,
+                    stage=stage.id,
+                    message=f"只找到 {found} 条符合格式的条目，至少需要 {stage.min_entries} 条",
+                    fix=stage.entry_hint or f"按技能规定的标题格式至少写够 {stage.min_entries} 条",
+                ))
+        elif stage.entry_prefix:
             found = len({
                 m.group(1) for m in re.finditer(r"\b([A-Z]{2,6}-[A-Za-z0-9-]+)\b", text)
                 if m.group(1).startswith(stage.entry_prefix)

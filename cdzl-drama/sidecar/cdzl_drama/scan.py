@@ -54,7 +54,10 @@ def _fmt_ts(epoch: float) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(epoch))
 
 
-def _count_entries(text: str, prefix: Optional[str]) -> int:
+def _count_entries(text: str, prefix: Optional[str],
+                   pattern: Optional[str] = None) -> int:
+    if pattern:
+        return len(re.findall(pattern, text or "", re.MULTILINE))
     if not prefix:
         return 0
     return len(set(re.findall(rf"\b({re.escape(prefix)}[A-Za-z0-9_-]+)", text)))
@@ -113,7 +116,7 @@ def read_doc(ep_dir: pathlib.Path, stage) -> DocInfo:
     text = _read_text(p)
     # 骨架文档（scaffold 预建的 `<!-- 待补全 -->`）不算有内容，按空处理
     info.chars = 0 if is_skeleton_text(text) else len(text.strip())
-    info.entries = _count_entries(text, stage.entry_prefix)
+    info.entries = _count_entries(text, stage.entry_prefix, stage.entry_pattern)
     return info
 
 
