@@ -194,5 +194,113 @@ class GateFixTest(unittest.TestCase):
                 self.assertEqual(proj.read_doc(STAGE, "EP001"), "已合规稿")
 
 
+class CopyableIntruderTest(unittest.TestCase):
+    """可复制提示词小节内混入 `---` 等非 `>` 行：官方 checker 判不过，AI 修复要真正解决。"""
+
+    DOC_WITH_SEP = (
+        "# EP001 图片提示词\n\n---\n\n## IMG-SUYAN-SHEET · 苏砚角色板\n\n"
+        "- 参考：无（纯文生图）\n\n### 可复制提示词\n> a long prompt\n\n---\n\n"
+        "## IMG-SHEET-B · 第二张\n\n### 可复制提示词\n> another prompt\n"
+    )
+
+    def test_strip_copyable_intruders_removes_separator_inside_block_only(self):
+        cleaned, removed = gate_fix.strip_copyable_intruders(self.DOC_WITH_SEP)
+        self.assertEqual(removed, 1)
+        self.assertIn("# EP001 图片提示词\n\n---\n", cleaned, "小节外的分隔线不能动")
+        self.assertIn("> a long prompt", cleaned)
+        self.assertIn("> another prompt\n", cleaned)
+        self.assertNotIn("> a long prompt\n\n---", cleaned)
+        again, removed2 = gate_fix.strip_copyable_intruders(cleaned)
+        self.assertEqual(removed2, 0)
+        self.assertEqual(again, cleaned)
+
+    def test_fix_cleans_pure_format_noise_without_model(self):
+        def gate(self, stage, episode):
+            if "> a long prompt\n\n---" in self.read_doc(stage, episode):
+                return fail_gate([{
+                    "id": "OFF-f43a2d", "level": "blocker", "stage": "assets",
+                    "doc": STAGE.doc, "ref": "", "fix": "",
+                    "message": "缺少唯一且非空的可复制提示词：小节内有不以 `>` 开头的行——删掉：---",
+                }])(self, stage, episode)
+            return pass_gate(self, stage, episode)
+
+        after = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with bind_workspace(root, HEADER):
+                proj = make_project(root, self.DOC_WITH_SEP)
+                with (
+                    patch.object(gate_fix, "load_skill_for", lambda st: FakeSkill()),
+                    patch.object(llm, "complete", lambda *a, **k: self.fail("纯格式问题不应再调模型")),
+                    patch.object(Project, "gate", gate),
+                    patch.object(pipeline, "after_stage_pass", lambda *a, **k: after.append(1)),
+                ):
+                    r = gate_fix.fix(proj, STAGE, "EP001")
+                self.assertTrue(r["ok"], r)
+                self.assertTrue(r["fixed"])
+                self.assertEqual(r["cleaned"], 1)
+                self.assertEqual(after, [1], "清理后门禁通过也要走通过钩子")
+                self.assertNotIn("> a long prompt\n\n---", proj.read_doc(STAGE, "EP001"))
+
+    def test_fix_strips_intruders_from_model_output(self):
+        def gate(self, stage, episode):
+            text = self.read_doc(stage, episode)
+            if "the real prompt" not in text or "---" in text:
+                return fail_gate([{
+                    "id": "GN-003", "level": "blocker", "stage": "assets",
+                    "doc": STAGE.doc, "ref": "", "message": "仍有分隔线", "fix": "删掉 ---",
+                }])(self, stage, episode)
+            return pass_gate(self, stage, episode)
+
+        fixed = "## IMG-A · 角色板\n\n### 可复制提示词\n> the real prompt\n\n---\n\n## 结尾\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with bind_workspace(root, HEADER):
+                proj = make_project(root, "初稿（待修）")
+                with (
+                    patch.object(gate_fix, "load_skill_for", lambda st: FakeSkill()),
+                    patch.object(llm, "complete", lambda *a, **k: fixed),
+                    patch.object(Project, "gate", gate),
+                    patch.object(pipeline, "after_stage_pass", lambda *a, **k: None),
+                ):
+                    r = gate_fix.fix(proj, STAGE, "EP001")
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(r["cleaned"], 1)
+                self.assertIn("> the real prompt", proj.read_doc(STAGE, "EP001"))
+                self.assertNotIn("---", proj.read_doc(STAGE, "EP001"))
+
+    def test_auto_run_cleans_generated_copyable_separator_before_gate(self):
+        generated = (
+            "# EP001 图片提示词\n\n## IMG-A · 角色板\n\n"
+            "### 可复制提示词\n> prompt\n\n---\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with bind_workspace(root, HEADER):
+                proj = make_project(root)
+
+                def gate(self, stage, episode):
+                    if "---" in self.read_doc(stage, episode):
+                        return fail_gate([{
+                            "id": "OFF-f43a2d", "level": "blocker", "stage": "assets",
+                            "doc": STAGE.doc, "ref": "", "fix": "", "message": "分隔线在小节内",
+                        }])(self, stage, episode)
+                    return pass_gate(self, stage, episode)
+
+                with (
+                    patch.object(pipeline, "STAGES", [STAGE]),
+                    patch.object(pipeline, "BY_ID", {STAGE.id: STAGE}),
+                    patch.object(pipeline, "load_skill_for", lambda st: FakeSkill()),
+                    patch.object(pipeline, "build_prompt", lambda *a, **k: ([], {})),
+                    patch.object(pipeline, "after_stage_pass", lambda *a, **k: None),
+                    patch.object(Project, "gate", gate),
+                    patch.object(llm, "stream", lambda messages, stage=None, tag="": iter([generated])),
+                ):
+                    events = list(pipeline.run(proj, "EP001", mode="auto"))
+                done = [p for e, p in events if e == "pipeline_done"][-1]
+                self.assertEqual(done["status"], "done", done)
+                self.assertNotIn("---", proj.read_doc(STAGE, "EP001"))
+
+
 if __name__ == "__main__":
     unittest.main()

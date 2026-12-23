@@ -36,6 +36,50 @@ PLACEHOLDER = re.compile(r"(TODO|待补充|待定|占位|待填|待补全)")
 # 只用来告诉前端「哪些文档还没写，所以相关规则没核对」——不参与判定。
 OFFICIAL_DOCUMENTS = ("剧本.md", "视觉设定.md", "图片提示词.md", "分镜.md", "视频提示词.md")
 
+# `### 可复制提示词` / `### 首帧提示词` / `### 尾帧提示词`：官方 checker 规定小节内
+# 只能有顶格以 `>` 开头的引用块，到下一个标题（任意级别）为止。
+_COPYABLE_SECTION_RE = re.compile(
+    r"^###[ \t\u3000]+(?:可复制提示词|首帧提示词|尾帧提示词)[ \t\u3000]*$",
+    re.MULTILINE,
+)
+_MD_HEADING_RE = re.compile(r"^#{1,6}[ \t\u3000]+", re.MULTILINE)
+
+
+def strip_copyable_intruders(text: str) -> Tuple[str, int]:
+    """清掉可复制提示词小节内的非 `>` 非空行，返回 (清理后的文本, 删除行数)。
+
+    模型常在小节末尾顺手加 `---` 分隔线或备注，官方 checker 会因此判定
+    「整块不算引用块」。这里按官方规则做确定性格式清理：只保留 `>` 开头的行
+    与空行，其余行删掉；不改动小节之外的任何内容。
+    """
+    if not text or (
+        "可复制提示词" not in text and "首帧提示词" not in text and "尾帧提示词" not in text
+    ):
+        return text, 0
+    out: List[str] = []
+    removed = 0
+    pos = 0
+    for m in _COPYABLE_SECTION_RE.finditer(text):
+        if m.start() < pos:
+            continue
+        line_end = text.find("\n", m.end())
+        body_start = len(text) if line_end == -1 else line_end + 1
+        out.append(text[pos:body_start])
+        nxt = _MD_HEADING_RE.search(text, body_start)
+        body_end = nxt.start() if nxt else len(text)
+        for line in text[body_start:body_end].splitlines(keepends=True):
+            core = line.rstrip("\r\n")
+            if not core.strip() or core.startswith(">"):
+                out.append(line)
+            else:
+                removed += 1
+        pos = body_end
+    if not removed:
+        return text, 0
+    out.append(text[pos:])
+    return "".join(out), removed
+
+
 # 骨架行：标题 `# ...`、空字段 `- 制作形态：`、空列表项 `- `
 _SKELETON_FIELD = re.compile(r"^[-*+]\s*[^：:]{1,24}[：:]\s*$")
 _SKELETON_BULLET = re.compile(r"^[-*+]\s*$")

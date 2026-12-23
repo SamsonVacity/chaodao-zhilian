@@ -10,7 +10,13 @@
 from typing import List
 
 from . import llm, pipeline
-from .project import Project, build_prompt, is_skeleton_text, load_skill_for
+from .project import (
+    Project,
+    build_prompt,
+    is_skeleton_text,
+    load_skill_for,
+    strip_copyable_intruders,
+)
 from .stages import Stage
 
 
@@ -65,11 +71,17 @@ def build_fix_messages(
         "- 有定位（ref / 条目 ID）的问题改对应条目，结构类问题按改法补齐；\n"
         "- 不要删减与问题无关的原有内容；\n"
         "- 只输出文档正文本身，不要解释、不要道歉、不要用 ``` 代码围栏包起来。\n"
+        "\n【格式硬约束（官方 checker 只认这一种）】\n"
+        "- `### 可复制提示词` / `### 首帧提示词` / `### 尾帧提示词` 小节里只允许顶格以 `>` 开头的引用行；\n"
+        "- 小节内不得出现 `---` 分隔线、编号、列表、备注、路径等任何不以 `>` 开头的行；\n"
+        "- 分隔线只能放到下一个 `##`/`###` 标题之前，或直接删掉，绝不能留在这些 `###` 小节内。\n"
         "\n【本阶段技能规范】\n" + skill_body
     )
     parts = [
         "【门禁未通过的问题（必须全部解决）】",
         _issue_text(blockers),
+        "逐条核对并解决以上问题；问题里点名「小节内有不以 `>` 开头的行」的，"
+        "必须把这些行（常见是 `---` 分隔线）从对应 `###` 小节删掉或移到下一个标题之前。",
         "",
         f"【当前《{stage.doc}》全文】",
         before,
@@ -101,6 +113,32 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
             "missing": gate.get("missing") or [],
         }
 
+    cleaned = 0
+    if before:
+        # 先做确定性格式清理：可复制提示词小节内混入的 `---`、备注等非 `>` 行
+        # 官方 checker 必然判不过，清完若门禁直接通过就不必再调模型。
+        before, removed = strip_copyable_intruders(before)
+        cleaned += removed
+        if removed:
+            proj.write_doc(stage, episode, before)
+            gate = proj.gate(stage, episode)
+            if gate.get("ok"):
+                pipeline.after_stage_pass(proj, stage, episode)
+                return {
+                    "ok": True, "already": False, "fixed": True,
+                    "stage": stage.id, "name": stage.name, "doc": stage.doc, "ep": episode,
+                    "chars": len(before), "reasons": [],
+                    "issues": [
+                        i for i in (gate.get("issues") or [])
+                        if isinstance(i, dict) and i.get("stage") == stage.id
+                    ][:20],
+                    "warnings": gate.get("warnings") or [],
+                    "blocked_by": gate.get("blocked_by") or [],
+                    "missing": gate.get("missing") or [],
+                    "cleaned": cleaned,
+                    "at": pipeline._now(),
+                }
+
     skill = load_skill_for(stage)
     if before:
         blockers = _blockers(gate, stage)
@@ -118,6 +156,9 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
     text = pipeline._clean(llm.complete(
         messages, stage=stage, tag=llm.usage_tag(pid, stage, episode),
     ))
+    # 模型仍可能把小节内的分隔线写回来：写回前同样清掉，再让真实门禁判定
+    text, removed = strip_copyable_intruders(text)
+    cleaned += removed
     if not text:
         raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")
 
@@ -142,5 +183,6 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         "blocked_by": (new_gate.get("blocked_by") or [])[:8],
         "missing": new_gate.get("missing") or [],
         "official": new_gate.get("official"),
+        "cleaned": cleaned,
         "at": pipeline._now(),
     }

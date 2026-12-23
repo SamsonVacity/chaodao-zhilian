@@ -38,7 +38,13 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from . import llm
 from .config import config
-from .project import Project, build_prompt, is_skeleton_text, load_skill_for
+from .project import (
+    Project,
+    build_prompt,
+    is_skeleton_text,
+    load_skill_for,
+    strip_copyable_intruders,
+)
 from .stages import BY_ID, STAGES, Stage
 
 # 流水线状态文件。放项目根目录、以点开头 —— scan.file_tree 会跳过隐藏文件，
@@ -578,6 +584,9 @@ def _run_episode(
                 yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
                 return
 
+            # 可复制提示词小节内只允许 `>` 引用行：把模型顺手带进来的 `---`、
+            # 备注等非引用行清掉，避免合规提示词被官方 checker 判成「整块不算引用块」。
+            text, _cleaned = strip_copyable_intruders(text)
             proj.write_doc(stage, ep, text)
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))
