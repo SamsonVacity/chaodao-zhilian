@@ -763,6 +763,24 @@ export const fixDramaGate = (
     signal,
   )
 
+/**
+ * 把单条英文提示词翻成中文（SSE；只用于界面阅读，不改文档）。
+ * 事件：delta {text} / done {text, target} / error {message}。
+ */
+export const translateDramaText = (
+  id: string,
+  text: string,
+  ep: string,
+  onEvent: (e: DramaSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  ssePost(
+    `${apiBase()}/drama/projects/${encodeURIComponent(id)}/translate?ep=${encodeURIComponent(ep || '')}`,
+    { text },
+    onEvent,
+    signal,
+  )
+
 /** 导出本集提示词包（写 `导出/EPxxx/prompt-pack.json`；有 `模板.json` 时同时渲染 ComfyUI 工作流） */
 export const exportDramaEpisode = (id: string, ep?: string, body?: any) =>
   http

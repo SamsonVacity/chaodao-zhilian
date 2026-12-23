@@ -19,7 +19,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import export, gate_fix, images, llm, pipeline, scan, skills, source_extract, source_import
+from . import export, gate_fix, images, llm, pipeline, scan, skills, source_extract, source_import, translate
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -586,6 +586,10 @@ class Handler(WorkspaceHTTPHandler):
                     if not stage:
                         return self._err(404, "阶段不存在")
                     return self._json(proj.gate(stage, self._ep(q, proj)))
+                # ---------- 英文提示词按需中文翻译（SSE，只回给界面看，不改文档） ----------
+                if action == "translate" and len(seg) == 4:
+                    ep = (q.get("ep") or [""])[0]
+                    return self._run_translate(proj, ep, self._body())
                 # ---------- 连载记忆：检查 / 从文档同步 ----------
                 if action == "memory" and len(seg) == 5 and seg[4] == "check":
                     from . import memory
@@ -833,6 +837,36 @@ class Handler(WorkspaceHTTPHandler):
             traceback.print_exc()
             try:
                 self._sse("error", {"message": f"AI 修复失败：{e}"})
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            stop_beat.set()
+
+    def _run_translate(self, proj: Project, episode: str, body: dict):
+        """单条提示词英译中（SSE）：心跳保活，边译边发 delta，结束发 done / error。"""
+        self._sse_open()
+        stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        try:
+            tag = llm.usage_tag(proj.meta.get("id", ""), "translate", episode)
+            chunks = []
+            try:
+                for delta in translate.translate_stream(str(body.get("text") or ""), tag=tag):
+                    chunks.append(delta)
+                    self._sse("delta", {"text": delta})
+            except (translate.TranslateError, llm.LLMError) as e:
+                return self._sse("error", {"message": str(e)})
+            if llm.finish_reason() == "length":
+                return self._sse("error", {"message": "译文输出达到上限被截断，请分段翻译或重试"})
+            out = "".join(chunks).strip()
+            if not out:
+                return self._sse("error", {"message": "模型没有返回译文"})
+            self._sse("done", {"text": out, "target": "zh-CN"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            try:
+                self._sse("error", {"message": f"翻译失败：{e}"})
             except Exception:  # noqa: BLE001
                 pass
         finally:

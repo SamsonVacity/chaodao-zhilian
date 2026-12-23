@@ -980,6 +980,24 @@ export class DramaController {
     );
   }
 
+  @Post('projects/:id/translate')
+  @SkipThrottle()
+  @ApiOperation({ summary: '把单条英文提示词翻成中文（SSE 透传，只给界面阅读，不改文档）' })
+  async translatePrompt(
+    @Res() res: Response,
+    @Param('id') id: string,
+    @Body() body: { text?: string },
+    @Query('ep') ep?: string,
+  ): Promise<void> {
+    // 译文要等模型逐字吐，链路最短的 proxy_read_timeout 只有 15s，仍走 SSE + 心跳。
+    await this.svc.streamSse(
+      res,
+      `/api/projects/${encodeURIComponent(id)}/translate?ep=${encodeURIComponent(ep || '')}`,
+      { text: body?.text || '' },
+      300000,
+    );
+  }
+
   // ================= 流水线编排 =================
   // 「逐步确认」和「一键跑本集」都走 sidecar 的 pipeline：多阶段串在一条 SSE 里，
   // 每一步单独发 step_start / step_done，前端能看见现在在第几步。

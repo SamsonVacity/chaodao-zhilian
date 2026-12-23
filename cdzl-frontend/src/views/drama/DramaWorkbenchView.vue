@@ -24,7 +24,7 @@
  * 依赖是硬的：上游阶段没过，下游阶段就是锁住的，按钮是灰的。
  * 这不是我前端加的限制，是 sidecar 那边 can_run 的判断，官方门禁说了算。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NInput, NModal, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
@@ -39,6 +39,7 @@ import {
   deleteDramaStageDoc,
   gateDramaStage,
   fixDramaGate,
+  translateDramaText,
   exportDramaEpisode,
   getDramaPipeline,
   getDramaProject,
@@ -308,7 +309,7 @@ const stages = computed<DramaStageState[]>(() => proj.value?.stages || [])
 const curStage = computed<DramaStageState | null>(
   () => stages.value.find((s) => s.id === stageId.value) || null,
 )
-const docHtml = computed(() => renderMarkdown(docText.value || ''))
+const docHtml = computed(() => renderMarkdown(docText.value || '', { promptTools: true }))
 /** 流式生成中的正文也走同一套 Markdown + 语法配色 */
 const streamHtml = computed(() => renderMarkdown(streamText.value || ''))
 const canRun = computed(() => !!curStage.value?.can_run)
@@ -425,6 +426,9 @@ watch(stageId, () => {
   if (!pipeBusy.value) {
     streamText.value = ''
     gateResult.value = null
+  } else if (stageId.value !== pipeCur.value?.stage) {
+    // 生成中切去看别的阶段：收掉上一阶段的门禁面板，别张冠李戴
+    gateResult.value = null
   }
   loadDoc()
   void loadInject()
@@ -522,6 +526,283 @@ type PipeBlock = {
 const pipeBlock = ref<PipeBlock | null>(null)
 const fixBusy = ref(false)
 let pipeAbort: AbortController | null = null
+
+/** 当前正在直播的阶段（只有用户正看着「正在生成的那一步」时才用流式正文替换文档区） */
+const liveStage = computed(() => (pipeCur.value && pipeCur.value.stage === stageId.value ? pipeCur.value : null))
+
+/**
+ * 生成过程中用户手动切去看别的阶段时记下所选阶段：
+ * 流水线进入下一步不再强行把页面拽回直播；点「正在生成 · 点此查看」或刷新后回到直播。
+ */
+const pipePinnedStage = ref('')
+
+const onStageClick = (id: string) => {
+  stageId.value = id
+  if (pipeBusy.value && pipeCur.value) {
+    pipePinnedStage.value = id === pipeCur.value.stage ? '' : id
+  } else {
+    pipePinnedStage.value = ''
+  }
+}
+
+const followLiveStage = () => {
+  if (!pipeCur.value) return
+  pipePinnedStage.value = ''
+  stageId.value = pipeCur.value.stage
+}
+
+// ---------- 流式正文自动跟随滚动 ----------
+const streamBodyRef = ref<HTMLElement | null>(null)
+/** true = 贴在底部跟着新字滚；用户手动往上翻就暂停，翻回底部自动恢复 */
+const streamFollow = ref(true)
+
+const onStreamScroll = () => {
+  const el = streamBodyRef.value
+  if (!el) return
+  // 距底 48px 内算「在看最新」；往上翻会被置为 false，不再抢滚动条
+  streamFollow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+}
+
+const pinStreamToBottom = () => {
+  const el = streamBodyRef.value
+  if (el && streamFollow.value) el.scrollTop = el.scrollHeight
+}
+
+const pinStreamLatest = () => {
+  streamFollow.value = true
+  void nextTick(() => {
+    const el = streamBodyRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+watch(streamText, () => {
+  if (!pipeCur.value || !streamFollow.value) return
+  void nextTick(pinStreamToBottom)
+})
+watch(
+  () => pipeCur.value?.stage,
+  () => {
+    // 换到下一步重新开始生成：恢复跟随并滚到底
+    streamFollow.value = true
+    void nextTick(pinStreamToBottom)
+  },
+)
+
+// ---------- 英文提示词：快捷复制 + 按需中文翻译（只展示，不改文档） ----------
+const docRef = ref<HTMLElement | null>(null)
+
+/** 与官方 checker 的语种推断一致：中文占主导算中文，其余（英文为主）才给翻译按钮 */
+const isForeignPrompt = (text: string): boolean => {
+  const raw = (text || '').trim()
+  if (!raw) return false
+  const cjk = (raw.match(/[\u3400-\u9fff]/g) || []).length
+  const ascii = (raw.match(/[A-Za-z]/g) || []).length
+  return ascii > 0 && !(cjk > 0 && cjk * 3 >= ascii)
+}
+
+const TR_KEY_PREFIX = 'cdzl:drama:tr:zh:v1:'
+const trMem = new Map<string, string>()
+/** FNV-1a 32 位 + 长度：同一段提示词不论在哪个文档/条目里都命中同一份缓存 */
+const trKey = (text: string): string => {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return `${text.length.toString(36)}-${(h >>> 0).toString(36)}`
+}
+const getCachedTr = (text: string): string => {
+  const k = trKey(text)
+  const mem = trMem.get(k)
+  if (mem) return mem
+  try {
+    const v = window.localStorage.getItem(TR_KEY_PREFIX + k) || ''
+    if (v) trMem.set(k, v)
+    return v
+  } catch {
+    return ''
+  }
+}
+const setCachedTr = (text: string, translation: string) => {
+  const k = trKey(text)
+  trMem.set(k, translation)
+  try {
+    window.localStorage.setItem(TR_KEY_PREFIX + k, translation)
+  } catch {
+    /* 配额满 / 隐私模式：本次会话内存里仍然可用 */
+  }
+}
+
+/** 从渲染后的提示词块里取回纯文本（按行拼回去，与文档里 `>` 引用块正文一致） */
+const promptTextOf = (wrap: HTMLElement): string => {
+  const rows = Array.from(wrap.querySelectorAll('.wb-prompt-body blockquote'))
+  return rows
+    .map((q) => (q.textContent || '').trim())
+    .filter((x) => x !== '')
+    .join('\n')
+    .trim()
+}
+
+const renderTrBox = (trEl: HTMLElement, text: string, mode: 'loading' | 'done' | 'error') => {
+  trEl.hidden = false
+  trEl.textContent = ''
+  trEl.classList.toggle('err', mode === 'error')
+  const head = document.createElement('div')
+  head.className = 'wb-prompt-tr-h'
+  head.textContent =
+    mode === 'loading' ? '中文译文（翻译中…）' : mode === 'error' ? '中文译文（翻译失败）' : '中文译文'
+  const body = document.createElement('div')
+  body.className = 'wb-prompt-tr-b'
+  body.textContent = text
+  trEl.appendChild(head)
+  trEl.appendChild(body)
+}
+
+/** 文档重新渲染后：按缓存把译文挂回来，并给非英文的提示词藏掉翻译按钮 */
+const syncPromptTools = () => {
+  const root = docRef.value
+  if (!root) return
+  root.querySelectorAll('.wb-prompt').forEach((node) => {
+    const wrap = node as HTMLElement
+    const text = promptTextOf(wrap)
+    const trBtn = wrap.querySelector('[data-wb-translate]') as HTMLButtonElement | null
+    const trEl = wrap.querySelector('[data-wb-tr]') as HTMLElement | null
+    const copyBtn = wrap.querySelector('[data-wb-copy]') as HTMLButtonElement | null
+    const busy = wrap.dataset.trBusy === '1'
+    const foreign = isForeignPrompt(text)
+    if (copyBtn) copyBtn.title = '复制这段提示词'
+    if (trBtn) {
+      trBtn.hidden = !foreign
+      if (!busy) trBtn.textContent = '中文翻译'
+    }
+    if (!trEl) return
+    if (!foreign) {
+      trEl.hidden = true
+      return
+    }
+    const cached = getCachedTr(text)
+    if (cached) {
+      if (!busy) renderTrBox(trEl, cached, 'done')
+      if (trBtn && !busy) trBtn.textContent = '收起译文'
+    } else if (!busy) {
+      trEl.hidden = true
+    }
+  })
+}
+
+const translatePromptBlock = async (wrap: HTMLElement) => {
+  const text = promptTextOf(wrap)
+  if (!text) return
+  const trEl = wrap.querySelector('[data-wb-tr]') as HTMLElement | null
+  const btn = wrap.querySelector('[data-wb-translate]') as HTMLButtonElement | null
+  if (!trEl || !btn) return
+  const cached = getCachedTr(text)
+  if (cached) {
+    if (!trEl.hidden) {
+      trEl.hidden = true
+      btn.textContent = '中文翻译'
+    } else {
+      renderTrBox(trEl, cached, 'done')
+      btn.textContent = '收起译文'
+    }
+    return
+  }
+  if (wrap.dataset.trBusy === '1') return
+  wrap.dataset.trBusy = '1'
+  btn.disabled = true
+  btn.textContent = '翻译中…'
+  renderTrBox(trEl, '正在翻译…', 'loading')
+  let acc = ''
+  let err = ''
+  try {
+    await translateDramaText(pid.value, text, ep.value || '', (e) => {
+      if (e.event === 'delta') {
+        acc += String(e.data?.text || '')
+        const body = trEl.querySelector('.wb-prompt-tr-b')
+        if (body) body.textContent = acc || '正在翻译…'
+      } else if (e.event === 'done') {
+        acc = String(e.data?.text || acc)
+      } else if (e.event === 'error') {
+        err = String(e.data?.message || '翻译失败')
+      }
+    })
+  } catch (e: any) {
+    err = e?.message || String(e || '翻译失败')
+  }
+  wrap.dataset.trBusy = ''
+  btn.disabled = false
+  const out = acc.trim()
+  if (err || !out) {
+    renderTrBox(trEl, err || '模型没有返回译文', 'error')
+    btn.textContent = '重试翻译'
+    return
+  }
+  setCachedTr(text, out)
+  renderTrBox(trEl, out, 'done')
+  btn.textContent = '收起译文'
+}
+
+const writeClipboard = async (text: string): Promise<boolean> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* 非安全上下文 / 无权限：走 textarea 兜底 */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.left = '-9999px'
+    ta.style.top = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    ta.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/** 文档区按钮走事件委托（v-html 里的按钮不能直接绑 Vue 事件） */
+const onPromptDocClick = async (ev: MouseEvent) => {
+  const target = ev.target as HTMLElement | null
+  const btn = target?.closest?.('button[data-wb-copy], button[data-wb-translate]') as HTMLButtonElement | null
+  if (!btn) return
+  const wrap = btn.closest('.wb-prompt') as HTMLElement | null
+  if (!wrap) return
+  ev.preventDefault()
+  if (btn.hasAttribute('data-wb-copy')) {
+    const text = promptTextOf(wrap)
+    if (!text) return
+    const ok = await writeClipboard(text)
+    if (ok) {
+      msg.success('已复制提示词')
+      const prev = btn.textContent || '复制'
+      btn.textContent = '已复制'
+      window.setTimeout(() => {
+        if (btn.isConnected) btn.textContent = prev
+      }, 1600)
+    } else {
+      msg.error('复制失败，请手动选中文本复制')
+    }
+    return
+  }
+  if (btn.hasAttribute('data-wb-translate')) void translatePromptBlock(wrap)
+}
+
+watch(docText, () => {
+  void nextTick(syncPromptTools)
+})
+watch(pipeCur, (cur, prev) => {
+  // 生成结束 / 切回普通文档：v-html 重新挂载后把已缓存的译文补回来
+  if (!cur && prev) void nextTick(syncPromptTools)
+})
 
 /** 服务端还有任务在跑（可能是别的标签页/别的电脑开的） */
 const pipeRunning = computed(() => !!pipe.value?.running)
@@ -1019,6 +1300,9 @@ const fixBlockedStage = async () => {
 const runPipeline = async (opts: RunPipelineOptions) => {
   if (pipeBusy.value || !pid.value) return
   pipeBusy.value = true
+  editing.value = false
+  streamFollow.value = true
+  pipePinnedStage.value = ''
   streamText.value = ''
   gateResult.value = null
   pipeLive.value = []
@@ -1055,9 +1339,14 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           ep: d.ep || ep.value,
         }
         streamText.value = ''
+        streamFollow.value = true
         // 事件里的构成是真正发出去的那份（预检可能因为指令不同而字数不同）
         if (d.inject) inject.value = { ...(inject.value || {}), ...d.inject } as InjectStats
-        if (d.stage) stageId.value = d.stage
+        // 用户没在生成中手动切去别的阶段时才自动跟着直播走
+        if (d.stage && (!pipePinnedStage.value || pipePinnedStage.value === d.stage)) {
+          pipePinnedStage.value = ''
+          stageId.value = d.stage
+        }
       } else if (e.event === 'delta') {
         streamText.value += d.text ?? ''
       } else if (e.event === 'step_done') {
@@ -1071,7 +1360,16 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           skill_digest: d.skill_digest,
         })
         pipeCur.value = null
-        gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
+        // 左栏阶段状态即时更新：跑到一半切去看别的阶段时，已完成的步骤也能看到「已通过」
+        const stLive = proj.value?.stages?.find((x) => x.id === d.stage)
+        if (stLive) {
+          stLive.status = d.gate?.ok ? 'passed' : 'draft'
+          stLive.chars = d.chars || stLive.chars
+          if (d.gate) stLive.gate = d.gate
+        }
+        if (stageId.value === d.stage) {
+          gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
+        }
         if (d.gate && !d.gate.ok) {
           // 卡在门禁：记下原因与问题单，界面给出「自己改 / 让 AI 修」两条路
           const gv = gateResult.value
@@ -1103,6 +1401,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
     pipeBusy.value = false
     pipeAbort = null
     pipeCur.value = null
+    pipePinnedStage.value = ''
     // 每一步 sidecar 都已落盘，重新拉文档与阶段状态；顺带刷新流水线快照
     await loadDoc()
     await loadProject()
@@ -1892,7 +2191,7 @@ watch(pipeRunning, (now, before) => {
             class="wb-stg"
             :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
             :title="stageTitle(s)"
-            @click="stageId = s.id"
+            @click="onStageClick(s.id)"
           >
             <span class="wb-stg-d" />
             <span class="wb-stg-n">{{ s.name }}</span>
@@ -2162,7 +2461,16 @@ watch(pipeRunning, (now, before) => {
               <section class="wb-doc">
                 <div class="wb-doc-hd">
                   <div class="wb-doc-t">
-                    <span v-if="pipeCur" class="wb-doc-live">正在生成 · {{ streamText.length }} 字</span>
+                    <button
+                      v-if="pipeCur && !liveStage"
+                      type="button"
+                      class="wb-doc-live-link"
+                      title="回到正在生成的那一步看实时正文"
+                      @click="followLiveStage"
+                    >
+                      「{{ pipeCur.name }}」正在生成 · 点此查看 →
+                    </button>
+                    <span v-if="liveStage" class="wb-doc-live">正在生成 · {{ streamText.length }} 字</span>
                     <span v-else-if="docLoading">读取中…</span>
                     <span v-else>{{ docText ? '已有内容' : '还没有内容' }}</span>
                   </div>
@@ -2185,7 +2493,7 @@ watch(pipeRunning, (now, before) => {
                     >
                       只跑门禁
                     </n-button>
-                    <template v-if="!pipeCur">
+                    <template v-if="!liveStage && !pipeBusy">
                       <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
                         编辑
                       </n-button>
@@ -2206,11 +2514,22 @@ watch(pipeRunning, (now, before) => {
                   </div>
                 </div>
 
-                <div v-if="pipeCur" class="wb-stream">
+                <div v-if="liveStage" class="wb-stream">
                   <div
+                    ref="streamBodyRef"
                     class="wb-stream-b wb-md"
+                    @scroll.passive="onStreamScroll"
                     v-html="streamText ? streamHtml : '<p>等模型吐第一个字…</p>'"
                   ></div>
+                  <button
+                    v-if="!streamFollow"
+                    type="button"
+                    class="wb-stream-pin"
+                    title="自动跟随已暂停，点这里回到底部看最新输出"
+                    @click="pinStreamLatest"
+                  >
+                    回到最新 ↓
+                  </button>
                 </div>
                 <textarea
                   v-else-if="editing"
@@ -2219,7 +2538,13 @@ watch(pipeRunning, (now, before) => {
                   spellcheck="false"
                   placeholder="在这里写这一阶段的产出…"
                 />
-                <div v-else-if="docText" class="wb-md" v-html="docHtml" />
+                <div
+                  v-else-if="docText"
+                  ref="docRef"
+                  class="wb-md"
+                  v-html="docHtml"
+                  @click="onPromptDocClick"
+                />
                 <div v-else class="wb-blank">
                   <span class="wb-blank-mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -2242,7 +2567,7 @@ watch(pipeRunning, (now, before) => {
                       type="button"
                       class="wb-blank-dep"
                       :title="`点开「${d.name}」看卡在哪一步`"
-                      @click="stageId = d.id"
+                      @click="onStageClick(d.id)"
                     >
                       {{ d.name }}
                       <em :class="d.cls">{{ d.label }}</em>
@@ -2257,7 +2582,7 @@ watch(pipeRunning, (now, before) => {
                     >
                       跑这一步
                     </n-button>
-                    <n-button size="small" quaternary @click="editing = true">自己写</n-button>
+                    <n-button size="small" quaternary :disabled="pipeBusy" @click="editing = true">自己写</n-button>
                   </div>
                 </div>
 
@@ -3735,6 +4060,16 @@ watch(pipeRunning, (now, before) => {
 }
 .wb-dep.ok { color: var(--wb-ok); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
 .wb-doc-live { color: var(--wb-accent); }
+.wb-doc-live-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--wb-accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 .wb-doc-hd {
   display: flex;
@@ -3906,6 +4241,7 @@ watch(pipeRunning, (now, before) => {
 
 /* ---------- 流式正文（生成时代替文档区显示） ---------- */
 .wb-stream {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   border: 1px solid var(--wb-line);
@@ -3914,6 +4250,20 @@ watch(pipeRunning, (now, before) => {
   overflow: hidden;
   display: flex;
 }
+.wb-stream-pin {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  border: 1px solid var(--wb-line);
+  background: var(--wb-accent);
+  color: #fff;
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 4px 10px;
+  cursor: pointer;
+  box-shadow: var(--wb-elev-1);
+}
+.wb-stream-pin:hover { filter: brightness(1.06); }
 .wb-stream-b {
   padding: 9px 10px;
   font-size: 12.5px;
@@ -3924,6 +4274,47 @@ watch(pipeRunning, (now, before) => {
   flex: 1 1 auto;
   margin-top: 0;
 }
+
+/* 可复制提示词块：复制 / 中文翻译操作条 + 中文译文（v-html 内部，用 :deep 命中） */
+.wb-md :deep(.wb-prompt) { margin: 0 0 10px; }
+.wb-md :deep(.wb-prompt-bar) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+.wb-md :deep(.wb-prompt-btn) {
+  border: 1px solid var(--wb-line);
+  background: var(--dr-surface);
+  color: var(--wb-t2);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.wb-md :deep(.wb-prompt-btn:hover) { color: var(--wb-accent); border-color: var(--wb-accent); }
+.wb-md :deep(.wb-prompt-btn:disabled) { opacity: 0.6; cursor: default; }
+.wb-md :deep(.wb-prompt-btn[hidden]) { display: none; }
+.wb-md :deep(.wb-prompt-body blockquote) { margin: 0; padding-left: 11px; }
+.wb-md :deep(.wb-prompt-tr) {
+  margin: 6px 0 2px;
+  padding: 7px 10px;
+  border: 1px dashed var(--wb-line);
+  border-radius: 6px;
+  background: var(--dr-surface-2);
+  color: var(--wb-t1);
+  font-size: 12px;
+  line-height: 1.75;
+}
+.wb-md :deep(.wb-prompt-tr[hidden]) { display: none; }
+.wb-md :deep(.wb-prompt-tr.err) {
+  border-color: var(--dr-bad-bd);
+  background: var(--dr-bad-bg);
+  color: var(--dr-bad-text);
+}
+.wb-md :deep(.wb-prompt-tr-h) { font-size: 10.5px; color: var(--wb-t3); margin-bottom: 2px; }
+.wb-md :deep(.wb-prompt-tr-b) { white-space: pre-wrap; word-break: break-word; }
 
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }

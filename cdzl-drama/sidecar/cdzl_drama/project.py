@@ -1008,6 +1008,42 @@ class Project:
                 lines.append(f"{label}：{b[key]}")
         return "\n".join(lines)
 
+    def _manifest(self) -> dict:
+        """项目清单 short-drama.json（官方规则读的就是它）；读不到返回空字典。"""
+        try:
+            data = json.loads((self.path / f"{META_STEM}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def prompt_language(self, family: str = "image") -> str:
+        """本阶段「可复制提示词」正文该用什么语种（与官方 checker 的读取顺序一致）。
+
+        图片提示词 / 分镜首尾帧读 short-drama.json 的 format.prompt_language；
+        视频提示词优先读已接受的 production_profile.choices.video_prompt_language，
+        未声明时回退到 format.prompt_language；配置文件没有时退回项目简报，再没有按 en。
+        以前生成提示词里没告诉模型这条，参考文档里又满是「默认 en」的英文示例，
+        结果项目配置明明是 zh-CN，模型也一路写成英文。
+        """
+        manifest = self._manifest()
+        fmt = manifest.get("format")
+        lang = fmt.get("prompt_language") if isinstance(fmt, dict) else None
+        if not isinstance(lang, str) or not lang.strip():
+            brief = self.meta.get("brief") if isinstance(self.meta, dict) else None
+            fallback = brief.get("prompt_language") if isinstance(brief, dict) else None
+            lang = fallback if isinstance(fallback, str) and fallback.strip() else "en"
+        lang = lang.strip()
+        if family == "video":
+            auth = manifest.get("creator_authority")
+            prof = auth.get("production_profile") if isinstance(auth, dict) else None
+            accepted = isinstance(prof, dict) and prof.get("status") == "accepted"
+            choices = prof.get("choices") if accepted else None
+            if isinstance(choices, dict):
+                declared = choices.get("video_prompt_language")
+                if isinstance(declared, str) and declared.strip():
+                    return declared.strip()
+        return lang
+
     def memory_text(self, budget: int = 6000) -> str:
         """项目连载记忆（角色/关系/伏笔/时间线/风格锚/世界规则/待解悬念）。
 
@@ -1306,6 +1342,20 @@ def build_prompt(
 
     upstream = project.context_for(stage, episode)
     mem = project.memory_text()
+    # 三个提示词阶段：把项目配置的「提示词正文语种」明确写给模型。
+    # 不写这句，模型会跟着参考文档里的英文示例一路写英文（项目配置 zh-CN 也被无视）。
+    prompt_lang = ""
+    if stage.id in ("image-prompts", "storyboard", "video-prompts"):
+        prompt_lang = project.prompt_language("video" if stage.id == "video-prompts" else "image")
+        lang_name = "简体中文" if prompt_lang.lower().startswith("zh") else prompt_lang
+        lang_note = (
+            f"提示词语言（prompt_language）：{prompt_lang} —— 本阶段 `### 可复制提示词`"
+            f"（分镜为 `### 首帧提示词` / `### 尾帧提示词`）正文必须用{lang_name}书写；"
+            "对白、画内文字与参考槽位/编号按规范保留原样。"
+            "不要因为参考文件里的英文示例就改写成英文，也不要在同一份文档里混用两种语种。"
+        )
+    else:
+        lang_note = ""
     # 原著分析读逐章提取（不是上游文档）：单独一块，统计也分开记
     extract, extract_stats = ("", {})
     if stage.id == "analyze":
@@ -1323,6 +1373,7 @@ def build_prompt(
         f"阶段：{stage.name}",
         f"产出文件：{EPISODE_DIR}/{episode}/{stage.doc}",
         f"编号约定：{ID_RULES.get(stage.id, '')}",
+        lang_note,
         stage.hint and f"要点：{stage.hint}",
         *hard_stage_rules(stage.id, project.target_seconds()),
         instruction.strip() or "按技能说明完成本阶段。",
@@ -1345,6 +1396,7 @@ def build_prompt(
         "upstream_budget": config.context_budget,
         "memory_chars": len(mem),
         "stage_refs": list(stage.refs),
+        **({"prompt_language": prompt_lang} if prompt_lang else {}),
         **extract_stats,
         "prompt_chars": len(system) + len(user),
     }

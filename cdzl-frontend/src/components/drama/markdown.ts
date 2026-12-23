@@ -138,13 +138,42 @@ const highlightCode = (code: string, lang: string): { html: string; lang: string
   return { html: escapeHtml(code), lang: 'plaintext' }
 }
 
-export function renderMarkdown(src: string): string {
+export interface MarkdownOptions {
+  /** 给可复制提示词/首帧/尾帧提示词套上操作条（复制、中文翻译）——只用于展示文档，流式输出不加 */
+  promptTools?: boolean
+}
+
+export function renderMarkdown(src: string, opts: MarkdownOptions = {}): string {
   const lines = src.split('\n')
   const out: string[] = []
   let fence = false
   let fenceLang = ''
   let codeBuf: string[] = []
   let listType: 'ul' | 'ol' | null = null
+
+  // 可复制提示词小节：`### 可复制提示词 / 首帧提示词 / 尾帧提示词` 下的引用块
+  // 收进一个带操作条的容器（复制 / 中文翻译）；普通引用块仍按原样渲染。
+  const promptTools = !!opts.promptTools
+  let copySection = false
+  let promptOpen = false
+  let promptLines: string[] = []
+  const flushPrompt = () => {
+    if (!promptOpen) return
+    promptOpen = false
+    const rows = promptLines.map((l) => `<blockquote>${inline(l)}</blockquote>`).join('')
+    promptLines = []
+    if (!rows) return
+    out.push(
+      '<div class="wb-prompt" data-wb-prompt>' +
+        '<div class="wb-prompt-bar">' +
+          '<button type="button" class="wb-prompt-btn" data-wb-copy>复制</button>' +
+          '<button type="button" class="wb-prompt-btn" data-wb-translate>中文翻译</button>' +
+        '</div>' +
+        `<div class="wb-prompt-body">${rows}</div>` +
+        '<div class="wb-prompt-tr" data-wb-tr hidden></div>' +
+      '</div>',
+    )
+  }
 
   const closeList = () => {
     if (listType) {
@@ -186,6 +215,7 @@ export function renderMarkdown(src: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (line.trim().startsWith('```')) {
+      flushPrompt()
       if (fence) {
         flushCode()
       } else {
@@ -203,6 +233,7 @@ export function renderMarkdown(src: string): string {
     // 表格：当前行以 | 开头且下一行是分隔行。原著提取文件每章都带「载体记录」表，
     // 不认表格就只剩一串竖杠纯文本。
     if (line.trim().startsWith('|') && isTableSep(lines[i + 1])) {
+      flushPrompt()
       closeList()
       const align = tableAlign(lines[i + 1])
       const row = (r: string, tag: 'th' | 'td') => {
@@ -229,13 +260,18 @@ export function renderMarkdown(src: string): string {
 
     const heading = /^(#{1,4})\s+(.*)$/.exec(line)
     if (heading) {
+      flushPrompt()
       closeList()
       const level = heading[1].length
+      // 只认 h3 的这三个小节名；其它标题重置，避免后续普通引用块被误收进操作条容器
+      const headingText = heading[2].replace(/<[^>]+>/g, '').trim()
+      copySection = promptTools && level === 3 && /^(?:可复制提示词|首帧提示词|尾帧提示词)$/.test(headingText)
       out.push(`<h${level} class="md-h md-h${level}">${inline(heading[2])}</h${level}>`)
       continue
     }
 
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      flushPrompt()
       closeList()
       out.push('<hr />')
       continue
@@ -243,6 +279,13 @@ export function renderMarkdown(src: string): string {
 
     const quote = /^>\s?(.*)$/.exec(line)
     if (quote) {
+      if (promptTools && copySection) {
+        closeList()
+        promptOpen = true
+        promptLines.push(quote[1])
+        continue
+      }
+      flushPrompt()
       closeList()
       out.push(`<blockquote>${inline(quote[1])}</blockquote>`)
       continue
@@ -250,6 +293,7 @@ export function renderMarkdown(src: string): string {
 
     const ul = /^\s*[-*+]\s+(.*)$/.exec(line)
     if (ul) {
+      flushPrompt()
       if (listType !== 'ul') {
         closeList()
         out.push('<ul>')
@@ -261,6 +305,7 @@ export function renderMarkdown(src: string): string {
 
     const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line)
     if (ol) {
+      flushPrompt()
       if (listType !== 'ol') {
         closeList()
         out.push('<ol>')
@@ -271,14 +316,17 @@ export function renderMarkdown(src: string): string {
     }
 
     if (!line.trim()) {
+      flushPrompt()
       closeList()
       continue
     }
 
+    flushPrompt()
     closeList()
     out.push(`<p>${inline(line)}</p>`)
   }
 
+  flushPrompt()
   if (fence && codeBuf.length) {
     flushCode()
   }
