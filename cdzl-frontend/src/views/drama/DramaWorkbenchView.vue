@@ -1886,16 +1886,67 @@ const doDelete = async () => {
 
 // ---------- 导演风格（写入 brief.director_style，供「导演定调」阶段使用） ----------
 
+const styleLabel = (v: string) => (v ? v : '按题材自动选择')
+
+/**
+ * 切换风格后若当前集已有《导演定调.md》：只改设置不会改旧文档，
+ * 弹框确认是否马上按新风格重跑导演定调，并说明下游（分镜 / 视频提示词）也要各自重跑。
+ */
+const styleRerunOpen = ref(false)
+const styleRerun = ref<null | {
+  oldLabel: string
+  newLabel: string
+  newValue: string
+  blockReason: string
+}>(null)
+
 const applyDirectorStyle = async (value: string) => {
   if (!proj.value) return
-  if ((proj.value.brief?.director_style || '') === value) return
+  const prev = proj.value.brief?.director_style || ''
+  if (prev === value) return
+  if (pipeBusy.value) {
+    msg.warning('本集正在生成中，等这一步跑完再切换导演风格')
+    return
+  }
   try {
     await updateDramaProject(pid.value, { brief: { director_style: value } as any })
     proj.value.brief = { ...(proj.value.brief || {}), director_style: value }
-    msg.success(value ? `导演风格：${value}` : '已改用按题材自动选择')
+    const dirStage = proj.value.stages?.find((x) => x.id === 'director')
+    const hasDoc = !!dirStage && ((dirStage.chars || 0) > 0 || dirStage.status === 'passed')
+    if (hasDoc) {
+      styleRerun.value = {
+        oldLabel: styleLabel(prev),
+        newLabel: styleLabel(value),
+        newValue: value,
+        blockReason: dirStage?.can_run ? '' : (dirStage?.block_reason || '上游阶段还没通过，暂不能重跑导演定调'),
+      }
+      styleRerunOpen.value = true
+    } else {
+      msg.success(value ? `导演风格：${value}` : '已改用按题材自动选择')
+    }
   } catch (e: any) {
     msg.error('保存导演风格失败：' + (e?.response?.data?.message || e?.message || e))
   }
+}
+
+/** 已有导演定调时选了「稍后自己重跑」：设置已保存，提醒文档还是旧的 */
+const dismissStyleRerun = () => {
+  styleRerunOpen.value = false
+  const v = styleRerun.value
+  styleRerun.value = null
+  msg.warning(
+    `已保存导演风格${v ? `「${v.newLabel}」` : ''}；当前《导演定调.md》仍是旧风格，需要时点导演定调阶段的「跑这一步」重跑`,
+  )
+}
+
+/** 确认按新风格重跑导演定调（只重跑这一步；下游分镜 / 视频提示词需另外重跑） */
+const rerunDirectorForStyle = async () => {
+  const v = styleRerun.value
+  styleRerunOpen.value = false
+  styleRerun.value = null
+  if (!v || pipeBusy.value) return
+  msg.info(`正在按「${v.newLabel}」重新生成导演定调…（分镜与视频提示词稍后也需重跑）`)
+  await runPipeline({ mode: 'step', stage: 'director' })
 }
 
 // ---------- 导演风格推荐（develop 读完原著后给出，见 skill 的 style-fit-index.md） ----------
@@ -3240,6 +3291,34 @@ watch(pipeRunning, (now, before) => {
         @select="applyDirectorStyle"
       />
 
+      <!-- ---------- 换风格后重跑导演定调确认（已有旧风格文档才弹） ---------- -->
+      <n-modal v-model:show="styleRerunOpen" preset="card" title="导演风格已更改" style="max-width: 460px">
+        <template v-if="styleRerun">
+          <p class="wb-rerun-t">
+            当前集已有《导演定调.md》，它是按旧设置「{{ styleRerun.oldLabel }}」生成的；只改设置不会改动这份文档。
+          </p>
+          <p class="wb-rerun-t">
+            是否立即按新风格「<b>{{ styleRerun.newLabel }}</b>」重新生成导演定调？
+          </p>
+          <p class="wb-rerun-note">
+            重新生成导演定调后，下游《分镜》和《视频提示词》也需分别重跑，才会按新风格更新。
+          </p>
+          <p v-if="styleRerun.blockReason" class="wb-rerun-err">暂不能重跑：{{ styleRerun.blockReason }}</p>
+        </template>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary :disabled="pipeBusy" @click="dismissStyleRerun">稍后自己重跑</n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :disabled="pipeBusy || !!(styleRerun && styleRerun.blockReason)"
+              :loading="pipeBusy"
+              @click="rerunDirectorForStyle"
+            >重新生成导演定调</n-button>
+          </div>
+        </template>
+      </n-modal>
+
       <!-- ---------- 新建分集 ---------- -->
       <n-modal v-model:show="epModal" preset="card" title="新建分集" style="max-width: 380px">
         <label class="wb-fl">
@@ -4320,6 +4399,18 @@ watch(pipeRunning, (now, before) => {
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }
 .wb-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .wb-del-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0; }
+.wb-rerun-t { font-size: 13px; color: var(--wb-t1); line-height: 1.8; margin: 0 0 8px; }
+.wb-rerun-note {
+  font-size: 12px;
+  color: var(--wb-t2);
+  line-height: 1.75;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--wb-line);
+  background: var(--dr-surface-2);
+}
+.wb-rerun-err { font-size: 12px; color: var(--dr-bad-text); margin: 8px 0 0; }
 /* ---------- 顶栏导演风格：胶囊按钮，点开弹层点选（与工坊新建表单一致） ---------- */
 .wb-style-pick {
   display: inline-flex;
