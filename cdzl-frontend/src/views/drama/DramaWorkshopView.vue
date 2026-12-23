@@ -340,8 +340,17 @@ const submit = async () => {
     })
     const savedId = target.value!.id
     const oldRatio = (target.value!.brief?.aspect_ratio || '9:16').trim()
+    const oldCount = Number(target.value!.brief?.episode_count || 0)
+    const newCount = Number(form.episode_count) || 0
     const ratioChanged = mode.value === 'edit' && oldRatio !== form.aspect_ratio
-    msg.success(ratioChanged ? '已保存，画幅已同步到项目清单' : '已保存')
+    const countChanged = mode.value === 'edit' && oldCount !== newCount
+    msg.success(
+      ratioChanged
+        ? '已保存，画幅已同步到项目清单'
+        : countChanged
+          ? '已保存，计划集数已同步到项目清单'
+          : '已保存',
+    )
     modalOpen.value = false
     await load()
     if (ratioChanged) {
@@ -356,6 +365,25 @@ const submit = async () => {
           await router.push({
             path: `/drama/${savedId}`,
             query: { tab: 'pipeline', ratioRerun: '1', from: oldRatio || '', to: form.aspect_ratio },
+          })
+        }
+      } catch {
+        // 详情拉不到就只保存，不拿提示拦住用户
+      }
+    } else if (countChanged) {
+      // 分集地图已存在且集数仍按旧的切：带参数进工作台，弹确认后一键重跑「故事开发」
+      try {
+        const det = await getDramaProject(savedId)
+        const map = det.episode_map
+        if (map?.present && (!map.matches_plan || map.episode_count !== newCount)) {
+          await router.push({
+            path: `/drama/${savedId}`,
+            query: {
+              tab: 'pipeline',
+              countRerun: '1',
+              fromCount: String(oldCount),
+              toCount: String(newCount),
+            },
           })
         }
       } catch {

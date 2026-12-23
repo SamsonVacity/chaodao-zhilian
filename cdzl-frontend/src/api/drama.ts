@@ -548,6 +548,88 @@ export const stopSourceExtract = (id: string) =>
     .post<{ ok: boolean; running: boolean }>(`/drama/projects/${encodeURIComponent(id)}/source/extract/stop`)
     .then((r) => unwrap<{ ok: boolean; running: boolean }>(r.data))
 
+/** 书级汇总产物（story-units / characters / world / adaptation-value / episode-candidates） */
+export interface SourceBookOutput {
+  exists: boolean
+  chars: number
+}
+
+export interface SourceBookBrief {
+  outputs: Record<string, SourceBookOutput>
+  files: string[]
+  ready: boolean
+  candidates: number
+  status: string
+  message: string
+}
+
+/** 全书汇总（map-reduce）的请求：from/to 限定已拆章节范围，chunk 为每段章数（5–20） */
+export interface SourceBookRequest {
+  from?: number | null
+  to?: number | null
+  chunk?: number
+  overwrite?: boolean
+}
+
+/** 全书汇总任务状态（后台线程在跑，页面轮询这里） */
+export interface SourceBookStatus {
+  running: boolean
+  status: 'idle' | 'running' | 'done' | 'stopped' | 'error' | 'interrupted' | string
+  phase: 'map' | 'docs' | 'jsonl' | 'done' | '' | string
+  phase_label: string
+  message: string
+  from: number | null
+  to: number | null
+  chunk: number
+  overwrite: boolean
+  model: string
+  max_tokens: number
+  started_at: string | null
+  finished_at: string | null
+  current: { phase?: string; chunk?: number; from?: number; to?: number; chars?: number } | null
+  chunks: { index: number; from: number; to: number; count: number; path: string; status: string; chars: number; cached?: boolean }[]
+  total_chunks: number
+  done_chunks: number
+  done_chapters: number
+  candidates: number | null
+  outputs: Record<string, SourceBookOutput>
+  products: string[]
+  progress: number
+}
+
+/** 分集地图（episode-map.jsonl）的摘要与校验结果 */
+export interface EpisodeMapStatus {
+  present: boolean
+  valid: boolean
+  episode_count: number
+  episode_ids: string[]
+  planned_count: number
+  matches_plan: boolean
+  problems: string[]
+  warnings: string[]
+  covered: string
+  updated_at: string
+  path: string
+}
+
+/** 全书汇总结论。任务在服务端后台跑，开始接口立即返回。 */
+export const getSourceBook = (id: string) =>
+  http
+    .get<SourceBookStatus>(`/drama/scan/${encodeURIComponent(id)}/source/book`, { timeout: 30000 })
+    .then((r) => unwrap<SourceBookStatus>(r.data))
+
+/** 开始一轮全书汇总（逐章提取 → 分段局部摘要 → 四份文档 + 分集候选）。 */
+export const startSourceBook = (id: string, body: SourceBookRequest = {}) =>
+  http
+    .post<SourceBookStatus>(`/drama/projects/${encodeURIComponent(id)}/source/book`, body, { timeout: 60000 })
+    .then((r) => unwrap<SourceBookStatus>(r.data))
+
+/** 停止全书汇总。已完成的局部摘要与文档保留。 */
+export const stopSourceBook = (id: string) =>
+  http
+    .post<{ ok: boolean; running: boolean }>(`/drama/projects/${encodeURIComponent(id)}/source/book/stop`)
+    .then((r) => unwrap<{ ok: boolean; running: boolean }>(r.data))
+
 /** 原著在 PlotPilot 里的写作进度与新章节数。服务端有 30 秒缓存，不用频繁拉。 */
 export const getSourceBinding = (id: string) =>
   http
@@ -677,6 +759,10 @@ export interface DramaProjectDetail {
   source?: SourceScan | null
   /** 按计划集数 × 单集时长估算的建议拆解章数 */
   source_estimate?: SourceEstimate | null
+  /** 书级汇总产物摘要（整本书一份，原著分析与故事开发共用） */
+  source_book?: SourceBookBrief | null
+  /** 分集地图（集 ↔ 原著章节区间）摘要与门禁校验结果 */
+  episode_map?: EpisodeMapStatus | null
   comfy?: any
   has_template?: boolean
   progress?: { episodes: number; passed: number; total: number }

@@ -36,6 +36,8 @@ license: MIT
 
 全部产出落在 `项目开发/source-analysis/`（先写进 `_work/` 核对无误后再整份替换写入正式路径；若项目已安装 `short-drama` 技能并启用了项目台账，交由 `short-drama` 技能登记进度，独立运行时直接按目录约定落盘，不跨技能调用其他技能的脚本）。
 
+**书级汇总（整本书一次，跨集共享）**：创作台的「全书汇总」后台任务按 map-reduce 生成同一套产物——已拆章节每 10–20 章一段做 map 局部摘要（`_work/book/part-ch<a>-<b>.md`，可断点续跑），再 reduce 输出 `story-units.md`、`characters.md`、`world.md`、`adaptation-value.md` 与 `episode-candidates.jsonl` 到本目录。生成后，「原著分析」与「故事开发」直接读取这些书级产物，不再每集重复汇总；没有生成时仍按本技能流程用逐章提取直接产出。
+
 | 阶段 | 做什么 | 产出 | 停顿条件 |
 |---|---|---|---|
 | S0 | 建章节索引（脚本） | `_index.json`、`_progress.md` | 仅零章节或索引损坏时停 |

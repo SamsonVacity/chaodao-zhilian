@@ -54,6 +54,8 @@ license: MIT
 - 常规连载集在抛出集尾悬念前宜先落定一个本集阶段结果；单元温情剧也可在情绪落点舒缓收束。
 - 按制作形态提出节奏参考起点，经创作者确认后由 `short-drama` 技能写入 `creator_authority.rhythm_profile`。写单集剧本时若发现原分集切分或节奏排布存在结构卡点，路由回 `short-drama-develop` 技能更新 `episode-map.jsonl` / `adaptation-map.jsonl`，不由下游技能直接改写。
 
+**创作台的分集地图区块**：在项目创作台里，当分集地图缺失、校验不通过或集数与计划不一致时，故事开发提示词会要求在 `分集大纲.md` 末尾空一行后附 `<<<EPISODE_MAP_JSONL>>>` … `<<<END_EPISODE_MAP_JSONL>>>` 包裹的 JSONL 区块：每集一行合法 JSON 对象，包含上面 12 个扁平核心键，并额外带 `chapter_range`（本集对应的原著章节区间，如 `"第1-5章"`；原创项目写空字符串 `""`）。故事开发只负责按提示输出，系统会把它拆出来存到 `项目开发/source-analysis/episode-map.jsonl` 并跑 `check-map --novel-index` 门禁，通过后按地图集号补齐缺失分集骨架；已有合法且集数与计划一致的地图时只写本集大纲，不再要求输出区块。
+
 ### 4. 推荐导演风格（创作者往往不知道该选哪个）
 
 读完原著/梗概后，**从 [style-fit-index.md](references/style-fit-index.md) 的 20 位导演里选**，

@@ -53,6 +53,10 @@ import {
   saveDramaMemoryFile,
   checkDramaMemory,
   syncDramaMemory,
+  getSourceBook,
+  startSourceBook,
+  stopSourceBook,
+  type SourceBookStatus,
   type DramaMemoryFile,
   type DramaMemoryCheck,
   type DramaProjectDetail,
@@ -239,6 +243,130 @@ const sourceBanner = computed(() => {
 })
 const streamText = ref('')
 
+// ---------- 全书汇总（书级 S1 + S3–S5，后台 map-reduce）与分集地图摘要 ----------
+
+const BOOK_PRODUCTS: { file: string; label: string }[] = [
+  { file: 'story-units.md', label: '剧情单元' },
+  { file: 'characters.md', label: '人物' },
+  { file: 'world.md', label: '世界观' },
+  { file: 'adaptation-value.md', label: '改编价值' },
+]
+
+const bookLive = ref<SourceBookStatus | null>(null)
+const bookBusy = ref(false)
+let bookTimer: number | null = null
+
+const bookRunning = computed(() => !!bookLive.value?.running)
+const bookOutputs = computed(() => bookLive.value?.outputs || proj.value?.source_book?.outputs || {})
+const bookCandidates = computed(
+  () => bookLive.value?.candidates ?? proj.value?.source_book?.candidates ?? 0,
+)
+const bookStatus = computed(() => {
+  const live = bookLive.value
+  const brief = proj.value?.source_book
+  return {
+    status: live?.status || brief?.status || 'idle',
+    message: live?.message || brief?.message || '',
+    ready: !!brief?.ready,
+  }
+})
+const bookTagText = computed(() => {
+  const s = bookStatus.value.status
+  return (
+    {
+      running: '汇总中',
+      done: '已完成',
+      stopped: '已停止',
+      error: '失败',
+      interrupted: '已中断',
+    } as Record<string, string>
+  )[s] || (bookStatus.value.ready ? '已完成' : '未生成')
+})
+const mapInfo = computed(() => proj.value?.episode_map || null)
+
+function stopBookPoll() {
+  if (bookTimer) {
+    window.clearInterval(bookTimer)
+    bookTimer = null
+  }
+}
+
+async function pollBook() {
+  const id = pid.value
+  if (!id) return
+  try {
+    const st = await getSourceBook(id)
+    if (id !== pid.value) return
+    bookLive.value = st
+    if (!st.running) {
+      stopBookPoll()
+      await loadProject()
+    }
+  } catch {
+    // 轮询失败不弹错：下一次再试，页面仍能看已有产物
+  }
+}
+
+function startBookPoll() {
+  stopBookPoll()
+  bookTimer = window.setInterval(() => {
+    void pollBook()
+  }, 1500)
+}
+
+async function syncBookStatus() {
+  const id = pid.value
+  if (!id) return
+  try {
+    const st = await getSourceBook(id)
+    if (id !== pid.value) return
+    bookLive.value = st
+    if (st.running) startBookPoll()
+    else stopBookPoll()
+  } catch {
+    // 老版本 sidecar 没有该接口时静默降级
+  }
+}
+
+async function runSourceBook(overwrite = false) {
+  const id = pid.value
+  if (!id || bookBusy.value || bookRunning.value) return
+  if (
+    overwrite &&
+    !window.confirm('全部重算会忽略已缓存的分段局部摘要，重新调用模型处理全部已拆章节。继续吗？')
+  ) {
+    return
+  }
+  bookBusy.value = true
+  try {
+    const st = await startSourceBook(id, overwrite ? { overwrite: true } : {})
+    if (id !== pid.value) return
+    bookLive.value = st
+    msg.success('已开始生成全书汇总，可以离开这个页面，后台会继续')
+    startBookPoll()
+  } catch (e: any) {
+    msg.error('全书汇总启动失败：' + (e?.response?.data?.error || e?.response?.data?.message || e?.message || e))
+  } finally {
+    bookBusy.value = false
+  }
+}
+
+async function stopSourceBookRun() {
+  const id = pid.value
+  if (!id) return
+  try {
+    await stopSourceBook(id)
+    await pollBook()
+  } catch (e: any) {
+    msg.error('停止失败：' + (e?.response?.data?.error || e?.message || e))
+  }
+}
+
+function goDevelop() {
+  stageId.value = 'develop'
+  setTab('pipeline')
+}
+
 /**
  * 门禁结果的展示模型。
  *
@@ -420,6 +548,7 @@ const loadProject = async () => {
       ratioQueryHandled = true
       maybeOpenRatioRerun(d)
     }
+    maybeOpenCountRerun(d)
     if (initialStage) {
       if (d.stages.some(s => s.id === initialStage)) stageId.value = initialStage
       else msg.warning('此项目没有该阶段，已打开默认阶段')
@@ -476,6 +605,7 @@ watch(tab, (t) => {
   if (t === 'pipeline') void loadUsage()
   if (t === 'memory') void loadMemory()
   if (t === 'review') void loadReview()
+  if (t === 'source') void syncBookStatus()
 })
 watch(stageId, () => {
   editing.value = false
@@ -507,10 +637,12 @@ onMounted(() => {
   // 右栏「记忆与审查」卡片需要摘要；深链到记忆/审查标签时同样直接展示
   void loadMemory()
   void loadReview()
+  if (tab.value === 'source') void syncBookStatus()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
   if (pipePollTimer) window.clearInterval(pipePollTimer)
+  stopBookPoll()
   closeSwitch()
 })
 
@@ -520,7 +652,11 @@ watch(
   () => route.params.id,
   (id) => {
     const next = String(id || '')
-    if (next && next !== pid.value) pid.value = next
+    if (next && next !== pid.value) {
+      pid.value = next
+      stopBookPoll()
+      bookLive.value = null
+    }
   }
 )
 
@@ -1319,25 +1455,27 @@ const fixBlockedStage = async () => {
       },
     )
     if (!r) throw new Error(streamErr || 'AI 修复没有返回结果')
+    // 闭包里的赋值 TS 控制流分析不一定认（会收窄成 null → never），显式断言
+    const res = r as DramaGateFixResult
     if (stageId.value === b.stage) await loadDoc()
     await loadProject()
     const gv = toGateView(
-      { ok: r.ok, reasons: r.reasons, issues: r.issues, warnings: r.warnings, blocked_by: r.blocked_by, missing: r.missing },
+      { ok: res.ok, reasons: res.reasons, issues: res.issues, warnings: res.warnings, blocked_by: res.blocked_by, missing: res.missing },
       b.stage,
     )
     if (stageId.value === b.stage) gateResult.value = gv
-    if (r.ok) {
-      const name = r.name || b.name
+    if (res.ok) {
+      const name = res.name || b.name
       pipeBlock.value = null
       pipeNotice.value = { kind: 'ok', text: `AI 已修复「${name}」并通过门禁，继续跑本集流水线…` }
       void runPipeline({ mode: 'auto' })
     } else {
       const blockers = gv.blockers.length
         ? gv.blockers
-        : ((r.issues || []).filter((i) => i.level === 'blocker') as DramaGateIssue[])
+        : ((res.issues || []).filter((i) => i.level === 'blocker') as DramaGateIssue[])
       pipeBlock.value = {
         ...b,
-        reasons: (r.reasons && r.reasons.length ? r.reasons : gv.errors) || [],
+        reasons: (res.reasons && res.reasons.length ? res.reasons : gv.errors) || [],
         issues: blockers,
       }
       pipeNotice.value = {
@@ -1424,6 +1562,8 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           stLive.chars = d.chars || stLive.chars
           if (d.gate) stLive.gate = d.gate
         }
+        // 故事开发门禁通过后，服务端会按分集地图补建缺失的分集骨架
+        if (Array.isArray(d.episodes) && proj.value) proj.value.episodes = d.episodes
         if (stageId.value === d.stage) {
           gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
         }
@@ -2057,6 +2197,59 @@ const dismissRatioRerun = () => {
   ratioRerun.value = null
   msg.warning(
     `画幅已保存${v ? `为「${v.newLabel}」` : ''}；已有文档仍是旧画幅，需要时进工作台重跑相关阶段`,
+  )
+}
+
+// ---------- 计划集数变更（分集地图集数不一致时提示重跑「故事开发」） ----------
+
+const countRerunOpen = ref(false)
+const countRerun = ref<null | {
+  fromCount: number
+  toCount: number
+  mapCount: number
+  blockReason: string
+}>(null)
+
+const maybeOpenCountRerun = (d: DramaProjectDetail) => {
+  if (route.query.countRerun !== '1') return
+  const fromCount = Number(route.query.fromCount || 0)
+  const toCount = Number(route.query.toCount || d.brief?.episode_count || 0)
+  const q = { ...route.query }
+  delete q.countRerun
+  delete q.fromCount
+  delete q.toCount
+  void router.replace({ query: q })
+  const map = d.episode_map
+  if (!map?.present) return
+  if (map.matches_plan && map.episode_count === toCount) return
+  const dev = d.stages.find((s) => s.id === 'develop')
+  countRerun.value = {
+    fromCount,
+    toCount,
+    mapCount: map.episode_count,
+    blockReason:
+      dev && !dev.can_run ? dev.block_reason || '「故事开发」上游还没通过，暂不能重跑' : '',
+  }
+  countRerunOpen.value = true
+}
+
+/** 确认重跑「故事开发」：会按新计划集数重出分集地图，门禁通过后自动补齐缺失分集骨架 */
+const rerunCountStages = async () => {
+  const v = countRerun.value
+  countRerunOpen.value = false
+  countRerun.value = null
+  if (!v || pipeBusy.value || v.blockReason) return
+  stageId.value = 'develop'
+  msg.info(`正在按新计划 ${v.toCount} 集重跑「故事开发」，更新分集大纲与分集地图…（可随时停止）`)
+  await runPipeline({ mode: 'step', stage: 'develop' })
+}
+
+const dismissCountRerun = () => {
+  countRerunOpen.value = false
+  const v = countRerun.value
+  countRerun.value = null
+  msg.warning(
+    `计划集数已保存${v ? `为 ${v.toCount} 集` : ''}；分集地图仍是旧集数，需要时重跑「故事开发」更新`,
   )
 }
 
@@ -3260,11 +3453,100 @@ watch(pipeRunning, (now, before) => {
             ---------- 其它标签：内嵌只读面板 ----------
             总览矩阵 / 原著都是 DramaBoardPanel（数据来自 sidecar /api/scan，自己 3 秒轮询）。
             面板里点矩阵某一行会 emit open-episode，这里把它落到流水线。
+            原著页顶部额外挂一条书级汇总 + 分集地图摘要（不占面板内部滚动区）。
           -->
+          <template v-else-if="tab === 'source'">
+            <div class="wb-source">
+              <section class="wb-book" aria-label="全书汇总与分集地图">
+                <div class="wb-book-row">
+                  <div class="wb-book-hd">
+                    <b>全书汇总</b>
+                    <span class="wb-book-tag" :class="bookStatus.status">{{ bookTagText }}</span>
+                    <span v-if="bookRunning && bookLive" class="wb-book-prog">
+                      {{ bookLive.phase_label || '处理中' }} · 分段 {{ bookLive.done_chunks }}/{{ bookLive.total_chunks }}
+                      <template v-if="bookLive.progress"> · {{ Math.round(bookLive.progress * 100) }}%</template>
+                    </span>
+                    <span class="wb-book-muted">整本书做一次：剧情单元 / 人物 / 世界观 / 改编价值 / 分集候选；「原著分析」与「故事开发」共用，不再每集重做</span>
+                  </div>
+                  <div class="wb-book-act">
+                    <button
+                      v-if="bookRunning"
+                      type="button"
+                      class="wb-book-btn stop"
+                      :disabled="bookBusy"
+                      @click="stopSourceBookRun"
+                    >停止汇总</button>
+                    <template v-else>
+                      <button
+                        type="button"
+                        class="wb-book-btn go"
+                        :disabled="bookBusy || (proj?.source?.done || 0) <= 0"
+                        :title="(proj?.source?.done || 0) <= 0 ? '先在下面的章节目录里拆解至少几章' : '按已拆章节生成 / 补齐汇总；已完成的段自动复用，可断点续跑'"
+                        @click="runSourceBook(false)"
+                      >{{ bookStatus.ready ? '补齐 / 更新汇总' : '生成全书汇总' }}</button>
+                      <button
+                        v-if="bookStatus.ready"
+                        type="button"
+                        class="wb-book-btn"
+                        :disabled="bookBusy"
+                        title="忽略已缓存的分段局部摘要，重新汇总全部已拆章节"
+                        @click="runSourceBook(true)"
+                      >全部重算</button>
+                    </template>
+                  </div>
+                </div>
+                <div class="wb-book-row2">
+                  <span
+                    v-for="p in BOOK_PRODUCTS"
+                    :key="p.file"
+                    class="wb-book-chip"
+                    :class="{ ok: bookOutputs[p.file]?.exists }"
+                  >
+                    {{ p.label }}
+                    <template v-if="bookOutputs[p.file]?.exists"> {{ bookOutputs[p.file].chars }} 字</template>
+                    <template v-else> 未生成</template>
+                  </span>
+                  <span class="wb-book-chip" :class="{ ok: bookOutputs['episode-candidates.jsonl']?.exists }">
+                    分集候选 {{ bookCandidates }} 条
+                  </span>
+                </div>
+                <div v-if="bookStatus.message" class="wb-book-msg" :class="bookStatus.status">
+                  {{ bookStatus.message }}
+                </div>
+                <div class="wb-book-row map">
+                  <div class="wb-book-hd">
+                    <b>分集地图</b>
+                    <template v-if="mapInfo?.present">
+                      <span class="wb-book-tag" :class="mapInfo.matches_plan ? 'done' : 'error'">
+                        {{ mapInfo.episode_count }} 集 · {{ mapInfo.matches_plan ? '与计划一致' : `与计划 ${mapInfo.planned_count} 集不一致` }}
+                      </span>
+                      <span class="wb-book-muted">{{ mapInfo.covered }} · 更新于 {{ mapInfo.updated_at }}</span>
+                    </template>
+                    <span v-else class="wb-book-muted">还没生成：跑「故事开发」时会在分集大纲末尾输出地图区块并落盘</span>
+                  </div>
+                  <div class="wb-book-act">
+                    <button type="button" class="wb-book-btn" @click="goDevelop">去「故事开发」</button>
+                  </div>
+                </div>
+                <div v-if="mapInfo?.present && (mapInfo.problems.length || mapInfo.warnings.length)" class="wb-book-msg">
+                  <span v-for="(t, i) in mapInfo.problems.slice(0, 2)" :key="'p' + i" class="bad">阻断：{{ t }}</span>
+                  <span v-for="(t, i) in mapInfo.warnings.slice(0, 2)" :key="'w' + i" class="warn">提示：{{ t }}</span>
+                </div>
+              </section>
+              <div class="wb-panel">
+                <DramaBoardPanel
+                  :project-id="pid"
+                  panel="chapter"
+                  embedded
+                  @open-episode="openEpisode"
+                />
+              </div>
+            </div>
+          </template>
           <div v-else class="wb-panel">
             <DramaBoardPanel
               :project-id="pid"
-              :panel="tab === 'source' ? 'chapter' : 'matrix'"
+              panel="matrix"
               embedded
               @open-episode="openEpisode"
             />
@@ -3464,6 +3746,34 @@ watch(pipeRunning, (now, before) => {
               :loading="pipeBusy"
               @click="rerunRatioStages"
             >重跑相关阶段</n-button>
+          </div>
+        </template>
+      </n-modal>
+
+      <!-- ---------- 改计划集数后重跑「故事开发」确认（分集地图集数不一致才弹） ---------- -->
+      <n-modal v-model:show="countRerunOpen" preset="card" title="计划集数已更改" style="max-width: 480px">
+        <template v-if="countRerun">
+          <p class="wb-rerun-t">
+            计划集数已改为 <b>{{ countRerun.toCount }} 集</b>，但当前分集地图还是
+            <b>{{ countRerun.mapCount }} 集</b>；已有分集大纲与地图仍按旧集数切分。
+          </p>
+          <p class="wb-rerun-t">是否立即重跑「<b>故事开发</b>」，按新集数更新分集地图？</p>
+          <p class="wb-rerun-note">
+            重跑会用新地图覆盖当前集的分集大纲（旧稿先存入版本历史，可回滚）；门禁通过后，
+            系统会按新地图的集号自动补齐缺失的分集骨架（如 EP013…），不会删除已有分集。
+          </p>
+          <p v-if="countRerun.blockReason" class="wb-rerun-err">暂不能重跑：{{ countRerun.blockReason }}</p>
+        </template>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary :disabled="pipeBusy" @click="dismissCountRerun">稍后自己重跑</n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :disabled="pipeBusy || !!(countRerun && countRerun.blockReason)"
+              :loading="pipeBusy"
+              @click="rerunCountStages"
+            >重跑故事开发</n-button>
           </div>
         </template>
       </n-modal>
@@ -3901,6 +4211,76 @@ watch(pipeRunning, (now, before) => {
   flex: 1 1 auto;
   min-height: 0;
 }
+
+/* 原著页：书级汇总 / 分集地图摘要条 + 内嵌章节面板 */
+.wb-source {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wb-source > .wb-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.wb-book {
+  flex: none;
+  margin: 0 16px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: var(--dr-surface-2, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-book-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb-book-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.wb-book-hd b { color: var(--wb-t1); font-size: 12.5px; }
+.wb-book-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 0.5px solid currentColor;
+  color: var(--wb-t3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wb-book-tag.running { color: var(--wb-accent); }
+.wb-book-tag.done { color: var(--wb-ok); }
+.wb-book-tag.error { color: var(--wb-warn); }
+.wb-book-tag.stopped, .wb-book-tag.interrupted { color: var(--wb-warn); }
+.wb-book-prog { color: var(--wb-t2); font-variant-numeric: tabular-nums; }
+.wb-book-muted { color: var(--wb-t3); font-size: 11.5px; min-width: 0; }
+.wb-book-act { display: flex; align-items: center; gap: 6px; flex: none; }
+.wb-book-btn {
+  border: 0.5px solid var(--wb-line);
+  background: transparent;
+  color: var(--wb-t2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wb-book-btn:hover:not(:disabled) { background: var(--wb-line-2); color: var(--wb-t1); }
+.wb-book-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wb-book-btn.go { color: var(--wb-accent); border-color: currentColor; }
+.wb-book-btn.stop { color: var(--wb-warn); border-color: currentColor; }
+.wb-book-row2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wb-book-chip {
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 0.5px solid var(--wb-line);
+  color: var(--wb-t3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wb-book-chip.ok { color: var(--wb-ok); border-color: currentColor; }
+.wb-book-msg { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--wb-t2); }
+.wb-book-msg .bad { color: var(--wb-warn); }
+.wb-book-msg .warn { color: var(--wb-t3); }
 
 /* ---------- 流水线编排条 ---------- */
 .wb-orch {

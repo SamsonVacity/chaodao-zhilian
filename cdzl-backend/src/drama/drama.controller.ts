@@ -514,6 +514,55 @@ export class DramaController {
     });
   }
 
+  // ================= 全书汇总（书级 S1 + S3–S5，map-reduce 后台任务） =================
+
+  @Get('scan/:id/source/book')
+  @SkipThrottle()
+  @ApiOperation({ summary: '全书汇总的进度与产物（分段局部摘要 → 四份文档 + 分集候选）' })
+  sourceBookStatus(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/scan/${encodeURIComponent(id)}/source/book`, { timeoutMs: 30000 });
+  }
+
+  @Post('projects/:id/source/book')
+  @ApiOperation({ summary: '开始全书汇总（from/to/chunk 选范围；overwrite=true 忽略已缓存分段）' })
+  async startSourceBook(@Param('id') id: string, @Body() body: any): Promise<any> {
+    const result = await this.json(`/api/projects/${encodeURIComponent(id)}/source/book`, {
+      method: 'POST',
+      body: {
+        from: body?.from,
+        to: body?.to,
+        chunk: body?.chunk,
+        overwrite: body?.overwrite === true,
+      },
+      timeoutMs: 60000,
+    });
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_book',
+        resourceId: id,
+        details: {
+          from: result?.from,
+          to: result?.to,
+          chunk: result?.chunk,
+          overwrite: result?.overwrite,
+          total_chunks: result?.total_chunks,
+          model: result?.model,
+        },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('projects/:id/source/book/stop')
+  @ApiOperation({ summary: '停止全书汇总（已完成的局部摘要与文档保留）' })
+  stopSourceBook(@Param('id') id: string): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/source/book/stop`, {
+      method: 'POST',
+      timeoutMs: 30000,
+    });
+  }
+
   @Get('health')
   @ApiOperation({ summary: '短剧服务健康状态（含模型接入情况）' })
   health(): Promise<any> {

@@ -18,6 +18,9 @@ class Stage:
     skill: str            # drama-skills 里的技能目录名（本仓库新增 skill 也放在同一 SKILLS_HOME）
     doc: str              # 产出文档文件名（中文，必须与官方校验脚本一致）
     deps: List[str]       # 上游阶段
+    # 书级共享产物（如「原著分析」→ 项目开发/source-analysis/analysis.md）：
+    # 不是某一集的东西，所有集共用一份；doc 仍保留旧文件名做兼容/展示。
+    book_rel: Optional[str] = None
     optional: bool = False
     min_chars: int = 400
     # 文档必须包含的小标题关键词（结构门禁，宁松不严，免得挡住正常产出）
@@ -57,6 +60,10 @@ STAGES: List[Stage] = [
         name="原著分析",
         skill="short-drama-novel-analyze",
         doc="原著分析.md",
+        # 书级共享：原著是整本书的，拆解结果也是整本书的；每集重复生成一份
+        # 既浪费 token，又会让各集的分集候选互相矛盾。旧项目 EP 目录里的
+        # 原著分析.md 仍可读（见 Project.read_doc 的兼容回退）。
+        book_rel="项目开发/source-analysis/analysis.md",
         deps=[],
         optional=True,
         min_chars=600,
@@ -84,8 +91,10 @@ STAGES: List[Stage] = [
         deps=["analyze", "breakdown"],   # 任一存在即可推进
         min_chars=600,
         required_sections=["分集"],
-        hint="产出分集地图：每集阶段性结果 + 下集钩子。可参考结构模型与题材模板。",
-        max_tokens=8192,
+        hint="产出本集分集大纲；需要时（首集 / 地图缺失或与计划集数不一致）在文末附分集地图 "
+             "JSONL 区块（集 ↔ 原著章节区间 + 钩子/爽点），系统拆出存成 "
+             "项目开发/source-analysis/episode-map.jsonl 并经官方 check-map 门禁。",
+        max_tokens=12288,
         refs=["structure-models.md", "style-fit-index.md"],
     ),
     Stage(
@@ -230,6 +239,22 @@ EXTRACT_STAGE = Stage(
     # 一章正文 + 提取结果中文量不小，4096 容易写到一半被截断；与其它文档阶段同样留余量。
     max_tokens=8192,
     hint="按官方逐章提取格式，一章一份 ch-N-extract.md；拆解结果供「原著分析」取用。",
+)
+
+
+# 全书汇总（原著页「生成全书汇总」）。同样不进 STAGES：它属于整本书，不是某一集。
+# 对应官方 short-drama-novel-analyze 的 S1 改编价值快评与 S3–S5（剧情单元与爽点 /
+# 人物与世界观 / 改编取舍与分集候选），一次汇总所有已拆章节，产出落在
+# 项目开发/source-analysis/ 下，供「原著分析」与「故事开发」直接读取。
+BOOK_STAGE = Stage(
+    id="source-book",
+    name="全书汇总",
+    skill="short-drama-novel-analyze",
+    doc="story-units.md",
+    deps=[],
+    max_tokens=12288,
+    hint="把已拆章节按 10–20 章分段汇总，再合并成全书产物：剧情单元与爽点、人物、"
+         "世界观、改编取舍与分集候选（episode-candidates.jsonl）。",
 )
 
 

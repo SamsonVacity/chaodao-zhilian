@@ -19,7 +19,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import export, gate_fix, images, llm, pipeline, scan, skills, source_extract, source_import, translate
+from . import episode_map, export, gate_fix, images, llm, pipeline, scan, skills, source_book, source_extract, source_import, translate
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -398,6 +398,9 @@ class Handler(WorkspaceHTTPHandler):
                 # 逐章拆解的进度（后台线程在跑，页面轮询这里）
                 if seg[3:] == ["source", "extract"] and len(seg) == 5:
                     return self._json(source_extract.status(pid, proj_dir))
+                # 书级汇总（整本书的 S1 + S3–S5）：进度 / 产物
+                if seg[3:] == ["source", "book"] and len(seg) == 5:
+                    return self._json(source_book.status(pid, proj_dir))
                 # 这本原著在 PlotPilot 里写到哪了、比导入时多出几章
                 if seg[3:] == ["source", "binding"] and len(seg) == 5:
                     return self._json(source_import.binding(proj_dir))
@@ -505,6 +508,12 @@ class Handler(WorkspaceHTTPHandler):
                 if seg[4] == "extract" and len(seg) == 6 and seg[5] == "stop":
                     return self._json({"ok": source_extract.stop(seg[2]),
                                        "running": source_extract.is_running(seg[2])})
+                # 全书汇总：开始（后台跑）/ 停止
+                if seg[4] == "book" and len(seg) == 5:
+                    return self._json(source_book.start(seg[2], proj_dir, self._body()))
+                if seg[4] == "book" and len(seg) == 6 and seg[5] == "stop":
+                    return self._json({"ok": source_book.stop(seg[2]),
+                                       "running": source_book.is_running(seg[2])})
 
             if seg == ["api", "projects"]:
                 body = self._body()
@@ -763,6 +772,9 @@ class Handler(WorkspaceHTTPHandler):
             "source_estimate": _scan.estimate_source_range(
                 proj.path, proj.meta.get("brief"), src=src_one
             ) if src_scan else None,
+            # 书级汇总产物与分集地图状态：工作台提示条 / 集数变更确认弹窗用
+            "source_book": source_book.brief_status(proj.path),
+            "episode_map": episode_map.status(proj),
             "created": proj.meta.get("created"),
             "updated": proj.meta.get("updated"),
             "episode": episode,
@@ -838,7 +850,10 @@ class Handler(WorkspaceHTTPHandler):
                 return self._sse("error", {"message": "模型返回空内容，检查模型是否支持长上下文"})
             proj.write_doc(stage, episode, text)
             gate = proj.gate(stage, episode)
-            self._sse("done", {"chars": len(text), "gate": gate})
+            if gate.get("ok"):
+                pipeline.after_stage_pass(proj, stage, episode)
+            self._sse("done", {"chars": len(text), "gate": gate,
+                               "episodes": proj.episodes()})
         finally:
             stop_beat.set()
 

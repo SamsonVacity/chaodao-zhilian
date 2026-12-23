@@ -105,8 +105,16 @@ class DocInfo:
         }
 
 
-def read_doc(ep_dir: pathlib.Path, stage) -> DocInfo:
+def read_doc(ep_dir: pathlib.Path, stage, proj_dir: Optional[pathlib.Path] = None) -> DocInfo:
     p = ep_dir / stage.doc
+    # 书级共享阶段（原著分析）：文档在 项目开发/source-analysis/analysis.md，
+    # 所有集共用一份；共享文件还没生成时回退到旧版 剧集/EPxxx/原著分析.md。
+    shared = getattr(stage, "book_rel", None)
+    if shared:
+        base = proj_dir if proj_dir is not None else ep_dir.parent.parent
+        sp = base / shared
+        if sp.is_file():
+            p = sp
     info = DocInfo(name=stage.doc)
     if not p.is_file():
         return info
@@ -175,7 +183,7 @@ def scan_episode(proj_dir: pathlib.Path, ep: str, records: dict) -> dict:
     ep_dir = proj_dir / EPISODE_DIR / ep
     cells = []
     for s in STAGES:
-        doc = read_doc(ep_dir, s)
+        doc = read_doc(ep_dir, s, proj_dir)
         rec = (records.get(ep) or {}).get(s.id)
         gate = (rec or {}).get("gate") or {}
         cells.append({

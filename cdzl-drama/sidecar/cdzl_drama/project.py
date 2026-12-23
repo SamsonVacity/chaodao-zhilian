@@ -433,17 +433,54 @@ class Project:
     def ep_dir(self, episode: str) -> pathlib.Path:
         return self.path / EPISODE_DIR / episode
 
+    def doc_rel(self, stage: Stage, episode: str) -> str:
+        """文档相对项目根的路径（书级共享阶段落在项目开发/source-analysis/ 下）。"""
+        if stage.book_rel:
+            return stage.book_rel
+        return f"{EPISODE_DIR}/{episode}/{stage.doc}"
+
     def doc_path(self, stage: Stage, episode: str) -> pathlib.Path:
+        # 书级共享阶段（原著分析）：所有集共用一份，写在项目开发/source-analysis/ 下
+        if stage.book_rel:
+            return self.path / stage.book_rel
         return self.ep_dir(episode) / stage.doc
 
     def read_doc(self, stage: Stage, episode: str) -> str:
         p = self.doc_path(stage, episode)
-        return p.read_text(encoding="utf-8") if p.is_file() else ""
+        if p.is_file():
+            return p.read_text(encoding="utf-8")
+        if not stage.book_rel:
+            return ""
+        # 老项目兼容：旧版「原著分析」写在 剧集/EPxxx/原著分析.md。
+        # 共享文件还没有时回退到旧位置（先看本集，再看任一已有旧稿的集）。
+        old = self.ep_dir(episode) / stage.doc
+        if old.is_file():
+            return old.read_text(encoding="utf-8")
+        try:
+            if (self.path / EPISODE_DIR).is_dir():
+                for d in sorted((self.path / EPISODE_DIR).iterdir()):
+                    if not d.is_dir():
+                        continue
+                    f = d / stage.doc
+                    if f.is_file():
+                        return f.read_text(encoding="utf-8")
+        except OSError:
+            pass
+        return ""
 
     def write_doc(self, stage: Stage, episode: str, text: str) -> None:
-        d = self.ep_dir(episode)
-        d.mkdir(parents=True, exist_ok=True)
+        # 故事开发的产出末尾可能带 `<<<EPISODE_MAP_JSONL>>>` 区块：拆出来单独
+        # 落到 项目开发/source-analysis/episode-map.jsonl，正文里不留机器标记。
+        if stage.id == "develop":
+            from . import episode_map as _emap
+            text, map_text = _emap.split_output(text)
+            if map_text:
+                _emap.write_map(self, map_text)
         p = self.doc_path(stage, episode)
+        if stage.book_rel:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            self.ep_dir(episode).mkdir(parents=True, exist_ok=True)
         old = p.read_text(encoding="utf-8") if p.is_file() else ""
         # 覆盖前先把旧内容存一份版本快照：改坏了能对比、能回滚
         if old.strip() and old != text:
@@ -658,8 +695,22 @@ class Project:
     # ---------- 阶段状态 ----------
 
     def passed(self, episode: str) -> set:
-        ep = self.meta.get("episodes", {}).get(episode, {})
-        return {sid for sid, st in ep.items() if isinstance(st, dict) and st.get("status") == "passed"}
+        eps = self.meta.get("episodes") or {}
+        ep = eps.get(episode, {})
+        out = {sid for sid, st in ep.items() if isinstance(st, dict) and st.get("status") == "passed"}
+        # 书级共享阶段（原著分析）：整本书只做一份，任意一集通过且共享文档在，
+        # 其余集直接继承「已通过」（否则 EP002 会被逼着重做一遍原著分析）。
+        for s in STAGES:
+            if not s.book_rel or s.id in out:
+                continue
+            any_passed = any(
+                isinstance(v, dict) and isinstance(v.get(s.id), dict)
+                and v[s.id].get("status") == "passed"
+                for v in eps.values()
+            )
+            if any_passed and self.doc_chars(s, episode) > 0:
+                out.add(s.id)
+        return out
 
     def states(self, episode: str) -> dict:
         return stage_states(
@@ -813,6 +864,62 @@ class Project:
         ]
         return "\n\n".join(parts), stats
 
+    def book_context(self, budget: int = 12000) -> Tuple[str, dict]:
+        """书级汇总产物（项目开发/source-analysis/）：供原著分析与故事开发读取。
+
+        这些文件由「全书汇总」生成（story-units / characters / world /
+        adaptation-value / episode-candidates.jsonl）；没有生成时返回空串，
+        不占提示词预算，也不拦阶段（是否先跑全书汇总是创作者的选择）。
+        """
+        from .scan import SOURCE_DIR
+
+        names = (
+            "story-units.md", "characters.md", "world.md",
+            "adaptation-value.md", "episode-candidates.jsonl",
+        )
+        base = self.path / SOURCE_DIR
+        found: List[Tuple[str, str]] = []
+        for name in names:
+            p = base / name
+            try:
+                if p.is_file():
+                    text = p.read_text(encoding="utf-8", errors="replace").strip()
+                    if text:
+                        found.append((name, text))
+            except OSError:
+                continue
+        stats = {"book_files": [n for n, _ in found], "book_chars": 0}
+        if not found:
+            return "", stats
+        out = ["## 原著书级汇总（整本书的拆解证据，跨集共享）"]
+        share = max(1200, budget // len(found))
+        for name, text in found:
+            if len(text) > share:
+                text = text[: int(share * 0.8)] + "\n…（中间略）…\n" + text[-int(share * 0.2):]
+            out.append(f"### {name}\n{text}")
+        stats["book_chars"] = sum(len(x) for x in out)
+        return "\n\n".join(out), stats
+
+    def map_context(self, budget: int = 6000) -> Tuple[str, dict]:
+        """当前分集地图（项目开发/source-analysis/episode-map.jsonl），供故事开发参考。"""
+        from . import episode_map as _emap
+
+        p = _emap.map_path(self.path)
+        stats = {"episode_map_chars": 0, "episode_map_count": 0}
+        try:
+            if not p.is_file():
+                return "", stats
+            text = p.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return "", stats
+        if not text:
+            return "", stats
+        stats["episode_map_count"] = sum(1 for ln in text.splitlines() if ln.strip().startswith("{"))
+        if len(text) > budget:
+            text = text[:budget] + "\n…（分集地图较长，后面部分已截断）"
+        stats["episode_map_chars"] = len(text)
+        return f"## 当前分集地图（{_emap.MAP_REL}）\n{text}", stats
+
     def progress(self) -> dict:
         eps = self.episodes()
         done = sum(len(self.passed(e)) for e in eps)
@@ -949,6 +1056,18 @@ class Project:
         own = lint.lint(stage.id, self.read_doc(stage, episode), stage.doc,
                         target_seconds=self.target_seconds())
         own.issues.extend(self._structural_checks(stage, episode))
+        # 故事开发：分集地图（集 ↔ 原著章节区间）进同一个门禁 —— 官方 check-map +
+        # 区间不越界 / 不重叠 / 与计划集数一致；不通过就不算阶段通过。
+        if stage.id == "develop":
+            try:
+                from . import episode_map as _emap
+                own.issues.extend(_emap.gate_issues(self))
+            except Exception as e:  # noqa: BLE001
+                own.issues.append(lint.Issue(
+                    id="GN-040", level="blocker", source="sidecar", doc=stage.doc,
+                    stage="develop", message=f"分集地图校验出错：{e}",
+                    fix="检查 项目开发/source-analysis/episode-map.jsonl 是否可读",
+                ))
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:
             key = (i.id, i.doc, i.ref, i.message)
@@ -994,6 +1113,14 @@ class Project:
             }
         )
         self.save()
+        if ok and stage.id == "develop":
+            # 分集地图通过后按地图里的集号补建缺失的分集骨架（EP002…EP00N）；
+            # 只补不删，失败也不影响门禁结论。
+            try:
+                from . import episode_map as _emap
+                _emap.ensure_episodes(self)
+            except Exception:  # noqa: BLE001
+                pass
         return {
             "ok": ok,
             "reasons": reasons,
@@ -1424,6 +1551,72 @@ def build_prompt(
     extract, extract_stats = ("", {})
     if stage.id == "analyze":
         extract, extract_stats = project.extract_context()
+    # 书级汇总（整本书只做一份）：原著分析与故事开发都读
+    book_ctx, book_stats = ("", {})
+    if stage.id in ("analyze", "develop"):
+        book_ctx, book_stats = project.book_context()
+    # 故事开发：已有分集地图 + 这次是否要产出新的地图区块（首集 / 缺失 / 过期）
+    map_ctx, map_stats = ("", {})
+    map_need = False
+    map_note = ""
+    if stage.id == "develop":
+        map_ctx, map_stats = project.map_context()
+        from . import episode_map as _emap
+        mst = _emap.status(project)
+        try:
+            planned = int((project.meta.get("brief") or {}).get("episode_count") or 0)
+        except (TypeError, ValueError):
+            planned = 0
+        map_need = bool(
+            not mst.get("present")
+            or not mst.get("valid")
+            or (planned > 0 and mst.get("episode_count") != planned)
+        )
+        if map_need:
+            n = planned if planned > 0 else max(int(mst.get("episode_count") or 0), 1)
+            seqs = _emap.load_novel_seqs(project.path)
+            if seqs:
+                span_note = (
+                    f"原著索引共 {len(seqs)} 章（ch-{seqs[0]}–ch-{seqs[-1]}）；"
+                    "`chapter_range` 必须在索引范围内，按小说章节的连续区间切分"
+                    "（参考书级汇总的 episode-candidates.jsonl 与剧情单元）；"
+                    "区间按集递增、不重叠、不留空档。"
+                )
+            else:
+                span_note = "本项目没有导入原著，`chapter_range` 写空字符串 \"\"。"
+            try:
+                plan_from = int((project.meta.get("brief") or {}).get("episode_count") or 0) or n
+            except (TypeError, ValueError):
+                plan_from = n
+            sample = (
+                '{"episode_id":"EP001","title":"本集标题","goal":"本集主角要促成的具体变化",'
+                '"hook":"本集开场钩子","conflict":"对手筹码与反扑阻力","turn":"局势转折的可见动作",'
+                '"climax":"本集高潮与阶段兑现/爽点","ending_hook":"集尾悬念",'
+                '"handoff_state":"交接给下一集开场的现场事实","setup_payoff":["本集埋下或回收的伏笔编号与说明"],'
+                '"locations":["本集场景"],"characters":["本集出场人物"],"chapter_range":"第1-5章"}'
+            )
+            map_note = "\n".join([
+                "【另：分集地图区块（本次必须输出）】",
+                f"本项目计划 {n} 集。请在 `分集大纲.md` 正文末尾空一行后，输出下面两个标记包裹的 "
+                "JSONL 区块（每集一行合法 JSON 对象；不要数组、不要代码围栏、不要注释）：",
+                _emap.BEGIN,
+                sample,
+                f"…（共 {n} 行：EP001 到 EP{max(n, 1):03d}，集号连续递增）",
+                _emap.END,
+                "要求：12 个键必须全部出现且为字符串（setup_payoff / locations / characters 为数组），"
+                "不得留空或写占位符；hook 是本集开场钩子，climax 是本集高潮与爽点兑现，"
+                "ending_hook 是集尾悬念，setup_payoff 写本集埋下或回收的伏笔编号/说明；"
+                "`chapter_range` 写本集对应的原著章节区间（如 \"第1-5章\"）。" + span_note,
+                f"计划集数为 {plan_from}；区块里必须正好 {n} 行（EP001–EP{n:03d}）。",
+                "本集分集大纲正文（`分集大纲.md`）照常写，不要把上述 JSONL 当成正文内容；"
+                "区块只用于系统拆分存成分集地图。",
+            ])
+        else:
+            map_note = "\n".join([
+                "【分集地图已存在且与计划集数一致】",
+                "本次只写本集（" + episode + "）的分集大纲，读上面的当前分集地图与原著书级汇总；"
+                "不要重新规划全部集数，也不要输出 <<<EPISODE_MAP_JSONL>>> 区块。",
+            ])
 
     parts = [
         "## 项目简报",
@@ -1431,16 +1624,19 @@ def build_prompt(
         "",
         mem,
         upstream,
+        book_ctx,
         extract,
+        map_ctx,
         "",
         "## 本次任务",
         f"阶段：{stage.name}",
-        f"产出文件：{EPISODE_DIR}/{episode}/{stage.doc}",
+        f"产出文件：{project.doc_rel(stage, episode)}",
         f"编号约定：{ID_RULES.get(stage.id, '')}",
         lang_note,
         stage.hint and f"要点：{stage.hint}",
         *hard_stage_rules(stage.id, project.target_seconds()),
         instruction.strip() or "按技能说明完成本阶段。",
+        map_note,
         "",
         f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",
         "不要写前言、解释、结语，不要包代码围栏，不要输出文件写入命令。",
@@ -1462,6 +1658,9 @@ def build_prompt(
         "stage_refs": list(stage.refs),
         **({"prompt_language": prompt_lang} if prompt_lang else {}),
         **extract_stats,
+        **book_stats,
+        **map_stats,
+        **({"map_required": True} if map_need else {}),
         "prompt_chars": len(system) + len(user),
     }
     return [

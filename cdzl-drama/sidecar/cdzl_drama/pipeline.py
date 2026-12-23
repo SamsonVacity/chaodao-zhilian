@@ -702,6 +702,8 @@ def _run_episode(
                 "ep": ep, "stage": stage.id, "name": stage.name, "chars": len(text),
                 "gate": {"ok": ok, "reasons": reasons[:6], "issues": stage_issues},
                 "duration_ms": duration, "skill_digest": digest,
+                # 故事开发通过后可能按分集地图补建了 EP002…EP00N 骨架：把最新集列表带给前端
+                "episodes": proj.episodes(),
             })
 
             if not ok:
