@@ -189,7 +189,9 @@ STAGES: List[Stage] = [
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
         # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级。
         max_tokens=12288,
-        refs=["feed-gate.md"],
+        # format-spec.md 给出 MOTION 必填字段（分镜编号/时长/生成方式/可复制提示词）的精确写法
+        refs=["format-spec.md", "feed-gate.md"],
+        refs_budget=14000,
         extra_skills=[],
     ),
     Stage(
