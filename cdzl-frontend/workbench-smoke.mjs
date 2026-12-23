@@ -73,7 +73,11 @@ try {
     [/\/drama\/skills$/, {root:'skills',skills:{}}],
     [/\/drama\/health$/, {ok:true}],
     [/\/drama\/trash$/, {trash:[]}],
-    [/\/drama\/[^/]+\/doc\/[^/]+$/, {stage:'write',text:'# 演示\n\n第一集：主角登场。',chars:12}],
+    // 路径是 /api/v1/drama/projects/<id>/doc/<stage>——`[^/]+` 只能吃一段，
+    // 少写 projects/<id> 会永远匹配不上，文档桩形同虚设（之前就踩过）
+    [/\/drama\/projects\/[^/]+\/doc\/develop$/, {stage:'develop',chars:88,
+      text:'# 故事开发\n\n- 推荐导演风格：希区柯克\n- 推荐理由：原著以日常空间藏威胁、信息差贯穿全篇\n'}],
+    [/\/drama\/projects\/[^/]+\/doc\/[^/]+$/, {stage:'write',text:'',chars:0}],
     // 按后缀匹配：真实路径带项目 id（/drama/projects/:id/pipeline），写死前缀匹配不到，
     // pipe.llm 变 undefined 会让模板里的 pipe?.llm.base_url 直接抛错
     [/\/pipeline$/, {episodes:{},plan:[],llm:{configured:true,model:'mock-model',base_url:'http://127.0.0.1:9'}}],
@@ -91,6 +95,7 @@ try {
     if(u.pathname==='/'||u.pathname.startsWith('/assets/'))return r.continue()
     if(req.method()==='GET'){
       const hit=shapes.find(([re])=>re.test(u.pathname))
+      if(u.pathname.includes('/doc/develop'))console.log('  DEVELOP DATA '+JSON.stringify(hit&&hit[1]).slice(0,200))
       return r.fulfill({json:{code:200,data:hit?hit[1]:{}}})
     }
     return r.fulfill({json:{code:200,data:{ok:true}}})
@@ -115,6 +120,11 @@ try {
   }
 
   const text=await page.locator('body').innerText()
+  // 原著分析推荐：develop 文档里的 `- 推荐导演风格：X` 必须被读出来并显示
+  const rec=await page.locator('.wb-kv-rec').count()
+  assert.ok(rec>0,'项目速览要显示「原著分析推荐」，实际 count='+rec)
+  const recText=await page.locator('.wb-kv-rec').innerText()
+  assert.match(recText,/希区柯克/,'推荐值要来自 develop 文档，实际='+recText)
   // 行为断言：切到被锁的「分镜与首帧」，空状态必须列出等待中的上游阶段并可点。
   // 只断言「页面有内容」挡不住「依赖芯片渲染不出来」这类回归。
   await page.getByRole('button',{name:/分镜与首帧/}).click()

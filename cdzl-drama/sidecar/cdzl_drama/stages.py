@@ -85,7 +85,7 @@ STAGES: List[Stage] = [
         required_sections=["分集"],
         hint="产出分集地图：每集阶段性结果 + 下集钩子。可参考结构模型与题材模板。",
         max_tokens=4096,
-        refs=["structure-models.md"],
+        refs=["structure-models.md", "style-fit-index.md"],
     ),
     Stage(
         id="write",

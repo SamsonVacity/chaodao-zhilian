@@ -54,7 +54,24 @@ license: MIT
 - 常规连载集在抛出集尾悬念前宜先落定一个本集阶段结果；单元温情剧也可在情绪落点舒缓收束。
 - 按制作形态提出节奏参考起点，经创作者确认后由 `short-drama` 技能写入 `creator_authority.rhythm_profile`。写单集剧本时若发现原分集切分或节奏排布存在结构卡点，路由回 `short-drama-develop` 技能更新 `episode-map.jsonl` / `adaptation-map.jsonl`，不由下游技能直接改写。
 
-### 4. 自检并交接
+### 4. 推荐导演风格（创作者往往不知道该选哪个）
+
+读完原著/梗概后，**从 [style-fit-index.md](references/style-fit-index.md) 的 20 位导演里选**，
+把结论写进 `项目开发/creative-brief.md`（有 `director-brief.md` 时写那里）：
+
+```
+- 推荐导演风格：<主风格，必须是索引表之一>
+- 辅助风格：<可选，用来补主风格的盲区>
+- 推荐理由：<一句话，必须引用原著的具体特征：题材 / 基调 / 主角类型 / 关键段落>
+```
+
+**为什么要有这一步**：创作者面对 20 个导演名字通常无从下手，而本阶段是系统里
+**唯一同时掌握了题材、基调与人物**的地方——选型该由这里给出，而不是让创作者猜。
+写进简报后，项目简报的 `director_style` 可直接采用；不采用也留在简报里当参考。
+
+**禁止**：不许写"感觉合适"；理由必须能回指到原著的具体特征，否则等于没选。
+
+### 5. 自检并交接
 
 提交前核对：集号与伏笔埋收编号前后一致、未定项已标明；每次冲突升级带来实质处境变化；改编项目保住原著核心人物立场与主线脉络，重要新增项已单列说明。已编写 `episode-map.jsonl` 时，可运行 `<PYTHON> "<SKILL_DIR>/scripts/episode_intake.py" check-map <episode-map.jsonl> [--novel-index <_index.json>]` 做确定性语法、集号唯一递增、12 个核心键及可选原著章节区间核对（结构错误阻断，空字段或区间越界仅软提醒）。需要独立审稿结论时调用 `short-drama-review` 技能；需要起草全剧视听总纲或拆解对标材料时读 [director-brief-craft.md](references/director-brief-craft.md)。
 
@@ -80,4 +97,5 @@ license: MIT
 - **跨题材推进对比、多元开场留钩语法与高概念奇招（重生/系统限制底表）**：[genre-and-hook-playbook.md](references/genre-and-hook-playbook.md)
 - **题材目录与 15 张赛道参考卡（每次按需读一张）**：[genre-cards.md](references/genre-cards.md)
 - **导演阐述写法、对标作品门道提炼与分集字数参考区间**：[director-brief-craft.md](references/director-brief-craft.md)
+- **20 位导演选型索引与推荐理由写法**：[style-fit-index.md](references/style-fit-index.md)
 - **本阶段职责边界、制作形态四要素与 `STY` 规则表**：[stage-contract.md](references/stage-contract.md)

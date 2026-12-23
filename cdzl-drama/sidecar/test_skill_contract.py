@@ -45,6 +45,39 @@ class SkillContractTest(unittest.TestCase):
 
     # ---- stages.py 声明的东西，技能里必须真的写了 ----
 
+    def test_style_fit_index_matches_director_lenses(self):
+        """选型索引的导演名单必须与 director-lenses.md 完全一致。
+
+        索引是从原文件**程序化提取**的精简版，供 develop 阶段做风格推荐。
+        原文件以后增删导演而索引没跟上 → 推荐就会漏人或多出不存在的名字，
+        而且没有任何报错。这里把两份名单钉死。
+        """
+        import re
+        lens = self.root / "short-drama-director" / "references" / "director-lenses.md"
+        idx = self.root / "short-drama-develop" / "references" / "style-fit-index.md"
+        self.assertTrue(lens.is_file(), "director-lenses.md 缺失")
+        self.assertTrue(idx.is_file(), "style-fit-index.md 缺失")
+
+        lens_names = set(re.findall(
+            r"^##\s*\d+\.\s*(.+?)\s*$",
+            lens.read_text(encoding="utf-8"), re.M))
+        idx_names = set(re.findall(
+            r"^\|\s*\d+\s*\|\s*([^|]+?)\s*\|",
+            idx.read_text(encoding="utf-8"), re.M))
+
+        self.assertTrue(lens_names, "没从 director-lenses.md 解析出导演")
+        self.assertEqual(
+            lens_names, idx_names,
+            "选型索引与 director-lenses.md 名单不一致——"
+            f"只在原文件：{sorted(lens_names - idx_names)}；"
+            f"只在索引：{sorted(idx_names - lens_names)}")
+
+    def test_develop_stage_points_at_the_index(self):
+        """develop 阶段必须点名 style-fit-index.md，否则推荐步骤拿不到名单。"""
+        stage = BY_ID["develop"]
+        self.assertIn("style-fit-index.md", stage.refs,
+                      "develop 的 refs 没有选型索引，SKILL.md 里写的推荐步骤会落空")
+
     def test_every_declared_stage_has_its_skill(self):
         for stage in STAGES:
             with self.subTest(stage=stage.id):
