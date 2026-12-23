@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 import time
@@ -435,7 +436,14 @@ def _scan_project_uncached(proj_dir: pathlib.Path) -> dict:
     except Exception as e:  # noqa: BLE001
         src_full = _empty_source("broken")
         src_full["problems"] = [f"章节目录扫描失败：{type(e).__name__}: {e}"]
-    source = None if src_full["state"] == "none" else src_full
+    source = None
+    if src_full["state"] != "none":
+        # 建议拆解范围跟着项目扫描结果一起带出（scan_project 有指纹缓存，不会每次重读章节）
+        src_full = {
+            **src_full,
+            "estimate": estimate_source_range(proj_dir, meta.get("brief"), src=src_full),
+        }
+        source = src_full
 
     total_cells = len(rows) * len(STAGES)
     passed_cells = tally.get("passed", 0)
@@ -683,6 +691,83 @@ def scan_source(proj_dir: pathlib.Path, with_chapters: bool = True) -> dict:
     )
     out["chapters"] = chapters if with_chapters else []
     return out
+
+
+def estimate_source_range(proj_dir: pathlib.Path, brief: Optional[dict],
+                          src: Optional[dict] = None) -> Optional[dict]:
+    """按「计划集数 × 单集时长」和已拆章节的密度，估算建议拆到第几章。
+
+    只是给创作者的起步参考区间，不是门槛：原著分析读的是全部已拆章节（超预算时
+    沿全书均匀取样），拆得越多、样本越全。密度校准取已拆章节里平均每章几个
+    情节点（`P1 ...` 行）：一章情节点越多，一集能消化的章数越少；一章没拆过
+    时用每章 3 个情节点的经验值，并标明 calibrated=False。
+    """
+    if not isinstance(brief, dict):
+        return None
+    try:
+        eps = int(brief.get("episode_count") or 0)
+        secs = float(brief.get("target_seconds") or 0)
+    except (TypeError, ValueError):
+        return None
+    if eps <= 0 or secs <= 0:
+        return None
+
+    if src is None:
+        try:
+            src = scan_source(proj_dir, with_chapters=False)
+        except Exception:  # noqa: BLE001
+            src = None
+    ready = bool(src and src.get("state") == "ready")
+    total = int(src.get("chapter_count") or 0) if ready else 0
+    done = int(src.get("done") or 0) if ready else 0
+
+    # 已拆章节里均匀采样最多 12 章，数情节点行（P1/P2…）
+    points: List[int] = []
+    ch_dir = proj_dir / SOURCE_DIR / SOURCE_CHAPTERS_DIR
+    if ch_dir.is_dir():
+        files = []
+        try:
+            for p in ch_dir.iterdir():
+                m = CH_EXTRACT_RE.match(p.name)
+                if m:
+                    files.append((int(m.group(1)), p))
+        except OSError:
+            files = []
+        files.sort()
+        if files:
+            step = max(1, len(files) // 12)
+            for _, p in files[::step][:12]:
+                try:
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                n = len(re.findall(r"^[ \t]*-?[ \t]*P\d+[ \t]", text, re.M))
+                if n:
+                    points.append(n)
+    avg_points = round(sum(points) / len(points), 1) if points else None
+    # 基准：60 秒一集约消化 1.5 章；时长越长一集吃得越多
+    base = max(1.0, secs / 60.0) * 1.5
+    # 密度校准：默认 3 个情节点/章；已拆样本越密 → 一集占的章数越少
+    calib = max(0.5, min(2.0, 3.0 / (avg_points or 3.0)))
+    per_ep = base * calib
+    low = max(1, math.ceil(eps * per_ep * 0.7))
+    high = max(low, math.ceil(eps * per_ep * 1.4))
+    if total:
+        high = min(high, total)
+        low = min(low, high)
+    return {
+        "episodes": eps,
+        "target_seconds": secs,
+        "low": low,
+        "high": high,
+        "per_ep_low": round(low / eps, 1),
+        "per_ep_high": round(high / eps, 1),
+        "avg_points": avg_points,
+        "calibrated": avg_points is not None,
+        "done": done,
+        "chapter_count": total,
+        "reached": bool(total and done >= low),
+    }
 
 
 def read_source_chapter(proj_dir: pathlib.Path, seq: int) -> dict:

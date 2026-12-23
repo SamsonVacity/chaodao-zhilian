@@ -222,13 +222,29 @@ def preview(proj: Project, ep: str, stage_id: str) -> dict:
 # ---------- 计划 ----------
 
 
+def _analyze_required(proj: Project) -> bool:
+    """项目导入了原著且至少拆出 1 章时，「原著分析」不再算可选。
+
+    拆解产物的唯一消费者就是原著分析：零拆解时它本来就被 block_reason 拦着；
+    有拆解还默认跳过，等于拆了白拆、故事开发只能靠剧名编。
+    """
+    try:
+        return bool(proj.source_extract_started())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
     """这一集还差哪些阶段。只排除已通过的，不判断依赖是否满足 ——
     依赖不满足时那是「锁着」，列出来正好让人看见卡在上游。"""
     passed = proj.passed(ep)
+    analyze_required = _analyze_required(proj)
     return [
         s.id for s in STAGES
-        if s.id not in passed and (include_optional or not s.optional)
+        if s.id not in passed and (
+            include_optional or not s.optional
+            or (s.id == "analyze" and analyze_required)
+        )
     ]
 
 
@@ -239,10 +255,11 @@ def _pick(proj: Project, ep: str, include_optional: bool) -> Optional[Stage]:
     跳过已通过 / 锁着的，第一个 can_run 的就是下一步。
     """
     passed = proj.passed(ep)
+    analyze_required = _analyze_required(proj)
     for s in STAGES:
         if s.id in passed:
             continue
-        if s.optional and not include_optional:
+        if s.optional and not include_optional and not (s.id == "analyze" and analyze_required):
             continue
         if proj.can_run(s, ep):
             return s
@@ -463,8 +480,9 @@ def _run_episode(
     # 会以为流水线忘了这一步
     if only is None and pending is None and not include_optional:
         passed = proj.passed(ep)
+        analyze_required = _analyze_required(proj)
         for s in STAGES:
-            if s.optional and s.id not in passed:
+            if s.optional and s.id not in passed and not (s.id == "analyze" and analyze_required):
                 yield ("step_skip", {
                     "stage": s.id, "name": s.name,
                     "reason": "可选阶段（有素材才做），自动流程跳过",
@@ -508,10 +526,21 @@ def _run_episode(
             if (only or pending is not None) and not proj.can_run(stage, ep):
                 # 依赖之外还有别的拦截原因时（比如原著分析要求先拆解），先把那个说清楚
                 reason = proj.block_reason(stage, ep)
-                msg = reason or (
-                    f"{stage.name} 需要先通过："
-                    f"{'、'.join(BY_ID[d].name for d in stage.deps if d not in proj.passed(ep))}"
-                )
+                if reason:
+                    msg = reason
+                else:
+                    analyze_required = _analyze_required(proj)
+                    need = [
+                        BY_ID[d].name for d in stage.deps
+                        if d not in proj.passed(ep) and (
+                            not BY_ID[d].optional or (d == "analyze" and analyze_required)
+                        )
+                    ]
+                    msg = (
+                        f"{stage.name} 需要先通过：{'、'.join(need)}"
+                        if need
+                        else f"{stage.name} 当前不能运行（上游还没通过）"
+                    )
                 yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
                 yield ("pipeline_done", _finish(proj, data, ep, "blocked", msg))
                 return

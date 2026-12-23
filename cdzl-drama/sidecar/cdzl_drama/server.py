@@ -382,8 +382,9 @@ class Handler(WorkspaceHTTPHandler):
                     return self._json({"id": pid, "files": scan.file_tree(proj_dir)})
                 # 原著章节目录（逐章清单）。全量扫描里只带汇总数字，这里给完整列表
                 if seg[3] == "source" and len(seg) == 4:
-                    src = scan.scan_project(proj_dir).get("source")
-                    return self._json({"id": pid, **(src or {"state": "none"})})
+                    sc = scan.scan_project(proj_dir)
+                    src = sc.get("source") or {"state": "none"}
+                    return self._json({"id": pid, **src})
                 # 某一章的提取正文。章号只收数字，路径由它拼出来，不接受外部传路径
                 if seg[3] == "chapter" and len(seg) == 5:
                     if not re.fullmatch(r"[0-9]{1,7}", seg[4]):
@@ -747,10 +748,21 @@ class Handler(WorkspaceHTTPHandler):
         # 按（阶段, 技能指纹）聚合的门禁通过率：换 SKILL.md 前后一比就知道有没有用。
         # 数据来自 episodes[ep]["steps"]，只有流水线真跑过才非空。
         from . import scan as _scan
+        src_scan = None
+        src_one = None
+        try:
+            src_one = _scan.scan_source(proj.path, with_chapters=False)
+            src_scan = src_one if src_one.get("state") != "none" else None
+        except Exception:  # noqa: BLE001
+            src_scan = None
         return {
             "id": proj.meta["id"],
             "title": proj.meta["title"],
             "brief": proj.meta.get("brief", {}),
+            "source": src_scan,
+            "source_estimate": _scan.estimate_source_range(
+                proj.path, proj.meta.get("brief"), src=src_one
+            ) if src_scan else None,
             "created": proj.meta.get("created"),
             "updated": proj.meta.get("updated"),
             "episode": episode,
@@ -783,8 +795,17 @@ class Handler(WorkspaceHTTPHandler):
             reason = proj.block_reason(stage, episode)
             if reason:
                 return self._err(409, reason)
-            need = [BY_ID[d].name for d in stage.deps if d not in proj.passed(episode)]
-            return self._err(409, f"{stage.name} 需要先通过：{'、'.join(need)}")
+            analyze_required = pipeline._analyze_required(proj)
+            need = [
+                BY_ID[d].name for d in stage.deps
+                if d not in proj.passed(episode) and (
+                    not BY_ID[d].optional or (d == "analyze" and analyze_required)
+                )
+            ]
+            return self._err(409, (
+                f"{stage.name} 需要先通过：{'、'.join(need)}"
+                if need else f"{stage.name} 当前不能运行（上游还没通过）"
+            ))
 
         self._sse_open()
         stop_beat = _start_heartbeat(self, config.sse_heartbeat)

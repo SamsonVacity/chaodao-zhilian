@@ -187,6 +187,49 @@ const instruction = ref('')
 const styleGuideOpen = ref(false)
 /** 一键跑本集时是否连可选阶段（原著分析 / 对标拆解）一起跑 */
 const includeOptional = ref(false)
+
+/**
+ * 原著进度提示：进入工作台就能看到「要不要先拆、按计划集数×时长建议拆到第几章」。
+ * 有原著拆解时「原著分析」已自动成为前置（后端口径），这里只做提醒与入口。
+ */
+const sourceBanner = computed(() => {
+  const s = proj.value?.source
+  if (!s || s.state !== 'ready') return null
+  const est = proj.value?.source_estimate || null
+  const name = s.source_name || '未命名原著'
+  const total = s.chapter_count || 0
+  const done = s.done || 0
+  if (done <= 0) {
+    return {
+      kind: 'warn' as const,
+      title: `本项目已导入原著《${name}》（共 ${total} 章），还没有拆解`,
+      detail: est
+        ? `按计划 ${est.episodes} 集 × ${est.target_seconds}s，建议先拆约 ${est.low}–${est.high} 章；「原著分析」只读逐章提取，零拆解时跑不了。`
+        : '「原著分析」只读逐章提取，零拆解时跑不了；先到「原著」页拆解前几章。',
+      go: true,
+    }
+  }
+  if (est && !est.reached) {
+    return {
+      kind: 'info' as const,
+      title: `原著已拆 ${done}/${total} 章，还没到建议范围（约 ${est.low}–${est.high} 章）`,
+      detail:
+        `按计划 ${est.episodes} 集 × ${est.target_seconds}s，每集约消化 ${est.per_ep_low}–${est.per_ep_high} 章` +
+        `${est.calibrated ? '（按已拆章节的实际情节密度校准）' : '（经验估算，拆出章节后会校准）'}。` +
+        '直接点「一键跑本集」会先自动跑「原著分析」；想让分集候选更准可继续拆。',
+      go: true,
+    }
+  }
+  if (est && est.reached) {
+    return {
+      kind: 'ok' as const,
+      title: `原著已拆 ${done}/${total} 章，达到建议范围（约 ${est.low}–${est.high} 章）`,
+      detail: '一键跑本集会先自动跑「原著分析」（只读逐章提取），再进入故事开发。',
+      go: false,
+    }
+  }
+  return null
+})
 const streamText = ref('')
 
 /**
@@ -2283,10 +2326,10 @@ watch(pipeRunning, (now, before) => {
             </n-button>
             <label
               class="wb-batch-opt"
-              title="一键跑本集时连可选的「原著分析」「对标拆解」一起跑（默认跳过，省 token）"
+              title="一键跑本集时连可选的「对标拆解」一起跑；有原著拆解的项目会自动先跑「原著分析」"
             >
               <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
-              含可选阶段
+              含对标拆解
             </label>
           </div>
         </template>
@@ -2411,6 +2454,14 @@ watch(pipeRunning, (now, before) => {
               右栏  外部 API · 这一步注入
           -->
           <template v-if="tab === 'pipeline'">
+          <!-- 原著进度提示：导入过原著才有；按计划集数 × 单集时长给出建议拆解章数 -->
+          <div v-if="sourceBanner" class="wb-srcban" :class="sourceBanner.kind">
+            <div class="wb-srcban-t">{{ sourceBanner.title }}</div>
+            <div class="wb-srcban-d">{{ sourceBanner.detail }}</div>
+            <button v-if="sourceBanner.go" type="button" class="wb-srcban-go" @click="setTab('source')">
+              {{ proj?.source?.done ? '继续拆解 ›' : '去原著拆解 ›' }}
+            </button>
+          </div>
           <div class="wb-pipe">
             <div class="wb-center">
               <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
@@ -3598,6 +3649,34 @@ watch(pipeRunning, (now, before) => {
     radial-gradient(760px 360px at 98% 0%, var(--dr-glow-2, rgba(14, 165, 233, 0.065)), transparent 66%);
 }
 /* 流水线那一路：中栏（阶段头 · 编排 · 步骤 · 文档）+ 右栏（API · 注入） */
+.wb-srcban {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 16px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.wb-srcban-t { font-weight: 500; white-space: nowrap; }
+.wb-srcban-d { flex: 1; min-width: 0; color: var(--wb-t2); }
+.wb-srcban.warn { border-color: var(--wb-warn); }
+.wb-srcban.warn .wb-srcban-t { color: var(--wb-warn); }
+.wb-srcban.ok .wb-srcban-t { color: var(--wb-ok); }
+.wb-srcban-go {
+  flex: none;
+  border: 0.5px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wb-srcban-go:hover { opacity: 0.8; }
+
 .wb-pipe {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 296px;

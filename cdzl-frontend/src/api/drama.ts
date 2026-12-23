@@ -155,6 +155,22 @@ export interface SourceChapter {
   mtime_text: string | null
 }
 
+/** 按「计划集数 × 单集时长」与已拆章节密度估算的建议拆解章数区间（只是参考，不是门槛） */
+export interface SourceEstimate {
+  episodes: number
+  target_seconds: number
+  low: number
+  high: number
+  per_ep_low: number
+  per_ep_high: number
+  /** 已拆章节平均情节点数；一章没拆过为 null（用经验值） */
+  avg_points: number | null
+  calibrated: boolean
+  done: number
+  chapter_count: number
+  reached: boolean
+}
+
 export interface SourceScan {
   state: SourceState
   source_name: string | null
@@ -182,6 +198,8 @@ export interface SourceScan {
   origin?: SourceOrigin | null
   /** 全量扫描（/drama/scan）里恒为空数组，逐章清单从 /drama/scan/:id/source 取 */
   chapters: SourceChapter[]
+  /** 仅 /drama/scan/:id/source 返回：建议拆解范围估算 */
+  estimate?: SourceEstimate | null
 }
 
 /** 原著的来源。kind: plotpilot = 从 PlotPilot 导入；upload = 上传的外部小说 */
@@ -655,6 +673,10 @@ export interface DramaProjectDetail {
   episodes: string[]
   states: Record<string, string>
   stages: DramaStageState[]
+  /** 项目导入过原著时的拆解进度摘要（没导入为 null/缺省） */
+  source?: SourceScan | null
+  /** 按计划集数 × 单集时长估算的建议拆解章数 */
+  source_estimate?: SourceEstimate | null
   comfy?: any
   has_template?: boolean
   progress?: { episodes: number; passed: number; total: number }

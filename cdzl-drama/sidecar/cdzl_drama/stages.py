@@ -243,13 +243,19 @@ def deps_satisfied(stage: Stage, passed: set) -> bool:
     return all(d in passed for d in stage.deps if not BY_ID[d].optional)
 
 
-def stage_states(passed: set, docs: dict) -> dict:
-    """给前端算每个阶段该显示什么状态。"""
+def stage_states(passed: set, docs: dict, analyze_required: bool = False) -> dict:
+    """给前端算每个阶段该显示什么状态。
+
+    analyze_required：项目导入过原著且已拆≥1 章时为 True。这时「原著分析」
+    是故事开发的前置（拆解产物只有它会读），不能再按可选依赖放行。
+    """
     out = {}
     for s in STAGES:
         if s.id in passed:
             status = "passed"
-        elif not deps_satisfied(s, passed):
+        elif not deps_satisfied(s, passed) or (
+            analyze_required and s.id == "develop" and "analyze" not in passed
+        ):
             # 依赖没满足就是锁死，哪怕脚手架已经预建了骨架文档。
             # 顺序判断必须优先于"文件是否存在"：否则第 3 步锁着、第 4 步却显示草稿，
             # 用户会以为流程可以乱走，前端导轨上的顺序约束也就失效了。

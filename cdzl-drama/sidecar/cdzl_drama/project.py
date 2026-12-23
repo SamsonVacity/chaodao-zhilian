@@ -662,12 +662,42 @@ class Project:
         return {sid for sid, st in ep.items() if isinstance(st, dict) and st.get("status") == "passed"}
 
     def states(self, episode: str) -> dict:
-        return stage_states(self.passed(episode), self.docs_present(episode))
+        return stage_states(
+            self.passed(episode),
+            self.docs_present(episode),
+            analyze_required=self.source_extract_started(),
+        )
 
     def can_run(self, stage: Stage, episode: str) -> bool:
         if self.block_reason(stage, episode):
             return False
-        return deps_satisfied(stage, self.passed(episode))
+        passed = self.passed(episode)
+        if stage.id == "develop" and "analyze" not in passed and self.source_extract_started():
+            # 有原著拆解时，原著分析是开发的前置（拆解的唯一消费者就是它）
+            return False
+        return deps_satisfied(stage, passed)
+
+    def source_extract_started(self) -> bool:
+        """是否导入了原著并至少拆出 1 章逐章提取。
+
+        只做轻量目录检查，不解析大索引：states / plan / can_run 每次开跑前都会问它。
+        有索引、且 chapters/ 下有 ch-<数字>-extract.md 才算 —— 与官方 coverage() 同口径。
+        """
+        from . import scan
+
+        try:
+            sa = self.path / scan.SOURCE_DIR
+            ch = sa / scan.SOURCE_CHAPTERS_DIR
+            if not (sa / scan.SOURCE_INDEX).is_file() or not ch.is_dir():
+                return False
+            for p in ch.iterdir():
+                name = p.name
+                if name.startswith("ch-") and name.endswith("-extract.md"):
+                    if name[3 : -len("-extract.md")].isdigit():
+                        return True
+            return False
+        except OSError:
+            return False
 
     def source_summary(self) -> Optional[dict]:
         """项目里原著的拆解汇总（没导入可用的原著返回 None）。

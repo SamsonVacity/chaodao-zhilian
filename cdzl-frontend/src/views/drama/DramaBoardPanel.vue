@@ -1221,6 +1221,9 @@ watch(
                     <div class="dp-src-sum">
                       <span>已拆 <b>{{ p.source.done }}</b> 章 · 剩 <b>{{ p.source.remaining }}</b> 章</span>
                       <span>约 {{ fmtCharsCn(p.source.remaining_chars) }} 未拆</span>
+                      <span v-if="p.source.estimate" :title="`计划 ${p.source.estimate.episodes} 集 × ${p.source.estimate.target_seconds}s，每集约消化 ${p.source.estimate.per_ep_low}–${p.source.estimate.per_ep_high} 章`">
+                        建议拆到约 {{ p.source.estimate.low }}–{{ p.source.estimate.high }} 章
+                      </span>
                     </div>
                     <div class="dp-src-tools">
                       <n-input
@@ -1700,6 +1703,13 @@ watch(
                   <div class="dp-chv-meta">
                     <span>原文 {{ fmtCharsCn(chMeta?.chars) }}</span>
                     <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
+                    <span
+                      v-if="source?.estimate"
+                      class="dp-chv-book"
+                      :title="`按计划 ${source.estimate.episodes} 集 × ${source.estimate.target_seconds}s 估算：每集约消化 ${source.estimate.per_ep_low}–${source.estimate.per_ep_high} 章（${source.estimate.calibrated ? '按已拆章节实际密度校准' : '经验估算，拆出章节后校准'}）。只是建议范围，拆得越多原著分析样本越全`"
+                    >
+                      建议拆到约 {{ source.estimate.low }}–{{ source.estimate.high }} 章
+                    </span>
                     <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
                     <span v-if="ppCurrentId" class="dp-chv-tag">PlotPilot</span>
                     <!--
