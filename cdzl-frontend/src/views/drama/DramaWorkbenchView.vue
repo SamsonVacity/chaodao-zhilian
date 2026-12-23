@@ -881,6 +881,18 @@ const loadPipeline = async () => {
   if (!pid.value) return
   try {
     pipe.value = await getDramaPipeline(pid.value, ep.value || undefined)
+    // 刷新/切页回来时，服务端可能正停在「已有草稿、要不要覆盖」这一步。
+    // 不把确认条摆出来，用户只看到停着的状态，会以为一键跑本集没反应。
+    const st: any = (pipe.value as any)?.state
+    if (
+      !pipeBusy.value
+      && !pipeLive.value.length
+      && st?.status === 'awaiting'
+      && /覆盖/.test(String(st.reason || ''))
+    ) {
+      pipeNotice.value = { kind: 'warn', text: st.reason }
+      pipeAskOverwrite.value = true
+    }
   } catch {
     // 快照只服务提示，拿不到不影响创作
     pipe.value = null
@@ -1951,9 +1963,30 @@ watch(pipeRunning, (now, before) => {
                 </span>
               </div>
 
+              <!-- 自动跑被「已有草稿」挡住：整条提示 + 明确动作。以前是个 11px 的小胶囊，
+                   点了一键跑本集像没反应，用户根本不知道要再点一次确认 -->
+              <div v-if="pipeAskOverwrite && !pipeBusy" class="wb-ask" role="alert">
+                <div class="wb-ask-t">
+                  <strong>一键跑本集已暂停：这一步已有未过门禁的内容</strong>
+                  <span>{{ pipeNotice?.text || '自动跑会覆盖当前文档，确认后才继续。' }}</span>
+                </div>
+                <div class="wb-ask-act">
+                  <n-button
+                    size="small"
+                    type="warning"
+                    @click="runPipeline({ mode: 'auto', overwrite: true })"
+                  >
+                    覆盖已有内容并继续
+                  </n-button>
+                  <n-button size="small" quaternary @click="pipeAskOverwrite = false; pipeNotice = null">
+                    先不覆盖
+                  </n-button>
+                </div>
+              </div>
+
               <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 覆盖确认 -->
               <div
-                v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice || pipeAskOverwrite"
+                v-if="pipeLive.length || pipeSkips.length || pipeCur || (pipeNotice && !pipeAskOverwrite) || pipeAskOverwrite"
                 class="wb-steps"
               >
                 <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
@@ -1965,14 +1998,7 @@ watch(pipeRunning, (now, before) => {
                 <span v-if="pipeCur" class="wb-pstep cur">
                   {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
                 </span>
-                <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
-                <button
-                  v-if="pipeAskOverwrite && !pipeBusy"
-                  class="wb-pstep ask"
-                  @click="runPipeline({ mode: 'auto', overwrite: true })"
-                >
-                  覆盖已有内容并继续
-                </button>
+                <span v-if="pipeNotice && !pipeAskOverwrite" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
               </div>
 
               <!-- 文档区：生成时整块换成流式正文，跑完落盘再显示文件内容 -->
@@ -3192,6 +3218,32 @@ watch(pipeRunning, (now, before) => {
   text-overflow: ellipsis;
   max-width: 260px;
 }
+
+/* 覆盖确认条：不能只是一行小字，必须一眼看出「停了，等你点这里」 */
+.wb-ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--dr-warn-bd);
+  background: var(--dr-warn-bg);
+  border-radius: 10px;
+}
+.wb-ask-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 200px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dr-warn-text);
+}
+.wb-ask-t strong { font-size: 12.5px; }
+.wb-ask-act { display: flex; align-items: center; gap: 6px; flex: none; }
 
 /* 本次运行的步骤流水 */
 .wb-steps {
