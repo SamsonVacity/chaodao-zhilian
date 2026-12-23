@@ -1601,7 +1601,7 @@ def test_duration_rules():
             os.environ.pop("DRAMA_DURATION_TIERS", None)
         else:
             os.environ["DRAMA_DURATION_TIERS"] = saved
-    check("恢复后档位回到默认", lint.duration_tiers() == (5, 8, 10, 15, 20, 30, 60),
+    check("恢复后档位回到默认", lint.duration_tiers() == (5, 8, 10, 15, 20, 30),
           lint.duration_tiers())
 
 
