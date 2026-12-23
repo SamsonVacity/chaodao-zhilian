@@ -1,6 +1,7 @@
 """LLM 驱动：OpenAI 兼容 /chat/completions + Anthropic Messages API，流式。零依赖（urllib）。"""
 
 import json
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,6 +12,21 @@ from .config import config
 
 class LLMError(RuntimeError):
     pass
+
+
+# 最近一次流式响应的结束原因（OpenAI finish_reason / Anthropic stop_reason）。
+# 线程局部：sidecar 每个请求一个线程，互不串。`length` 表示输出撞到 max_tokens
+# 被截断 —— 半截文档不能写进项目，也不能谎称生成成功。
+_finish_state = threading.local()
+
+
+def finish_reason() -> str:
+    """当前线程最近一次模型调用的结束原因；空串表示上游没给/尚未调用。"""
+    return getattr(_finish_state, "value", "") or ""
+
+
+def _set_finish_reason(reason: str) -> None:
+    _finish_state.value = reason or ""
 
 
 def _is_anthropic() -> bool:
@@ -136,6 +152,9 @@ def _iter_sse(resp) -> Iterator[str]:
                 # ---------- OpenAI 格式 ----------
                 choices = obj.get("choices")
                 if choices:
+                    reason = choices[0].get("finish_reason")
+                    if isinstance(reason, str) and reason:
+                        _set_finish_reason(reason)
                     delta = choices[0].get("delta") or {}
                     content = delta.get("content")
                     reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
@@ -149,7 +168,13 @@ def _iter_sse(resp) -> Iterator[str]:
 
                 # ---------- Anthropic 格式 ----------
                 etype = obj.get("type")
-                if etype == "content_block_delta":
+                if etype == "message_delta":
+                    stop = (obj.get("delta") or {}).get("stop_reason") or obj.get("stop_reason")
+                    if stop == "max_tokens":
+                        _set_finish_reason("length")
+                    elif isinstance(stop, str) and stop:
+                        _set_finish_reason(stop)
+                elif etype == "content_block_delta":
                     delta = obj.get("delta") or {}
                     text = delta.get("text")
                     thinking = delta.get("thinking")
@@ -169,6 +194,7 @@ def _iter_sse(resp) -> Iterator[str]:
 
 def stream(messages: List[dict], stage=None, tag: str = "") -> Iterator[str]:
     """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
+    _set_finish_reason("")
     resp = _post(messages, stream=True, stage=stage, tag=tag)
     yield from _iter_sse(resp)
 

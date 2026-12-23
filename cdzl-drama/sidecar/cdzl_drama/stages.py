@@ -166,7 +166,9 @@ STAGES: List[Stage] = [
         hint="依据「导演定调」逐句落镜：九列分镜表（镜号/时长/角度/景别/画面内容/场景/声音/叙事目的/首帧提示词），"
              "每条带 SHOT-* 编号。时长只写档位值 5/8/10/15/20/30 秒，合计对齐单集目标 ±10%；"
              "峰值段要有一档 ≥15s 的长选择。",
-        max_tokens=4096,
+        # 100s 单集通常 12～18 个镜头，每镜九列 + 首帧提示词，4096 必然写半截被截断；
+        # 给出富余预算（仍受全局 max_tokens_cap 保护）。
+        max_tokens=12288,
         refs=["shot-fields.md", "cinematic-lexicon.md"],
         # 打戏走专用方法（构思先于画面、五阶尺度、五维交替），文戏走主技能
         extra_skills=["short-drama-shot-people", "short-drama-combat"],
@@ -182,7 +184,8 @@ STAGES: List[Stage] = [
         entry_prefix="MOTION-",
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
-        max_tokens=4096,
+        # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级。
+        max_tokens=12288,
         refs=["feed-gate.md"],
         extra_skills=[],
     ),

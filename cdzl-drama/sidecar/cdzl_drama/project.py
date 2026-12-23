@@ -1106,6 +1106,39 @@ ID_RULES = {
 }
 
 
+def hard_stage_rules(stage_id: str, target_seconds: Optional[float]) -> List[str]:
+    """生成时写进「本次任务」的硬约束。
+
+    brief 里虽然有目标时长字段，但埋在字段清单里模型经常忽略：分镜只写 8 个
+    5s 镜头（43s）或写出 6s 的档位外时长，事后靠门禁拦。这里把硬性要求直接
+    摆在任务清单里（提示词阶段另加完整性/引用块约束）。
+    """
+    rules: List[str] = []
+    if target_seconds and target_seconds > 0:
+        lo, hi = round(target_seconds * 0.9, 1), round(target_seconds * 1.1, 1)
+        span = f"{lo:g}–{hi:g}s"
+        if stage_id == "storyboard":
+            rules += [
+                f"单集时长硬约束：所有 `## SHOT-...` 的 `- 时长：` 合计必须在 {span}"
+                f"（单集目标 {target_seconds:g}s）；单镜时长只能取 5/8/10/15/20/30 秒档位"
+                "（禁止 6s 等档位外数值），按目标写足镜头数。",
+                "场景覆盖：剧本里每个场景（EPxxx-SCxxx）都必须出现在某个镜头的 `- 来源：` 里；"
+                "确实不拍的场景写入「未拍场次」并说明理由。",
+            ]
+        elif stage_id == "video-prompts":
+            rules += [
+                f"单集时长硬约束：每个 `## MOTION-...` 的 `- 时长：` 必须与对应 SHOT 完全相等且在各档位内，"
+                f"全部条目合计对齐 {span}；每个 SHOT 都必须有对应的 MOTION 条目。",
+            ]
+    if stage_id in ("storyboard", "video-prompts", "image-prompts"):
+        rules.append(
+            "完整性：写完整份文档再结束，不要写到一半停住；"
+            "`### 可复制提示词`/`### 首帧提示词`/`### 尾帧提示词` 小节内只能放以 `>` 开头的引用行，"
+            "不要加 `---` 分隔线或备注。"
+        )
+    return rules
+
+
 def build_prompt(
     stage: Stage, skill, project: Project, episode: str, instruction: str
 ) -> Tuple[List[dict], dict]:
@@ -1163,6 +1196,7 @@ def build_prompt(
         f"产出文件：{EPISODE_DIR}/{episode}/{stage.doc}",
         f"编号约定：{ID_RULES.get(stage.id, '')}",
         stage.hint and f"要点：{stage.hint}",
+        *hard_stage_rules(stage.id, project.target_seconds()),
         instruction.strip() or "按技能说明完成本阶段。",
         "",
         f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",

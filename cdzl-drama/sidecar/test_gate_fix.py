@@ -302,5 +302,128 @@ class CopyableIntruderTest(unittest.TestCase):
                 self.assertNotIn("---", proj.read_doc(STAGE, "EP001"))
 
 
+class RepairRoundsTest(unittest.TestCase):
+    """修复要把整篇文档重新输出：输出被截断不落盘；第一轮不过自动再修一轮。"""
+
+    ISSUE = {
+        "id": "DU-002", "level": "blocker", "stage": "assets", "doc": STAGE.doc,
+        "ref": "", "message": "合计 50s 与目标 100s 相差 50%", "fix": "调整时长合计到 90–110s",
+    }
+
+    def tearDown(self):
+        llm._set_finish_reason("")
+
+    def test_truncated_output_is_not_written_and_original_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with bind_workspace(root, HEADER):
+                proj = make_project(root, "原始文档全文")
+                with (
+                    patch.object(gate_fix, "load_skill_for", lambda st: FakeSkill()),
+                    patch.object(llm, "complete", lambda *a, **k: "半截修复稿……"),
+                    patch.object(llm, "finish_reason", lambda: "length"),
+                    patch.object(Project, "gate", fail_gate([self.ISSUE])),
+                    patch.object(pipeline, "after_stage_pass",
+                                 lambda *a, **k: self.fail("截断稿不能走通过钩子")),
+                ):
+                    with self.assertRaises(llm.LLMError) as ctx:
+                        gate_fix.fix(proj, STAGE, "EP001")
+                self.assertIn("截断", str(ctx.exception))
+                self.assertEqual(proj.read_doc(STAGE, "EP001"), "原始文档全文",
+                                 "被截断的输出绝不能覆盖原稿")
+
+    def test_second_round_uses_updated_gate_and_can_pass(self):
+        replies = ["第一轮修复稿", "第二轮修复稿"]
+        gate_calls = []
+        issue = self.ISSUE
+
+        def gate(self, stage, episode):
+            text = self.read_doc(stage, episode)
+            gate_calls.append(text)
+            if "第二轮修复稿" in text:
+                return pass_gate(self, stage, episode)
+            return fail_gate([issue])(self, stage, episode)
+
+        after = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with bind_workspace(root, HEADER):
+                proj = make_project(root, "原始文档")
+                with (
+                    patch.object(gate_fix, "load_skill_for", lambda st: FakeSkill()),
+                    patch.object(llm, "complete", lambda *a, **k: replies.pop(0)),
+                    patch.object(Project, "gate", gate),
+                    patch.object(pipeline, "after_stage_pass", lambda *a, **k: after.append(1)),
+                ):
+                    r = gate_fix.fix(proj, STAGE, "EP001")
+                self.assertTrue(r["ok"], r)
+                self.assertTrue(r["fixed"])
+                self.assertEqual(len(replies), 0, "第一轮没过应自动再修一轮")
+                self.assertEqual(proj.read_doc(STAGE, "EP001"), "第二轮修复稿")
+                self.assertEqual(after, [1])
+
+    def test_fix_messages_carry_target_seconds_and_no_truncation_rule(self):
+        messages = gate_fix.build_fix_messages(
+            STAGE, FakeSkill(), None, "EP001", "旧稿", [self.ISSUE],
+        )
+        system = messages[0]["content"]
+        self.assertIn("截断", system)
+        self.assertIn("增删镜头", system)
+
+
+class HardStageRulesTest(unittest.TestCase):
+    def test_storyboard_rules_pin_duration_tiers_and_scene_coverage(self):
+        from cdzl_drama.project import hard_stage_rules
+        joined = "\n".join(hard_stage_rules("storyboard", 100.0))
+        self.assertIn("90–110s", joined)
+        self.assertIn("5/8/10/15/20/30", joined)
+        self.assertIn("未拍场次", joined)
+
+    def test_video_prompts_rules_pin_totals(self):
+        from cdzl_drama.project import hard_stage_rules
+        joined = "\n".join(hard_stage_rules("video-prompts", 100.0))
+        self.assertIn("90–110s", joined)
+        self.assertIn("MOTION", joined)
+
+
+class FakeLLMResp:
+    def __init__(self, payload: bytes):
+        self.buf = payload
+
+    def read1(self, n: int) -> bytes:
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class LlmFinishReasonTest(unittest.TestCase):
+    def tearDown(self):
+        llm._set_finish_reason("")
+
+    def test_openai_length_finish_reason_is_exposed(self):
+        payload = (
+            b'data: {"choices":[{"delta":{"content":"abc"}}]}\n\n'
+            b'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n'
+            b'data: [DONE]\n\n'
+        )
+        llm._set_finish_reason("")
+        self.assertEqual("".join(llm._iter_sse(FakeLLMResp(payload))), "abc")
+        self.assertEqual(llm.finish_reason(), "length")
+
+    def test_anthropic_max_tokens_maps_to_length(self):
+        payload = (
+            b'data: {"type":"content_block_delta","delta":{"text":"hi"}}\n\n'
+            b'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\n'
+        )
+        llm._set_finish_reason("")
+        self.assertEqual("".join(llm._iter_sse(FakeLLMResp(payload))), "hi")
+        self.assertEqual(llm.finish_reason(), "length")
+
+
 if __name__ == "__main__":
     unittest.main()

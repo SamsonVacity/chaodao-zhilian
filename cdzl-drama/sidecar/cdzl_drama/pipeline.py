@@ -573,6 +573,22 @@ def _run_episode(
                 return
 
             text = _clean("".join(chunks))
+            if llm.finish_reason() == "length":
+                # 撞到 max_tokens 被截断：半截文档绝不落盘（保留原稿），明确报错
+                limit = config.max_tokens_for(stage)
+                msg = (
+                    f"「{stage.name}」模型输出达到上限（{limit} tokens）被截断，文档未写入；"
+                    "可重试，或调大该阶段的输出上限"
+                )
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": len(text), "gate_ok": False, "error": msg,
+                                   "at": _now(), "duration_ms": duration,
+                                   "skill_digest": digest})
+                save_state(proj, data)
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                return
+
             if not text:
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
                                    "chars": 0, "gate_ok": False, "error": "模型返回空内容",
