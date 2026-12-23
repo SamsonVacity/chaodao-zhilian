@@ -175,6 +175,8 @@ STAGES: List[Stage] = [
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内。",
         max_tokens=4096,
+        refs=["feed-gate.md"],
+        extra_skills=[],
     ),
     Stage(
         id="review",
@@ -188,7 +190,7 @@ STAGES: List[Stage] = [
              "结论（APPROVE / APPROVE_WITH_NOTES / PROVISIONAL / REVISE）与问题单"
              "（## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>，逐行位置/证据/影响/修改要求/规则）。",
         max_tokens=4096,
-        refs=["merged-review-checklist.md"],
+        refs=["merged-review-checklist.md", "continuity-ledger.md"],
         extra_skills=["short-drama-qa-rubric"],
     ),
 ]
