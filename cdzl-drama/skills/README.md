@@ -47,10 +47,20 @@ short-drama-<环节>/
 |---|---|---|---|---|
 | **批1 剧作工艺** | [jtydhr88/screenwriting-skills](https://github.com/jtydhr88/screenwriting-skills) | MIT ©2026 Terry Jia | `short-drama-write/references/sw-*.md`（11 个文件，约226KB） | ✅ 已入库并注入 |
 
+### 融合批次进度
+
+| 批次 | 来源 | 许可 | 落点 | 状态 |
+|---|---|---|---|---|
+| **批1 剧作工艺** | [jtydhr88/screenwriting-skills](https://github.com/jtydhr88/screenwriting-skills) | MIT ©2026 Terry Jia | `short-drama-write/references/sw-*.md`（11 文件约226KB） | ✅ `c42a6e21` |
+| **批2a 节拍层** | 自建（结构借鉴 shuohao 的"节拍认领"） | 本项目 | `short-drama-write/scripts/beat_split.py` | ✅ `feffad55` |
+| **批2b 认领对账** | 同上 | 本项目 | `beat_split.py --claims` + `DU-005`/`SC-001`/`CL-001..004` | ✅ `830e9091` |
+| **批3 打戏+画风锁** | [lixiaoxiao9888-create/manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill) | MIT（**重写不照搬**） | `short-drama-combat/` 新技能 + `short-drama-manga-style` 画风卡 | ✅ `7419fae6` |
+| **批4 质检+投喂** | 同上 | MIT（**重写不照搬**） | `short-drama-video-prompts/references/feed-gate.md` + `short-drama-review/references/continuity-ledger.md` | ✅ `aa0d86a8` |
+
 **批1 注入机制**：`stages.py` 的 `Stage.refs_budget` 控制每阶段参考预算（默认12000，`write` 调到50000、`director` 调到25000）；
 `refs` 列表的**顺序即注入优先级**。预算装不下的进 `refs_dropped` 上报，**不再静默丢弃**。
 
-> 本次顺带修掉一个既有缺陷：旧实现按「前3 个 × 7000 字符」截断注入，导致
+> 顺带修掉的既有缺陷：旧实现按「前3 个 × 7000 字符」截断注入，导致
 > **`write` 的 `dialogue-doctor-anti-ai.md` 与 `director` 的 `director-lenses.md` 长期只进清单、不进上下文**。
 > 现改为「按预算整份注入」——`pick` 阶段已累计筛过，能走到这里的总和必然 ≤ 预算。
 
@@ -58,13 +68,7 @@ short-drama-<环节>/
 三份剧作工艺正文；`sw-premise-theme`、`sw-character-conflict`、`sw-workflow-terms` 等因预算被挤掉（已上报），
 **提高 `refs_budget` 即可解锁**。
 
-### 待吸收（已摸底，等批次推进）
+### 体量提醒（为什么不能整包搬）
 
-| 批次 | 来源 | 许可 | 计划落点 |
-|---|---|---|---|
-| 批2b 分镜三层 | [eternityspring/shuohao-skills](https://github.com/eternityspring/shuohao-skills) `novel-storyboard` | Apache-2.0（需保留 NOTICE） | `short-drama-storyboard/references/` — **前置：批2a 节拍层** |
-| 批3 打戏+画风锁 | [lixiaoxiao9888-create/manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill) | MIT（**建议重写方法不搬原文**，见对照表5 节） | 新增 `short-drama-combat` + 扩 `short-drama-manga-style` |
-| 批4 质检+投喂 | 同上 `sd-qc-engine` / `sd-feed-engine` | 同上 | `short-drama-review/` / `short-drama-video-prompts/` |
-
-> **体量提醒**：漫剧老李仅总控 `references/` 就 **949KB**（单文件154KB），而 `write` 阶段预算50000 字符
-> ≈ 它的5%。**整包搬必然失败**——只能「按阶段点名」或「提炼成 `lint.py` 规则」。
+漫剧老李仅总控 `references/` 就 **949KB**（单文件154KB），而 `write` 阶段预算50000 字符 ≈ 它的5%。
+**整包搬必然失败**——只能「按阶段点名」或「提炼成 `lint.py` 规则」。本项目的吸收一律走前者。
