@@ -15,14 +15,17 @@
  */
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage as msg } from 'element-plus'
+import { ElMessage as msg, ElMessageBox } from 'element-plus'
 import {
   createDramaProject,
   deleteDramaProject,
+  emptyDramaTrash,
   getDramaHealth,
   getDramaProject,
   getDramaTrash,
   listDramaProjects,
+  purgeDramaTrash,
+  restoreDramaTrash,
   updateDramaProject,
   type DramaBrief,
   type DramaHealth,
@@ -431,6 +434,120 @@ const openTrash = async () => {
   await loadTrash()
 }
 
+// ---------- 回收站：恢复 / 彻底删除 / 清空 ----------
+
+const trashActionBusy = ref('')
+
+const trashErrMsg = (e: any) => {
+  const d = e?.response?.data
+  return d?.message || (typeof d === 'string' ? d : '') || e?.message || String(e)
+}
+
+const trashKindMeta = (t: DramaTrashItem) => {
+  switch (t.kind) {
+    case 'project': return { label: '项目', type: 'warning' as const }
+    case 'episode': return { label: '分集', type: 'success' as const }
+    case 'doc': return { label: '文档', type: 'info' as const }
+    default: return { label: '其他', type: 'info' as const }
+  }
+}
+
+const trashDisplayTitle = (t: DramaTrashItem) => {
+  if (t.kind === 'project') return t.label || (t.title ? `《${t.title}》` : t.name)
+  if (t.kind === 'episode') return t.project_title ? `${t.project_title} · ${t.label || t.title}` : (t.label || t.title || t.name)
+  return t.label || t.title || t.name
+}
+
+const fmtTrashSize = (bytes?: number) => {
+  const n = Number(bytes || 0)
+  if (n >= 1024 * 1024 * 1024) return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  return `${(n / 1024).toFixed(1)} KB`
+}
+
+const restoreTrashInner = async (t: DramaTrashItem, overwrite: boolean) => {
+  try {
+    const res = await restoreDramaTrash(t.name, overwrite)
+    msg.success(res?.message || '已恢复')
+    await loadTrash()
+    await load()
+  } catch (e: any) {
+    const text = trashErrMsg(e)
+    const canOverwrite = e?.response?.status === 409 && !overwrite && text.includes('为避免覆盖未恢复')
+    if (canOverwrite) {
+      try {
+        await ElMessageBox.confirm(
+          `${text}。是否用回收站里的版本覆盖恢复？被替换的现有文件会自动移入回收站备份，不会直接丢失。`,
+          '原位置已有同名内容',
+          { confirmButtonText: '确认覆盖恢复', cancelButtonText: '取消', type: 'warning' },
+        )
+        await restoreTrashInner(t, true)
+      } catch (inner: any) {
+        if (inner !== 'cancel' && inner !== 'close') msg.error('恢复失败：' + trashErrMsg(inner))
+      }
+      return
+    }
+    msg.error('恢复失败：' + text)
+  }
+}
+
+const doRestoreTrash = async (t: DramaTrashItem) => {
+  if (trashActionBusy.value) return
+  trashActionBusy.value = t.name
+  try {
+    await restoreTrashInner(t, false)
+  } finally {
+    trashActionBusy.value = ''
+  }
+}
+
+const doPurgeTrash = async (t: DramaTrashItem) => {
+  if (trashActionBusy.value) return
+  try {
+    await ElMessageBox.confirm(
+      `彻底删除「${trashDisplayTitle(t)}」（${fmtTrashSize(t.bytes)}）将从服务器永久删除这些文件，无法找回。确认彻底删除吗？`,
+      '彻底删除确认',
+      { confirmButtonText: '彻底删除', cancelButtonText: '取消', type: 'error', confirmButtonClass: 'el-button--danger' },
+    )
+  } catch {
+    return
+  }
+  trashActionBusy.value = t.name
+  try {
+    await purgeDramaTrash(t.name)
+    msg.success('已彻底删除')
+    await loadTrash()
+  } catch (e: any) {
+    msg.error('彻底删除失败：' + trashErrMsg(e))
+  } finally {
+    trashActionBusy.value = ''
+  }
+}
+
+const doEmptyTrash = async () => {
+  if (trashActionBusy.value || !trash.value.length) return
+  try {
+    await ElMessageBox.confirm(
+      `清空回收站将永久删除其中全部 ${trash.value.length} 项内容，无法找回。确认清空吗？`,
+      '清空回收站确认',
+      { confirmButtonText: '全部清空', cancelButtonText: '取消', type: 'error', confirmButtonClass: 'el-button--danger' },
+    )
+  } catch {
+    return
+  }
+  trashActionBusy.value = '__all__'
+  try {
+    const res = await emptyDramaTrash()
+    if (res?.ok === false) msg.warning(`已清理 ${res.purged || 0} 项，部分项目清理失败`)
+    else msg.success(`已清空回收站（清理 ${res?.purged ?? 0} 项）`)
+    await loadTrash()
+  } catch (e: any) {
+    msg.error('清空回收站失败：' + trashErrMsg(e))
+  } finally {
+    trashActionBusy.value = ''
+  }
+}
+
 const fmtDate = (s?: string) => (s ? String(s).slice(0, 10) : '—')
 const pct = (p?: DramaProjectSummary) => {
   const pr = p?.progress
@@ -759,18 +876,53 @@ const pct = (p?: DramaProjectSummary) => {
       />
 
       <!-- ---------- 回收站 ---------- -->
-      <el-drawer v-model="trashOpen" size="min(460px,100vw)" title="回收站">
+      <el-drawer v-model="trashOpen" size="min(560px,100vw)" title="回收站">
           <div class="dw-scope drama-root" :data-drama-theme="theme">
             <p class="dw-trash-hint">
-              删除的项目 / 分集 / 文档都在这里，文件还在服务器上，需要恢复请联系管理员从
-              <code>/home/samson/drama-workspace/trash</code> 移回。
+              删除的项目、分集和文档都在这里。点「恢复」放回原位置（默认不覆盖已有文件）；点「彻底删除」会从服务器永久清除，无法找回。
             </p>
+            <div v-if="trash.length && !trashBusy" class="dw-trash-bar">
+              <span class="dw-trash-count">共 {{ trash.length }} 项</span>
+              <el-button
+                size="small"
+                type="danger"
+                plain
+                :loading="trashActionBusy === '__all__'"
+                :disabled="!!trashActionBusy && trashActionBusy !== '__all__'"
+                @click="doEmptyTrash"
+              >清空回收站</el-button>
+            </div>
             <div v-if="trashBusy" role="status">正在读取…</div>
             <el-button v-else-if="trashError" @click="loadTrash">读取失败，点击重试</el-button>
             <div v-else-if="!trash.length" class="dw-empty sm">回收站是空的</div>
             <div v-for="t in trash" :key="t.name" class="dw-trash-item">
-              <div class="dw-trash-n">{{ t.name }}</div>
-              <div class="dw-trash-m">{{ t.files }} 个文件 · {{ (t.bytes / 1024).toFixed(1) }} KB · {{ t.mtime }}</div>
+              <div class="dw-trash-top">
+                <span class="dw-trash-title" :title="t.name">
+                  <el-tag size="small" :type="trashKindMeta(t).type" disable-transitions>{{ trashKindMeta(t).label }}</el-tag>
+                  <span class="dw-trash-label">{{ trashDisplayTitle(t) }}</span>
+                </span>
+                <span class="dw-trash-ops">
+                  <el-button
+                    size="small"
+                    text
+                    type="primary"
+                    :disabled="t.restorable === false || (!!trashActionBusy && trashActionBusy !== t.name)"
+                    :loading="trashActionBusy === t.name"
+                    @click="doRestoreTrash(t)"
+                  >恢复</el-button>
+                  <el-button
+                    size="small"
+                    text
+                    type="danger"
+                    :disabled="!!trashActionBusy"
+                    @click="doPurgeTrash(t)"
+                  >彻底删除</el-button>
+                </span>
+              </div>
+              <div class="dw-trash-m">
+                {{ t.files }} 个文件 · {{ fmtTrashSize(t.bytes) }} · 删除于 {{ t.mtime }}
+                <template v-if="t.kind !== 'project' && t.pid"> · 项目 {{ t.pid }}</template>
+              </div>
             </div>
           </div>
       </el-drawer>
@@ -1602,6 +1754,8 @@ const pct = (p?: DramaProjectSummary) => {
   border-radius: 4px;
   font-size: 11px;
 }
+.dw-trash-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.dw-trash-count { font-size: 12px; color: var(--dw-t3); }
 .dw-trash-item {
   border: 1px solid var(--dw-line);
   border-radius: 8px;
@@ -1609,13 +1763,18 @@ const pct = (p?: DramaProjectSummary) => {
   margin-bottom: 8px;
   background: var(--dw-surface);
 }
+.dw-trash-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dw-trash-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.dw-trash-label { font-size: 13px; font-weight: 500; color: var(--dw-t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-trash-ops { flex-shrink: 0; display: inline-flex; align-items: center; }
+.dw-trash-ops :deep(.el-button + .el-button) { margin-left: 4px; }
 .dw-trash-n {
   font-size: 12px;
   color: var(--dw-t1);
   font-family: var(--dw-mono);
   word-break: break-all;
 }
-.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 4px; }
+.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 6px; }
 
 .dw-hd, .dw-body, .dw-canvas, .dw-hero-l, .dw-hero-r, .dw-card, .dw-card-bd { min-width: 0; }
 

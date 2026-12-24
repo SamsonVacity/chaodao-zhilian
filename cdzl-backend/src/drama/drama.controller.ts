@@ -612,9 +612,74 @@ export class DramaController {
   }
 
   @Get('trash')
-  @ApiOperation({ summary: '回收站：删掉的项目 / 分集 / 文档都在这，可人工恢复' })
+  @ApiOperation({ summary: '回收站：删掉的项目 / 分集 / 文档都在这，可恢复或彻底删除' })
   trash(): Promise<any> {
     return this.json('/api/trash', { timeoutMs: 10000 });
+  }
+
+  @Post('trash/empty')
+  @ApiOperation({ summary: '清空回收站（永久删除当前账号回收站全部内容）' })
+  async emptyTrash(@Body() body: { confirm?: boolean }): Promise<any> {
+    const result = await this.json('/api/trash/empty', {
+      method: 'POST',
+      body: { confirm: body?.confirm === true },
+      timeoutMs: 120000,
+    });
+    await this.audit
+      .log({
+        action: 'delete',
+        resource: 'drama_trash',
+        details: { empty_all: true, purged: result?.purged, bytes: result?.bytes },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('trash/:name/restore')
+  @ApiOperation({ summary: '从回收站恢复项目 / 分集 / 文档（overwrite=true 时旧文件移入回收站备份）' })
+  async restoreTrash(
+    @Param('name') name: string,
+    @Body() body: { overwrite?: boolean },
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/trash/${encodeURIComponent(name)}/restore`,
+      {
+        method: 'POST',
+        body: { overwrite: body?.overwrite === true },
+        timeoutMs: 60000,
+      },
+    );
+    await this.audit
+      .log({
+        action: 'restore',
+        resource: 'drama_trash',
+        resourceId: name,
+        details: { kind: result?.kind, pid: result?.pid, overwrite: body?.overwrite === true },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Delete('trash/:name')
+  @ApiOperation({ summary: '彻底删除回收站里的单项（永久删除，不可恢复）' })
+  async purgeTrash(
+    @Param('name') name: string,
+    @Body() body: { confirm?: boolean },
+  ): Promise<any> {
+    const result = await this.json(`/api/trash/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      body: { confirm: body?.confirm === true },
+      timeoutMs: 120000,
+    });
+    await this.audit
+      .log({
+        action: 'delete',
+        resource: 'drama_trash',
+        resourceId: name,
+        details: { permanent: true, bytes: result?.bytes },
+      })
+      .catch(() => {});
+    return result;
   }
 
   // ================= 模型配置 =================

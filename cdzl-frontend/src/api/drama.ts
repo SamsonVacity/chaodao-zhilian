@@ -942,10 +942,20 @@ export interface DramaHealth {
 
 export interface DramaTrashItem {
   name: string
-  path: string
+  path?: string
   files: number
   bytes: number
   mtime: string
+  kind?: 'project' | 'episode' | 'doc' | 'other' | string
+  pid?: string
+  tag?: string
+  title?: string
+  project_title?: string
+  episode?: string
+  stage?: string
+  stage_name?: string
+  label?: string
+  restorable?: boolean
 }
 
 /** 项目列表 */
@@ -1103,6 +1113,35 @@ export const getDramaStages = () =>
 /** 回收站 */
 export const getDramaTrash = () =>
   http.get<{ trash: DramaTrashItem[] }>('/drama/trash', { timeout: 10000 }).then((r) => unwrap<{ trash: DramaTrashItem[] }>(r.data))
+
+/** 从回收站恢复项目 / 分集 / 文档（overwrite=true 时旧文件先移入回收站备份） */
+export const restoreDramaTrash = (name: string, overwrite = false) =>
+  http
+    .post<{ ok: boolean; message?: string; replaced_into_trash?: boolean }>(
+      `/drama/trash/${encodeURIComponent(name)}/restore`,
+      { overwrite },
+      { timeout: 60000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; message?: string; replaced_into_trash?: boolean }>(r.data))
+
+/** 彻底删除回收站单项（永久删除，不可恢复） */
+export const purgeDramaTrash = (name: string) =>
+  http
+    .delete<{ ok: boolean; bytes?: number }>(`/drama/trash/${encodeURIComponent(name)}`, {
+      data: { confirm: true },
+      timeout: 120000,
+    })
+    .then((r) => unwrap<{ ok: boolean; bytes?: number }>(r.data))
+
+/** 清空当前账号回收站（永久删除全部内容） */
+export const emptyDramaTrash = () =>
+  http
+    .post<{ ok: boolean; purged: number; bytes: number }>(
+      '/drama/trash/empty',
+      { confirm: true },
+      { timeout: 120000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; purged: number; bytes: number }>(r.data))
 
 /** SSE 事件 */
 export interface DramaSseEvent {

@@ -337,7 +337,7 @@ async function extractRange(it: EpisodeMapItem) {
       </template>
 
       <div v-if="impact" class="wb-book-msg warn">
-        最近一轮拆解处理了 {{ impact.done_count }} 章，涉及 {{ impact.affected_episodes.join('、') }} 的区间；若这些集已有大纲或剧本，请对照新拆解复核。
+        最近一轮拆解处理了 {{ impact.done_count }} 章，涉及 {{ (impact.affected_episodes || []).join('、') }} 的区间；若这些集已有大纲或剧本，请对照新拆解复核。
       </div>
 
       <div v-if="candList.length" class="wb-cand-box">

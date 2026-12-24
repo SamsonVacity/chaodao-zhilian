@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import cloud_upgrade, contract, cost_report, delivery, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, routing, scan, skills, source_book, source_extract, source_import, translate, usage_stats
+from . import cloud_upgrade, contract, cost_report, delivery, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, routing, scan, skills, source_book, source_extract, source_import, translate, trash_ops, usage_stats
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -30,27 +30,8 @@ WEB_DIR = pathlib.Path(__file__).parent / "web"
 
 
 def _trash_list() -> list:
-    """回收站清单：删掉的东西去了哪，得看得见，否则"删除"等于"消失"。"""
-    root = trash_dir()
-    if not root.is_dir():
-        return []
-    out = []
-    for child in sorted(root.iterdir(), reverse=True):
-        if child.is_symlink() or not child.is_dir():
-            continue
-        files = [
-            p for p in child.rglob("*")
-            if not p.is_symlink() and p.resolve() == p and p.is_file()
-        ]
-        out.append({
-            "name": child.name,
-            "files": len(files),
-            "bytes": sum(p.stat().st_size for p in files),
-            "mtime": datetime.datetime.fromtimestamp(child.stat().st_mtime).strftime(
-                "%Y-%m-%d %H:%M:%S"
-            ),
-        })
-    return out
+    """回收站清单：项目 / 分集 / 单篇文档（含文件型条目）都在内。"""
+    return trash_ops.list_trash()
 
 
 
@@ -516,6 +497,15 @@ class Handler(WorkspaceHTTPHandler):
         q = urllib.parse.parse_qs(parsed.query)
         seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
         try:
+            # ---------- 回收站：恢复 / 清空（彻底删除走 do_DELETE） ----------
+            if seg == ["api", "trash", "empty"]:
+                body = self._body()
+                return self._json(trash_ops.empty_trash(body.get("confirm") is True))
+
+            if len(seg) == 4 and seg[:2] == ["api", "trash"] and seg[3] == "restore":
+                body = self._body()
+                return self._json(trash_ops.restore_trash(seg[2], overwrite=body.get("overwrite") is True))
+
             if seg[:2] == ["api", "scan"] and len(seg) == 4 and seg[3] == "recheck":
                 if not config.allow_recheck:
                     return self._err(403, "服务端已禁用复核（DRAMA_ALLOW_RECHECK=0）")
@@ -747,7 +737,7 @@ class Handler(WorkspaceHTTPHandler):
         except images.ImageError as e:
             return self._err(e.code, str(e))
         except (source_import.SourceImportError, source_extract.SourceExtractError,
-                source_book.SourceBookError, episode_map.MapEditError) as e:
+                source_book.SourceBookError, episode_map.MapEditError, trash_ops.TrashError) as e:
             return self._err(e.code, str(e))
         except DramaToolError as e:
             # 官方脚本缺失 / 执行失败属于「服务端能力不可用」，不是请求写错了
@@ -830,6 +820,11 @@ class Handler(WorkspaceHTTPHandler):
         q = urllib.parse.parse_qs(parsed.query)
         seg = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
         try:
+            # 彻底删除回收站里的单项（永久删除，必须 confirm=true）
+            if len(seg) == 3 and seg[:2] == ["api", "trash"]:
+                body = self._body()
+                return self._json(trash_ops.purge_trash(seg[2], confirm=body.get("confirm") is True))
+
             # 删整项目：必须显式 confirm=true，避免误点直接蒸发一个项目
             if seg[:2] == ["api", "projects"] and len(seg) == 3:
                 body = self._body()
@@ -857,6 +852,8 @@ class Handler(WorkspaceHTTPHandler):
                 return self._json({"ok": True, **proj.delete_doc(stage, self._ep(q, proj))})
 
             return self._err(404, f"未知路径 {parsed.path}")
+        except trash_ops.TrashError as e:
+            return self._err(e.code, str(e))
         except FileNotFoundError as e:
             return self._err(404, str(e))
         except DramaToolError as e:
