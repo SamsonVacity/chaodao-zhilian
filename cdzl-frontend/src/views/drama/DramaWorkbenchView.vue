@@ -124,6 +124,7 @@ import BookPanel from '@/components/drama/BookPanel.vue'
 import SettingsDrawer from '@/components/drama/SettingsDrawer.vue'
 import DramaStartScreen from '@/components/drama/DramaStartScreen.vue'
 import DramaDeliveryScreen from '@/components/drama/DramaDeliveryScreen.vue'
+import DramaMusicPanel from '@/components/drama/DramaMusicPanel.vue'
 import BatchQueuePanel from '@/components/drama/BatchQueuePanel.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
@@ -137,11 +138,12 @@ const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
-type Tab = 'pipeline' | 'matrix' | 'source' | 'memory' | 'review' | 'images'
+type Tab = 'pipeline' | 'music' | 'matrix' | 'source' | 'memory' | 'review' | 'images'
 type Screen = 'start' | 'pipeline' | 'delivery'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
+  { id: 'music', label: '音乐', hint: '本集配乐提示词（MUSIC-* 纯文本：主题曲/插曲/过渡音乐/背景音乐），复制或导出给外部配乐模型' },
   { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
   { id: 'memory', label: '记忆', hint: '7 份连载记忆 + 一致性检查' },
@@ -677,6 +679,7 @@ watch(tab, (t) => {
   if (t === 'memory') void loadMemory()
   if (t === 'review') void loadReview()
   if (t === 'source') void syncBookStatus()
+  if (t === 'music') void refreshProjSilent()
   if (t === 'images') void loadImageDelivery()
 })
 watch(ep, () => {
@@ -2713,6 +2716,35 @@ const musicMarkdown = (e: DramaMusicEntry) =>
 
 const copyMusicBlock = (e: DramaMusicEntry) => copyText(musicMarkdown(e), `整条 ${e.id}`)
 
+// 独立「音乐」页签辅助：配乐条目随 video-prompts 阶段生成，生成与补齐复用同一跑批通道
+const musicVpStage = computed(() => stages.value.find((s) => s.id === 'video-prompts') || null)
+const musicRunBlockReason = computed(() => {
+  const vp = musicVpStage.value
+  if (!llmConfigured.value) return '未接入模型'
+  if (!vp) return '当前项目没有「视频提示词」阶段'
+  if (!vp.can_run) return vp.block_reason || '上游阶段还没通过，暂不能跑视频提示词'
+  return ''
+})
+const gotoVideoPrompts = () => {
+  if (musicVpStage.value) stageId.value = 'video-prompts'
+  setTab('pipeline')
+}
+const selectMusicEp = (e: string) => {
+  if (e && e !== ep.value) ep.value = e
+}
+const runMusicRefill = async () => {
+  if (pipeBusy.value || pipeRunning.value) return
+  if (musicRunBlockReason.value) {
+    msg.warning(musicRunBlockReason.value)
+    return
+  }
+  if (!window.confirm(
+    `将重跑 ${ep.value} 的「视频提示词」以生成/补齐四类配乐提示词（主题曲 / 插曲 / 过渡音乐 / 背景音乐）。\n\n` +
+    '会重新生成《视频提示词.md》（MOTION 内容也可能随之重写），覆盖前自动保存历史快照，可在「历史」中对比或回退。确认继续？',
+  )) return
+  await runPipeline({ mode: 'step', stage: 'video-prompts' })
+}
+
 // ---------- 图片绑定回填 ----------
 
 const loadImageEntriesKeep = async () => {
@@ -3641,10 +3673,10 @@ watch(pipeRunning, (now, before) => {
 
 <template>
   <n-config-provider :theme="naiveTheme">
-  <div class="wb drama-root" :data-drama-theme="theme">
+  <div class="wb drama-root" :class="{ 'wb-no-rail': screen === 'pipeline' && tab === 'source' }" :data-drama-theme="theme">
 
-      <!-- ---------- 左：分集 ---------- -->
-      <aside class="wb-rail">
+      <!-- ---------- 左：分集（原著页内部自带 1324 章目录，收起外层分集栏避免重复占位） ---------- -->
+      <aside v-if="!(screen === 'pipeline' && tab === 'source')" class="wb-rail">
         <div class="wb-rail-hd">
           <span>分集</span>
           <button class="wb-add" title="新建分集" @click="openEpModal">+</button>
@@ -4142,6 +4174,7 @@ watch(pipeRunning, (now, before) => {
                     <n-button size="tiny" quaternary :disabled="pipeBusy" @click="editing = false">取消</n-button>
                     <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
                   </template>
+                  <n-button v-if="curStage?.id === 'video-prompts'" size="tiny" quaternary type="primary" title="配乐提示词随视频提示词产出在文末，点这里去「音乐」页集中查看 / 复制 / 导出" @click="setTab('music')">配乐 {{ musicStatus?.count || 0 }} 条 →</n-button>
                   <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage?.can_run" title="只重算门禁，不调模型" @click="runGate">只跑门禁</n-button>
                   <n-button v-if="docText" size="tiny" quaternary title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版" @click="openHistory">历史</n-button>
                   <n-button size="tiny" quaternary type="warning" :disabled="pipeBusy || !curStage?.can_run" title="用云端强模型只重跑当前这一步（先出确认卡）" @click="askManualCloudRerun">云端重跑</n-button>
@@ -5217,6 +5250,25 @@ watch(pipeRunning, (now, before) => {
                 </section>
               </template>
             </div>
+          </template>
+
+          <template v-else-if="tab === 'music'">
+            <DramaMusicPanel
+              class="wb-music-tab"
+              :pid="pid"
+              :ep="ep"
+              :episodes="proj?.episodes || []"
+              :music="musicStatus"
+              :vp-chars="musicVpStage?.chars || 0"
+              :vp-status="musicVpStage?.status || ''"
+              :can-run="!!musicVpStage?.can_run"
+              :busy="pipeBusy || pipeRunning"
+              :llm-configured="llmConfigured"
+              :run-block-reason="musicRunBlockReason"
+              @select-ep="selectMusicEp"
+              @goto-vp="gotoVideoPrompts"
+              @run-vp="runMusicRefill"
+            />
           </template>
 
           <template v-else-if="tab === 'source'">
@@ -7148,6 +7200,8 @@ watch(pipeRunning, (now, before) => {
 .wb-music-warn { margin-top: 6px; font-size: 11px; color: var(--wb-warn); }
 .wb-music-warn p { margin: 2px 0; }
 .wb-music-foot-warn { margin-top: 8px; font-size: 11px; color: var(--wb-warn); }
+.wb.wb-no-rail { grid-template-columns: minmax(0, 1fr); }
+.wb-body > .wb-music-tab { height: 100%; min-height: 0; }
 
 /* ---------- 图片绑定 / 自检 / 测试预览 ---------- */
 .wb-img-boundbar { display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 6px 10px; border: 1px dashed var(--wb-line); border-radius: 8px; font-size: 11.5px; }

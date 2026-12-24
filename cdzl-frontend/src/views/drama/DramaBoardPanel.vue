@@ -735,6 +735,8 @@ watch(chSeq, async (seq) => {
 const chTab = ref<'original' | 'extract'>('original')
 /** 章节视图自带的目录栏。内嵌到工坊时左栏不渲染，目录只能由这里提供，所以默认展开 */
 const chToc = ref(props.embedded)
+/** 章节头次要操作与详细信息展开开关（默认收起，把高度让给正文） */
+const chMoreOpen = ref(false)
 const chOrig = reactive({ key: '', text: '', loading: false, error: '', exists: false })
 
 async function loadOriginal() {
@@ -1284,7 +1286,7 @@ watch(
         </aside>
 
         <!-- ---------- 右：主区 ---------- -->
-        <div class="dp-main">
+        <div class="dp-main" :class="{ 'ch-mode': view === 'chapter' }">
           <div v-if="err" class="dp-err">{{ err }}</div>
 
           <template v-if="project">
@@ -1367,7 +1369,7 @@ watch(
             </header>
 
             <!-- 指标条 -->
-            <div class="dp-stats" :class="{ six: source?.state === 'ready' }">
+            <div v-if="view !== 'chapter'" class="dp-stats" :class="{ six: source?.state === 'ready' }">
               <div class="dp-stat">
                 <b>{{ (project.summary.progress * 100).toFixed(0) }}%</b>
                 <span>总进度</span>
@@ -1687,142 +1689,112 @@ watch(
               </div>
 
               <div class="dp-chv-main">
-              <div class="dp-chv-hd">
-                <div class="dp-chv-l">
-                  <div class="dp-chv-kicker">
-                    原著拆解
-                    <span>{{ chIndex + 1 }} / {{ chapters.length }}</span>
+              <div class="dp-chv-hd compact">
+                <div class="dp-chv-bar">
+                  <div class="dp-chv-l">
+                    <h2 :title="`${source?.source_name || ''} · ${chTitle}${chMeta?.title ? ' ' + chMeta.title : ''}`">
+                      <span class="dp-chv-seq">{{ chIndex + 1 }}/{{ chapters.length }}</span>
+                      {{ chTitle }}
+                      <small v-if="chMeta?.title">{{ chMeta.title }}</small>
+                    </h2>
                     <span :class="['dp-chv-state', chMeta?.done ? 'ok' : 'todo']">
-                      {{ chMeta?.done ? '已拆解' : '未拆解' }}
+                      {{ chMeta?.done ? '已拆' : '未拆' }}
+                    </span>
+                    <span class="dp-chv-inline-meta">
+                      原文 {{ fmtCharsCn(chMeta?.chars) }}
+                      <template v-if="source?.estimate"> · 建议 {{ source.estimate.low }}–{{ source.estimate.high }} 章</template>
                     </span>
                   </div>
-                  <h2>
-                    {{ chTitle }}
-                    <small v-if="chMeta?.title">{{ chMeta.title }}</small>
-                  </h2>
-                  <div class="dp-chv-meta">
-                    <span>原文 {{ fmtCharsCn(chMeta?.chars) }}</span>
-                    <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
-                    <span
-                      v-if="source?.estimate"
-                      class="dp-chv-book"
-                      :title="`按计划 ${source.estimate.episodes} 集 × ${source.estimate.target_seconds}s 估算：每集约消化 ${source.estimate.per_ep_low}–${source.estimate.per_ep_high} 章（${source.estimate.calibrated ? '按已拆章节实际密度校准' : '经验估算，拆出章节后校准'}）。只是建议范围，拆得越多原著分析样本越全`"
+
+                  <div class="dp-chv-tools">
+                    <!-- 原文 / 拆解：同一章的两份文本，默认看原文 -->
+                    <div class="dp-chv-tabs" role="tablist">
+                      <button role="tab" :aria-selected="chTab === 'original'" :class="{ on: chTab === 'original' }" @click="chTab = 'original'">
+                        原文
+                      </button>
+                      <button role="tab" :aria-selected="chTab === 'extract'" :class="{ on: chTab === 'extract' }" @click="chTab = 'extract'">
+                        拆解
+                        <i v-if="chMeta?.done" class="dp-chv-tab-ok" title="这一章已拆解">✓</i>
+                      </button>
+                    </div>
+                    <button class="dp-back" title="展开 / 收起章节目录" :class="{ on: chToc }" @click="chToc = !chToc">目录</button>
+                    <button class="dp-back" :disabled="chIndex <= 0" @click="srcStep(-1)">上一章</button>
+                    <button class="dp-back" :disabled="chIndex < 0 || chIndex >= chapters.length - 1" @click="srcStep(1)">下一章</button>
+
+                    <button
+                      v-if="exRunning"
+                      class="dp-back stop"
+                      :disabled="ex.busy"
+                      title="停止后正在生成的那一章不落盘，已拆完的章保留"
+                      @click="extractStop"
                     >
-                      建议拆到约 {{ source.estimate.low }}–{{ source.estimate.high }} 章
-                    </span>
-                    <span v-if="source?.source_name" class="dp-chv-book">{{ source.source_name }}</span>
-                    <span v-if="ppCurrentId" class="dp-chv-tag">PlotPilot</span>
-                    <!--
-                      与 PlotPilot 小说的绑定：那本书写到哪了、比导入时多出几章。
-                      多出来的章不在项目里，得「同步最新章节」之后才拆得到，所以给出直接入口。
-                    -->
-                    <template v-if="bind?.available">
-                      <span
-                        class="dp-chv-book"
-                        :title="`《${bind.title || ''}》在 PlotPilot 里的写作进度${bindAutoText ? '（' + bindAutoText + '）' : ''}`"
+                      停止拆解
+                    </button>
+                    <template v-else>
+                      <button
+                        class="dp-back go"
+                        :disabled="ex.busy || chIndex < 0 || !!ex.error"
+                        :title="chMeta?.done ? '这一章已有拆解，再点会重拆并覆盖' : '按官方逐章提取格式拆解这一章'"
+                        @click="extractThis"
                       >
-                        《{{ bind.title || source?.origin?.title || '未命名' }}》{{ bindProgress }}
-                        <i v-if="bindAutoText" class="dp-chv-auto">{{ bindAutoText }}</i>
-                      </span>
+                        {{ ex.busy ? '提交中…' : chMeta?.done ? '重拆本章' : '拆解本章' }}
+                      </button>
+                      <button
+                        class="dp-back go"
+                        :disabled="ex.busy || !!ex.error || source?.remaining === 0"
+                        title="从当前进度所在章起往后拆一批；拆完的章自动跳过"
+                        @click="extractMore"
+                      >
+                        继续拆解
+                      </button>
+                      <select v-model.number="exCount" class="dp-select ex" :disabled="exRunning" title="「继续拆解」一次拆多少章">
+                        <option v-for="c in EX_COUNTS" :key="c.value" :value="c.value">{{ c.label }}</option>
+                      </select>
+                    </template>
+                    <button class="dp-back" :class="{ on: chMoreOpen }" title="更多操作与书籍信息" @click="chMoreOpen = !chMoreOpen">
+                      {{ chMoreOpen ? '收起 ▴' : '更多 ▾' }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="chMoreOpen" class="dp-chv-subbar">
+                  <div class="dp-chv-sub-meta">
+                    <span v-if="chMeta?.done && chMeta.mtime_text">提取于 {{ chMeta.mtime_text }}</span>
+                    <span v-if="source?.estimate" :title="`按计划 ${source.estimate.episodes} 集 × ${source.estimate.target_seconds}s 估算：每集约消化 ${source.estimate.per_ep_low}–${source.estimate.per_ep_high} 章`">
+                      建议范围：按计划约拆 {{ source.estimate.low }}–{{ source.estimate.high }} 章
+                    </span>
+                    <span v-if="source?.source_name">原著文件：{{ source.source_name }}</span>
+                    <template v-if="bind?.available">
+                      <span>PlotPilot《{{ bind.title || source?.origin?.title || '未命名' }}》{{ bindProgress }}{{ bindAutoText ? '（' + bindAutoText + '）' : '' }}</span>
                       <button
                         v-if="bind.new_chapters"
                         class="dp-chv-new"
                         :disabled="!!impBusy || exRunning"
-                        :title="exRunning ? '拆解进行中，先停止再同步' : '把 PlotPilot 新写好的章节拉进项目；已拆的章节照旧对得上'"
                         @click="doImportPlotPilot({ id: ppCurrentId, title: bind.title || '' } as PlotPilotNovel)"
-                      >
-                        新增 {{ bind.new_chapters }} 章，点此同步
-                      </button>
+                      >新增 {{ bind.new_chapters }} 章，点此同步</button>
                     </template>
-                    <span
-                      v-else-if="bind && !bind.available && (bind.missing || bind.error)"
-                      class="dp-chv-book dp-chv-warn"
-                      :title="bind.missing ? 'PlotPilot 里已经找不到这本小说，项目里的原著仍可正常查看和拆解' : bind.error"
-                    >
+                    <span v-else-if="bind && !bind.available && (bind.missing || bind.error)" class="dp-chv-warn">
                       {{ bind.missing ? 'PlotPilot 里已找不到这本小说' : 'PlotPilot 进度暂时读不到' }}
                     </span>
-                    <span v-if="ex.status?.model" class="dp-chv-book" title="模型配置里「原著拆解」一项生效的模型">拆解模型 {{ ex.status.model }}</span>
+                    <span v-if="ex.status?.model">拆解模型：{{ ex.status.model }}</span>
                   </div>
-                  <!-- 原文 / 拆解：同一章的两份文本，默认看原文 -->
-                  <div class="dp-chv-tabs" role="tablist">
-                    <button role="tab" :aria-selected="chTab === 'original'" :class="{ on: chTab === 'original' }" @click="chTab = 'original'">
-                      原文
-                    </button>
-                    <button role="tab" :aria-selected="chTab === 'extract'" :class="{ on: chTab === 'extract' }" @click="chTab = 'extract'">
-                      拆解
-                      <i v-if="chMeta?.done" class="dp-chv-tab-ok" title="这一章已拆解">✓</i>
-                    </button>
+                  <div class="dp-chv-sub-actions">
+                    <button class="dp-back" title="跳到推进沿之后的第一个未拆章" @click="srcJumpCurrent">定位当前进度</button>
+                    <button class="dp-back" title="往后找下一章还没拆的" @click="srcNextTodo">下一个未拆</button>
+                    <button
+                      v-if="ppCurrentId"
+                      class="dp-back"
+                      :disabled="!!impBusy"
+                      title="拉取这本小说在 PlotPilot 里新写好的章节"
+                      @click="doImportPlotPilot({ id: ppCurrentId, title: source?.origin?.title || '' } as PlotPilotNovel)"
+                    >{{ impBusy === ppCurrentId ? '同步中…' : '同步最新章节' }}</button>
+                    <button class="dp-back x" :disabled="!!impBusy || exRunning" :title="exRunning ? '拆解进行中，先停止再更换原著' : '换一本原著，或重新导入'" @click="openImport('plotpilot')">更换原著</button>
+                    <button v-if="!embedded" class="dp-back x" title="回到单集视图" @click="backToEpisode">返回单集</button>
                   </div>
-                </div>
-                <div class="dp-chv-nav">
-                  <button class="dp-back" :disabled="chIndex <= 0" @click="srcStep(-1)">
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M15 18l-6-6 6-6" />
-                    </svg>
-                    上一章
-                  </button>
-                  <button class="dp-back" title="跳到推进沿之后的第一个未拆章" @click="srcJumpCurrent">定位当前进度</button>
-                  <button class="dp-back" title="往后找下一章还没拆的" @click="srcNextTodo">下一个未拆</button>
-                  <button class="dp-back" :disabled="chIndex < 0 || chIndex >= chapters.length - 1" @click="srcStep(1)">
-                    下一章
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M9 18l6-6-6-6" />
-                    </svg>
-                  </button>
-                  <!--
-                    原著来源是 PlotPilot 时，这里直接给「同步最新章节」：
-                    PlotPilot 那边续写了几章，点一下目录就跟上，不用重新导入。
-                  -->
-                  <button
-                    v-if="ppCurrentId"
-                    class="dp-back"
-                    :disabled="!!impBusy"
-                    title="拉取这本小说在 PlotPilot 里新写好的章节"
-                    @click="doImportPlotPilot({ id: ppCurrentId, title: source?.origin?.title || '' } as PlotPilotNovel)"
-                  >
-                    {{ impBusy === ppCurrentId ? '同步中…' : '同步最新章节' }}
-                  </button>
-                  <button class="dp-back" title="展开 / 收起章节目录" @click="chToc = !chToc">目录</button>
-                  <!--
-                    逐章拆解：拆解在服务端后台一章一章做，关掉页面也会继续。
-                    「拆解本章」只拆正在看的这一章；「继续拆解」从当前进度往后拆一批。
-                  -->
-                  <button
-                    v-if="exRunning"
-                    class="dp-back stop"
-                    :disabled="ex.busy"
-                    title="停止后正在生成的那一章不落盘，已拆完的章保留"
-                    @click="extractStop"
-                  >
-                    停止拆解
-                  </button>
-                  <template v-else>
-                    <button
-                      class="dp-back go"
-                      :disabled="ex.busy || chIndex < 0 || !!ex.error"
-                      :title="chMeta?.done ? '这一章已有拆解，再点会重拆并覆盖' : '按官方逐章提取格式拆解这一章'"
-                      @click="extractThis"
-                    >
-                      {{ ex.busy ? '提交中…' : chMeta?.done ? '重拆本章' : '拆解本章' }}
-                    </button>
-                    <button
-                      class="dp-back go"
-                      :disabled="ex.busy || !!ex.error || source?.remaining === 0"
-                      title="从当前进度所在章起往后拆一批；拆完的章自动跳过"
-                      @click="extractMore"
-                    >
-                      继续拆解
-                    </button>
-                    <select v-model.number="exCount" class="dp-select ex" :disabled="exRunning" title="「继续拆解」一次拆多少章">
-                      <option v-for="c in EX_COUNTS" :key="c.value" :value="c.value">{{ c.label }}</option>
-                    </select>
-                  </template>
-                  <button class="dp-back x" :disabled="!!impBusy || exRunning" :title="exRunning ? '拆解进行中，先停止再更换原著' : '换一本原著，或重新导入'" @click="openImport('plotpilot')">更换原著</button>
-                  <button class="dp-back x" title="回到单集视图" @click="backToEpisode">返回</button>
                 </div>
               </div>
-              <!-- 拆解进度条：在跑时显示拆到哪了；一轮结束后把结论摆出来，等人看 -->
-              <div v-if="ex.status && !ex.error" class="dp-ex-bar" :class="ex.status.status">
+              <!-- 拆解进度条：只在拆解中、异常结束或展开「更多」时显示，平时不占正文高度 -->
+              <div v-if="ex.status && !ex.error && (exRunning || (ex.status.status !== 'idle' && ex.status.status !== 'done') || (chMoreOpen && ex.status.status === 'done'))" class="dp-ex-bar" :class="ex.status.status">
                 <template v-if="exRunning">
                   <i class="dp-ex-spin" aria-hidden="true" />
                   <span>
@@ -3218,4 +3190,23 @@ watch(
   .dp-mx-col { font-size: 9px; }
   .dp-films { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 }
+
+/* 章节阅读模式：去掉外层留白与无关大卡，头部收成紧凑工具条，高度全部留给正文 */
+.dp-main.ch-mode { padding: 0; overflow: hidden; }
+.dp-main.ch-mode .dp-chapter { border: 0; border-radius: 0; }
+.dp-chv-hd.compact { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 12px; }
+.dp-chv-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dp-chv-hd.compact .dp-chv-l { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; }
+.dp-chv-hd.compact .dp-chv-l h2 { margin: 0; font-size: 14px; font-weight: 650; color: var(--dp-t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
+.dp-chv-hd.compact .dp-chv-l h2 small { font-size: 12.5px; margin-left: 4px; }
+.dp-chv-seq { font-size: 11px; font-weight: 500; color: var(--dp-t3); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.dp-chv-inline-meta { font-size: 11px; color: var(--dp-t3); white-space: nowrap; }
+.dp-chv-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-left: auto; }
+.dp-chv-tools .dp-back { padding: 2px 8px; font-size: 11.5px; white-space: nowrap; }
+.dp-chv-tools .dp-select.ex { padding: 2px 4px; font-size: 11px; }
+.dp-chv-hd.compact .dp-chv-tabs { margin-top: 0; }
+.dp-chv-hd.compact .dp-chv-tabs button { padding: 2px 10px; }
+.dp-chv-subbar { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--dp-line); font-size: 11px; color: var(--dp-t3); }
+.dp-chv-sub-meta, .dp-chv-sub-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dp-chv-sub-actions .dp-back { padding: 2px 8px; font-size: 11px; }
 </style>
