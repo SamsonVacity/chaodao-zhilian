@@ -1388,6 +1388,11 @@ def serve():
     tools = (skills.skills_root() / "short-drama" / "scripts")
     print(f"cdzl-drama sidecar  http://{config.host}:{config.port}")
     print(f"  项目目录  {config.data_root}")
+    # workspace 根与项目目录是**两个不同的根**（DRAMA_WORKSPACE_ROOT 或
+    # data_root 的同级 accounts/）。只打印项目目录的话，按 data_root 手工建的
+    # 项目 HTTP 侧永远 404，且没有任何提示指向根不一致——摸排时自己就踩了这个。
+    print(f"  工作区根  {base}" + ("（与项目目录不同，按 data_root 建的项目这里看不到）"
+                                   if base != legacy else ""))
     print(f"  技能目录  {avail['root']}（{len(avail['skills'])} 个）")
     print(f"  官方工具  {'已就绪' if tools.is_dir() else '缺失 → 门禁降级'}")
     if not avail["skills"]:

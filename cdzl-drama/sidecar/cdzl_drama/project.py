@@ -782,6 +782,12 @@ class Project:
                     out[sid] = "stale"
         except Exception:  # noqa: BLE001
             pass
+        # ready 却跑不了：block_reason 不进状态机，导轨会指着一个「点不动」的阶段，
+        # 用户按导轨的下一步点过去发现灰按钮——摸排实测 analyze 就是 ready + 不可跑。
+        # 降级为 locked，让导轨和按钮说同一句话。
+        for s in STAGES:
+            if out.get(s.id) == "ready" and self.block_reason(s, episode):
+                out[s.id] = "locked"
         return out
 
     def can_run(self, stage: Stage, episode: str) -> bool:
@@ -1353,13 +1359,20 @@ class Project:
         ep.setdefault(stage.id, {})
         # 结构化问题单落盘：刷新页面后还能看到同一份问题单，不必重跑门禁。
         issues_dump = [i.to_dict() for i in (mine_issues + other_issues)][:60]
+        # blocked_by 的字符串与 issues 里的 other_issues 是**同一批错误**——
+        # 前端把两者都塞进「其它文档」，同一条会列两遍（摸排实测：OFF-6c566c
+        # 既作为结构化 issue、又作为 blocked_by 字符串出现）。已进 issues 的不再重复；
+        # 只保留溢出60 条之外的，老项目没有 issues 字段时它仍是唯一兜底。
+        _covered = {str(d.get("message") or "") for d in issues_dump}
+        blocked_by = [t for t in others
+                      if not any(m and t.endswith(m) for m in _covered)][:8]
         ep[stage.id].update(
             {
                 "status": "passed" if ok else "draft",
                 "gate": {
                     "ok": ok,
                     "reasons": reasons,
-                    "blocked_by": others[:8],
+                    "blocked_by": blocked_by,
                     "warnings": warn_list,
                     "issues": issues_dump,
                     "missing": official.get("missing") or [],
@@ -1422,7 +1435,7 @@ class Project:
         return {
             "ok": ok,
             "reasons": reasons,
-            "blocked_by": others[:8],
+            "blocked_by": blocked_by,
             "warnings": ep[stage.id]["gate"]["warnings"],
             "issues": issues_dump,
             "missing": official.get("missing") or [],
