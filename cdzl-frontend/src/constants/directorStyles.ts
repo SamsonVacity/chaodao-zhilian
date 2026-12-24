@@ -254,3 +254,81 @@ export const directorLabel = (value?: string) => {
 /** 取某个风格的一句话说明（找不到返回空串） */
 export const directorHint = (value?: string) =>
   DIRECTOR_STYLES.find((x) => x.value === (value || ''))?.hint || ''
+
+/** 从《导演定调.md》解析出的自动风格结果 */
+export interface AutoDirectorPick {
+  main: string
+  aux: string
+  mainShort: string
+  auxShort: string
+  reason: string
+}
+
+/** 顶栏胶囊 / 弹窗 / 速览共用的自动风格状态（由工作台计算后下发） */
+export interface AutoDirectorInfo {
+  kind: 'doc-fresh' | 'doc-stale' | 'rec' | 'none'
+  shortLabel: string
+  summary: string
+  reason: string
+  sourceLabel: string
+  mainShort: string
+  auxShort: string
+}
+
+/** 把模型写出的全名（如「大卫·芬奇」「史蒂文·斯皮尔伯格」）归一到 20 个短标签，方便界面紧凑显示 */
+export const canonicalDirectorName = (raw?: string): string => {
+  const s = (raw || '').replace(/\*/g, '').trim()
+  if (!s) return ''
+  const hit = DIRECTOR_STYLES.find((d) => d.value && (s.includes(d.value) || d.value.includes(s)))
+  return hit ? hit.label : s
+}
+
+const cleanStylePart = (s: string): string =>
+  s
+    .replace(/\*/g, '')
+    .replace(/[（(]\s*(?:主|辅|主风格|辅助风格)\s*[）)]/g, '')
+    .replace(/^\s*(?:主风格|辅助风格|主|辅)\s*[：:]\s*/, '')
+    .replace(/^[`「『"']+|[`」』"']+$/g, '')
+    .trim()
+
+/** 解析《导演定调.md》里的「- 风格选择：<主> + <辅>（理由：…）」（兼容粗体、（主）/（辅）、全名写法） */
+export const parseDirectorDocPick = (text: string): AutoDirectorPick | null => {
+  if (!text) return null
+  const clean = text.replace(/\*\*/g, '').replace(/__/g, '')
+  const m = clean.match(/^\s*[-*]?\s*风格选择\s*[：:]\s*(.+)$/m)
+  if (!m) return null
+  let val = m[1].trim()
+  let reason = ''
+  const inlineReason = val.match(/[（(]\s*理由\s*[：:]\s*([^）)]+)[）)]/) || val.match(/[；;]\s*理由\s*[：:]\s*(.+)$/)
+  if (inlineReason) {
+    reason = inlineReason[1].trim()
+    val = val.slice(0, val.indexOf(inlineReason[0])).trim()
+  }
+  if (!reason) {
+    const after = clean.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 500)
+    const lineM = after.match(/^\s*[-*]?\s*理由\s*[：:]\s*(.+)$/m)
+    if (lineM) reason = lineM[1].trim()
+  }
+  const parts = val.split(/[+＋]/).map((x) => cleanStylePart(x))
+  const main = parts[0] || ''
+  let aux = parts.length > 1 ? parts.slice(1).join(' + ').replace(/[（(].*$/, '').trim() : ''
+  if (aux === '无' || aux === '暂无') aux = ''
+  if (!main || main.length > 24) return null
+  const mainShort = canonicalDirectorName(main)
+  const auxShort = aux ? canonicalDirectorName(aux) : ''
+  return { main, aux, mainShort, auxShort, reason }
+}
+
+/** 解析「- 推荐导演风格：X / - 辅助风格：Y / - 推荐理由：…」（兼容粗体写法） */
+export const parseStyleSuggestionFromText = (
+  text: string,
+): { style: string; aux: string; reason: string } | null => {
+  if (!text) return null
+  const clean = text.replace(/\*\*/g, '').replace(/__/g, '')
+  const style = clean.match(/^\s*[-*]?\s*推荐导演风格\s*[：:]\s*(.+)$/m)?.[1]?.trim() || ''
+  if (!style) return null
+  let aux = clean.match(/^\s*[-*]?\s*辅助风格\s*[：:]\s*(.+)$/m)?.[1]?.trim() || ''
+  if (/^(无|暂无|可留空|不需要)/.test(aux)) aux = ''
+  const reason = clean.match(/^\s*[-*]?\s*推荐理由\s*[：:]\s*(.+)$/m)?.[1]?.trim() || ''
+  return { style: canonicalDirectorName(style) || style, aux: aux ? canonicalDirectorName(aux) || aux : '', reason }
+}

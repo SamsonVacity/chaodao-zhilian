@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NModal, NButton } from 'naive-ui'
-import { DIRECTOR_STYLES } from '@/constants/directorStyles'
+import { DIRECTOR_STYLES, type AutoDirectorInfo } from '@/constants/directorStyles'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 
-const props = defineProps<{ show: boolean; current?: string }>()
+const props = defineProps<{
+  show: boolean
+  current?: string
+  /** 当前自动模式的解析结果（仅当 current 为空时展示） */
+  autoInfo?: AutoDirectorInfo
+}>()
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void; (e: 'select', v: string): void }>()
 
 const { isDark } = useDramaTheme()
@@ -13,6 +18,15 @@ const items = computed(() => DIRECTOR_STYLES)
 const pick = (v: string) => {
   emit('select', v)
   emit('update:show', false)
+}
+
+/** 自动模式下给命中的导演卡片打标签（不改动按钮可用性，仍可一键锁定为手动风格） */
+const autoTag = (value: string) => {
+  if (!value || (props.current || '') !== '' || !props.autoInfo) return ''
+  const t = props.autoInfo
+  if (t.mainShort && (value === t.mainShort || t.mainShort.includes(value))) return '自动主风格'
+  if (t.auxShort && (value === t.auxShort || t.auxShort.includes(value))) return '自动辅助'
+  return ''
 }
 </script>
 
@@ -42,11 +56,17 @@ const pick = (v: string) => {
       >
         <div class="dsg-hd">
           <b>{{ s.label }}</b>
+          <span v-if="autoTag(s.value)" class="dsg-auto-tag">{{ autoTag(s.value) }}</span>
           <span v-if="s.value === (props.current || '')" class="dsg-on">当前使用</span>
           <span v-else class="dsg-pick">选用</span>
         </div>
         <p v-if="s.lens" class="dsg-lens">{{ s.lens }}</p>
         <p v-else class="dsg-lens">{{ s.hint }}</p>
+        <div v-if="!s.value && autoInfo" class="dsg-auto-now">
+          <div class="dsg-auto-now-t">{{ autoInfo.summary }}</div>
+          <div v-if="autoInfo.sourceLabel" class="dsg-auto-now-s">{{ autoInfo.sourceLabel }}</div>
+          <div v-if="autoInfo.reason" class="dsg-auto-now-r" :title="autoInfo.reason">{{ autoInfo.reason }}</div>
+        </div>
         <p v-if="s.keywords" class="dsg-kv"><em>关键词</em><span>{{ s.keywords }}</span></p>
         <p v-if="s.fit" class="dsg-kv"><em>适用</em><span>{{ s.fit }}</span></p>
         <p v-if="s.boundary" class="dsg-kv"><em>边界</em><span>{{ s.boundary }}</span></p>
@@ -124,6 +144,42 @@ const pick = (v: string) => {
   cursor: default;
 }
 .dsg-item.auto { border-style: dashed; }
+.dsg-auto-tag {
+  font-size: 10.5px;
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 1.6;
+}
+.dsg-light .dsg-auto-tag {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.dsg-dark .dsg-auto-tag {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.dsg-auto-now {
+  margin: 6px 0 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--d-tip-bg);
+  border: 1px dashed var(--d-line);
+  cursor: default;
+}
+.dsg-auto-now-t { font-size: 12px; font-weight: 600; color: var(--d-t1); line-height: 1.55; }
+.dsg-auto-now-s { font-size: 11px; color: var(--d-accent); margin-top: 2px; }
+.dsg-auto-now-r {
+  font-size: 11px;
+  color: var(--d-t2);
+  margin-top: 4px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .dsg-pick {
   font-size: 10.5px;
   color: var(--d-accent);

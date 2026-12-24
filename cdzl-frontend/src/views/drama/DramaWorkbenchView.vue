@@ -108,7 +108,13 @@ import {
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
-import { directorHint } from '@/constants/directorStyles'
+import {
+  directorHint,
+  parseDirectorDocPick,
+  parseStyleSuggestionFromText,
+  type AutoDirectorInfo,
+  type AutoDirectorPick,
+} from '@/constants/directorStyles'
 import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
 import StageRail from '@/components/drama/StageRail.vue'
 import NextActionCard from '@/components/drama/NextActionCard.vue'
@@ -642,6 +648,10 @@ const loadDoc = async () => {
     const d = await getDramaStageDoc(pid.value, curStage.value.id, ep.value || undefined)
     const raw = d?.text || ''
     docText.value = isSkeletonDoc(raw) ? '' : raw
+    if (curStage.value?.id === 'director') {
+      dirDocRaw.value = raw
+      dirDocPick.value = parseDirectorDocPick(raw)
+    }
   } catch (e: any) {
     docText.value = ''
     msg.error('文档读取失败：' + (e?.response?.data?.message || e?.message || e))
@@ -745,6 +755,11 @@ const save = async () => {
   saving.value = true
   try {
     await saveDramaStageDoc(pid.value, curStage.value.id, ep.value || undefined, docText.value)
+    if (curStage.value.id === 'director') {
+      dirDocRaw.value = docText.value
+      dirDocPick.value = parseDirectorDocPick(docText.value)
+      styleDirty.value = null
+    }
     msg.success('已保存')
     editing.value = false
     await loadProject()
@@ -1976,6 +1991,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
     await loadDoc()
     await loadProject()
     await loadPipeline()
+    void loadAutoDirectorInfo()
     loadUsageLater()
     if (isImageStage.value) {
       void loadImageEntries()
@@ -2233,6 +2249,7 @@ const onBatchFinished = async () => {
   await refreshProjSilent()
   await loadPipeline()
   if (curStage.value) await loadDoc()
+  void loadAutoDirectorInfo()
 }
 
 // ---------- 阶段配图（3 张候选对比 → 确认保存 / 重新生成） ----------
@@ -2879,6 +2896,14 @@ const applyDirectorStyle = async (value: string) => {
   try {
     await updateDramaProject(pid.value, { brief: { director_style: value } as any })
     proj.value.brief = { ...(proj.value.brief || {}), director_style: value }
+    if (value === '') {
+      // 切回自动时旧《导演定调》还是旧设置写的：记下当前正文快照，重跑出变化前标为「待重跑」
+      styleDirty.value = dirDocRaw.value
+        ? { pid: pid.value, ep: ep.value || '', text: dirDocRaw.value }
+        : null
+    } else {
+      styleDirty.value = null
+    }
     const dirStage = proj.value.stages?.find((x) => x.id === 'director')
     const hasDoc = !!dirStage && ((dirStage.chars || 0) > 0 || dirStage.status === 'passed')
     if (hasDoc) {
@@ -2889,8 +2914,13 @@ const applyDirectorStyle = async (value: string) => {
         blockReason: dirStage?.can_run ? '' : (dirStage?.block_reason || '上游阶段还没通过，暂不能重跑导演定调'),
       }
       styleRerunOpen.value = true
+    } else if (value) {
+      msg.success(`导演风格：${value}`)
     } else {
-      msg.success(value ? `导演风格：${value}` : '已改用按题材自动选择')
+      const auto = autoDirectorInfo.value
+      msg.success(`已改用按题材自动选择。${auto.summary}${auto.sourceLabel ? `（${auto.sourceLabel}）` : ''}`, {
+        duration: 6000,
+      })
     }
   } catch (e: any) {
     msg.error('保存导演风格失败：' + (e?.response?.data?.message || e?.message || e))
@@ -3034,27 +3064,128 @@ const dismissCountRerun = () => {
 
 // ---------- 导演风格推荐（develop 读完原著后给出，见 skill 的 style-fit-index.md） ----------
 
-const styleSuggestion = ref<{ style: string; reason: string } | null>(null)
+const styleSuggestion = ref<{ style: string; aux: string; reason: string } | null>(null)
 
-const parseStyleSuggestion = (text: string): { style: string; reason: string } | null => {
-  const style = text.match(/^\s*-\s*推荐导演风格\s*[：:]\s*(.+)$/m)?.[1]?.trim()
-  if (!style) return null
-  const reason = text.match(/^\s*-\s*推荐理由\s*[：:]\s*(.+)$/m)?.[1]?.trim() || ''
-  return { style, reason }
+/** 本集《导演定调.md》里实际写明的「主风格 + 辅助风格」 */
+const dirDocPick = ref<AutoDirectorPick | null>(null)
+const dirDocRaw = ref('')
+/** 刚切到「按题材自动选择」时旧稿正文快照：正文还没重跑出变化前，提示旧稿风格待更新 */
+const styleDirty = ref<{ pid: string; ep: string; text: string } | null>(null)
+
+const isAutoStyle = computed(() => !(proj.value?.brief?.director_style || '').trim())
+
+const dirPickStale = computed(
+  () =>
+    !!dirDocPick.value &&
+    !!styleDirty.value &&
+    styleDirty.value.pid === pid.value &&
+    styleDirty.value.ep === (ep.value || '') &&
+    styleDirty.value.text === dirDocRaw.value,
+)
+
+const autoDirectorInfo = computed<AutoDirectorInfo>(() => {
+  const p = dirDocPick.value
+  const s = styleSuggestion.value
+  if (p && !dirPickStale.value) {
+    const mainText = p.mainShort || p.main
+    const auxText = p.auxShort || p.aux
+    return {
+      kind: 'doc-fresh',
+      shortLabel: auxText ? `自动：${mainText}+${auxText}` : `自动：${mainText}`,
+      summary: auxText
+        ? `已自动选定：主风格 ${mainText} · 辅助风格 ${auxText}`
+        : `已自动选定：主风格 ${mainText}`,
+      reason: p.reason,
+      sourceLabel: `来源：本集《导演定调.md》${p.main !== mainText || (p.aux && p.aux !== auxText) ? `（原文：${[p.main, p.aux].filter(Boolean).join(' + ')}）` : ''}`,
+      mainShort: mainText,
+      auxShort: auxText,
+    }
+  }
+  if (p && dirPickStale.value) {
+    const oldText = [p.mainShort || p.main, p.aux ? p.auxShort || p.aux : ''].filter(Boolean).join(' + ')
+    const recText = s ? `；此前阶段参考推荐：${[s.style, s.aux].filter(Boolean).join(' + ')}` : ''
+    return {
+      kind: 'doc-stale',
+      shortLabel: '按题材自动 · 待重跑',
+      summary: `待重跑「导演定调」后确定自动风格（当前旧稿：${oldText}）`,
+      reason: s?.reason || p.reason,
+      sourceLabel: `旧稿尚未按自动重跑${recText}`,
+      mainShort: s?.style || p.mainShort,
+      auxShort: s?.aux || p.auxShort,
+    }
+  }
+  if (s) {
+    const recNames = [s.style, s.aux].filter(Boolean).join(' + ')
+    return {
+      kind: 'rec',
+      shortLabel: `按题材自动 · 推荐${s.style}`,
+      summary: `尚未跑「导演定调」；上游参考推荐：${recNames}`,
+      reason: s.reason,
+      sourceLabel: '参考推荐（最终由导演定调按题材确定）',
+      mainShort: s.style,
+      auxShort: s.aux,
+    }
+  }
+  return {
+    kind: 'none',
+    shortLabel: '按题材自动选择',
+    summary: '尚未生成自动结果：跑完「导演定调」后，这里会显示选中的主风格与辅助风格',
+    reason: '',
+    sourceLabel: '',
+    mainShort: '',
+    auxShort: '',
+  }
+})
+
+const autoStyleTitle = computed(() => {
+  if (!isAutoStyle.value) {
+    return `导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段。${directorHint(proj.value?.brief?.director_style || '')}`
+  }
+  const t = autoDirectorInfo.value
+  return `导演风格（按题材自动选择）\n${t.summary}${t.sourceLabel ? `\n${t.sourceLabel}` : ''}${t.reason ? `\n理由：${t.reason}` : ''}\n（点击可查看详情或改选具体风格）`
+})
+
+/** 拉取当前集《导演定调》实际选中的风格 + 上游推荐参考（仅自动模式下用于主展示） */
+const loadAutoDirectorInfo = async () => {
+  const id = pid.value
+  const episode = ep.value || undefined
+  if (!id) return
+  try {
+    const d = await getDramaStageDoc(id, 'director', episode)
+    if (id !== pid.value || episode !== (ep.value || undefined)) return
+    const raw = d?.text || ''
+    dirDocRaw.value = raw
+    dirDocPick.value = parseDirectorDocPick(raw)
+  } catch {
+    if (id !== pid.value || episode !== (ep.value || undefined)) return
+    dirDocRaw.value = ''
+    dirDocPick.value = null
+  }
+  await loadStyleSuggestion()
 }
 
 const loadStyleSuggestion = async () => {
   styleSuggestion.value = null
-  if (!pid.value) return
-  try {
-    const d = await getDramaStageDoc(pid.value, 'develop', ep.value || undefined)
-    styleSuggestion.value = parseStyleSuggestion(d?.text || '')
-  } catch {
-    // 没跑到 develop 或读不到：推荐是加分项，不阻断任何东西
+  const id = pid.value
+  if (!id) return
+  // 技能约定推荐写在创作简报/开发文档里；同时检查「故事开发」与「原著分析」两份已有阶段文档
+  for (const st of ['develop', 'analyze']) {
+    try {
+      const d = await getDramaStageDoc(id, st, ep.value || undefined)
+      const hit = parseStyleSuggestionFromText(d?.text || '')
+      if (hit) {
+        if (id === pid.value) styleSuggestion.value = hit
+        return
+      }
+    } catch {
+      // 没跑到该阶段或读不到：继续试下一份，不阻断
+    }
   }
 }
 
-watch(pid, loadStyleSuggestion, { immediate: true })
+watch([pid, ep], () => {
+  void loadAutoDirectorInfo()
+}, { immediate: true })
 
 // ---------- 连载记忆（7 份文件 + 22 项一致性检查） ----------
 
@@ -3658,11 +3789,11 @@ watch(pipeRunning, (now, before) => {
               <button
                 type="button"
                 class="wb-style-pick"
-                :title="`导演风格：会写入项目简报并影响「导演定调」与「分镜」阶段。${directorHint(proj.brief?.director_style || '')}`"
+                :title="autoStyleTitle"
                 @click="styleGuideOpen = true"
               >
                 <span class="wb-style-k">导演风格</span>
-                <span class="wb-style-v">{{ proj.brief?.director_style || '按题材自动选择' }}</span>
+                <span class="wb-style-v" :class="{ 'wb-style-auto-v': isAutoStyle }">{{ isAutoStyle ? autoDirectorInfo.shortLabel : (proj.brief?.director_style || '按题材自动选择') }}</span>
                 <em>风格选择 →</em>
               </button>
               <div class="wb-mode-switch" title="引导档：只给下一步该干什么；专业档：显示技能指纹、注入详情等全部细节">
@@ -4643,13 +4774,19 @@ watch(pipeRunning, (now, before) => {
                 </div>
                 <dl class="wb-kv">
                   <dt>导演风格</dt>
-                  <dd>{{ proj?.brief?.director_style || '按题材自动' }}</dd>
+                  <dd>
+                    <div>{{ proj?.brief?.director_style || '按题材自动选择' }}</div>
+                    <div v-if="isAutoStyle" class="wb-kv-auto">
+                      <div class="wb-kv-auto-main">{{ autoDirectorInfo.summary }}</div>
+                      <div v-if="autoDirectorInfo.sourceLabel" class="wb-kv-s">{{ autoDirectorInfo.sourceLabel }}</div>
+                      <div v-if="autoDirectorInfo.reason" class="wb-kv-auto-reason" :title="autoDirectorInfo.reason">{{ autoDirectorInfo.reason }}</div>
+                    </div>
+                  </dd>
                   <!--
-                    原著分析推荐：develop 阶段按 style-fit-index.md 从 20 位导演里选，
-                    写成 `- 推荐导演风格：X`。创作者通常不知道该选哪个——这里直接把
-                    结论摆出来并给一键采用，而不是让人对着 20 个名字猜。
+                    原著分析/故事开发推荐：上游阶段按 style-fit-index.md 从 20 位导演里选。
+                    手动模式下给出与当前不同的推荐 + 一键采用；自动模式下直接并入上方 autoDirectorInfo 展示，不重复堆块。
                   -->
-                  <template v-if="styleSuggestion && styleSuggestion.style !== (proj?.brief?.director_style || '')">
+                  <template v-if="!isAutoStyle && styleSuggestion && styleSuggestion.style !== (proj?.brief?.director_style || '')">
                     <dt>原著分析推荐</dt>
                     <dd class="wb-kv-rec">
                       <span class="wb-style-v">{{ styleSuggestion.style }}</span>
@@ -5242,6 +5379,7 @@ watch(pipeRunning, (now, before) => {
       <DirectorStyleGuide
         v-model:show="styleGuideOpen"
         :current="proj?.brief?.director_style || ''"
+        :auto-info="autoDirectorInfo"
         @select="applyDirectorStyle"
       />
 
@@ -5323,6 +5461,9 @@ watch(pipeRunning, (now, before) => {
           </p>
           <p class="wb-rerun-t">
             是否立即按新风格「<b>{{ styleRerun.newLabel }}</b>」重新生成导演定调？
+          </p>
+          <p v-if="styleRerun.newValue === ''" class="wb-rerun-note">
+            自动模式说明：{{ autoDirectorInfo.summary }}<template v-if="styleSuggestion">（推荐理由：{{ styleSuggestion.reason }}）</template>
           </p>
           <p class="wb-rerun-note">
             重新生成导演定调后，下游《分镜》和《视频提示词》也需分别重跑，才会按新风格更新。
@@ -6624,6 +6765,25 @@ watch(pipeRunning, (now, before) => {
   font-style: normal;
   font-size: 10.5px;
   color: var(--wb-accent);
+}
+.wb-style-auto-v { max-width: 210px; }
+.wb-kv-auto {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--dr-surface-2);
+  border: 1px dashed var(--wb-line);
+  line-height: 1.55;
+}
+.wb-kv-auto-main { font-size: 12px; font-weight: 600; color: var(--wb-t1); }
+.wb-kv-auto-reason {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--wb-t2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* ---------- 记忆标签 ---------- */
