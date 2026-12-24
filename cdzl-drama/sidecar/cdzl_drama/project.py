@@ -8,6 +8,7 @@
 
 import datetime
 import json
+import logging
 import pathlib
 import re
 import secrets
@@ -19,6 +20,20 @@ from typing import Dict, List, Optional, Tuple
 from . import lint, llm, skills
 from .config import config
 from .stages import BY_ID, STAGES, Stage, deps_satisfied, stage_states
+
+# 已经报过警的 key——states()/block_reason() 每次轮询都会调，如果 impact 或
+# episode_map 模块坏了，每次 log 会刷屏；完全不 log 则故障永远不可见。
+_WARNED: set = set()
+
+
+def _warn_once(key: str, exc: BaseException) -> None:
+    """静默吞错只允许发生一次，并且必须留下痕迹（摸排 P1-6）。"""
+    if key in _WARNED:
+        return
+    _WARNED.add(key)
+    logging.getLogger(__name__).warning(
+        "跳过 %s（该功能已降级，其余不受影响）：%s: %s", key, type(exc).__name__, exc)
+
 
 EPISODE_DIR = "剧集"
 HISTORY_DIR = ".cdzl-history"
@@ -780,8 +795,9 @@ class Project:
             for sid in ev.get("stale") or []:
                 if out.get(sid) == "passed":
                     out[sid] = "stale"
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _exc:  # noqa: BLE001
+            # 静默吞错会让「上游改了却不提示重跑」永远查不到——首次记一条
+            _warn_once("impact(stale 检测)", _exc)
         # ready 却跑不了：block_reason 不进状态机，导轨会指着一个「点不动」的阶段，
         # 用户按导轨的下一步点过去发现灰按钮——摸排实测 analyze 就是 ready + 不可跑。
         # 降级为 locked，让导轨和按钮说同一句话。
@@ -902,8 +918,9 @@ class Project:
                                     f"第 {last_end + 1} 章起还没有新拆的原文能支撑 {episode}。"
                                     "请先到「原著」页补拆后续章节，再跑「故事开发」向后延展地图区间。"
                                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                # 静默吞错会让「该锁的原著拦截不生效」永远查不到——首次记一条
+                _warn_once("episode_map(原著拦截)", _exc)
             # 有原著拆解时，原著分析是开发的前置（拆解的唯一消费者就是它）。
             # 这条原本只写在 can_run 里——**灰按钮零解释**，用户只知道点不动。
             # 挪进 block_reason，让「为什么灰」和「按钮状态」由同一处产生。
