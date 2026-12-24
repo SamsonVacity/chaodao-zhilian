@@ -73,6 +73,17 @@ try {
     [/\/drama\/skills$/, {root:'skills',skills:{}}],
     [/\/drama\/health$/, {ok:true}],
     [/\/drama\/trash$/, {trash:[]}],
+    // QA 总览：loadQa 是无条件调用的，返回 {} 会让模板里的
+    // `qaData.locked.summary` 直接把整页渲染打崩（摸排实测到过一次）
+    [/\/drama\/projects\/[^/]+\/qa$/, {ep:'EP001',stage:'write',
+      locked:{question:'',can_run:false,summary:'还没到能跑的一步',missing_deps:[],other_locked:[]},
+      fed:{question:'',stage_name:'分集剧本',summary:'尚未生成',model:'',max_tokens:0,skill:'',
+        skill_digest:'',skill_chars:0,extra_skills:[],refs:[],refs_dropped:[],refs_budget:0,
+        refs_chars:0,upstream_docs:[],upstream_budget:0,upstream_chars:0,prompt_chars:0,memory_chars:0},
+      impact:{question:'',stage_name:'分集剧本',summary:'暂无下游影响',downstream:[],
+        downstream_passed_ids:[],downstream_passed_names:[],current_stale_ids:[],current_stale_names:[]},
+      last_diff:{question:'',stage_name:'分集剧本',summary:'尚无版本对比',available:false,
+        need_rerun_downstream:[],need_rerun_names:[]}}],
     // 路径是 /api/v1/drama/projects/<id>/doc/<stage>——`[^/]+` 只能吃一段，
     // 少写 projects/<id> 会永远匹配不上，文档桩形同虚设（之前就踩过）
     [/\/drama\/projects\/[^/]+\/doc\/develop$/, {stage:'develop',chars:88,
@@ -103,6 +114,14 @@ try {
   await page.goto(base,{waitUntil:'networkidle'})
   await page.evaluate(()=>window.go('demo'))
   await page.waitForTimeout(900)
+  // 新版工作台默认落在「开工台」总览，阶段头/文档区/出图区都在「流水线」页签里。
+  // getByRole 可能同时命中主导航与子导航（两个「流水线」），改用 nav 内按文本取第一个。
+  const pipeTab = page.locator('nav button').filter({hasText:/^流水线$/}).first()
+  if (await pipeTab.count()) { await pipeTab.click(); await page.waitForTimeout(600) }
+  // 阶段头里的技能通过率徽章是 `v-if="viewMode === 'pro'"`——默认停在「引导」视图时
+  // 它根本不渲染，断言必然超时（摸排时踩过：切了页签还不够，还要切视图）
+  const proBtn = page.locator('button').filter({hasText:/^专业$/}).first()
+  if (await proBtn.count()) { await proBtn.click(); await page.waitForTimeout(500) }
   await page.waitForTimeout(800)
   // 技能版本 × 通过率：数据来自 episodes[ep]["steps"] 的聚合，必须真的显示在阶段头
   await page.locator('.wb-rail .wb-stg',{hasText:'视觉设定'}).click()
