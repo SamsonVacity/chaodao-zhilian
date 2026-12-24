@@ -4366,7 +4366,8 @@ watch(pipeRunning, (now, before) => {
 
               <!-- 依赖之外被拦住（原著分析要求先拆解 / 写剧本缺本集区间提取）：把原因和一键去处摆出来 -->
               <div v-if="!pipeBusy && curStage?.block_reason" class="wb-steps">
-                <span class="wb-pstep note warn">
+                <!-- block_reason 是3–5 句长文：截断到两行防撑爆，全文收进 title -->
+                <span class="wb-pstep note warn" :title="curStage.block_reason">
                   {{ curStage.block_reason }}
                   <button
                     v-if="curStage.id === 'write' && (curEpMapItem?.missing || []).length && curEpMapItem?.start != null"
@@ -6638,6 +6639,18 @@ watch(pipeRunning, (now, before) => {
 .wb-pstep.bad { color: var(--dr-bad-text); border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); }
 .wb-pstep.cur { color: var(--wb-accent); border-color: var(--dr-sel-bd); background: var(--dr-sel-ring); }
 .wb-pstep.skip { color: var(--wb-t3); border-style: dashed; background: transparent; }
+/* block_reason 是3–5 句长文，而 .wb-pstep 默认 nowrap —— 会撑成一条超长胶囊。
+   截到两行保留"发生了什么"，全文放 title（摸排 P1-8）。 */
+.wb-pstep.note.warn {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 64ch;
+  line-height: 1.5;
+  cursor: help;
+}
 .wb-pstep.note.ok { color: var(--dr-ok-text); border-color: var(--dr-ok-bd); background: var(--dr-ok-bg); }
 .wb-pstep.note.info { color: var(--dr-info-text); border-color: var(--dr-info-bd); background: var(--dr-info-bg); }
 .wb-pstep.note.warn { color: var(--dr-warn-text); border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); }
