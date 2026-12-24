@@ -86,7 +86,8 @@ function cellCls(st?: string) {
         <div class="st-stat"><span>全季必需阶段全过</span><b>{{ data.totals.all_required_passed_episodes }}/{{ data.totals.episodes }} 集</b></div>
         <div class="st-stat"><span>已导出交付包</span><b>{{ data.totals.exported_episodes }}/{{ data.totals.episodes }} 集</b></div>
         <div class="st-stat"><span>已确认图片</span><b>{{ data.totals.saved_images }} 张</b></div>
-        <div class="st-stat"><span>首帧绑定覆盖率</span><b>{{ Math.round((data.totals.first_frame_coverage || 0) * 100) }}%</b></div>
+        <!-- 分母为0 时不报百分比：一张图都没有时显示100% 是假阳性，会让人以为绑定已就绪 -->
+        <div class="st-stat"><span>首帧绑定覆盖率</span><b>{{ data.totals.saved_images ? Math.round((data.totals.first_frame_coverage || 0) * 100) + '%' : '—' }}</b></div>
         <div class="st-stat"><span>未绑定条目</span><b>{{ data.totals.unbound_items }}</b></div>
         <div class="st-stat"><span>MUSIC 缺类集数</span><b>{{ data.totals.music_incomplete_episodes }}</b></div>
         <div class="st-stat"><span>契约必须改（B）</span><b>{{ data.totals.contract_blockers }}</b></div>
