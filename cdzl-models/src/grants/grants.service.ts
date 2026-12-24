@@ -400,7 +400,7 @@ export class GrantsService {
 
     const rows = await this.abilityRepo
       .createQueryBuilder('a')
-      .select('DISTINCT a.model', 'model')
+      .select('a.model', 'model')
       .addSelect('a.channelId', 'channelId')
       .where('a.enabled = true')
       .getRawMany<{ model: string; channelId: number }>();
