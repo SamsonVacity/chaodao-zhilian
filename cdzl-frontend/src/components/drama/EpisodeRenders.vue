@@ -225,15 +225,18 @@ onBeforeUnmount(() => { submission?.abort(); check?.abort(); pending?.abort() })
 </script>
 
 <style scoped>
-.renders { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:14px; color:var(--dr-text-1); }
+.renders { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:12px; color:var(--dr-text-1); }
 header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; overflow-wrap:anywhere; }
-button, select, a { color:inherit; font:inherit; background:var(--dr-bg); border:1px solid var(--dr-line-2); border-radius:10px; padding:9px 12px; cursor:pointer; }
+header strong { font-size:13px; font-weight:600; color:var(--dr-text-1); }
+button, select, a { color:var(--dr-text-1); font:inherit; font-size:12px; background:var(--dr-surface); border:1px solid var(--dr-line); border-radius:8px; padding:6px 10px; cursor:pointer; transition:border-color .15s, background .15s; }
+button:hover:not(:disabled), select:hover { border-color:var(--dr-line-hover); background:var(--dr-hover); }
 select { display:block; margin-top:6px; width:100%; box-sizing:border-box; }
-video { width:100%; max-height:48vh; border-radius:14px; background:#080e1b; }
-a { text-align:center; color:var(--dr-accent); text-decoration:none; }
-p,label { margin:0; font-size:13px; line-height:1.6; color:var(--dr-text-2); }
+video { width:100%; max-height:48vh; border-radius:10px; background:var(--dr-video-bg); border:1px solid var(--dr-line); }
+a { display:block; text-align:center; color:var(--dr-accent); text-decoration:none; font-weight:500; }
+a:hover { background:var(--dr-accent-soft); border-color:color-mix(in srgb, var(--dr-accent) 45%, transparent); }
+p,label { margin:0; font-size:12.5px; line-height:1.6; color:var(--dr-text-2); }
 [role=alert] { color:var(--dr-bad-text); }
-.job-list { padding:12px; border:1px solid var(--dr-line-2); border-radius:12px; font-size:13px; }
-.job-list code { color:var(--dr-accent); }
-button:disabled { opacity:.65; cursor:wait; }
+.job-list { padding:10px 12px; border:1px solid var(--dr-line-2); border-radius:10px; background:var(--dr-surface-2); font-size:12px; display:flex; flex-direction:column; gap:6px; }
+.job-list code { color:var(--dr-accent); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+button:disabled { opacity:.55; cursor:not-allowed; }
 </style>

@@ -193,6 +193,9 @@ class Config:
         self.image_model = os.getenv("DRAMA_IMAGE_MODEL", "").strip()
         self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
         self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
+        # 四槽位令牌绑定元信息（本地/云端 × 文本/图片各绑了哪个 token_id、model），
+        # 只存 token_id / 名称 / 模型名等非密钥信息，密钥仍在上方各 api_key 字段里。
+        self.model_bindings: dict = {}
         self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
         self.image_seed = _opt_int(os.getenv("DRAMA_IMAGE_SEED", ""))
         self.image_style_suffix = os.getenv("DRAMA_IMAGE_STYLE_SUFFIX", "").strip()
@@ -331,14 +334,18 @@ class Config:
                 self.llm_reasoning_effort = data["llm_reasoning_effort"].strip().lower()
             if isinstance(data.get("llm_max_tokens"), (int, float)):
                 self.llm_max_tokens = int(data["llm_max_tokens"])
+            if data.get("clear_stage_models") is True:
+                self.llm_stage_models = {}
             self._apply_stage_overrides(data)
             # 图片生成配置：image_model 允许写空串（表示清掉图片模型）
             if isinstance(data.get("image_model"), str):
                 self.image_model = data["image_model"].strip()
-            for key in ("image_base_url", "image_api_key"):
-                val = data.get(key)
-                if isinstance(val, str) and val.strip():
-                    setattr(self, key, val.strip())
+            if isinstance(data.get("image_base_url"), str):
+                self.image_base_url = data["image_base_url"].strip()
+            if isinstance(data.get("image_api_key"), str):
+                self.image_api_key = data["image_api_key"].strip()
+            if isinstance(data.get("model_bindings"), dict):
+                self.model_bindings = dict(data["model_bindings"])
             if isinstance(data.get("image_size"), str) and data["image_size"].strip():
                 self.image_size = data["image_size"].strip()
             self._apply_cloud_extra(data)
@@ -356,8 +363,9 @@ class Config:
             if isinstance(payload.get(key), str):
                 setattr(self, key, payload[key].strip())
         for key in ("cloud_api_key", "llm_backup_api_key"):
+            # 显式传空串 = 清除该槽位密钥（回退用主网关密钥）；未传（None）= 不动
             val = payload.get(key)
-            if isinstance(val, str) and val.strip():
+            if isinstance(val, str):
                 setattr(self, key, val.strip())
         if isinstance(payload.get("llm_failover"), bool):
             self.llm_failover = payload["llm_failover"]
@@ -404,6 +412,8 @@ class Config:
                 self.llm_max_tokens = int(payload["llm_max_tokens"])
             if isinstance(payload.get("llm_max_tokens_cap"), (int, float)):
                 self.llm_max_tokens_cap = max(int(payload["llm_max_tokens_cap"]), 0)
+            if payload.get("clear_stage_models") is True:
+                self.llm_stage_models = {}
             self._apply_stage_overrides(payload)
             # 图片生成配置：不在授权下发的字段里，但允许阶段配置接口一并写入
             if isinstance(payload.get("image_model"), str):
@@ -412,8 +422,10 @@ class Config:
             if isinstance(payload.get("image_base_url"), str):
                 self.image_base_url = payload["image_base_url"].strip()
             val_key = payload.get("image_api_key")
-            if isinstance(val_key, str) and val_key.strip():
+            if isinstance(val_key, str):
                 self.image_api_key = val_key.strip()
+            if isinstance(payload.get("model_bindings"), dict):
+                self.model_bindings = dict(payload["model_bindings"])
             if isinstance(payload.get("image_size"), str) and payload["image_size"].strip():
                 self.image_size = payload["image_size"].strip()
             self._apply_cloud_extra(payload)
@@ -443,6 +455,7 @@ class Config:
                             "image_base_url": self.image_base_url,
                             "image_api_key": self.image_api_key,
                             "image_size": self.image_size,
+                            "model_bindings": self.model_bindings,
                             **self._cloud_extra_snapshot(),
                             "updated_at": _now(),
                         },
@@ -485,6 +498,7 @@ class Config:
             self.image_model = os.getenv("DRAMA_IMAGE_MODEL", "").strip()
             self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
             self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
+            self.model_bindings = {}
             self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
             self.image_seed = _opt_int(os.getenv("DRAMA_IMAGE_SEED", ""))
             self.image_style_suffix = os.getenv("DRAMA_IMAGE_STYLE_SUFFIX", "").strip()
@@ -642,6 +656,7 @@ class Config:
             "llm_max_tokens_cap": self.llm_max_tokens_cap,
             "llm_stage_models": dict(self.llm_stage_models),
             "llm_stage_max_tokens": dict(self.llm_stage_max_tokens),
+            "model_bindings": dict(self.model_bindings or {}),
             # 每个阶段最终生效什么，一次给全：前端不用自己算优先级，
             # 排查「为什么这步只出了 800 字」也能直接看这里
             "llm_stages": self.stage_table(),

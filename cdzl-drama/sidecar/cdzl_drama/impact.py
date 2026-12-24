@@ -91,6 +91,22 @@ def evaluate(proj, episode: str) -> dict:
     skill_digest_cache: Dict[str, str] = {}
     image_baseline_now: Optional[dict] = None
 
+    # 分集地图区间基线：本集 chapter_range 变了，本集已过阶段都应标 stale
+    has_novel_index = False
+    spans_map: Dict[str, tuple] = {}
+    try:
+        from . import episode_map as _emap
+        has_novel_index = _emap.load_novel_seqs(proj.path) is not None
+        spans_map = _emap.episode_spans_map(proj.path)
+    except Exception:  # noqa: BLE001
+        has_novel_index, spans_map = False, {}
+
+    def cur_map_span_hash() -> str:
+        if not has_novel_index:
+            return ""
+        sp = spans_map.get(episode)
+        return sha_text(f"{sp[0]}-{sp[1]}" if sp else "none")
+
     def current_skill_digest(sid: str) -> str:
         if sid not in skill_digest_cache:
             try:
@@ -139,14 +155,28 @@ def evaluate(proj, episode: str) -> dict:
                 if mt_up and mt_up > at_ts + 1:
                     changed_deps.append(d)
 
+        map_changed = False
+        map_reasons: List[str] = []
+        if s.id != "analyze":
+            if rec.get("map_span_stale"):
+                map_changed = True
+                map_reasons.append(str(rec.get("map_stale_reason") or "分集地图区间已调整，当前稿按旧区间生成"))
+            else:
+                old_mh = rec.get("map_span_hash")
+                if isinstance(old_mh, str) and old_mh and cur_map_span_hash() != old_mh:
+                    map_changed = True
+                    map_reasons.append("分集地图中本集的原著章节区间已变更，当前稿仍是按旧区间生成的")
+
         reasons: List[str] = []
         if changed_deps:
             names = "》《".join(BY_ID[d].name for d in changed_deps)
             reasons.append(f"上游《{names}》在通过后有改动，本阶段仍是按旧稿生成的")
+        if map_changed:
+            reasons.extend(map_reasons)
         if own_modified:
             reasons.append("本阶段文档在通过后被修改过（手动改稿可点「只跑门禁」确认新版）")
 
-        is_stale = bool(changed_deps or own_modified)
+        is_stale = bool(changed_deps or own_modified or map_changed)
         # 技能换版：只在「通过时记了 skill_digest」的前提下比较，老记录不追溯标脏。
         # 单独标记，不进 stale / upstream_stale，避免换次技能全文档标脏自动重跑。
         old_sd = str(rec.get("skill_digest") or "")
@@ -168,9 +198,10 @@ def evaluate(proj, episode: str) -> dict:
 
         details[s.id] = {
             "stale": is_stale,
-            "upstream_changed": bool(changed_deps),
+            "upstream_changed": bool(changed_deps or map_changed),
             "own_modified": own_modified,
             "changed_deps": changed_deps,
+            "map_changed": map_changed,
             "reasons": reasons,
             "skill_changed": skill_changed,
             "skill_digest_old": old_sd,
@@ -180,7 +211,7 @@ def evaluate(proj, episode: str) -> dict:
         }
         if is_stale:
             stale_ids.append(s.id)
-        if changed_deps:
+        if changed_deps or map_changed:
             up_ids.append(s.id)
 
     return {

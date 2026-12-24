@@ -563,6 +563,35 @@ export class DramaController {
     });
   }
 
+  // ================= 分集地图（集 ↔ 原著章节区间） =================
+
+  @Post('projects/:id/episode-map/range')
+  @ApiOperation({ summary: '修改某一集的原著章节区间（已过门禁的锁定集需 unlock=true）' })
+  updateEpisodeMapRange(@Param('id') id: string, @Body() body: any): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/episode-map/range`, {
+      method: 'POST',
+      body: {
+        episode_id: body?.episode_id,
+        chapter_range: body?.chapter_range,
+        unlock: body?.unlock === true,
+      },
+      timeoutMs: 30000,
+    });
+  }
+
+  @Post('projects/:id/episode-map/unlock')
+  @ApiOperation({ summary: '解锁已过门禁集的区间锁定（允许重跑故事开发重新切分）' })
+  unlockEpisodeMap(@Param('id') id: string, @Body() body: any): Promise<any> {
+    return this.json(`/api/projects/${encodeURIComponent(id)}/episode-map/unlock`, {
+      method: 'POST',
+      body: {
+        episode_id: body?.episode_id,
+        all: body?.all === true,
+      },
+      timeoutMs: 30000,
+    });
+  }
+
   @Get('health')
   @ApiOperation({ summary: '短剧服务健康状态（含模型接入情况）' })
   health(): Promise<any> {

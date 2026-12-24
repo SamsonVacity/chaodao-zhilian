@@ -13,6 +13,7 @@
   - 撤销授权时恢复备份而不是「删掉整个文件」
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -21,6 +22,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
@@ -181,11 +183,64 @@ def _run(cmd: List[str], timeout: int = 120) -> Dict[str, Any]:
         return {"ok": False, "code": -1, "stdout": "", "stderr": str(e)[:400]}
 
 
+_service_key_cache: Dict[str, Any] = {"key": "", "at": 0.0}
+
+
+def _sidecar_service_key() -> str:
+    """读取 sidecar 要求的 DRAMA_SERVICE_KEY（优先环境变量，回退读 drama-service.env）。
+
+    sidecar 开启 WorkspaceHTTPHandler 后，所有请求都要 X-CDZL-Service-Key，
+    之前这里没带，导致模型管理里「授权给短剧工坊」直接 403。
+    """
+    env_key = (os.getenv("DRAMA_SERVICE_KEY") or "").strip()
+    if env_key:
+        return env_key
+    now = time.time()
+    if _service_key_cache["key"] and now - _service_key_cache["at"] < 60:
+        return _service_key_cache["key"]
+    env_file = pathlib.Path(
+        os.getenv("DRAMA_SERVICE_ENV_FILE", "/home/samson/cdzl-drama/drama-service.env")
+    )
+    try:
+        if env_file.is_file():
+            for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if line.startswith("export "):
+                    line = line[len("export "):].strip()
+                if line.startswith("DRAMA_SERVICE_KEY="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if val:
+                        _service_key_cache["key"] = val
+                        _service_key_cache["at"] = now
+                        return val
+    except OSError:
+        pass
+    return ""
+
+
+def _drama_auth_headers(url: str) -> Dict[str, str]:
+    """给本机短剧 sidecar 的请求补上服务密钥头与工作空间身份头。"""
+    try:
+        u = urllib.parse.urlparse(url)
+        sidecar_ep = urllib.parse.urlparse(TARGETS["drama-workshop"]["endpoint"])
+        if u.hostname not in ("127.0.0.1", "localhost") or u.port != sidecar_ep.port:
+            return {}
+    except Exception:
+        return {}
+    key = _sidecar_service_key()
+    if not key:
+        return {}
+    owner = (os.getenv("DRAMA_GRANT_OWNER") or "grant-service").strip()
+    owner_b64 = base64.urlsafe_b64encode(owner.encode("utf-8")).rstrip(b"=").decode("ascii")
+    return {"X-CDZL-Service-Key": key, "X-CDZL-Owner": owner_b64}
+
+
 def _http_json(
     url: str, payload: Optional[dict] = None, timeout: int = 20, method: str = ""
 ) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
+    headers.update(_drama_auth_headers(url))
     if not method:
         method = "POST" if data is not None else "GET"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -328,6 +383,31 @@ def apply(target_key: str, values: Dict[str, str]) -> Dict[str, Any]:
 
     result["health"] = _health_of(target)
     return result
+
+
+def drama_llm_config() -> Dict[str, Any]:
+    """读取短剧 sidecar 当前生效的 LLM 配置（含 model_bindings 元信息）。"""
+    url = TARGETS["drama-workshop"]["endpoint"]
+    res = _http_json(url, None, timeout=20, method="GET")
+    if not res.get("ok"):
+        return {"ok": False, "error": res.get("error") or f"HTTP {res.get('status')}"}
+    return {"ok": True, "config": res.get("body") or {}}
+
+
+def llm_patch(values: Dict[str, Any]) -> Dict[str, Any]:
+    """把任意运行时配置字段（含 model_bindings 字典、空串清除密钥等）原样下发给 sidecar。
+
+    区别于 apply()：不走字符串映射、不覆盖 token_grants 主授权状态，适合同时管理
+    主文本、云端增强、图片等多个模型槽位。
+    """
+    if not isinstance(values, dict) or not values:
+        return {"ok": False, "error": "values 必须是非空对象"}
+    url = TARGETS["drama-workshop"]["endpoint"]
+    res = _http_json(url, values, timeout=30, method="PUT")
+    if not res.get("ok"):
+        return {"ok": False, "error": res.get("error") or f"HTTP {res.get('status')}"}
+    body = res.get("body")
+    return {"ok": True, "config": body.get("config") if isinstance(body, dict) else body}
 
 
 def revoke(target_key: str) -> Dict[str, Any]:

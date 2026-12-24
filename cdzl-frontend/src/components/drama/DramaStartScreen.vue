@@ -56,8 +56,8 @@ const gaps = computed<DramaDeliveryEp[]>(() =>
 )
 
 function nextLabel(e: DramaDeliveryEp) {
-  if (e.next_stage?.name) return `下一步：${e.next_stage.name}`
-  return e.all_required_passed ? '必需阶段已全过' : '查看进度'
+  if (e.next_stage?.name) return `${e.next_stage.name} ›`
+  return e.all_required_passed ? '已全过' : '查看进度'
 }
 
 function cellCls(st?: string) {
@@ -95,7 +95,7 @@ function cellCls(st?: string) {
       <div class="st-block">
         <div class="st-b-hd">
           <b>下一步直达（按分集）</b>
-          <span>点击一行右侧按钮直达该集；阶段格只作状态投影，判定以 sidecar 门禁为准</span>
+          <span>点右侧阶段名直达该集；阶段格只作状态投影，判定以门禁为准</span>
         </div>
         <div class="st-scroll">
           <table class="st-tbl">
@@ -124,11 +124,11 @@ function cellCls(st?: string) {
                 <td>
                   <n-button
                     size="tiny"
+                    quaternary
                     :type="e.all_required_passed ? 'default' : 'primary'"
-                    secondary
                     :title="e.next_stage && !e.next_stage.can_run ? (e.next_stage.block_reason || '') : ''"
                     @click="emit('open-episode', e.ep, e.next_stage?.id)"
-                  >{{ nextLabel(e) }} ›</n-button>
+                  >{{ nextLabel(e) }}</n-button>
                 </td>
               </tr>
             </tbody>
@@ -138,7 +138,7 @@ function cellCls(st?: string) {
 
       <div class="st-block">
         <div class="st-b-hd"><b>全季缺漏一览</b><span>{{ gaps.length }} 集还有缺漏项</span></div>
-        <div v-if="!gaps.length" class="st-ok-box">🎉 全季必需阶段、图片绑定与配乐类别都已齐，去交付台一键打包吧。</div>
+        <div v-if="!gaps.length" class="st-ok-box">全季必需阶段、图片绑定与配乐类别都已齐，去交付台一键打包吧。</div>
         <ul v-else class="st-gaps">
           <li v-for="e in gaps" :key="e.ep">
             <b>{{ e.ep }}</b>
@@ -158,34 +158,38 @@ function cellCls(st?: string) {
 <style scoped>
 .st-screen { padding: 4px 0 20px; color: var(--wb-t1, #1f2328); }
 .st-hd { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.st-hd h3 { margin: 0; font-size: 16px; }
+.st-hd h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .st-hd p { margin: 4px 0 0; font-size: 12px; color: var(--wb-t3, #888); }
 .st-hd-act { display: flex; gap: 8px; flex-wrap: wrap; }
 .st-err, .st-empty { padding: 24px; text-align: center; color: var(--wb-t3, #888); font-size: 12.5px; }
-.st-err { color: #c42b1c; }
-.st-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.st-stat { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--dr-surface, #fff); display: flex; flex-direction: column; gap: 4px; }
+.st-err { color: var(--wb-bad, #c42b1c); }
+.st-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); border: 1px solid var(--wb-line, #e5e7eb); border-radius: 10px; background: var(--dr-surface, #fff); margin-bottom: 16px; overflow: hidden; }
+.st-stat { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--wb-line-2, #f0f0f0); min-width: 0; }
+.st-stat:first-child { border-left: 0; }
 .st-stat span { font-size: 11px; color: var(--wb-t3, #888); }
-.st-stat b { font-size: 17px; }
-.st-block { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: var(--dr-surface, #fff); }
+.st-stat b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.st-block { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 12px; padding: 16px; margin-bottom: 16px; background: var(--dr-surface, #fff); }
 .st-b-hd { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 13px; }
 .st-b-hd span { font-size: 11.5px; color: var(--wb-t3, #888); }
 .st-scroll { overflow-x: auto; }
 .st-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
-.st-tbl th, .st-tbl td { border-bottom: 1px solid var(--wb-line-2, #f0f0f0); padding: 6px 7px; text-align: center; white-space: nowrap; }
+.st-tbl th, .st-tbl td { border-bottom: 1px solid var(--wb-line-2, #f0f0f0); padding: 8px; text-align: center; white-space: nowrap; }
 .st-tbl th { color: var(--wb-t3, #888); font-weight: 500; font-size: 11px; }
 .st-ep { text-align: left !important; font-weight: 600; }
-.st-ep a { color: var(--wb-accent, #4f6ef7); text-decoration: none; margin-right: 6px; }
+.st-ep a { color: var(--wb-t1); text-decoration: none; margin-right: 6px; }
+.st-ep a:hover { color: var(--wb-accent, #b45309); }
 .st-stale-tag { font-size: 10px; color: var(--wb-warn, #b76e00); font-weight: 400; }
 .st-cell { display: inline-flex; width: 18px; height: 18px; border-radius: 5px; align-items: center; justify-content: center; font-size: 11px; background: var(--wb-line-2, #f2f3f5); color: transparent; }
 .st-cell.passed { background: var(--dr-ok-bg, rgba(22, 128, 58, 0.14)); color: var(--wb-ok, #16803a); }
 .st-cell.stale { background: var(--dr-warn-bg, rgba(230, 160, 30, 0.18)); }
-.st-cell.draft { background: rgba(79, 110, 247, 0.15); }
+.st-cell.draft { background: var(--dr-sel-ring); }
 .st-cell.locked { background: transparent; border: 1px dashed var(--wb-line, #ddd); }
 .st-dim { font-size: 11px; color: var(--wb-t3, #888); max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-.st-bad-txt { color: #c42b1c; font-weight: 600; }
+.st-bad-txt { color: var(--wb-bad, #c42b1c); font-weight: 600; }
 .st-ok-box { font-size: 12.5px; color: var(--wb-ok, #16803a); padding: 8px 0; }
 .st-gaps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-.st-gaps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--dr-surface-2, rgba(0, 0, 0, 0.03)); }
-.st-gaps li b { margin-right: 4px; }
+.st-gaps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 2px; border-bottom: 1px solid var(--wb-line-2); }
+.st-gaps li:last-child { border-bottom: none; }
+.st-gaps li b { margin-right: 4px; font-variant-numeric: tabular-nums; }
+.st-gaps li > .n-button { margin-left: auto; }
 </style>

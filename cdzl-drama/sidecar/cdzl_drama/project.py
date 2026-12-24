@@ -832,11 +832,35 @@ class Project:
     def block_reason(self, stage: Stage, episode: str) -> Optional[str]:
         """依赖之外，这一阶段还因为什么不能跑。能跑返回 None。
 
-        目前只有一条：导入了原著、却一章都没拆时，不让跑「原著分析」。
-        原著分析的唯一素材就是逐章提取（见 extract_context），零拆解时跑它，
-        模型只能凭几行书名编一份「改编价值」，产出看着像那么回事，其实和书无关。
-        没导入原著的纯原创项目不受影响（这一阶段本来就是可选的）。
+        两条规则：
+        1. 导入了原著、却一章都没拆时，不让跑「原著分析」（零拆解只能凭书名编）。
+        2. 有原著索引且分集地图给了本集区间时，区间内还有没拆的章就不让跑「分集剧本」
+           （写剧本读的是区间内逐章提取，没拆全模型只能凭大纲编）。
         """
+        if stage.id == "write":
+            # 写剧本只读本集对应区间的逐章提取：区间没拆全就写，模型只能凭大纲标题编剧情。
+            try:
+                from . import episode_map as _emap
+
+                if _emap.load_novel_seqs(self.path) is not None:
+                    prog = _emap.episode_range_progress(self, episode)
+                    if prog is not None:
+                        if prog.get("start") is None or prog.get("end") is None:
+                            return (
+                                f"{episode} 在分集地图里还没有原著章节区间（chapter_range）。"
+                                "请到「原著」页的分集地图补填该集区间，或重跑「故事开发」生成带区间的地图。"
+                            )
+                        missing = prog.get("missing") or []
+                        if missing:
+                            shown = "、".join(f"ch-{n}" for n in missing[:8])
+                            return (
+                                f"{episode} 对应原著第 {prog['start']}–{prog['end']} 章，"
+                                f"其中 {len(missing)} 章还没拆解（{shown}{'…' if len(missing) > 8 else ''}）。"
+                                "写剧本需要本集区间的逐章提取，请先一键拆解本集所需章节。"
+                            )
+            except Exception:  # noqa: BLE001
+                pass
+            return None
         if stage.id != "analyze":
             return None
         src = self.source_summary()
@@ -847,6 +871,66 @@ class Project:
             f"项目里导入了原著《{name}》（{src.get('chapter_count', 0)} 章），但还没有拆解任何一章。"
             "先到「原著」页拆解（至少拆开头的几章），再跑原著分析。"
         )
+
+    def episode_extract_context(self, episode: str, budget: int = 20000) -> Tuple[str, dict]:
+        """本集 `chapter_range` 对应的逐章提取：只喂本集区间，禁止透支后章剧情。
+
+        每章按预算分配上限（超长截断保留首尾），保证区间内每一章都不被整章丢掉。
+        """
+        stats = {"ep_extract_count": 0, "ep_extract_chars": 0, "ep_extract_missing": []}
+        try:
+            from . import episode_map as _emap
+
+            if _emap.load_novel_seqs(self.path) is None:
+                return "", stats
+            sp = _emap.episode_span(self, episode)
+        except Exception:  # noqa: BLE001
+            return "", stats
+        if not sp:
+            return "", stats
+        lo, hi = sp
+        ch_dir = self.path / "项目开发" / "source-analysis" / "chapters"
+        texts: List[Tuple[int, str]] = []
+        missing: List[int] = []
+        for n in range(lo, hi + 1):
+            p = ch_dir / f"ch-{n}-extract.md"
+            t = ""
+            try:
+                if p.is_file():
+                    t = p.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                t = ""
+            if t:
+                texts.append((n, t))
+            else:
+                missing.append(n)
+        stats["ep_extract_count"] = len(texts)
+        stats["ep_extract_missing"] = missing[:30]
+        if not texts:
+            return "", stats
+        per = max(1000, budget // max(1, len(texts)))
+        parts: List[str] = []
+        total = 0
+        for n, t in texts:
+            if len(t) > per:
+                t = t[: int(per * 0.8)] + "\n…（本章提取略中段）…\n" + t[-int(per * 0.2):]
+            parts.append(f"### ch-{n} 逐章提取\n{t}")
+            total += len(t)
+        stats["ep_extract_chars"] = total
+        head = [
+            f"## 本集原著区间素材（{episode} → 第 {lo}–{hi} 章 / ch-{lo}–ch-{hi}）",
+            f"本集改编自原著 ch-{lo}–ch-{hi}，共 {hi - lo + 1} 章；区间已拆 {len(texts)} 章，"
+            f"下面是这 {len(texts)} 章的逐章提取。",
+            f"【严格区间约束】剧情事件、人物关系推进、伏笔埋设与回收、爽点兑现只能取自 ch-{lo}–ch-{hi} 区间；"
+            f"**严禁透支第 {hi + 1} 章及以后的内容**（后面章节的反转、底牌揭晓、人物新能力或冲突升级不得提前写进本集），"
+            "也不要把相邻集区间的高潮挪到本集。",
+        ]
+        if missing:
+            head.append(
+                f"注意：ch-{'、ch-'.join(str(n) for n in missing[:12])} 尚未拆解，"
+                "其具体情节未知；若上方大纲与该区间的未拆章有关，不要编造与大纲冲突的细节。"
+            )
+        return "\n".join(head) + "\n\n" + "\n\n".join(parts), stats
 
     def extract_context(self) -> Tuple[str, dict]:
         """「原著分析」要读的逐章提取，以及这次注入了哪些章。
@@ -1215,6 +1299,15 @@ class Project:
                 ep[stage.id]["own_hash"] = _impact.sha_text(self.read_doc(stage, episode))
             except Exception:  # noqa: BLE001
                 pass
+            # 分集地图区间基线：之后改本集 chapter_range 会把本集已过的阶段标 stale
+            if stage.id != "analyze":
+                try:
+                    from . import episode_map as _emap
+                    ep[stage.id]["map_span_hash"] = _emap.span_hash_for(self, episode)
+                    ep[stage.id].pop("map_span_stale", None)
+                    ep[stage.id].pop("map_stale_reason", None)
+                except Exception:  # noqa: BLE001
+                    pass
             # 记录本次通过所用的技能版本指纹：之后 SKILL.md 换版只标「技能已换版」提醒，
             # 不自动塞进重跑计划（误报面大）。
             try:
@@ -1680,6 +1773,11 @@ def build_prompt(
     book_ctx, book_stats = ("", {})
     if stage.id in ("analyze", "develop"):
         book_ctx, book_stats = project.book_context()
+    # 按本集 chapter_range 精准注入对应区间的逐章提取（develop / write 共用）
+    ep_extract, ep_extract_stats = ("", {})
+    if stage.id in ("develop", "write"):
+        ep_extract, ep_extract_stats = project.episode_extract_context(episode)
+
     # 故事开发：已有分集地图 + 这次是否要产出新的地图区块（首集 / 缺失 / 过期）
     map_ctx, map_stats = ("", {})
     map_need = False
@@ -1697,6 +1795,15 @@ def build_prompt(
             or not mst.get("valid")
             or (planned > 0 and mst.get("episode_count") != planned)
         )
+        locked = _emap.locked_spans(project)
+        lock_line = ""
+        if locked:
+            items_txt = "、".join(
+                f"{k}=第{v[0]}-{v[1]}章" for k, v in sorted(locked.items())[:20]
+            )
+            lock_line = (
+                f"【已锁定区间（已过门禁，禁止改动其 chapter_range，系统也会强制保留）：{items_txt}】"
+            )
         if map_need:
             n = planned if planned > 0 else max(int(mst.get("episode_count") or 0), 1)
             seqs = _emap.load_novel_seqs(project.path)
@@ -1705,7 +1812,7 @@ def build_prompt(
                     f"原著索引共 {len(seqs)} 章（ch-{seqs[0]}–ch-{seqs[-1]}）；"
                     "`chapter_range` 必须在索引范围内，按小说章节的连续区间切分"
                     "（参考书级汇总的 episode-candidates.jsonl 与剧情单元）；"
-                    "区间按集递增、不重叠、不留空档。"
+                    "区间按集递增、不重叠、不留空档，且**每一行 `chapter_range` 都不能为空字符串**。"
                 )
             else:
                 span_note = "本项目没有导入原著，`chapter_range` 写空字符串 \"\"。"
@@ -1720,7 +1827,13 @@ def build_prompt(
                 '"handoff_state":"交接给下一集开场的现场事实","setup_payoff":["本集埋下或回收的伏笔编号与说明"],'
                 '"locations":["本集场景"],"characters":["本集出场人物"],"chapter_range":"第1-5章"}'
             )
-            map_note = "\n".join([
+            map_note_lines = []
+            if mst.get("problems"):
+                map_note_lines.append(
+                    "【当前地图未通过门禁的原因（本次必须逐条修正）】\n- "
+                    + "\n- ".join(str(p) for p in mst["problems"][:8])
+                )
+            map_note_lines += [
                 "【另：分集地图区块（本次必须输出）】",
                 f"本项目计划 {n} 集。请在 `分集大纲.md` 正文末尾空一行后，输出下面两个标记包裹的 "
                 "JSONL 区块（每集一行合法 JSON 对象；不要数组、不要代码围栏、不要注释）：",
@@ -1733,15 +1846,30 @@ def build_prompt(
                 "ending_hook 是集尾悬念，setup_payoff 写本集埋下或回收的伏笔编号/说明；"
                 "`chapter_range` 写本集对应的原著章节区间（如 \"第1-5章\"）。" + span_note,
                 f"计划集数为 {plan_from}；区块里必须正好 {n} 行（EP001–EP{n:03d}）。",
+                lock_line,
                 "本集分集大纲正文（`分集大纲.md`）照常写，不要把上述 JSONL 当成正文内容；"
                 "区块只用于系统拆分存成分集地图。",
-            ])
+            ]
+            map_note = "\n".join(x for x in map_note_lines if x)
         else:
-            map_note = "\n".join([
+            cur_item = next(
+                (it for it in (mst.get("items") or []) if it.get("episode_id") == episode),
+                None,
+            )
+            range_line = ""
+            if cur_item and cur_item.get("start") is not None:
+                range_line = (
+                    f"本集（{episode}）在地图中的原著区间是 {cur_item.get('chapter_range') or ''}"
+                    f"（ch-{cur_item['start']}–ch-{cur_item['end']}），本集大纲严格覆盖这个区间，"
+                    f"不提前写第 {int(cur_item['end']) + 1} 章之后的事件。"
+                )
+            map_note = "\n".join(x for x in [
                 "【分集地图已存在且与计划集数一致】",
                 "本次只写本集（" + episode + "）的分集大纲，读上面的当前分集地图与原著书级汇总；"
                 "不要重新规划全部集数，也不要输出 <<<EPISODE_MAP_JSONL>>> 区块。",
-            ])
+                range_line,
+                lock_line,
+            ] if x)
 
     music_note = ""
     if stage.id == "video-prompts":
@@ -1755,6 +1883,7 @@ def build_prompt(
         "",
         mem,
         upstream,
+        ep_extract,
         book_ctx,
         extract,
         map_ctx,
@@ -1791,6 +1920,7 @@ def build_prompt(
         **({"prompt_language": prompt_lang} if prompt_lang else {}),
         **extract_stats,
         **book_stats,
+        **ep_extract_stats,
         **map_stats,
         **({"map_required": True} if map_need else {}),
         "prompt_chars": len(system) + len(user),

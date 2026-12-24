@@ -3,7 +3,7 @@
   超导智联主站 — 路由出口 + 全局初始化 + 页面过渡动画
 -->
 <template>
-  <GlobalStarfieldBg v-if="$route.name && $route.name !== 'Home'" />
+  <GlobalStarfieldBg v-if="$route.name && $route.name !== 'Home' && !$route.meta.workshop" />
   <router-view v-slot="{ Component }">
     <Transition name="page-fade" mode="out-in">
       <component :is="Component" />

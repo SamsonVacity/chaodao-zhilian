@@ -169,7 +169,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
       </div>
       <div class="dl-ops">
         <n-button size="small" type="primary" :loading="exportBusy" @click="exportAllZip">导出全季提示词包 ZIP</n-button>
-        <n-button size="small" type="primary" secondary :loading="packImgBusy" @click="packAllImages">打包全季已确认图片</n-button>
+        <n-button size="small" :loading="packImgBusy" @click="packAllImages">打包全季已确认图片</n-button>
         <n-button size="small" :loading="exportBusy" :disabled="!ep" @click="exportOneZip(ep)">导出当前集 {{ ep || '' }}</n-button>
         <n-button size="small" quaternary class="dl-go-img" @click="emit('go-images')">去「图片交付」补图 ›</n-button>
       </div>
@@ -305,7 +305,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 .dl-kpis { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
 .dl-kpi {
   display: flex; align-items: baseline; gap: 7px;
-  padding: 6px 12px; border-radius: 9px;
+  padding: 6px 12px; border-radius: 8px;
   background: var(--dr-surface); border: 1px solid var(--wb-line);
 }
 .dl-kpi span { font-size: 11.5px; color: var(--wb-t2); }
@@ -316,9 +316,9 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 
 .dl-card {
   border: 1px solid var(--wb-line);
-  border-radius: 11px;
+  border-radius: 12px;
   background: var(--dr-surface);
-  padding: 12px 16px;
+  padding: 16px;
 }
 .dl-card-hd { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 11px; }
 .dl-card-hd b { font-size: 13.5px; color: var(--wb-t1); font-weight: 600; }
@@ -338,7 +338,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 .dl-warn { color: var(--dr-warn-text); font-size: 11.5px; margin-top: 2px; }
 .dl-dl-btn {
   flex: none; display: inline-flex; align-items: center;
-  padding: 4px 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+  padding: 4px 12px; border-radius: 8px; font-size: 12px; font-weight: 500;
   background: var(--dr-surface); color: var(--wb-accent); border: 1px solid var(--dr-sel-bd);
   text-decoration: none;
 }
@@ -348,7 +348,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 .dl-loading { padding: 20px 0; text-align: center; font-size: 12px; color: var(--wb-t3); }
 .dl-scroll { overflow-x: auto; border: 1px solid var(--wb-line-2); border-radius: 8px; }
 .dl-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
-.dl-tbl th, .dl-tbl td { padding: 9px 12px; border-bottom: 1px solid var(--wb-line-2); text-align: left; }
+.dl-tbl th, .dl-tbl td { padding: 8px 12px; border-bottom: 1px solid var(--wb-line-2); text-align: left; }
 .dl-tbl tbody tr:last-child td { border-bottom: none; }
 .dl-tbl tbody tr:not(.dl-detail-row):hover td { background: var(--dr-surface-2); }
 .dl-tbl th { color: var(--wb-t2); font-weight: 500; font-size: 11.5px; background: var(--dr-surface-2); white-space: nowrap; }
@@ -362,7 +362,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 .warn-t { color: var(--dr-warn-text); }
 
 .dl-pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 6px; font-weight: 500; white-space: nowrap; }
-.dl-pill.ok { color: var(--dr-ok-text); background: var(--dr-ok-bg); }
+.dl-pill.ok { color: var(--wb-t2); background: var(--wb-line-2); }
 .dl-pill.warn { color: var(--dr-warn-text); background: var(--dr-warn-bg); }
 .dl-pill.bad { color: var(--dr-bad-text); background: var(--dr-bad-bg); }
 .dl-pill.dim { color: var(--wb-t3); background: var(--wb-line-2); }

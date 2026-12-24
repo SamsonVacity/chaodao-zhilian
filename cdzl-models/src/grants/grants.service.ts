@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TokenGrant } from './grant.entity';
@@ -6,6 +6,24 @@ import { TokensService } from '../tokens/tokens.service';
 import { TokenEventBus } from '../tokens/token-event-bus.service';
 import { LogsBufferService } from '../logs/logs-buffer.service';
 import { TokenRevokedPayload } from '../tokens/token-events';
+import { Channel } from '../channels/channel.entity';
+import { CustomModel } from '../models/custom-model.entity';
+import { Ability } from '../abilities/ability.entity';
+import { AbilitiesService } from '../abilities/abilities.service';
+
+export interface DramaSlotInput {
+  token_id?: number;
+  model?: string;
+}
+
+export interface DramaModelApplyDto {
+  local_text?: DramaSlotInput | null;
+  cloud_text?: DramaSlotInput | null;
+  local_image?: DramaSlotInput | null;
+  cloud_image?: DramaSlotInput | null;
+  image_source?: 'local' | 'cloud';
+  cloud_allow?: boolean;
+}
 
 export interface GrantTargetInfo {
   key: string;
@@ -39,6 +57,13 @@ export class GrantsService {
   constructor(
     @InjectRepository(TokenGrant)
     private readonly grantRepo: Repository<TokenGrant>,
+    @InjectRepository(Channel)
+    private readonly channelRepo: Repository<Channel>,
+    @InjectRepository(CustomModel)
+    private readonly customModelRepo: Repository<CustomModel>,
+    @InjectRepository(Ability)
+    private readonly abilityRepo: Repository<Ability>,
+    private readonly abilitiesService: AbilitiesService,
     private readonly tokensService: TokensService,
     private readonly logsBufferService: LogsBufferService,
     private readonly eventBus: TokenEventBus,
@@ -215,6 +240,29 @@ export class GrantsService {
       userIp: operator?.id,
     });
 
+    // 若从令牌管理页直接授权给短剧工坊，同步刷新四槽位里的主文本绑定信息，
+    // 使下次打开统一设置时看到的与最新授权一致。
+    if (dto.target === 'drama-workshop') {
+      try {
+        const cfgRes = await this.callGrant('/api/llm-config', undefined, 'GET');
+        const mb = cfgRes?.ok && cfgRes.config?.model_bindings && typeof cfgRes.config.model_bindings === 'object'
+          ? { ...cfgRes.config.model_bindings }
+          : {};
+        const opts = await this.getDramaModelOptions({ role: 'admin' });
+        const inLocal = opts.pools.localText.some((x) => x.name === model);
+        const entry = { token_id: token.id, token_name: token.name, model };
+        if (inLocal || !opts.pools.cloudText.some((x) => x.name === model)) {
+          mb.local_text = entry;
+        } else {
+          mb.cloud_text = entry;
+          mb.main_is_cloud = true;
+        }
+        await this.callGrant('/api/llm-patch', { values: { model_bindings: mb } }, 'POST');
+      } catch (e: any) {
+        this.logger.warn(`同步主文本绑定元信息失败（不影响下发）：${e?.message || e}`);
+      }
+    }
+
     return record;
   }
 
@@ -264,8 +312,6 @@ export class GrantsService {
       const grants = await this.grantRepo.find({
         where: { tokenId: payload.tokenId, status: 'active' },
       });
-      if (!grants.length) return;
-
       for (const g of grants) {
         const res = await this.callGrant('/api/revoke', { target: g.targetKey }, 'POST');
         g.status = res?.ok ? 'revoked' : 'failed';
@@ -278,6 +324,14 @@ export class GrantsService {
           `令牌 ${payload.tokenName} 失效，已自动撤销 ${g.targetKey} 的授权（${g.message}）`,
         );
       }
+
+      // 非主文本槽位（云端文本 / 图片）也引用了该令牌时，同步清掉对应槽位
+      const slotsToCheck = grants.length
+        ? []
+        : ['cloud_text', 'local_image', 'cloud_image'];
+      for (const slotKey of slotsToCheck) {
+        await this.clearSlotOnRevoked(slotKey, payload.tokenId);
+      }
     } catch (e: any) {
       this.logger.error(`令牌失效联动撤销异常：${e?.message || e}`);
     }
@@ -289,5 +343,399 @@ export class GrantsService {
     if (explicit) return explicit;
     // 应用都在 .88 本机，走回环即可；对外访问用公网域名
     return process.env.GRANT_PUBLIC_BASE_URL || 'http://127.0.0.1:18003/v1';
+  }
+
+  // ---------- 短剧工坊「本地推理 / 云端API × 文本 / 图片」四槽位绑定 ----------
+
+  private parseModels(raw: any): string[] {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    if (text.startsWith('[')) {
+      try {
+        const arr = JSON.parse(text);
+        if (Array.isArray(arr)) return arr.map((m) => String(m).trim()).filter(Boolean);
+      } catch { /* fallback */ }
+    }
+    return text.split(',').map((m) => m.trim()).filter(Boolean);
+  }
+
+  private isAdminUser(user?: { id?: string; role?: string }): boolean {
+    return user?.role === 'admin' || user?.role === 'maintainer';
+  }
+
+  /** 渠道是否属于本地推理：type=local/ollama/vllm 等，或接入地址指向本机/局域网 */
+  private isLocalChannel(ch: Channel): boolean {
+    const t = String(ch.type || '').toLowerCase();
+    if (['local', 'ollama', 'vllm', 'localai', 'lmstudio'].includes(t)) return true;
+    try {
+      const host = new URL(ch.baseUrl || '').hostname;
+      if (['localhost', '127.0.0.1', '::1', 'host.docker.internal'].includes(host)) return true;
+      if (host.startsWith('192.168.') || host.startsWith('10.')) return true;
+      if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+    } catch { /* ignore */ }
+    return false;
+  }
+
+  private hostOf(raw?: string | null): string {
+    try { return new URL(String(raw || '')).hostname.toLowerCase(); } catch { return ''; }
+  }
+
+  private looksLikeImage(name: string, cmType?: string | null): boolean {
+    const t = String(cmType || '').toLowerCase();
+    if (t === 'image') return true;
+    if (['chat', 'multimodal', 'audio', 'video', 'embedding'].includes(t)) return false;
+    return /(image|img|flux|sdxl|sd-|dall-e|imagen|seedream|cogview|kolors|draw)/i.test(name);
+  }
+
+  /**
+   * 统一设置的模型选项：本地/云端 × 文本/图片四个模型池 + 当前用户可用令牌。
+   * 只列网关启用渠道能路由的模型（abilities）；custom_models 目录里属于启用渠道
+   * 但还没加进渠道 models 的图片模型也列出来（ready=false，保存时自动接入渠道）。
+   */
+  async getDramaModelOptions(user?: { id?: string; role?: string }) {
+    const channels = await this.channelRepo.find({ where: { status: 1 } });
+    const chMap = new Map<number, Channel>(channels.map((c) => [c.id, c]));
+    const cms = await this.customModelRepo.find({ where: { status: 1 } as any });
+    const cmMap = new Map<string, CustomModel>(cms.map((m) => [m.name, m]));
+
+    const rows = await this.abilityRepo
+      .createQueryBuilder('a')
+      .select('DISTINCT a.model', 'model')
+      .addSelect('a.channelId', 'channelId')
+      .where('a.enabled = true')
+      .getRawMany<{ model: string; channelId: number }>();
+
+    type Item = { name: string; ready: boolean; channel_id: number };
+    const pools: { localText: Item[]; cloudText: Item[]; localImage: Item[]; cloudImage: Item[] } = {
+      localText: [], cloudText: [], localImage: [], cloudImage: [],
+    };
+    const seen = new Set<string>();
+    const push = (bucket: Item[], model: string, ready: boolean, channelId: number) => {
+      const key = `${bucket === pools.localText ? 'lt' : bucket === pools.cloudText ? 'ct' : bucket === pools.localImage ? 'li' : 'ci'}:${model}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      bucket.push({ name: model, ready, channel_id: channelId });
+    };
+
+    for (const r of rows) {
+      const ch = chMap.get(Number(r.channelId));
+      if (!ch || !r.model) continue;
+      const cm = cmMap.get(r.model);
+      const isLocal = this.isLocalChannel(ch);
+      const isImg = this.looksLikeImage(r.model, cm?.type);
+      if (isImg) push(isLocal ? pools.localImage : pools.cloudImage, r.model, true, ch.id);
+      else push(isLocal ? pools.localText : pools.cloudText, r.model, true, ch.id);
+    }
+
+    // 目录里登记了、且能匹配到启用渠道的图片模型：允许直接选，保存时自动加进渠道并建路由
+    for (const cm of cms) {
+      if (String(cm.type || '').toLowerCase() !== 'image') continue;
+      if (pools.localImage.some((x) => x.name === cm.name) || pools.cloudImage.some((x) => x.name === cm.name)) continue;
+      const chHost = this.hostOf(cm.baseUrl);
+      if (!chHost) continue;
+      const ch = channels.find((c) => this.hostOf(c.baseUrl) === chHost);
+      if (!ch) continue;
+      push(this.isLocalChannel(ch) ? pools.localImage : pools.cloudImage, cm.name, false, ch.id);
+    }
+
+    for (const arr of Object.values(pools)) {
+      arr.sort((a, b) => (a.ready !== b.ready ? (a.ready ? -1 : 1) : a.name.localeCompare(b.name)));
+    }
+
+    const isAdmin = this.isAdminUser(user);
+    if (!isAdmin && !user?.id) {
+      return { pools, tokens: [], activeGrant: null };
+    }
+    const res = await this.tokensService.findAll({
+      page: 1,
+      pageSize: 200,
+      linkedUserId: isAdmin ? undefined : String(user?.id),
+    });
+    const tokens = (res.data || []).map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      status: t.status,
+      models: t.models || '',
+      modelName: t.modelName || '',
+      unlimitedQuota: !!t.unlimitedQuota,
+      remainQuota: String(t.remainQuota ?? 0),
+      usedQuota: String(t.usedQuota ?? 0),
+      expiredTime: t.expiredTime ?? -1,
+    }));
+
+    const activeGrants = await this.grantRepo.find({
+      where: { targetKey: 'drama-workshop', status: 'active' },
+      order: { id: 'DESC' },
+      take: 1,
+    });
+
+    return { pools, tokens, activeGrant: activeGrants[0] || null };
+  }
+
+  /** 自动把模型补进渠道 models 并重建路由能力（只用于原本未 ready 的图片模型） */
+  private async ensureChannelModel(channelId: number, model: string): Promise<boolean> {
+    const ch = await this.channelRepo.findOne({ where: { id: channelId, status: 1 } });
+    if (!ch) throw new BadRequestException(`渠道 #${channelId} 不存在或未启用`);
+    const list = this.parseModels(ch.models);
+    if (list.includes(model)) return false;
+    ch.models = JSON.stringify([...list, model]);
+    await this.channelRepo.save(ch);
+    await this.abilitiesService.rebuildAbilities(ch);
+    return true;
+  }
+
+  private cleanSlot(raw?: DramaSlotInput | null): { tokenId: number; model: string } | null {
+    const model = String(raw?.model || '').trim();
+    if (!model) return null;
+    const tokenId = Number(raw?.token_id);
+    if (!Number.isFinite(tokenId) || tokenId <= 0) {
+      throw new BadRequestException(`模型 ${model} 需要选择一个令牌`);
+    }
+    return { tokenId, model };
+  }
+
+  /**
+   * 把统一设置的四槽位（本地/云端 × 文本/图片）一次性应用到短剧工坊。
+   * 密钥只从令牌记录读取并直接下发到 sidecar，不经过前端；
+   * 令牌白名单缺模型时自动补齐；主文本同步登记到 token_grants（沿用令牌失效自动撤销）。
+   */
+  async applyDramaModelConfig(body: DramaModelApplyDto, user?: { id?: string; role?: string; nickname?: string; username?: string }) {
+    const options = await this.getDramaModelOptions(user);
+    const inPool = (list: Array<{ name: string }>, m: string) => list.some((x) => x.name === m);
+
+    const slots = {
+      local_text: this.cleanSlot(body?.local_text),
+      cloud_text: this.cleanSlot(body?.cloud_text),
+      local_image: this.cleanSlot(body?.local_image),
+      cloud_image: this.cleanSlot(body?.cloud_image),
+    };
+    if (!slots.local_text && !slots.cloud_text) {
+      throw new BadRequestException('请至少选择一个文本模型（本地推理或云端API）');
+    }
+
+    const checks: Array<[string, { tokenId: number; model: string } | null, Array<{ name: string }>]> = [
+      ['本地推理·文本', slots.local_text, options.pools.localText],
+      ['云端API·文本', slots.cloud_text, options.pools.cloudText],
+      ['本地推理·图片', slots.local_image, options.pools.localImage],
+      ['云端API·图片', slots.cloud_image, options.pools.cloudImage],
+    ];
+    for (const [label, slot, pool] of checks) {
+      if (slot && !inPool(pool, slot.model)) {
+        throw new BadRequestException(`${label}选择的模型「${slot.model}」不在网关可用模型范围内`);
+      }
+    }
+
+    const isAdmin = this.isAdminUser(user);
+    const tokenCache = new Map<number, any>();
+    const getCheckedToken = async (tokenId: number) => {
+      if (tokenCache.has(tokenId)) return tokenCache.get(tokenId);
+      const token = await this.tokensService.findOne(tokenId);
+      if (!isAdmin && token.linkedUserId && token.linkedUserId !== String(user?.id || '')) {
+        throw new ForbiddenException(`没有权限使用令牌「${token.name}」`);
+      }
+      if (token.status !== 1) {
+        throw new BadRequestException(`令牌「${token.name}」未处于启用状态，请到「令牌管理」启用后再保存`);
+      }
+      if (token.expiredTime && token.expiredTime > 0 && token.expiredTime * 1000 <= Date.now()) {
+        throw new BadRequestException(`令牌「${token.name}」已过期，请到「令牌管理」延期`);
+      }
+      tokenCache.set(tokenId, token);
+      return token;
+    };
+
+    // 先收集所有槽位涉及的令牌并校验权限，再执行任何写操作，避免半路失败写一半
+    for (const slot of Object.values(slots)) {
+      if (slot) await getCheckedToken(slot.tokenId);
+    }
+
+    const addedTokenModels: string[] = [];
+    const addedChannelModels: string[] = [];
+    const ensureWhitelist = async (slot: { tokenId: number; model: string } | null) => {
+      if (!slot) return null;
+      const token = tokenCache.get(slot.tokenId) || (await getCheckedToken(slot.tokenId));
+      const allowed = this.parseModels(token.models);
+      if (allowed.length > 0 && !allowed.includes(slot.model)) {
+        const next = [...allowed, slot.model];
+        await this.tokensService.update(token.id, { models: next.join(',') } as any);
+        token.models = next.join(',');
+        addedTokenModels.push(`${token.name} ← ${slot.model}`);
+      }
+      return token;
+    };
+
+    for (const slot of Object.values(slots)) await ensureWhitelist(slot);
+
+    // 未 ready 的图片模型：自动加进对应渠道的 models 并重建 abilities
+    for (const [key, pool] of [
+      ['local_image', options.pools.localImage],
+      ['cloud_image', options.pools.cloudImage],
+    ] as const) {
+      const slot = slots[key];
+      if (!slot) continue;
+      const item = pool.find((x) => x.name === slot.model) as any;
+      if (item && item.ready === false) {
+        if (await this.ensureChannelModel(item.channel_id, slot.model)) {
+          addedChannelModels.push(slot.model);
+        }
+      }
+    }
+
+    const baseUrl = this.defaultBaseUrl();
+    const values: Record<string, any> = {};
+
+    // 1) 主文本：优先本地推理文本；本地未选但选了云端文本时，用云端文本作主力
+    const mainSlot = slots.local_text || slots.cloud_text!;
+    const mainToken = tokenCache.get(mainSlot.tokenId)!;
+    values.llm_base_url = baseUrl;
+    values.llm_api_key = mainToken.key;
+    values.llm_model = mainSlot.model;
+    values.llm_provider = 'gateway';
+    values.clear_stage_models = true; // 收敛旧的逐阶段模型覆盖，统一跟随主模型（输出上限不动）
+
+    // 2) 云端文本（云端增强）：默认询问后再切（cloud_mode=ask），保护预算与原文
+    if (slots.cloud_text) {
+      const ct = tokenCache.get(slots.cloud_text.tokenId)!;
+      values.cloud_base_url = baseUrl;
+      values.cloud_api_key = ct.key;
+      values.cloud_model = slots.cloud_text.model;
+      values.cloud_allow = body.cloud_allow !== undefined ? !!body.cloud_allow : true;
+      values.cloud_mode = 'ask';
+    } else {
+      values.cloud_allow = false;
+      values.cloud_model = '';
+      values.cloud_base_url = '';
+      values.cloud_api_key = '';
+    }
+
+    // 3) 图片：按用户选择的优先来源，或自动取已配置的那一路
+    let imgSource: 'local' | 'cloud' = 'local';
+    if (body.image_source === 'cloud' && slots.cloud_image) imgSource = 'cloud';
+    else if (slots.local_image) imgSource = 'local';
+    else if (slots.cloud_image) imgSource = 'cloud';
+    const activeImgSlot = imgSource === 'cloud' ? slots.cloud_image : slots.local_image;
+    if (activeImgSlot) {
+      const it = tokenCache.get(activeImgSlot.tokenId)!;
+      values.image_model = activeImgSlot.model;
+      values.image_base_url = baseUrl;
+      values.image_api_key = it.key;
+    } else {
+      values.image_model = '';
+      values.image_base_url = '';
+      values.image_api_key = '';
+    }
+
+    const meta = (slot: { tokenId: number; model: string } | null) => {
+      if (!slot) return null;
+      const t = tokenCache.get(slot.tokenId)!;
+      return { token_id: t.id, token_name: t.name, model: slot.model };
+    };
+    values.model_bindings = {
+      local_text: meta(slots.local_text),
+      cloud_text: meta(slots.cloud_text),
+      local_image: meta(slots.local_image),
+      cloud_image: meta(slots.cloud_image),
+      image_source: activeImgSlot ? imgSource : '',
+      main_is_cloud: !slots.local_text && !!slots.cloud_text,
+      updated_at: new Date().toISOString(),
+    };
+
+    const res = await this.callGrant('/api/llm-patch', { values }, 'POST');
+    if (!res?.ok) {
+      this.logger.error(`短剧四槽位下发失败: ${res?.error}`);
+      throw new BadRequestException(`下发到短剧工坊失败：${res?.error || '授权下发代理未响应'}`);
+    }
+
+    // 主文本登记到 token_grants：保持与令牌管理「授权应用 / 本令牌已授权 / 令牌禁用自动撤销」一致
+    await this.grantRepo
+      .createQueryBuilder()
+      .update(TokenGrant)
+      .set({ status: 'revoked', revokedAt: new Date() })
+      .where('targetKey = :t AND status = :s', { t: 'drama-workshop', s: 'active' })
+      .execute();
+
+    const record = await this.grantRepo.save(
+      this.grantRepo.create({
+        tokenId: mainToken.id,
+        tokenName: mainToken.name,
+        targetKey: 'drama-workshop',
+        targetLabel: '短剧工坊',
+        model: mainSlot.model,
+        baseUrl,
+        status: 'active',
+        grantedBy: user?.id || null,
+        grantedByName: user?.nickname || user?.username || null,
+        message: `统一设置绑定主文本模型 ${mainSlot.model}`,
+      } as Partial<TokenGrant>),
+    );
+
+    await this.logsBufferService.add({
+      type: 'grant',
+      model: mainSlot.model,
+      tokenId: mainToken.id,
+      tokenName: mainToken.name,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      success: true,
+      errorMessage: `统一设置绑定模型（主文本 ${mainSlot.model}，令牌 ${mainToken.name}）`,
+      userIp: user?.id,
+    });
+
+    return {
+      ok: true,
+      grantId: record.id,
+      model_bindings: values.model_bindings,
+      added_token_models: addedTokenModels,
+      added_channel_models: addedChannelModels,
+    };
+  }
+
+  /** 撤销单个子槽位对某令牌的引用（令牌被禁用时联动） */
+  private async clearSlotOnRevoked(slotKey: string, tokenId: number) {
+    const cfgRes = await this.callGrant('/api/llm-config', undefined, 'GET');
+    const cfg = cfgRes?.ok ? cfgRes.config : null;
+    const mb = cfg?.model_bindings && typeof cfg.model_bindings === 'object' ? cfg.model_bindings : null;
+    if (!mb) return;
+    // 主文本由 token_grants 的 revoke 负责整体重置，这里不重复处理
+    if (Number(mb.local_text?.token_id) === tokenId || (mb.main_is_cloud && Number(mb.cloud_text?.token_id) === tokenId)) return;
+
+    const values: Record<string, any> = {};
+    let changed = false;
+    if (slotKey === 'cloud_text' && Number(mb.cloud_text?.token_id) === tokenId) {
+      mb.cloud_text = null;
+      values.cloud_allow = false;
+      values.cloud_model = '';
+      values.cloud_base_url = '';
+      values.cloud_api_key = '';
+      changed = true;
+    } else if ((slotKey === 'local_image' || slotKey === 'cloud_image') && Number(mb[slotKey]?.token_id) === tokenId) {
+      mb[slotKey] = null;
+      const otherKey = slotKey === 'local_image' ? 'cloud_image' : 'local_image';
+      const other = mb[otherKey];
+      if (other?.token_id && other?.model) {
+        const otherToken = await this.tokensService.findOne(Number(other.token_id)).catch(() => null);
+        if (otherToken && otherToken.status === 1) {
+          values.image_model = other.model;
+          values.image_api_key = otherToken.key;
+          values.image_base_url = this.defaultBaseUrl();
+          mb.image_source = otherKey === 'local_image' ? 'local' : 'cloud';
+        } else {
+          values.image_model = '';
+          values.image_base_url = '';
+          values.image_api_key = '';
+          mb.image_source = '';
+        }
+      } else {
+        values.image_model = '';
+        values.image_base_url = '';
+        values.image_api_key = '';
+        mb.image_source = '';
+      }
+      changed = true;
+    }
+    if (changed) {
+      values.model_bindings = mb;
+      await this.callGrant('/api/llm-patch', { values }, 'POST');
+    }
   }
 }

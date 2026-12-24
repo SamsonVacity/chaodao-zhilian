@@ -82,34 +82,41 @@ const autoTag = (value: string) => {
 
 <style scoped>
 .dsg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   max-height: 62vh;
   overflow-y: auto;
   padding-right: 6px;
 }
-/* 亮色 */
-.dsg-light {
-  --d-t1: #1f2937;
-  --d-t2: #4b5565;
-  --d-t3: #8a94a3;
-  --d-line: #e5e8ee;
-  --d-tip-bg: #f6f7fb;
-  --d-item-bg: #ffffff;
-  --d-accent: #6d28d9;
-  --d-ring: rgba(109, 40, 217, 0.16);
+@media (max-width: 640px) {
+  .dsg { grid-template-columns: minmax(0, 1fr); }
 }
-/* 暗色：弹层卡片底是 naive 深灰，文字全部提亮，描边用低透明白 */
+/* 亮色（暖墨 + 琥珀） */
+.dsg-light {
+  --d-t1: #1c1a16;
+  --d-t2: #4f4a41;
+  --d-t3: #6f685c;
+  --d-line: #e6e0d4;
+  --d-tip-bg: #f6f2ea;
+  --d-item-bg: #ffffff;
+  --d-accent: #b45309;
+  --d-ring: rgba(180, 83, 9, 0.12);
+}
+/* 暗色：弹层卡片底是 naive 深灰，描边用低透明白 */
 .dsg-dark {
-  --d-t1: #eef0f6;
-  --d-t2: #c2c8d6;
-  --d-t3: #9aa3b6;
-  --d-line: rgba(255, 255, 255, 0.16);
-  --d-tip-bg: rgba(255, 255, 255, 0.07);
-  --d-item-bg: rgba(255, 255, 255, 0.035);
-  --d-accent: #b6a0ff;
-  --d-ring: rgba(167, 139, 250, 0.32);
+  --d-t1: #ece7dd;
+  --d-t2: #ada698;
+  --d-t3: #938b7e;
+  --d-line: rgba(232, 226, 214, 0.14);
+  --d-tip-bg: rgba(236, 231, 221, 0.05);
+  --d-item-bg: rgba(236, 231, 221, 0.03);
+  --d-accent: #e6a15b;
+  --d-ring: rgba(230, 161, 91, 0.16);
 }
 .dsg-tip {
-  margin: 0 0 12px;
+  grid-column: 1 / -1;
+  margin: 0;
   font-size: 12px;
   line-height: 1.7;
   color: var(--d-t2);
@@ -118,8 +125,9 @@ const autoTag = (value: string) => {
   border-radius: 8px;
   padding: 8px 10px;
 }
-.dsg-tip strong { color: var(--d-t1); }
+.dsg-tip strong { color: var(--d-t1); font-weight: 600; }
 .dsg-item {
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
@@ -129,41 +137,44 @@ const autoTag = (value: string) => {
   border: 1px solid var(--d-line);
   border-radius: 8px;
   padding: 10px 12px;
-  margin-bottom: 8px;
   background: var(--d-item-bg);
-  transition: border-color 0.14s, box-shadow 0.14s;
+  transition: border-color 0.15s, background 0.15s;
 }
 .dsg-item:hover:not(:disabled) {
-  border-color: var(--d-accent);
-  box-shadow: 0 0 0 2px var(--d-ring);
+  border-color: var(--d-t3);
+  background: var(--d-tip-bg);
 }
+.dsg-item:focus-visible { outline: 2px solid var(--d-accent); outline-offset: 1px; }
 .dsg-item:disabled { cursor: default; }
 .dsg-item.on {
   border-color: var(--d-accent);
-  box-shadow: 0 0 0 2px var(--d-ring);
+  background: var(--d-tip-bg);
   cursor: default;
+}
+.dsg-item.on::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--d-accent);
 }
 .dsg-item.auto { border-style: dashed; }
 .dsg-auto-tag {
   font-size: 10.5px;
-  border-radius: 999px;
-  padding: 0 6px;
-  line-height: 1.6;
-}
-.dsg-light .dsg-auto-tag {
-  color: #b45309;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-}
-.dsg-dark .dsg-auto-tag {
-  color: #fcd34d;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 4px;
+  padding: 1px 5px;
+  line-height: 1.5;
+  color: var(--d-accent);
+  background: transparent;
+  border: 1px solid var(--d-line);
 }
 .dsg-auto-now {
   margin: 6px 0 8px;
   padding: 7px 9px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--d-tip-bg);
   border: 1px dashed var(--d-line);
   cursor: default;
@@ -184,7 +195,7 @@ const autoTag = (value: string) => {
   font-size: 10.5px;
   color: var(--d-accent);
   opacity: 0;
-  transition: opacity 0.14s;
+  transition: opacity 0.15s;
 }
 .dsg-item:hover .dsg-pick { opacity: 1; }
 .dsg-hd {
@@ -195,15 +206,16 @@ const autoTag = (value: string) => {
 }
 .dsg-hd b {
   font-size: 13px;
+  font-weight: 600;
   color: var(--d-t1);
 }
 .dsg-on {
   font-size: 10.5px;
   color: var(--d-accent);
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  padding: 0 6px;
-  line-height: 1.6;
+  border: 1px solid color-mix(in srgb, var(--d-accent) 45%, transparent);
+  border-radius: 4px;
+  padding: 1px 5px;
+  line-height: 1.5;
 }
 .dsg-lens {
   margin: 0 0 6px;
@@ -228,7 +240,6 @@ const autoTag = (value: string) => {
   flex: 1;
   min-width: 0;
 }
-/* 细滚动条：暗色下默认白条太抢眼 */
 .dsg::-webkit-scrollbar { width: 8px; }
 .dsg::-webkit-scrollbar-thumb {
   background: var(--d-line);

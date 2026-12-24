@@ -36,7 +36,7 @@ import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
 
-from .scan import SOURCE_DIR, SOURCE_INDEX
+from .scan import SOURCE_CHAPTERS_DIR, SOURCE_DIR, SOURCE_INDEX
 from .source_import import _atomic_write
 
 MAP_REL = f"{SOURCE_DIR}/episode-map.jsonl"
@@ -61,6 +61,19 @@ _MAX_EPISODES = 200
 
 def map_path(proj_path: pathlib.Path) -> pathlib.Path:
     return proj_path / MAP_REL
+
+
+def index_path(proj_path: pathlib.Path) -> pathlib.Path:
+    """原著章节索引 `_index.json` 的真实位置（在 source-analysis/ 下，不在项目根）。"""
+    return proj_path / SOURCE_DIR / SOURCE_INDEX
+
+
+class MapEditError(Exception):
+    """分集地图编辑/解锁请求错误，code 作为 HTTP 状态码。"""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def _now() -> str:
@@ -165,7 +178,7 @@ def _span_of(record: dict) -> Optional[Tuple[int, int]]:
 
 def load_novel_seqs(proj_path: pathlib.Path) -> Optional[List[int]]:
     """原著章节索引里的 sequence 列表。没有索引（原创 / 未导入原著）返回 None。"""
-    p = proj_path / SOURCE_INDEX
+    p = index_path(proj_path)
     if not p.is_file():
         return None
     try:
@@ -256,10 +269,12 @@ def check_text(
         if span is None:
             if known is not None:
                 problems.append(
-                    f"{label}: 缺少原著章节区间（chapter_range，例如「第1-5章」）"
+                    f"{label}: 缺少原著章节区间（chapter_range，例如「第1-5章」，有原著索引时不能为空）"
                 )
         else:
             start, end = span
+            if start < 1:
+                problems.append(f"{label}: 章节区间必须从 ch-1 或更大的章号开始")
             if known is not None:
                 bad = [n for n in range(start, end + 1) if n not in known]
                 if bad:
@@ -332,7 +347,7 @@ def _official_check(proj, text: str) -> Optional[dict]:
         work.mkdir(parents=True, exist_ok=True)
         tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
         args = [sys.executable, str(script), "check-map", str(tmp)]
-        idx = proj.path / SOURCE_INDEX
+        idx = index_path(proj.path)
         if idx.is_file():
             args += ["--novel-index", str(idx)]
         proc = subprocess.run(
@@ -340,10 +355,26 @@ def _official_check(proj, text: str) -> Optional[dict]:
         )
         raw = (proc.stdout or b"").decode("utf-8", "replace").strip()
         err = (proc.stderr or b"").decode("utf-8", "replace").strip()
-        if not raw:
-            return None
-        data = json.loads(raw.splitlines()[-1])
-        if isinstance(data, dict):
+        # 官方 check-map 在 valid=False 时把 JSON 打到 stderr 并退出码 1，stdout 为空；
+        # 这里两边都找含 problems 的 JSON 行，不能把官方检出的错误吞掉。
+        data = None
+        for candidate in (raw, err):
+            if not candidate:
+                continue
+            for line in reversed(candidate.splitlines()):
+                s = line.strip()
+                if not s.startswith("{"):
+                    continue
+                try:
+                    obj = json.loads(s)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and "problems" in obj:
+                    data = obj
+                    break
+            if data is not None:
+                break
+        if data is not None:
             return {
                 "valid": bool(data.get("valid")),
                 "problems": [str(x) for x in (data.get("problems") or [])][:20],
@@ -404,15 +435,108 @@ def gate_issues(proj) -> list:
     return out
 
 
-# ---------- 写盘 / 状态 ----------
+# ---------- 锁定（已过门禁集不被重跑静默改区间） ----------
 
-def write_map(proj, text: str) -> dict:
-    """把拆出来的地图文本落到 `项目开发/source-analysis/episode-map.jsonl`。
+def is_ep_locked(proj, episode_id: str) -> bool:
+    """本集「故事开发」或「分集剧本」已过门禁 → 区间锁定；显式解锁的除外。"""
+    if not episode_id:
+        return False
+    unlocked = proj.meta.get("map_unlocked") or []
+    if not isinstance(unlocked, list):
+        unlocked = []
+    if "*" in unlocked or episode_id in unlocked:
+        return False
+    recs = (proj.meta.get("episodes") or {}).get(episode_id) or {}
+    for sid in ("develop", "write"):
+        r = recs.get(sid) or {}
+        if isinstance(r, dict) and r.get("status") == "passed":
+            return True
+    return False
 
-    覆盖前把旧地图备份到 `_work/episode-map.prev-<时间>.jsonl`；不做语义校验，
-    门禁会如实判（不合格就卡在开发阶段，而不是在这里悄悄丢掉模型输出）。
+
+def _read_records(proj_path: pathlib.Path) -> Tuple[List[dict], List[dict]]:
+    """读地图文件，返回 (合法 JSON 对象行列表, 全部原始 dict 行列表)。"""
+    path = map_path(proj_path)
+    if not path.is_file():
+        return [], []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    records, _ = _iter_records(text)
+    return records, records
+
+
+def locked_spans(proj) -> Dict[str, Tuple[int, int]]:
+    """当前已锁定且旧区间非空的 {episode_id: (start, end)}。
+
+    旧区间为空（例如老版本留下的空 `chapter_range` 地图）不参与锁定，
+    否则会把「空区间」本身锁死，永远修不好。
     """
-    body = (text or "").strip()
+    records, _ = _read_records(proj.path)
+    out: Dict[str, Tuple[int, int]] = {}
+    for r in records:
+        ep_id = str(r.get("episode_id") or "")
+        if is_ep_locked(proj, ep_id):
+            sp = _span_of(r)
+            if sp is not None and sp[0] >= 1:
+                out[ep_id] = sp
+    return out
+
+
+def episode_span(proj, episode_id: str) -> Optional[Tuple[int, int]]:
+    """分集地图里某一集的原著章节区间 (start, end)。没有则 None。"""
+    records, _ = _read_records(proj.path)
+    for r in records:
+        if r.get("episode_id") == episode_id:
+            return _span_of(r)
+    return None
+
+
+def episode_range_progress(proj, episode_id: str) -> Optional[dict]:
+    """轻量返回某集在地图中的区间与缺拆章号；地图不存在或无本集行返回 None。"""
+    p = map_path(proj.path)
+    if not p.is_file():
+        return None
+    records, _ = _iter_records(p.read_text(encoding="utf-8", errors="replace"))
+    target = next((r for r in records if r.get("episode_id") == episode_id), None)
+    if target is None:
+        return None
+    sp = _span_of(target)
+    if sp is None:
+        return {"start": None, "end": None, "missing": [], "total": 0}
+        return {"start": None, "end": None, "missing": [], "total": 0}
+    done_set = _done_seqs(proj)
+    missing = [n for n in range(sp[0], sp[1] + 1) if n not in done_set][:500]
+    return {
+        "start": sp[0], "end": sp[1],
+        "missing": missing, "total": sp[1] - sp[0] + 1,
+    }
+
+
+def episode_spans_map(proj_path: pathlib.Path) -> Dict[str, Tuple[int, int]]:
+    records, _ = _read_records(proj_path)
+    out: Dict[str, Tuple[int, int]] = {}
+    for r in records:
+        ep_id = r.get("episode_id")
+        sp = _span_of(r)
+        if isinstance(ep_id, str) and sp is not None:
+            out[ep_id] = sp
+    return out
+
+
+def span_hash_for(proj, episode_id: str) -> str:
+    """该集区间 (start, end) 的稳定哈希，供 impact.py 比对区间是否变化。"""
+    from . import impact as _impact
+
+    if load_novel_seqs(proj.path) is None:
+        return ""
+    sp = episode_span(proj, episode_id)
+    return _impact.sha_text(f"{sp[0]}-{sp[1]}" if sp else "none")
+
+
+# ---------- 写盘 / 编辑 ----------
+
+def _save_body(proj, body: str) -> dict:
+    """备份旧地图并原子写入文本（不做锁定合并，调用方自己决定）。"""
+    body = (body or "").strip()
     path = map_path(proj.path)
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = ""
@@ -432,16 +556,226 @@ def write_map(proj, text: str) -> dict:
     return {"path": MAP_REL, "chars": len(body), "backup": backup}
 
 
+def _set_record_span(rec: dict, lo: int, hi: int) -> None:
+    label = f"第{lo}-{hi}章" if lo != hi else f"第{lo}章"
+    rec["chapter_range"] = label
+    for k in SPAN_KEYS:
+        if k != "chapter_range":
+            rec.pop(k, None)
+
+
+def write_map(proj, text: str) -> dict:
+    """把模型拆出来的地图文本落到 `项目开发/source-analysis/episode-map.jsonl`。
+
+    覆盖前把旧地图备份到 `_work/episode-map.prev-<时间>.jsonl`；已过门禁且区间非空的
+    锁定集区间会被保留（模型重跑不能悄悄改掉已产出大纲/剧本的集对应的章节）。
+    """
+    body = (text or "").strip()
+    locked = locked_spans(proj)
+    preserved: List[str] = []
+    if locked and body:
+        new_records, _ = _iter_records(body)
+        old_records, _ = _read_records(proj.path)
+        old_by_id = {str(r.get("episode_id") or ""): r for r in old_records}
+        if new_records:
+            changed = False
+            present_ids = set()
+            for r in new_records:
+                ep_id = str(r.get("episode_id") or "")
+                present_ids.add(ep_id)
+                sp = locked.get(ep_id)
+                if sp is not None and _span_of(r) != sp:
+                    _set_record_span(r, sp[0], sp[1])
+                    preserved.append(ep_id)
+                    changed = True
+            for ep_id, sp in locked.items():
+                if ep_id not in present_ids and ep_id in old_by_id:
+                    rec = dict(old_by_id[ep_id])
+                    _set_record_span(rec, sp[0], sp[1])
+                    new_records.append(rec)
+                    present_ids.add(ep_id)
+                    preserved.append(ep_id)
+                    changed = True
+            if changed:
+                new_records.sort(key=lambda r: str(r.get("episode_id") or ""))
+                body = "\n".join(
+                    json.dumps(r, ensure_ascii=False) for r in new_records
+                )
+    info = _save_body(proj, body)
+    info["preserved"] = preserved
+    return info
+
+
+def update_episode_range(proj, episode_id: str, chapter_range: str, unlock: bool = False) -> dict:
+    """手动修改某一集的 `chapter_range`（写盘后标下游 stale 并自动重新锁定）。"""
+    episode_id = str(episode_id or "").strip()
+    if not EP_RE.match(episode_id):
+        raise MapEditError(400, "episode_id 必须形如 EP001")
+    raw_cr = str(chapter_range or "").strip()
+    if not raw_cr:
+        raise MapEditError(400, "chapter_range 不能为空，例如「第1-5章」")
+    nums = _chapter_numbers(raw_cr)
+    if not nums:
+        raise MapEditError(400, f"chapter_range「{raw_cr}」里没有章号数字")
+    lo, hi = min(nums), max(nums)
+    if lo < 1 or hi - lo > 10000:
+        raise MapEditError(400, f"章节区间「{raw_cr}」超出合理范围")
+    known = load_novel_seqs(proj.path)
+    if known is not None:
+        bad = [n for n in range(lo, hi + 1) if n not in known]
+        if bad:
+            shown = "、".join(str(n) for n in bad[:8])
+            raise MapEditError(400, f"区间里的章节不在原著索引内：ch-{shown}")
+
+    records, _ = _read_records(proj.path)
+    if not records:
+        raise MapEditError(404, "分集地图还没生成，请先跑「故事开发」生成地图后再改区间")
+    target = next((r for r in records if r.get("episode_id") == episode_id), None)
+    if target is None:
+        raise MapEditError(404, f"分集地图里没有 {episode_id} 这一行")
+
+    old_span = _span_of(target)
+    # 只有原本已有非空区间且已过门禁时才要求显式解锁；补填空区间直接允许。
+    if old_span is not None and is_ep_locked(proj, episode_id) and not unlock:
+        raise MapEditError(
+            409,
+            f"{episode_id} 已过门禁，区间 ch-{old_span[0]}–ch-{old_span[1]} 已锁定；"
+            "确认修改请带 unlock=true（修改后相关大纲/剧本会标为需重跑）",
+        )
+
+    for r in records:
+        if r is target:
+            continue
+        sp = _span_of(r)
+        if sp and lo <= sp[1] and hi >= sp[0]:
+            raise MapEditError(
+                400,
+                f"新区间 ch-{lo}–ch-{hi} 与 {r.get('episode_id')} 的区间 "
+                f"ch-{sp[0]}–ch-{sp[1]} 重叠；如要挪动相邻集边界，请先改相邻集",
+            )
+
+    _set_record_span(target, lo, hi)
+    body = "\n".join(json.dumps(r, ensure_ascii=False) for r in records)
+    info = _save_body(proj, body)
+
+    # 改区间后：该集已通过的阶段标 stale（重跑时按新区间重写），并立即恢复锁定。
+    reason = (
+        f"分集地图中本集的原著章节区间已调整（"
+        f"{f'ch-{old_span[0]}–ch-{old_span[1]}' if old_span else '未设置'}"
+        f" → ch-{lo}–ch-{hi}），当前稿仍是按旧区间生成的"
+    )
+    eps_meta = (proj.meta.get("episodes") or {}).setdefault(episode_id, {})
+    for sid, rec in eps_meta.items():
+        if sid == "analyze" or not isinstance(rec, dict):
+            continue
+        if rec.get("status") == "passed":
+            rec["map_span_stale"] = True
+            rec["map_stale_reason"] = reason
+    unlocked = [
+        x for x in (proj.meta.get("map_unlocked") or [])
+        if isinstance(x, str) and x != episode_id
+    ]
+    proj.meta["map_unlocked"] = unlocked
+    proj.save()
+    return {"ok": True, "episode_id": episode_id, "start": lo, "end": hi, "status": status(proj), **info}
+
+
+def unlock_ranges(proj, episode_id: Optional[str] = None, all_flag: bool = False) -> dict:
+    """解锁已过门禁集的区间锁定（允许下次重跑「故事开发」重新切分这些集）。"""
+    unlocked = list(proj.meta.get("map_unlocked") or [])
+    if not isinstance(unlocked, list):
+        unlocked = []
+    if all_flag:
+        targets = list(locked_spans(proj).keys())
+        for ep in (proj.meta.get("episodes") or {}):
+            if is_ep_locked(proj, ep) and ep not in targets:
+                targets.append(ep)
+        for ep in targets:
+            if ep not in unlocked:
+                unlocked.append(ep)
+    elif episode_id:
+        ep = str(episode_id).strip()
+        if not EP_RE.match(ep):
+            raise MapEditError(400, "episode_id 必须形如 EP001")
+        if ep not in unlocked:
+            unlocked.append(ep)
+    else:
+        raise MapEditError(400, "需要 episode_id 或 all=true")
+    proj.meta["map_unlocked"] = unlocked
+    proj.save()
+    return {"ok": True, "status": status(proj)}
+
+
+# ---------- 状态 ----------
+
+def _done_seqs(proj) -> set:
+    ch_dir = proj.path / SOURCE_DIR / SOURCE_CHAPTERS_DIR
+    done: set = set()
+    try:
+        if ch_dir.is_dir():
+            for p in ch_dir.iterdir():
+                m = re.fullmatch(r"ch-(\d+)-extract\.md", p.name)
+                if m and p.is_file() and p.stat().st_size > 0:
+                    done.add(int(m.group(1)))
+    except OSError:
+        pass
+    return done
+
+
+def _candidate_items(proj, limit: int = 120) -> List[dict]:
+    p = proj.path / SOURCE_DIR / "episode-candidates.jsonl"
+    if not p.is_file():
+        return []
+    out: List[dict] = []
+    try:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        s = line.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        sp = _span_of(obj)
+        out.append({
+            "candidate_id": str(obj.get("candidate_id") or ""),
+            "chapter_range": str(obj.get("chapter_range") or ""),
+            "start": sp[0] if sp else None,
+            "end": sp[1] if sp else None,
+            "screen_judgement": str(obj.get("screen_judgement") or "")[:80],
+            "promise_paid": str(obj.get("promise_paid") or "")[:120],
+            "exit_pressure": str(obj.get("exit_pressure") or "")[:120],
+            "payoffs": [str(x) for x in (obj.get("payoffs") or [])][:4]
+            if isinstance(obj.get("payoffs"), list) else [],
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
 def status(proj, official: bool = False) -> dict:
-    """给界面 / 接口看的分集地图摘要。official=True 时额外跑官方 check-map。"""
+    """给界面 / 接口看的分集地图摘要（含每集区间、拆解进度、锁定与候选明细）。"""
     path = map_path(proj.path)
     planned = _planned_count(proj)
+    done_set = _done_seqs(proj)
+    has_index = load_novel_seqs(proj.path) is not None
+    base_extra = {
+        "items": [], "candidates_list": _candidate_items(proj),
+        "locked_ids": [], "chapter_episode": {}, "extract_impact": None,
+        "has_novel_index": has_index,
+    }
     if not path.is_file():
         return {
             "present": False, "valid": False, "episode_count": 0,
             "episode_ids": [], "planned_count": planned, "matches_plan": False,
             "problems": [], "warnings": [], "covered": "",
             "updated_at": "", "path": MAP_REL,
+            **base_extra,
         }
     text = path.read_text(encoding="utf-8", errors="replace")
     res = check_text(text, load_novel_seqs(proj.path), planned)
@@ -466,6 +800,73 @@ def status(proj, official: bool = False) -> dict:
         )
     except OSError:
         mtime = ""
+
+    records, _ = _iter_records(text)
+    eps_meta = proj.meta.get("episodes") or {}
+    items: List[dict] = []
+    chapter_episode: Dict[str, str] = {}
+    locked_ids: List[str] = []
+    for r in records:
+        ep_id = str(r.get("episode_id") or "")
+        sp = _span_of(r)
+        rec_meta = eps_meta.get(ep_id) or {}
+        dev_passed = isinstance(rec_meta.get("develop"), dict) and rec_meta["develop"].get("status") == "passed"
+        wr_passed = isinstance(rec_meta.get("write"), dict) and rec_meta["write"].get("status") == "passed"
+        gate_locked = is_ep_locked(proj, ep_id)
+        if gate_locked:
+            locked_ids.append(ep_id)
+        raw_cr = r.get("chapter_range")
+        cr_text = str(raw_cr).strip() if isinstance(raw_cr, (str, int)) and not isinstance(raw_cr, bool) else ""
+        item = {
+            "episode_id": ep_id,
+            "title": str(r.get("title") or "")[:60],
+            "chapter_range": cr_text,
+            "start": sp[0] if sp else None,
+            "end": sp[1] if sp else None,
+            "total": (sp[1] - sp[0] + 1) if sp else 0,
+            "done": 0,
+            "missing": [],
+            "locked": bool(gate_locked and sp is not None),
+            "gate_locked": gate_locked,
+            "develop_passed": dev_passed,
+            "write_passed": wr_passed,
+        }
+        if sp:
+            lo, hi = sp
+            # 单次只把区间里真正落在原著索引内的章算作需要拆的章
+            missing = [n for n in range(lo, hi + 1) if n not in done_set and n >= 1][:500]
+            dn = sum(1 for n in range(lo, hi + 1) if n in done_set)
+            item["missing"] = missing
+            item["done"] = dn
+            for n in range(lo, min(hi, lo + 2000) + 1):
+                chapter_episode[str(n)] = ep_id
+        items.append(item)
+
+    # 最近一轮拆解覆盖了哪些集的区间：重拆后提醒复核这些集
+    extract_impact = None
+    try:
+        from . import source_extract as _se
+        ex_state = _se.load_state(proj.path)
+        touched = {int(n) for n in (ex_state.get("done") or []) if isinstance(n, int)}
+        if ex_state.get("current") and isinstance(ex_state["current"].get("seq"), int):
+            touched.add(int(ex_state["current"]["seq"]))
+        if touched:
+            affected = [
+                it["episode_id"] for it in items
+                if it["start"] is not None and it["end"] is not None
+                and any(it["start"] <= n <= it["end"] for n in touched)
+            ]
+            extract_impact = {
+                "status": ex_state.get("status") or "",
+                "overwrite": bool(ex_state.get("overwrite")),
+                "done_count": len(ex_state.get("done") or []),
+                "started_at": ex_state.get("started_at"),
+                "finished_at": ex_state.get("finished_at"),
+                "affected_episodes": affected,
+            }
+    except Exception:  # noqa: BLE001
+        extract_impact = None
+
     valid = not problems
     return {
         "present": True,
@@ -479,6 +880,12 @@ def status(proj, official: bool = False) -> dict:
         "covered": covered,
         "updated_at": mtime,
         "path": MAP_REL,
+        "items": items,
+        "candidates_list": base_extra["candidates_list"],
+        "locked_ids": locked_ids,
+        "chapter_episode": chapter_episode,
+        "extract_impact": extract_impact,
+        "has_novel_index": has_index,
     }
 
 

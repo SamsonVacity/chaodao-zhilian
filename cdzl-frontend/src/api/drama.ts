@@ -597,6 +597,34 @@ export interface SourceBookStatus {
   progress: number
 }
 
+/** 分集地图里单集的原著区间与拆解进度 */
+export interface EpisodeMapItem {
+  episode_id: string
+  title?: string
+  chapter_range?: string
+  start?: number | null
+  end?: number | null
+  total?: number
+  done?: number
+  missing?: number[]
+  locked?: boolean
+  gate_locked?: boolean
+  develop_passed?: boolean
+  write_passed?: boolean
+}
+
+/** 全书汇总切出的分集候选（episode-candidates.jsonl）明细 */
+export interface EpisodeCandidateItem {
+  candidate_id: string
+  chapter_range: string
+  start?: number | null
+  end?: number | null
+  screen_judgement?: string
+  promise_paid?: string
+  exit_pressure?: string
+  payoffs?: string[]
+}
+
 /** 分集地图（episode-map.jsonl）的摘要与校验结果 */
 export interface EpisodeMapStatus {
   present: boolean
@@ -610,7 +638,46 @@ export interface EpisodeMapStatus {
   covered: string
   updated_at: string
   path: string
+  items?: EpisodeMapItem[]
+  candidates_list?: EpisodeCandidateItem[]
+  locked_ids?: string[]
+  chapter_episode?: Record<string, string>
+  extract_impact?: {
+    status?: string
+    overwrite?: boolean
+    done_count?: number
+    started_at?: string | null
+    finished_at?: string | null
+    affected_episodes?: string[]
+  } | null
+  has_novel_index?: boolean
 }
+
+/** 修改某一集的原著章节区间；锁定集需 unlock=true */
+export const updateEpisodeMapRange = (
+  id: string,
+  body: { episode_id: string; chapter_range: string; unlock?: boolean },
+) =>
+  http
+    .post<{ ok: boolean; map?: EpisodeMapStatus }>(
+      `/drama/projects/${encodeURIComponent(id)}/episode-map/range`,
+      body,
+      { timeout: 30000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; map?: EpisodeMapStatus }>(r.data))
+
+/** 解锁已过门禁集的区间锁定（解锁后重跑「故事开发」可重新切分这些集） */
+export const unlockEpisodeMap = (
+  id: string,
+  body: { episode_id?: string; all?: boolean },
+) =>
+  http
+    .post<{ ok: boolean; map?: EpisodeMapStatus }>(
+      `/drama/projects/${encodeURIComponent(id)}/episode-map/unlock`,
+      body,
+      { timeout: 30000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; map?: EpisodeMapStatus }>(r.data))
 
 /** 全书汇总结论。任务在服务端后台跑，开始接口立即返回。 */
 export const getSourceBook = (id: string) =>
@@ -1292,6 +1359,16 @@ export interface DramaLlmConfig {
   /** 阶段级覆盖（未覆盖的阶段不回显键） */
   llm_stage_models?: Record<string, string>
   llm_stage_max_tokens?: Record<string, number>
+  /** 四槽位（本地/云端 × 文本/图片）令牌绑定元信息（不含密钥） */
+  model_bindings?: {
+    local_text?: { token_id: number; token_name?: string; model: string } | null
+    cloud_text?: { token_id: number; token_name?: string; model: string } | null
+    local_image?: { token_id: number; token_name?: string; model: string } | null
+    cloud_image?: { token_id: number; token_name?: string; model: string } | null
+    image_source?: string
+    main_is_cloud?: boolean
+    updated_at?: string
+  } | null
   /** 图片生成（阶段配图）：模型名 / 尺寸；未配置时不显示密钥 */
   image_model?: string
   image_size?: string

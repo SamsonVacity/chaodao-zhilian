@@ -208,12 +208,6 @@ const LANG_LABEL: Record<string, string> = {
 const langLabel = (v?: string) => LANG_LABEL[v || ''] || v || '简体中文'
 const styleLabel = (v?: string) => v || '自动导演风格'
 const monogram = (title: string) => ((title || '剧').trim()[0] || '剧').toUpperCase()
-/** 按项目 id 稳定分配封面色（ID 固定 → 颜色固定） */
-const coverClass = (id: string) => {
-  let h = 0
-  for (const ch of id || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return `dw-cover-${h % 6}`
-}
 const duplicateSettings = (p: DramaProjectSummary) => {
   openEdit(p)
   mode.value = 'create'
@@ -465,13 +459,7 @@ const pct = (p?: DramaProjectSummary) => {
               <path d="M8.4 4.4l1.5 2.9M12.8 3.9l1.5 2.9M17.2 3.4l1.5 2.9" />
             </svg>
           </span>
-          <div class="dw-brand-t">
-            <div class="dw-brand-row">
-              <h1>短剧工坊</h1>
-              <span class="dw-brand-en">DRAMA STUDIO</span>
-            </div>
-            <p class="dw-brand-sub">AI 短剧创作台 · 从原著到成片</p>
-          </div>
+          <h1 class="dw-title">短剧工坊</h1>
           <nav class="dw-tabs" role="tablist" aria-label="短剧工坊视图">
             <button
               class="dw-tab"
@@ -519,7 +507,6 @@ const pct = (p?: DramaProjectSummary) => {
         <div v-if="view === 'projects'" class="dw-canvas">
           <section class="dw-hero">
             <div class="dw-hero-l">
-              <span class="dw-eyebrow">DIRECTOR’S DESK　 /　 导演工作台</span>
               <template v-if="focusProject">
                 <h2 class="studio-title">{{ focusProject.title }}</h2>
                 <div class="studio-tools">
@@ -610,9 +597,8 @@ const pct = (p?: DramaProjectSummary) => {
                 :key="p.id"
                 class="dw-card"
               >
-                <div class="dw-cover" :class="coverClass(p.id)">
+                <div class="dw-cover">
                   <span class="dw-cover-mono">{{ monogram(p.title) }}</span>
-                  <span class="dw-cover-lines" aria-hidden="true" />
                   <span class="dw-cover-tag">{{ p.episodes?.length || 0 }} 集</span>
                 </div>
 
@@ -792,59 +778,111 @@ const pct = (p?: DramaProjectSummary) => {
 </template>
 
 <style scoped>
-.dw .studio-title { overflow-wrap:anywhere; font-size:clamp(24px,3vw,40px); margin:10px 0 18px }
-.studio-tools { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
-.studio-tools .el-select { width:min(260px,100%) }
-.studio-rail { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-top:20px }
-.studio-rail button { display:flex; gap:6px; align-items:center; justify-content:center; font:inherit; font-size:13px; color:var(--dw-t1); background:var(--dr-bg); border:1px solid var(--dw-line-2); border-radius:9px; padding:10px 2px; cursor:pointer }
-.studio-rail small { font:11px monospace; color:var(--dw-accent) }
-.studio-rail button:is(:hover,:focus-visible) { border-color:var(--dw-accent); background:var(--dr-sel-ring) }
-.dw .dw-card-act { flex-wrap:wrap; gap:8px }
-.dw .dw-dots { display:flex; overflow:hidden; background:var(--dw-line); border-radius:4px }
-.dw-scope :deep(.el-input-number) { width:100% }
-@media(max-width:650px){.studio-rail button{flex-direction:column;font-size:12px}.dw .dw-hero-l{min-width:0}}
 /* ============================================================
-   公共外壳（项目/总览共用）
+   短剧工坊 · 工坊首页（项目 / 总览）
+   方向：剪辑台 —— 暖墨底、钨丝琥珀单一强调、等宽镜号做签名
    ============================================================ */
+
+.dw,
+.dw-scope {
+  --dw-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --dw-bg: #f8f6f0;
+  --dw-surface: #ffffff;
+  --dw-surface-2: #f2eee6;
+  --dw-line: #e6e0d4;
+  --dw-line-2: #efebe2;
+  --dw-line-hover: #c9c1b2;
+  --dw-t1: #1c1a16;
+  --dw-t2: #4f4a41;
+  --dw-t3: #6f685c;
+  --dw-accent: #b45309;
+  --dw-accent-soft: rgba(180, 83, 9, 0.09);
+  --dw-track: #ece7dc;
+  --dw-seg-on: #ffffff;
+  --dw-cover-bg: #1b1916;
+  --dw-btn-bg: #1c1a16;
+  --dw-btn-fg: #faf8f3;
+  --dw-hover: #f3efe6;
+  --dw-ok: #3e7d4f;
+  --dw-warn: #a16207;
+  --dw-bad: #b3362d;
+  color: var(--dw-t1);
+}
+
+.dw[data-drama-theme='dark'],
+.dw-scope[data-drama-theme='dark'] {
+  --dw-bg: #0f0e0c;
+  --dw-surface: #161512;
+  --dw-surface-2: #121110;
+  --dw-line: rgba(232, 226, 214, 0.10);
+  --dw-line-2: rgba(232, 226, 214, 0.06);
+  --dw-line-hover: rgba(232, 226, 214, 0.24);
+  --dw-t1: #ece7dd;
+  --dw-t2: #ada698;
+  --dw-t3: #938b7e;
+  --dw-accent: #e6a15b;
+  --dw-accent-soft: rgba(230, 161, 91, 0.12);
+  --dw-track: #26221c;
+  --dw-seg-on: #23201b;
+  --dw-cover-bg: #0b0a09;
+  --dw-btn-bg: #ece7dd;
+  --dw-btn-fg: #14120e;
+  --dw-hover: rgba(236, 231, 221, 0.05);
+  --dw-ok: #6faa7c;
+  --dw-warn: #d49b4a;
+  --dw-bad: #d97b72;
+}
+
+/* ---------- 外壳 ---------- */
 .dw {
-  --dw-line: var(--dr-line);
-  --dw-line-2: var(--dr-line-2);
-  --dw-t1: var(--dr-text-1);
-  --dw-t2: var(--dr-text-2);
-  --dw-t3: var(--dr-text-3);
-  --dw-accent: var(--dr-accent);
-  --dw-ok: var(--dr-ok);
-  --dw-warn: var(--dr-warn);
-  --dw-bad: var(--dr-bad);
-  --dw-elev-1: var(--dr-elev-1, 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -16px rgba(15, 23, 42, 0.16));
-  --dw-elev-2: var(--dr-elev-2, 0 2px 6px rgba(15, 23, 42, 0.06), 0 22px 48px -22px rgba(15, 23, 42, 0.24));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: calc(100vh - 24px);
   min-height: 520px;
-  background: var(--dr-bg);
-  /* 钉住文字色：防止浅底继承主站暗色主题的白色 */
-  color: var(--dw-t1);
+  background: var(--dw-bg);
   border: 1px solid var(--dw-line);
-  border-radius: var(--dr-radius-lg, 16px);
+  border-radius: 12px;
   overflow: hidden;
-  /* ★ 主站有 position:fixed; z-index:0 的星尘 canvas，会画在普通流背景之上。
-     这里必须自己形成层叠上下文，否则首页面板上会浮着一团粒子。 */
   position: relative;
   z-index: 1;
 }
 
-/* 弹层 / 抽屉内容（naive 会 teleport 到 body，取不到 .dw 上的变量）：自带变量映射 */
+/* 弹层 / 抽屉内容不继承 .dw 的变量，这里补一份 */
 .dw-scope {
-  --dw-line: var(--dr-line);
-  --dw-line-2: var(--dr-line-2);
-  --dw-t1: var(--dr-text-1);
-  --dw-t2: var(--dr-text-2);
-  --dw-t3: var(--dr-text-3);
-  --dw-accent: var(--dr-accent);
-  --dw-ok: var(--dr-ok);
-  --dw-bad: var(--dr-bad);
-  color: var(--dw-t1);
+  --dw-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --dw-bg: #f8f6f0;
+  --dw-surface: #ffffff;
+  --dw-surface-2: #f2eee6;
+  --dw-line: #e6e0d4;
+  --dw-line-2: #efebe2;
+  --dw-line-hover: #c9c1b2;
+  --dw-t1: #1c1a16;
+  --dw-t2: #4f4a41;
+  --dw-t3: #6f685c;
+  --dw-accent: #b45309;
+  --dw-accent-soft: rgba(180, 83, 9, 0.09);
+  --dw-track: #ece7dc;
+  --dw-hover: #f3efe6;
+  --dw-ok: #3e7d4f;
+  --dw-bad: #b3362d;
+}
+.dw-scope[data-drama-theme='dark'] {
+  --dw-bg: #0f0e0c;
+  --dw-surface: #161512;
+  --dw-surface-2: #121110;
+  --dw-line: rgba(232, 226, 214, 0.10);
+  --dw-line-2: rgba(232, 226, 214, 0.06);
+  --dw-line-hover: rgba(232, 226, 214, 0.24);
+  --dw-t1: #ece7dd;
+  --dw-t2: #ada698;
+  --dw-t3: #938b7e;
+  --dw-accent: #e6a15b;
+  --dw-accent-soft: rgba(230, 161, 91, 0.12);
+  --dw-track: #26221c;
+  --dw-hover: rgba(236, 231, 221, 0.05);
+  --dw-ok: #6faa7c;
+  --dw-bad: #d97b72;
 }
 
 /* ---------- 顶栏 ---------- */
@@ -853,82 +891,62 @@ const pct = (p?: DramaProjectSummary) => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 18px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--dw-line);
-  background: var(--dr-surface);
+  background: var(--dw-bg);
   position: relative;
   z-index: 2;
 }
 .dw-hd-l {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 .dw-back {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 32px;
   padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 999px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--dw-t3);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s, background 0.15s;
 }
-.dw-back:hover {
-  color: var(--dw-t1);
-  background: var(--dw-line-2);
-}
+.dw-back:hover { color: var(--dw-t1); background: var(--dw-hover); }
+.dw-back:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
 .dw-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   flex: none;
-  border-radius: 11px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--dr-accent, #6d28d9), var(--dr-accent-2, #4f46e5));
-  box-shadow: 0 6px 16px -8px var(--dr-accent, #6d28d9);
-}
-.dw-brand-t { min-width: 0; }
-.dw-brand-row { display: flex; align-items: baseline; gap: 7px; }
-.dw-brand-row h1 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 680;
-  letter-spacing: 0.01em;
   color: var(--dw-t1);
-  line-height: 1.2;
 }
-.dw-brand-en {
-  font-size: 9px;
-  letter-spacing: 0.16em;
-  color: var(--dw-t3);
+.dw-title {
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
-  white-space: nowrap;
-}
-.dw-brand-sub {
-  margin: 2px 0 0;
-  font-size: 10.5px;
-  color: var(--dw-t3);
+  letter-spacing: 0;
+  color: var(--dw-t1);
   line-height: 1.2;
   white-space: nowrap;
 }
 .dw-tabs {
   display: inline-flex;
   gap: 2px;
-  margin-left: 10px;
-  padding: 3px;
+  margin-left: 12px;
+  padding: 2px;
   border: 1px solid var(--dw-line);
-  border-radius: 999px;
-  background: var(--dr-surface-2);
+  border-radius: 8px;
+  background: var(--dw-surface-2);
 }
 .dw-tab {
   border: 0;
@@ -937,30 +955,27 @@ const pct = (p?: DramaProjectSummary) => {
   font: inherit;
   font-size: 12px;
   font-weight: 500;
-  padding: 4px 14px;
-  border-radius: 999px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+  transition: color 0.15s, background 0.15s;
 }
 .dw-tab:hover { color: var(--dw-t1); }
 .dw-tab.on {
-  background: var(--dr-surface);
-  color: var(--dw-accent);
-  font-weight: 600;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+  background: var(--dw-seg-on);
+  color: var(--dw-t1);
+  font-weight: 500;
 }
+.dw-tab:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
 
 .dw-hd-r { display: flex; align-items: center; gap: 8px; flex: none; }
 .dw-health {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border: 1px solid var(--dw-line);
-  border-radius: 999px;
-  background: var(--dr-surface-2);
-  font-size: 11.5px;
+  padding: 0 4px;
+  font-size: 12px;
   color: var(--dw-t2);
   white-space: nowrap;
 }
@@ -970,63 +985,67 @@ const pct = (p?: DramaProjectSummary) => {
   border-radius: 50%;
   flex: none;
 }
-.dw-health i.ok {
-  background: var(--dw-ok, #16a34a);
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
-}
-.dw-health i.bad { background: var(--dw-bad, #dc2626); }
-.dw-health-t { font-weight: 550; }
+.dw-health i.ok { background: var(--dw-ok); }
+.dw-health i.bad { background: var(--dw-bad); }
+.dw-health-t { font-weight: 500; }
 .dw-health em {
   font-style: normal;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 10.5px;
+  font-family: var(--dw-mono);
+  font-size: 11px;
   color: var(--dw-t3);
   max-width: 130px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .dw-ghost {
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   border: 1px solid var(--dw-line);
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--dw-t2);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
-.dw-ghost:hover { color: var(--dw-t1); border-color: var(--dr-line-hover); background: var(--dr-hover); }
+.dw-ghost:hover { color: var(--dw-t1); border-color: var(--dw-line-hover); }
+.dw-ghost:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
 .dw-cta {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 14px;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 999px;
-  background: linear-gradient(135deg, var(--dr-accent, #6d28d9), var(--dr-accent-2, #4f46e5));
-  color: #fff;
+  border-radius: 8px;
+  background: var(--dw-btn-bg);
+  color: var(--dw-btn-fg);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 8px 18px -10px var(--dr-accent, #6d28d9);
-  transition: transform 0.12s, box-shadow 0.15s, filter 0.15s;
+  transition: opacity 0.15s;
 }
-.dw-cta:hover { filter: brightness(1.07); box-shadow: 0 10px 22px -10px var(--dr-accent, #6d28d9); }
-.dw-cta:active { transform: translateY(1px); }
+.dw-cta:hover { opacity: 0.86; }
+.dw-cta:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 2px; }
 
-/* ---------- 主体与氛围底 ---------- */
+.dw :deep(.drama-theme-btn) {
+  height: 32px;
+  border-radius: 8px;
+  padding: 0 10px;
+  border-color: var(--dw-line);
+  color: var(--dw-t2);
+  font-size: 12px;
+}
+
+/* ---------- 主体 ---------- */
 .dw-body {
   min-height: 0;
   overflow-y: auto;
-  background:
-    radial-gradient(1100px 420px at 8% -8%, var(--dr-glow-1, rgba(109, 40, 217, 0.085)), transparent 62%),
-    radial-gradient(900px 400px at 96% 0%, var(--dr-glow-2, rgba(14, 165, 233, 0.065)), transparent 66%),
-    var(--dr-bg);
+  background: var(--dw-bg);
   position: relative;
   z-index: 1;
 }
@@ -1034,8 +1053,8 @@ const pct = (p?: DramaProjectSummary) => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 14px 16px 16px;
-  background: var(--dr-surface-2);
+  padding: 16px 20px 20px;
+  background: var(--dw-bg);
 }
 .dw-board {
   flex: 1 1 auto;
@@ -1043,10 +1062,9 @@ const pct = (p?: DramaProjectSummary) => {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--dw-line);
-  border-radius: var(--dr-radius-md, 12px);
+  border-radius: 12px;
   overflow: hidden;
-  background: var(--dr-bg);
-  box-shadow: var(--dw-elev-1);
+  background: var(--dw-surface);
 }
 .dw-board :deep(.n-config-provider) {
   flex: 1 1 auto;
@@ -1060,151 +1078,104 @@ const pct = (p?: DramaProjectSummary) => {
 }
 
 .dw-canvas {
-  max-width: 1180px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 22px 24px 44px;
+  padding: 40px 32px 56px;
 }
 .dw-err {
-  border: 1px solid var(--dr-bad-bd);
-  background: var(--dr-bad-bg);
-  color: var(--dr-bad-text);
-  border-radius: 10px;
-  padding: 10px 13px;
-  font-size: 12.5px;
-  margin-bottom: 14px;
-}
-
-/* ---------- Hero ---------- */
-.dw-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.9fr);
-  gap: 22px;
-  align-items: stretch;
-  padding: 26px 28px 24px;
-  border: 1px solid var(--dw-line);
-  border-radius: var(--dr-radius-lg, 16px);
-  background:
-    radial-gradient(520px 260px at 84% -10%, var(--dr-glow-1, rgba(109, 40, 217, 0.12)), transparent 70%),
-    linear-gradient(160deg, var(--dr-surface), var(--dr-surface-2));
-  box-shadow: var(--dw-elev-1);
-  position: relative;
-  overflow: hidden;
-}
-.dw-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: linear-gradient(var(--dr-line-2) 1px, transparent 1px),
-    linear-gradient(90deg, var(--dr-line-2) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(640px 320px at 78% 20%, rgba(0, 0, 0, 0.5), transparent 78%);
-  -webkit-mask-image: radial-gradient(640px 320px at 80% 16%, rgba(0, 0, 0, 0.5), transparent 80%);
-  pointer-events: none;
-  opacity: 0.55;
-}
-.dw-hero-l,
-.dw-hero-r { position: relative; z-index: 1; min-width: 0; }
-.dw-eyebrow {
-  display: inline-block;
-  font-size: 9.5px;
-  font-weight: 650;
-  letter-spacing: 0.2em;
-  color: var(--dw-accent);
-  margin-bottom: 10px;
-}
-.dw-hero h2 {
-  margin: 0;
-  font-size: clamp(22px, 2.6vw, 31px);
-  line-height: 1.26;
-  font-weight: 720;
-  letter-spacing: 0.005em;
-  color: var(--dw-t1);
-}
-.dw-hero h2 span {
-  background: linear-gradient(92deg, var(--dr-accent, #6d28d9), var(--dr-accent-2, #4f46e5) 55%, var(--dr-accent-3, #0ea5e9));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.dw-hero-p {
-  margin: 10px 0 14px;
-  max-width: 560px;
-  font-size: 12.5px;
-  line-height: 1.85;
-  color: var(--dw-t2);
-}
-.dw-flow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 3px;
+  border: 1px solid var(--dw-bad);
+  background: transparent;
+  color: var(--dw-bad);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
   margin-bottom: 16px;
 }
-.dw-flow-i {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px 3px 5px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dr-surface);
-  font-size: 10.5px;
-  color: var(--dw-t2);
-  white-space: nowrap;
-}
-.dw-flow-i i {
-  font-style: normal;
-  font-size: 9px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--dw-accent);
-  opacity: 0.85;
-}
-.dw-flow-sep {
-  width: 8px;
-  height: 1px;
-  background: var(--dw-line);
-  flex: none;
-}
-.dw-hero-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dw-hero-act .dw-cta { height: 34px; padding: 0 16px; font-size: 12.5px; }
-.dw-btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--dw-line);
-  border-radius: 999px;
-  background: var(--dr-surface);
-  color: var(--dw-t2);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
-}
-.dw-btn-ghost:hover { color: var(--dw-t1); border-color: var(--dr-line-hover); background: var(--dr-hover); }
 
-.dw-hero-r { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+/* ---------- 导演工作台（Hero） ---------- */
+.dw-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
+  gap: 40px;
+  align-items: start;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--dw-line);
+}
+.dw-hero-l,
+.dw-hero-r { position: relative; min-width: 0; }
+.dw-hero h2 {
+  margin: 0;
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--dw-t1);
+}
+.dw-hero-p {
+  margin: 12px 0 16px;
+  max-width: 48ch;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--dw-t2);
+}
+.dw .studio-title {
+  overflow-wrap: anywhere;
+  margin: 0 0 20px;
+}
+.studio-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.studio-tools .el-select { width: min(240px, 100%); }
+.studio-tools .dw-cta { height: 36px; padding: 0 16px; }
+.studio-rail {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 24px;
+}
+.studio-rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--dw-t2);
+  background: transparent;
+  border: 1px solid var(--dw-line);
+  border-radius: 8px;
+  padding: 8px 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, color 0.15s;
+}
+.studio-rail small {
+  font: 11px/1 var(--dw-mono);
+  color: var(--dw-t3);
+  font-variant-numeric: tabular-nums;
+}
+.studio-rail button:hover { border-color: var(--dw-line-hover); color: var(--dw-t1); }
+.studio-rail button:hover small { color: var(--dw-accent); }
+.studio-rail button:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
+
+.dw-hero-r { display: flex; flex-direction: column; gap: 4px; }
 .dw-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  border-top: 1px solid var(--dw-line-2);
 }
 .dw-metric {
-  border: 1px solid var(--dw-line);
-  border-radius: 12px;
-  background: var(--dr-surface);
-  padding: 12px 13px 11px;
+  padding: 14px 0 14px 16px;
+  border-left: 1px solid var(--dw-line-2);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
+.dw-metric:nth-child(odd) { border-left: 0; padding-left: 0; }
 .dw-metric b {
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 24px;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
   color: var(--dw-t1);
@@ -1212,8 +1183,8 @@ const pct = (p?: DramaProjectSummary) => {
 }
 .dw-metric b em {
   font-style: normal;
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 400;
   color: var(--dw-t3);
   margin-left: 2px;
 }
@@ -1224,35 +1195,38 @@ const pct = (p?: DramaProjectSummary) => {
   gap: 6px;
   font-size: 11px;
   color: var(--dw-t3);
-  padding: 0 2px;
+  padding: 10px 0 0;
 }
 .dw-hero-prop .dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  width: 4px;
+  height: 4px;
   background: var(--dw-accent);
   flex: none;
 }
 
 /* ---------- 项目区 ---------- */
-.dw-sec { margin-top: 26px; }
+.dw-sec { margin-top: 32px; }
 .dw-sec-hd {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .dw-sec-t { display: flex; align-items: baseline; gap: 8px; }
 .dw-sec-t h3 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--dw-t1);
-  letter-spacing: 0.01em;
 }
-.dw-sec-t span { font-size: 11.5px; color: var(--dw-t3); }
+.dw-sec-t span {
+  font-family: var(--dw-mono);
+  font-size: 11px;
+  color: var(--dw-t3);
+  font-variant-numeric: tabular-nums;
+}
 
 .dw-search {
   display: inline-flex;
@@ -1262,14 +1236,14 @@ const pct = (p?: DramaProjectSummary) => {
   width: min(280px, 100%);
   padding: 0 10px;
   border: 1px solid var(--dw-line);
-  border-radius: 999px;
-  background: var(--dr-surface);
+  border-radius: 8px;
+  background: var(--dw-surface);
   color: var(--dw-t3);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .dw-search:focus-within {
-  border-color: var(--dr-sel-bd, #c4b5fd);
-  box-shadow: 0 0 0 3px var(--dr-sel-ring, rgba(124, 58, 237, 0.12));
+  border-color: var(--dw-accent);
+  box-shadow: 0 0 0 3px var(--dw-accent-soft);
 }
 .dw-search input {
   flex: 1;
@@ -1299,9 +1273,9 @@ const pct = (p?: DramaProjectSummary) => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 44px 20px;
+  padding: 48px 20px;
   color: var(--dw-t3);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .dw-loading i {
   width: 14px;
@@ -1319,121 +1293,96 @@ const pct = (p?: DramaProjectSummary) => {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 44px 24px 48px;
+  padding: 48px 24px 52px;
   border: 1px dashed var(--dw-line);
-  border-radius: var(--dr-radius-lg, 16px);
-  background: var(--dr-surface);
+  border-radius: 12px;
+  background: transparent;
   text-align: center;
   color: var(--dw-t3);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .dw-empty-ico {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  color: var(--dw-accent);
-  background: var(--dr-accent-soft, rgba(109, 40, 217, 0.08));
-  margin-bottom: 6px;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: var(--dw-t3);
+  background: transparent;
+  margin-bottom: 4px;
 }
-.dw-empty b { font-size: 14px; color: var(--dw-t1); font-weight: 620; }
+.dw-empty b { font-size: 14px; color: var(--dw-t1); font-weight: 500; }
 .dw-empty p { margin: 0 0 8px; line-height: 1.8; max-width: 380px; }
-.dw-empty.sm { padding: 26px 16px; font-size: 12px; }
+.dw-empty.sm { padding: 28px 16px; font-size: 12px; }
 .dw-empty.sm p { margin-bottom: 4px; }
 
 /* ---------- 项目卡 ---------- */
 .dw-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
 }
 .dw-card {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--dw-line);
-  border-radius: var(--dr-radius-lg, 16px);
-  background: var(--dr-surface);
+  border-radius: 12px;
+  background: var(--dw-surface);
   overflow: hidden;
-  transition: border-color 0.16s, box-shadow 0.18s, transform 0.18s;
+  transition: border-color 0.15s;
   min-width: 0;
 }
-.dw-card:hover {
-  border-color: var(--dr-sel-bd, #c4b5fd);
-  box-shadow: var(--dw-elev-2);
-  transform: translateY(-2px);
-}
+.dw-card:hover { border-color: var(--dw-line-hover); }
 
-/* 封面带：按项目 ID 稳定配色的渐变 + 首字 + 胶片纹 */
+/* 片头牌：统一深墨底，唯一的标记是左端一条琥珀竖线 */
 .dw-cover {
   position: relative;
-  height: 78px;
-  overflow: hidden;
-  color: #fff;
+  height: 56px;
   flex: none;
-  background: #4f46e5;
+  overflow: hidden;
+  background: var(--dw-cover-bg);
+  border-bottom: 1px solid var(--dw-line-2);
 }
-.dw-cover-0 { background: linear-gradient(120deg, #6d28d9 0%, #4338ca 100%); }
-.dw-cover-1 { background: linear-gradient(120deg, #0f766e 0%, #0369a1 100%); }
-.dw-cover-2 { background: linear-gradient(120deg, #b45309 0%, #be123c 100%); }
-.dw-cover-3 { background: linear-gradient(120deg, #1d4ed8 0%, #0f172a 100%); }
-.dw-cover-4 { background: linear-gradient(120deg, #7e22ce 0%, #be185d 100%); }
-.dw-cover-5 { background: linear-gradient(120deg, #15803d 0%, #0f766e 100%); }
-.dw-cover::before,
-.dw-cover::after {
+.dw-cover::before {
   content: '';
   position: absolute;
   left: 0;
-  right: 0;
-  height: 6px;
-  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.42) 0 7px, transparent 7px 15px);
-  opacity: 0.55;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--dw-accent);
   pointer-events: none;
 }
-.dw-cover::before { top: 5px; opacity: 0.28; }
-.dw-cover::after { bottom: 5px; }
 .dw-cover-mono {
   position: absolute;
-  right: 14px;
-  bottom: -16px;
-  font-size: 76px;
+  right: 12px;
+  bottom: -18px;
+  font-family: var(--dw-mono);
+  font-size: 64px;
   line-height: 1;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.16);
+  font-weight: 600;
+  color: rgba(236, 231, 221, 0.10);
   user-select: none;
-  pointer-events: none;
-}
-.dw-cover-lines {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(240px 90px at 12% 120%, rgba(255, 255, 255, 0.24), transparent 70%),
-    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.05) 0 8px, transparent 8px 18px);
   pointer-events: none;
 }
 .dw-cover-tag {
   position: absolute;
-  left: 12px;
+  left: 16px;
   top: 50%;
   transform: translateY(-50%);
-  height: 22px;
-  padding: 0 9px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  backdrop-filter: blur(2px);
+  font-family: var(--dw-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(236, 231, 221, 0.68);
+  font-variant-numeric: tabular-nums;
 }
 
 .dw-card-bd {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px 10px;
+  gap: 10px;
+  padding: 16px 16px 12px;
   min-width: 0;
   flex: 1;
 }
@@ -1445,8 +1394,8 @@ const pct = (p?: DramaProjectSummary) => {
 }
 .dw-card h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--dw-t1);
   white-space: nowrap;
   overflow: hidden;
@@ -1455,12 +1404,13 @@ const pct = (p?: DramaProjectSummary) => {
 }
 .dw-card-pct {
   flex: none;
-  font-size: 11.5px;
-  font-weight: 650;
+  font-family: var(--dw-mono);
+  font-size: 12px;
+  font-weight: 500;
   color: var(--dw-accent);
   font-variant-numeric: tabular-nums;
 }
-.dw-card-pct.zero { color: var(--dw-t3); font-weight: 500; }
+.dw-card-pct.zero { color: var(--dw-t3); font-weight: 400; }
 .dw-card-log {
   margin: 0;
   font-size: 12px;
@@ -1475,48 +1425,48 @@ const pct = (p?: DramaProjectSummary) => {
 }
 .dw-card-log.muted { color: var(--dw-t3); }
 
-.dw-dots { display: flex; gap: 3px; align-items: center; }
-.dw-dots i {
-  flex: 1 1 0;
+.dw-dots {
+  display: flex;
+  overflow: hidden;
   height: 3px;
   border-radius: 2px;
-  background: var(--dr-track, #e9edf3);
-  min-width: 3px;
+  background: var(--dw-track);
 }
-.dw-dots i.on { background: linear-gradient(90deg, var(--dr-accent, #6d28d9), var(--dr-accent-2, #4f46e5)); }
+.dw-dots i { display: block; height: 100%; border-radius: 2px; background: var(--dw-accent); }
 
 .dw-card-meta {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--dw-t3);
   font-variant-numeric: tabular-nums;
 }
 .dw-card-upd { white-space: nowrap; }
 
-.dw-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.dw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .dw-chips span {
   max-width: 100%;
-  height: 21px;
-  padding: 0 8px;
+  height: 20px;
+  padding: 0 6px;
   display: inline-flex;
   align-items: center;
-  border-radius: 6px;
-  background: var(--dr-surface-2);
+  border-radius: 4px;
+  background: transparent;
   border: 1px solid var(--dw-line);
-  color: var(--dw-t2);
-  font-size: 10.5px;
+  color: var(--dw-t3);
+  font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dw-chips .dw-chip-dir { color: var(--dw-accent); border-color: var(--dr-sel-bd, #ddd6fe); background: var(--dr-accent-soft, #f5f3ff); }
+.dw-chips .dw-chip-dir { color: var(--dw-t2); border-color: var(--dw-line); }
 
 .dw-card-act {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: auto;
   padding-top: 8px;
@@ -1528,44 +1478,45 @@ const pct = (p?: DramaProjectSummary) => {
   gap: 4px;
   border: 0;
   background: transparent;
-  padding: 3px 0;
+  padding: 4px 0;
   color: var(--dw-accent);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  border-radius: 4px;
 }
-.dw-card-go span { transition: transform 0.16s; display: inline-block; }
-.dw-card:hover .dw-card-go span { transform: translateX(3px); }
+.dw-card-go:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dw-card-go:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 2px; }
 .dw-card-act-r { display: inline-flex; gap: 2px; }
 .dw-icon-btn {
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
-  padding: 3px 7px;
+  padding: 4px 6px;
   border-radius: 6px;
   font: inherit;
   font-size: 11px;
   color: var(--dw-t3);
   cursor: pointer;
-  transition: color 0.15s, background 0.15s, border-color 0.15s;
+  transition: color 0.15s, background 0.15s;
 }
-.dw-icon-btn:hover { color: var(--dw-t1); background: var(--dr-hover); border-color: var(--dw-line); }
-.dw-icon-btn.danger:hover { color: var(--dw-bad); border-color: var(--dr-bad-bd); background: var(--dr-bad-bg); }
+.dw-icon-btn:hover { color: var(--dw-t1); background: var(--dw-hover); }
+.dw-icon-btn.danger:hover { color: var(--dw-bad); }
+.dw-icon-btn:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
 
-/* ---------- 弹窗表单（teleport 内容用 .dw-scope 承接变量） ---------- */
+/* ---------- 弹窗表单 ---------- */
 .dw-tpl {
   border: 1px solid var(--dw-line);
-  border-radius: 12px;
-  background: var(--dr-surface-2);
-  padding: 10px 12px 11px;
-  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--dw-surface-2);
+  padding: 12px;
+  margin-bottom: 16px;
 }
 .dw-tpl-hd {
   display: block;
-  font-size: 11px;
-  color: var(--dw-t3);
-  margin-bottom: 7px;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  color: var(--dw-t2);
+  margin-bottom: 8px;
 }
 .dw-tpl-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dw-tpl-btn {
@@ -1574,39 +1525,37 @@ const pct = (p?: DramaProjectSummary) => {
   gap: 2px;
   text-align: left;
   border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dr-surface);
+  border-radius: 8px;
+  background: var(--dw-surface);
   padding: 8px 10px;
   cursor: pointer;
   font: inherit;
   color: var(--dw-t1);
-  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
-.dw-tpl-btn b { font-size: 12px; font-weight: 620; }
-.dw-tpl-btn small { font-size: 10px; color: var(--dw-t3); }
-.dw-tpl-btn:hover { border-color: var(--dr-line-hover); }
+.dw-tpl-btn b { font-size: 12px; font-weight: 500; }
+.dw-tpl-btn small { font-size: 11px; color: var(--dw-t3); }
+.dw-tpl-btn:hover { border-color: var(--dw-line-hover); }
 .dw-tpl-btn.on {
-  border-color: var(--dr-sel-bd, #c4b5fd);
-  box-shadow: 0 0 0 2px var(--dr-sel-ring, rgba(124, 58, 237, 0.12));
-  background: var(--dr-accent-soft, #f5f3ff);
+  border-color: var(--dw-accent);
+  background: var(--dw-accent-soft);
 }
-.dw-tpl-btn.on b { color: var(--dw-accent); }
+.dw-tpl-btn:focus-visible { outline: 2px solid var(--dw-accent); outline-offset: 1px; }
 
-.dw-form { display: flex; flex-direction: column; gap: 11px; }
+.dw-form { display: flex; flex-direction: column; gap: 12px; }
 .dw-form-sec {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  color: var(--dw-t3);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dw-t2);
   margin-top: 4px;
 }
 .dw-form-sec::after { content: ''; flex: 1; height: 1px; background: var(--dw-line-2); }
 .dw-form-sec:first-child { margin-top: 0; }
 .dw-frow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.dw-fl { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dw-fl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dw-fl > span { font-size: 12px; color: var(--dw-t2); }
 .dw-fl > span i { color: var(--dw-bad); font-style: normal; }
 .dw-style-hint {
@@ -1623,17 +1572,17 @@ const pct = (p?: DramaProjectSummary) => {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 10px;
   font: inherit;
   font-size: 13px;
   color: var(--dw-t1);
   text-align: left;
   cursor: pointer;
-  border: 1px solid var(--dw-line-2);
-  border-radius: 6px;
+  border: 1px solid var(--dw-line);
+  border-radius: 8px;
   background: transparent;
 }
-.dw-style-pick:hover { border-color: var(--dw-accent); }
+.dw-style-pick:hover { border-color: var(--dw-line-hover); }
 .dw-style-pick em {
   font-style: normal;
   font-size: 11px;
@@ -1643,70 +1592,63 @@ const pct = (p?: DramaProjectSummary) => {
 .dw-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .dw-del-txt { font-size: 13px; color: var(--dw-t1); line-height: 1.85; margin: 0; }
 .dw-del-txt b { color: var(--dw-t1); }
+.dw-scope :deep(.el-input-number) { width: 100%; }
 
 /* ---------- 回收站 ---------- */
-.dw-trash-hint { font-size: 12px; color: var(--dw-t2); line-height: 1.7; margin: 0 0 14px; }
+.dw-trash-hint { font-size: 12px; color: var(--dw-t2); line-height: 1.7; margin: 0 0 16px; }
 .dw-trash-hint code {
-  background: var(--dw-line-2);
+  background: var(--dw-surface-2);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 11px;
 }
 .dw-trash-item {
   border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  padding: 9px 11px;
+  border-radius: 8px;
+  padding: 10px 12px;
   margin-bottom: 8px;
-  background: var(--dr-surface);
+  background: var(--dw-surface);
 }
 .dw-trash-n {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--dw-t1);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--dw-mono);
   word-break: break-all;
 }
-.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 3px; }
+.dw-trash-m { font-size: 11px; color: var(--dw-t3); margin-top: 4px; }
+
+.dw-hd, .dw-body, .dw-canvas, .dw-hero-l, .dw-hero-r, .dw-card, .dw-card-bd { min-width: 0; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
-  .dw-brand-sub { display: none; }
-  .dw-hero { grid-template-columns: 1fr; gap: 16px; }
-  .dw-hero-r { flex-direction: row; align-items: center; }
+  .dw-hero { grid-template-columns: 1fr; gap: 24px; }
+  .dw-hero-r { flex-direction: row; align-items: center; gap: 16px; }
   .dw-metrics { flex: 1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dw-metric { padding: 12px 0 12px 12px; }
+  .dw-metric:nth-child(odd) { border-left: 1px solid var(--dw-line-2); padding-left: 12px; }
+  .dw-metric:first-child { border-left: 0; padding-left: 0; }
   .dw-hero-prop { display: none; }
+  .studio-rail { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
-@media (max-width: 720px) {
-  .dw-back span, .dw-brand-en { display: none; }
-  .dw-health em { display: none; }
-  .dw-canvas { padding: 16px 14px 30px; }
-  .dw-hero { padding: 20px 18px; }
-  .dw-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dw-hero-r { flex-direction: column; align-items: stretch; }
-  .dw-tpl-list { grid-template-columns: 1fr; }
-}
-
-/* 让网格轨道可以小于长标题、表单控件和工具栏的固有宽度。 */
-.dw { grid-template-columns: minmax(0, 1fr); }
-.dw-hd, .dw-body, .dw-canvas, .dw-hero-l, .dw-hero-r, .dw-card, .dw-card-bd { min-width: 0; }
 @media (max-width: 760px) {
-  .dw .dw-hd { display: flex; flex-direction: column; height: auto; align-items: stretch; padding: 10px 12px; gap: 10px; }
+  .dw .dw-hd { flex-direction: column; height: auto; align-items: stretch; padding: 12px; gap: 8px; }
   .dw .dw-hd-l, .dw .dw-hd-r { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; justify-content: space-between; }
-  .dw .dw-brand-en, .dw .dw-brand-sub, .dw .dw-health em { display: none; }
   .dw .dw-tabs { margin: 0; }
-  .dw .dw-hero { display: block; padding: 16px; }
-  .dw .dw-hero-r { width: 100%; margin-top: 16px; }
-  .dw .dw-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .dw .dw-sec-hd { flex-wrap: wrap; gap: 10px; }
-  .dw .dw-search { width: 100%; min-width: 0; }
-  .dw .dw-search input { min-width: 0; }
-  .dw .dw-grid { grid-template-columns: minmax(0,1fr); }
-  .dw .dw-card-act-r { flex-wrap: wrap; }
-  .dw .dw-canvas { padding: 12px; }
-  .dw .studio-tools .el-select { width: 100%; }
-  .dw .studio-title { font-size: 23px; }
+  .dw .dw-health em { display: none; }
+  .dw-canvas { padding: 20px 16px 32px; }
+  .dw-hero { padding-bottom: 24px; gap: 20px; }
+  .dw .dw-hero-r { flex-direction: column; align-items: stretch; }
+  .dw-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dw-metric:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .dw-metric:nth-child(even) { padding-left: 12px; border-left: 1px solid var(--dw-line-2); }
+  .dw-sec-hd { flex-wrap: wrap; gap: 12px; }
+  .dw-search { width: 100%; }
+  .dw-grid { grid-template-columns: minmax(0, 1fr); }
   .dw .studio-rail { gap: 4px; }
-  .dw .studio-rail button { min-width: 0; padding: 7px 0; gap: 3px; }
-  .dw-scope .dw-frow, .dw-scope .dw-tpl-list { grid-template-columns: minmax(0,1fr); }
+  .studio-rail button { padding: 6px; font-size: 11px; }
+  .dw-card-act-r { flex-wrap: wrap; }
+  .dw-scope .dw-frow, .dw-scope .dw-tpl-list { grid-template-columns: minmax(0, 1fr); }
   .dw-scope .dw-fl { min-width: 0; }
+  .dw-body--board { padding: 12px; }
 }
 </style>

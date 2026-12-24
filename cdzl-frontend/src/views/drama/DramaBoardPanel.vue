@@ -53,7 +53,8 @@ import {
   type SourceExtractChapter,
   type SourceExtractRequest,
   type SourceExtractStatus,
-  type SourceScan
+  type SourceScan,
+  type EpisodeMapItem
 } from '@/api/drama'
 
 /**
@@ -65,8 +66,43 @@ const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
 const router = useRouter()
 
-/** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，否则深色底上会有白底控件 */
+/** naive-ui 组件（输入框/按钮/弹窗）跟随本页明暗，色调走暖墨 + 钨丝琥珀 */
 const naiveTheme = computed(() => (theme.value === 'dark' ? darkTheme : null))
+const naiveOverrides = computed(() => {
+  const dark = theme.value === 'dark'
+  const accent = dark ? '#e6a15b' : '#b45309'
+  return {
+    common: {
+      primaryColor: accent,
+      primaryColorHover: dark ? '#f0b272' : '#9a4608',
+      primaryColorPressed: dark ? '#cf8f4c' : '#833c07',
+      primaryColorSuppl: accent,
+      borderRadius: '8px',
+      borderRadiusSmall: '6px',
+      bodyColor: dark ? '#0f0e0c' : '#f8f6f0',
+      cardColor: dark ? '#161512' : '#ffffff',
+      modalColor: dark ? '#161512' : '#ffffff',
+      popoverColor: dark ? '#1b1916' : '#ffffff',
+      tableColor: dark ? '#121110' : '#ffffff',
+      tableHeaderColor: dark ? '#161512' : '#f2eee6',
+      inputColor: dark ? '#121110' : '#ffffff',
+      hoverColor: dark ? 'rgba(236, 231, 221, 0.06)' : '#f5f1e9',
+      borderColor: dark ? 'rgba(232, 226, 214, 0.16)' : '#e6e0d4',
+      dividerColor: dark ? 'rgba(232, 226, 214, 0.10)' : '#efebe2',
+      textColorBase: dark ? '#ece7dd' : '#1c1a16',
+      textColor1: dark ? '#ece7dd' : '#1c1a16',
+      textColor2: dark ? '#ada698' : '#4f4a41',
+      textColor3: dark ? '#938b7e' : '#6f685c',
+    },
+    Button: {
+      fontWeight: '500',
+      textColorPrimary: dark ? '#1a1309' : '#ffffff',
+      textColorHoverPrimary: dark ? '#1a1309' : '#ffffff',
+      textColorPressedPrimary: dark ? '#1a1309' : '#ffffff',
+      textColorFocusPrimary: dark ? '#1a1309' : '#ffffff',
+    },
+  }
+})
 
 const props = withDefaults(
   defineProps<{
@@ -76,8 +112,10 @@ const props = withDefaults(
     panel?: 'ep' | 'matrix' | 'files' | 'chapter'
     /** 内嵌：不渲染顶栏与左栏，外壳归外层页面 */
     embedded?: boolean
+    /** 分集地图区间明细：用于标每章归属哪一集 EPxxx */
+    mapItems?: EpisodeMapItem[]
   }>(),
-  { projectId: '', panel: 'ep', embedded: false }
+  { projectId: '', panel: 'ep', embedded: false, mapItems: () => [] }
 )
 
 const emit = defineEmits<{
@@ -667,6 +705,24 @@ function toggleSrc(p: ScanProject) {
   srcOpen.value = !srcOpen.value
 }
 
+/** 某章（索引 sequence）在分集地图里归属于哪一集 */
+function epOfSeq(seq: number): EpisodeMapItem | undefined {
+  return props.mapItems.find(
+    (it) => it.start != null && it.end != null && seq >= it.start && seq <= it.end,
+  )
+}
+
+const curEpItem = computed(() => (chSeq.value !== null ? epOfSeq(chSeq.value) : undefined))
+
+function extractCurEpRange() {
+  const it = curEpItem.value
+  if (!it || it.start == null || it.end == null) return
+  void runExtract(
+    { from: it.start, to: it.end },
+    `${it.episode_id} 所需区间（ch-${it.start}–ch-${it.end}）已开始拆解，已拆的章会自动跳过`,
+  )
+}
+
 const srcFiltered = computed(() => {
   const q = srcQuery.value.trim().toLowerCase()
   const todo = srcTodoOnly.value
@@ -679,7 +735,8 @@ const srcFiltered = computed(() => {
     return (
       (num && label.includes(q)) ||
       c.title.toLowerCase().includes(q) ||
-      String(c.seq) === q
+      String(c.seq) === q ||
+      (q.startsWith('ep') && (epOfSeq(c.seq)?.episode_id || '').toLowerCase() === q)
     )
   })
   // 输入的是章号：精确命中就只留它（搜 58 不该被 158、258 淹没）
@@ -1168,7 +1225,7 @@ watch(
 </script>
 
 <template>
-  <n-config-provider :theme="naiveTheme">
+  <n-config-provider :theme="naiveTheme" :theme-overrides="naiveOverrides">
   <div class="dp drama-root" :class="{ embedded }" :data-drama-theme="theme">
 
       <!-- ---------- 左：项目条 + 原著章节目录（内嵌时由外层提供外壳，不渲染） ---------- -->
@@ -1256,9 +1313,10 @@ watch(
                         :title="`${chLabel(c)} ${c.title} · ${c.done ? '已拆解 ' + (c.mtime_text || '') : '未拆解'} · 原文 ${fmtCharsCn(c.chars)}`"
                         @click="openChapter(c.seq)"
                       >
-                        <span class="dp-ch-n">{{ c.number ?? c.seq }}</span>
-                        <span class="dp-ch-t">{{ c.title || '（无标题）' }}</span>
-                        <span v-if="c.seq === p.source.current" class="dp-ch-cur" title="当前进度：下一章拆这里">当前</span>
+                    <span class="dp-ch-n">{{ c.number ?? c.seq }}</span>
+                    <span class="dp-ch-t">{{ c.title || '（无标题）' }}</span>
+                    <span v-if="epOfSeq(c.seq)" class="dp-ch-ep" :title="`本章归属 ${epOfSeq(c.seq)!.episode_id}`">{{ epOfSeq(c.seq)!.episode_id }}</span>
+                    <span v-if="c.seq === p.source.current" class="dp-ch-cur" title="当前进度：下一章拆这里">当前</span>
                       </button>
                       <button v-if="srcHiddenHi" class="dp-src-more" @click="srcPadHi += 40">
                         ▼ 后面还有 {{ srcHiddenHi }} 章
@@ -1654,7 +1712,7 @@ watch(
                   <button class="dp-x" title="收起目录" @click="chToc = false">收起</button>
                 </div>
                 <div class="dp-src-tools">
-                  <n-input v-model:value="srcQuery" size="tiny" placeholder="章号 / 标题" clearable />
+                  <n-input v-model:value="srcQuery" size="tiny" placeholder="章号 / 标题 / EP001" clearable />
                   <button class="dp-src-fl" :class="{ on: srcTodoOnly }" title="只看还没拆解的章" @click="srcTodoOnly = !srcTodoOnly">
                     只看未拆
                   </button>
@@ -1674,6 +1732,7 @@ watch(
                   >
                     <span class="dp-ch-n">{{ c.number ?? c.seq }}</span>
                     <span class="dp-ch-t">{{ c.title || '（无标题）' }}</span>
+                    <span v-if="epOfSeq(c.seq)" class="dp-ch-ep" :title="`本章归属 ${epOfSeq(c.seq)!.episode_id}`">{{ epOfSeq(c.seq)!.episode_id }}</span>
                     <span v-if="c.seq === source?.current" class="dp-ch-cur" title="当前进度：下一章拆这里">当前</span>
                   </button>
                   <button v-if="srcHiddenHi" class="dp-src-more" @click="srcPadHi += 40">
@@ -1700,6 +1759,7 @@ watch(
                     <span :class="['dp-chv-state', chMeta?.done ? 'ok' : 'todo']">
                       {{ chMeta?.done ? '已拆' : '未拆' }}
                     </span>
+                    <span v-if="curEpItem" class="dp-ch-ep-hd" title="本章在分集地图中归属的剧集">归属 {{ curEpItem.episode_id }}</span>
                     <span class="dp-chv-inline-meta">
                       原文 {{ fmtCharsCn(chMeta?.chars) }}
                       <template v-if="source?.estimate"> · 建议 {{ source.estimate.low }}–{{ source.estimate.high }} 章</template>
@@ -1792,6 +1852,28 @@ watch(
                     <button v-if="!embedded" class="dp-back x" title="回到单集视图" @click="backToEpisode">返回单集</button>
                   </div>
                 </div>
+              </div>
+              <!-- 本集归属与区间拆解进度：一眼看出这章属于哪一集、写这一集还缺哪几章 -->
+              <div v-if="curEpItem" class="dp-ep-map-bar">
+                <span>
+                  归属 <b>{{ curEpItem.episode_id }}</b>
+                  <template v-if="curEpItem.title"> · {{ curEpItem.title }}</template>
+                </span>
+                <span v-if="curEpItem.start != null && curEpItem.end != null">
+                  本集原著区间 ch-{{ curEpItem.start }}–ch-{{ curEpItem.end }}：已拆 {{ curEpItem.done || 0 }}/{{ curEpItem.total }} 章
+                </span>
+                <span v-else class="dp-ep-map-warn">分集地图未给本集填 chapter_range，写剧本前请先在上方「全书汇总 / 分集地图」里补区间</span>
+                <button
+                  v-if="(curEpItem.missing || []).length"
+                  type="button"
+                  class="dp-back go"
+                  :disabled="ex.busy || exRunning || !!ex.error"
+                  title="按本集原著区间补齐还没拆解的章节，已拆的章自动跳过"
+                  @click="extractCurEpRange"
+                >
+                  {{ ex.busy ? '提交中…' : `一键拆解本集所需章节（缺 ${curEpItem.missing!.length} 章）` }}
+                </button>
+                <span v-else-if="curEpItem.total" class="dp-ep-map-ok">本集区间已拆全</span>
               </div>
               <!-- 拆解进度条：只在拆解中、异常结束或展开「更多」时显示，平时不占正文高度 -->
               <div v-if="ex.status && !ex.error && (exRunning || (ex.status.status !== 'idle' && ex.status.status !== 'done') || (chMoreOpen && ex.status.status === 'done'))" class="dp-ex-bar" :class="ex.status.status">
@@ -2282,6 +2364,42 @@ watch(
   padding: 0 4px;
   line-height: 1.5;
 }
+.dp-ch-ep {
+  flex: none;
+  font-size: 9.5px;
+  font-family: var(--dp-mono);
+  color: var(--dp-t3);
+  border: 0.5px solid var(--wb-line, var(--dr-bd));
+  border-radius: 3px;
+  padding: 0 3px;
+  line-height: 1.5;
+}
+.dp-ch-ep-hd {
+  font-size: 11px;
+  color: var(--dp-accent);
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.dp-ep-map-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 12px 6px;
+  padding: 5px 10px;
+  border: 0.5px solid var(--dr-sel-bd, var(--wb-line));
+  border-radius: 6px;
+  background: var(--dr-surface);
+  font-size: 11.5px;
+  color: var(--dp-t2);
+}
+.dp-ep-map-bar b { color: var(--dp-accent); }
+.dp-ep-map-bar .dp-back.go { margin-left: auto; }
+.dp-ep-map-warn { color: var(--wb-warn, #d97706); }
+.dp-ep-map-ok { color: var(--dr-ok); }
 .dp-src-more {
   display: block;
   width: calc(100% - 26px);
@@ -2429,26 +2547,32 @@ watch(
 .dp-stats {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  background: var(--dr-surface);
   margin-bottom: 12px;
+  overflow: hidden;
 }
 .dp-stat {
-  background: var(--dr-surface);
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  padding: 9px 11px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--dp-line-2);
+  border-radius: 0;
+  padding: 11px 14px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
+.dp-stat:last-child { border-right: none; }
 .dp-stat b {
   display: block;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 20px;
+  font-weight: 600;
   color: var(--dp-t1);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.15;
 }
-.dp-stat b em { font-style: normal; font-size: 11.5px; color: var(--dp-t3); font-weight: 500; }
-.dp-stat span { font-size: 11px; color: var(--dp-t3); }
 .dp-stat.bad b { color: var(--dp-warn); }
 /* 导入过原著的项目多一格「原著拆解」 */
 .dp-stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -2846,7 +2970,7 @@ watch(
 .dp-mx-hd span { font-size: 11.5px; color: var(--dp-t3); }
 .dp-mx-head, .dp-mx-row {
   display: grid;
-  grid-template-columns: 62px repeat(var(--cols, 8), minmax(0, 72px)) 46px;
+  grid-template-columns: 62px repeat(var(--cols, 8), minmax(0, 1fr)) 52px;
   gap: 6px;
   align-items: center;
 }
@@ -2901,7 +3025,7 @@ watch(
   color: #fff;
   text-align: center;
 }
-.dp-mx-stage { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--dp-line-2); max-width: 620px; }
+.dp-mx-stage { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--dp-line-2); max-width: 780px; }
 .dp-mx-stage-hd { font-size: 11.5px; color: var(--dp-t3); margin-bottom: 8px; }
 .dp-mx-stage-hd span { margin-left: 8px; color: var(--dr-text-4); }
 .dp-st-stage { display: flex; align-items: center; gap: 9px; padding: 3px 0; }

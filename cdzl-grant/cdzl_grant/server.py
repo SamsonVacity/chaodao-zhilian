@@ -63,6 +63,9 @@ class GrantHandler(BaseHTTPRequestHandler):
                 return self._err(401, "未授权")
             if seg == ["api", "targets"]:
                 return self._json({"ok": True, "targets": granter.list_targets()})
+            if seg == ["api", "llm-config"]:
+                res = granter.drama_llm_config()
+                return self._json(res, 200 if res.get("ok") else 400)
             if seg == ["api", "status"]:
                 return self._json(granter.status())
             if len(seg) == 3 and seg[:2] == ["api", "status"]:
@@ -87,6 +90,13 @@ class GrantHandler(BaseHTTPRequestHandler):
                 if not isinstance(values, dict):
                     return self._err(400, "values 必须是对象")
                 res = granter.apply(target, {k: str(v) for k, v in values.items()})
+                return self._json(res, 200 if res.get("ok") else 400)
+            if seg == ["api", "llm-patch"]:
+                body = self._body()
+                values = body.get("values")
+                if not isinstance(values, dict) or not values:
+                    return self._err(400, "缺少 values 对象")
+                res = granter.llm_patch(values)
                 return self._json(res, 200 if res.get("ok") else 400)
             if seg == ["api", "revoke"]:
                 body = self._body()

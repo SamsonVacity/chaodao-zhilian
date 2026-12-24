@@ -572,6 +572,27 @@ class Handler(WorkspaceHTTPHandler):
                 proj = Project.load(seg[2])
                 action = seg[3]
 
+                # 分集地图：手动改某集原著区间（锁定集需 unlock=true）/ 解锁锁定区间
+                if action == "episode-map" and len(seg) == 5 and seg[4] == "range":
+                    body = self._body()
+                    res = episode_map.update_episode_range(
+                        proj,
+                        str(body.get("episode_id") or ""),
+                        str(body.get("chapter_range") or ""),
+                        unlock=body.get("unlock") is True,
+                    )
+                    res["map"] = res.get("status")
+                    return self._json(res)
+                if action == "episode-map" and len(seg) == 5 and seg[4] == "unlock":
+                    body = self._body()
+                    res = episode_map.unlock_ranges(
+                        proj,
+                        episode_id=body.get("episode_id") or None,
+                        all_flag=body.get("all") is True,
+                    )
+                    res["map"] = res.get("status")
+                    return self._json(res)
+
                 # 开跑前体检（只读：探活、依赖、输出上限、耗时估算）
                 if action == "preflight" and len(seg) == 4:
                     body = self._body()
@@ -726,7 +747,7 @@ class Handler(WorkspaceHTTPHandler):
         except images.ImageError as e:
             return self._err(e.code, str(e))
         except (source_import.SourceImportError, source_extract.SourceExtractError,
-                source_book.SourceBookError) as e:
+                source_book.SourceBookError, episode_map.MapEditError) as e:
             return self._err(e.code, str(e))
         except DramaToolError as e:
             # 官方脚本缺失 / 执行失败属于「服务端能力不可用」，不是请求写错了

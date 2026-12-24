@@ -281,7 +281,7 @@ const copyAllPrompts = () => {
   z-index: 5;
   align-self: center;
   padding: 5px 14px;
-  border-radius: 999px;
+  border-radius: 6px;
   font-size: 12px;
   color: var(--dr-ok-text);
   background: var(--dr-ok-bg);
@@ -295,10 +295,10 @@ const copyAllPrompts = () => {
 }
 .mp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .mp-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mp-title { font-size: 15px; font-weight: 650; color: var(--dr-text-1); }
-.mp-count { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--dr-surface-3, rgba(127,127,127,0.14)); color: var(--dr-text-3); }
+.mp-title { font-size: 15px; font-weight: 600; color: var(--dr-text-1); }
+.mp-count { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--dr-surface-3, rgba(127,127,127,0.14)); color: var(--dr-text-3); }
 .mp-count.ok { color: var(--dr-ok-text); background: var(--dr-ok-bg); }
-.mp-tag { font-size: 11px; color: var(--dr-accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; }
+.mp-tag { font-size: 11px; color: var(--dr-accent); border: 1px solid color-mix(in srgb, var(--dr-accent) 45%, transparent); border-radius: 4px; padding: 0 6px; }
 .mp-desc { margin: 6px 0 0; font-size: 12px; color: var(--dr-text-3); line-height: 1.6; }
 .mp-top-r { display: flex; gap: 6px; flex-wrap: wrap; }
 .mp-btn {
@@ -332,7 +332,7 @@ const copyAllPrompts = () => {
   color: var(--dr-text-2);
   font-size: 11.5px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 6px;
   cursor: pointer;
 }
 .mp-chip.on { border-color: var(--dr-accent); color: var(--dr-accent); background: var(--dr-accent-soft); font-weight: 600; }
@@ -354,7 +354,7 @@ const copyAllPrompts = () => {
 .mp-item { display: flex; flex-direction: column; min-width: 0; }
 .mp-item-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mp-item-hd b { font-size: 13px; color: var(--dr-text-1); }
-.mp-kind { font-size: 11px; color: var(--dr-accent); border: 1px solid var(--dr-sel-bd, currentColor); border-radius: 999px; padding: 0 7px; }
+.mp-kind { font-size: 11px; color: var(--dr-accent); border: 1px solid color-mix(in srgb, var(--dr-accent) 45%, transparent); border-radius: 4px; padding: 0 6px; }
 .mp-item-btns { margin-left: auto; display: flex; gap: 6px; }
 .mp-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .mp-meta-chip { font-size: 11px; color: var(--dr-text-2); background: var(--dr-surface-2); border-radius: 5px; padding: 2px 7px; }
@@ -363,7 +363,7 @@ const copyAllPrompts = () => {
   margin: 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: rgba(127, 127, 127, 0.08);
+  background: var(--dr-code-bg);
   color: var(--dr-text-1);
   font-size: 12px;
   line-height: 1.65;

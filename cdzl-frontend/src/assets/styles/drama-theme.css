@@ -1,11 +1,9 @@
 /* ============================================================
    短剧工坊 · 主题层（三个页面共用）
    ------------------------------------------------------------
-   创作列表 / 工作台 / 进度看板 原本各自硬编码浅色
-   （#fff 底 + #e8eaee 边框），在主站暗色主题下像一块白板，
-   眼睛被晃到。
-
-   这里把颜色抽成语义变量，挂在 .drama-root 上：
+   方向：剪辑台 —— 暖墨底、钨丝琥珀单一强调、等宽时间码做签名。
+   所有短剧页面与弹层（工坊首页 / 工作台 / 总览矩阵 / 各页签 / 抽屉）
+   共用这一份语义变量，挂在 .drama-root 上：
      亮色 → .drama-root
      暗色 → .drama-root[data-drama-theme='dark']
    页面根节点带 data-drama-theme 即可整体换肤。
@@ -17,89 +15,90 @@
 .drama-root {
   color-scheme: light;
 
-  /* ---- 表面 ---- */
-  --dr-bg: #ffffff;          /* 容器底 */
+  /* ---- 表面（暖墨：纸白 / 浅沙） ---- */
+  --dr-bg: #f8f6f0;          /* 容器底 */
   --dr-surface: #ffffff;     /* 卡片 / 面板 */
-  --dr-surface-2: #fbfcfe;   /* 侧栏 / 表头 */
-  --dr-surface-3: #f1f3f6;   /* 徽章 / 内嵌块 */
+  --dr-surface-2: #f2eee6;   /* 侧栏 / 表头 */
+  --dr-surface-3: #ece7dc;   /* 徽章 / 内嵌块 */
   --dr-surface-hi: #ffffff;  /* 选中态面（tab on） */
-  --dr-hover: #fafbfc;       /* 行悬停 */
-  --dr-cell: #f7f8fa;        /* 矩阵格底 */
-  --dr-track: #eef1f5;       /* 进度槽 */
-  --dr-code-bg: #eef1f5;     /* 行内代码底 */
-  --dr-dot: #e2e6ec;         /* 未开始的小圆点 */
+  --dr-hover: #f5f1e9;       /* 行悬停 */
+  --dr-cell: #f5f1e9;        /* 矩阵格底 */
+  --dr-track: #ece7dc;       /* 进度槽 */
+  --dr-code-bg: #f1ede5;     /* 行内代码底 */
+  --dr-dot: #ded8cb;         /* 未开始的小圆点 */
 
   /* ---- 描边 ---- */
-  --dr-line: #e8eaee;
-  --dr-line-2: #f1f3f6;
-  --dr-line-hover: #d7dde6;
+  --dr-line: #e6e0d4;
+  --dr-line-2: #efebe2;
+  --dr-line-hover: #c9c1b2;
 
-  /* ---- 文字 ---- */
-  --dr-text-1: #1f2937;
-  --dr-text-2: #5b6472;
-  --dr-text-3: #97a0ad;
-  --dr-text-4: #cbd5e1;
-  --dr-text-code: #e2e8f0;
+  /* ---- 文字（三档 + 装饰档） ---- */
+  --dr-text-1: #1c1a16;
+  --dr-text-2: #4f4a41;
+  --dr-text-3: #6f685c;
+  --dr-text-4: #a9a294;
+  --dr-text-code: #ece7dd;
 
-  /* ---- 强调 / 状态 ---- */
-  --dr-accent: #6d28d9;
-  --dr-accent-soft: #eff6ff;
+  /* ---- 强调：钨丝琥珀，全站唯一强调色 ---- */
+  --dr-accent: #b45309;
+  --dr-accent-soft: rgba(180, 83, 9, 0.09);
 
-  --dr-ok: #16a34a;
-  --dr-ok-text: #15803d;
-  --dr-ok-bg: #f0fdf4;
-  --dr-ok-bd: #bbf7d0;
+  /* ---- 语义色（低饱和，只表达含义） ---- */
+  --dr-ok: #3e7d4f;
+  --dr-ok-text: #2f6a40;
+  --dr-ok-bg: #edf3ee;
+  --dr-ok-bd: #c9dccd;
 
-  --dr-warn: #d97706;
-  --dr-warn-text: #b45309;
-  --dr-warn-bg: #fef3c7;
-  --dr-warn-bd: #fcd34d;
-  --dr-warn-bg-soft: #fffdf7;
+  --dr-warn: #a16207;
+  --dr-warn-text: #8a5206;
+  --dr-warn-bg: #faf3e3;
+  --dr-warn-bd: #e7d3a4;
+  --dr-warn-bg-soft: #fcf8ef;
 
-  --dr-info: #3b82f6;
-  --dr-info-text: #1d4ed8;
-  --dr-info-bg: #dbeafe;
-  --dr-info-bd: #93c5fd;
+  --dr-info: #b45309;
+  --dr-info-text: #8a4b0f;
+  --dr-info-bg: #f8efe2;
+  --dr-info-bd: #e6c9a4;
 
-  --dr-bad: #dc2626;
-  --dr-bad-text: #b91c1c;
-  --dr-bad-bg: #fef2f2;
-  --dr-bad-bd: #fecaca;
-  --dr-bad-bg-strong: #fee2e2;
+  --dr-bad: #b3362d;
+  --dr-bad-text: #9c2a22;
+  --dr-bad-bg: #fbeeec;
+  --dr-bad-bd: #ecc6c2;
+  --dr-bad-bg-strong: #f6dcd8;
 
   /* 选中态（分集卡 / 阶段 / 项目卡） */
-  --dr-sel-bd: #bfdbfe;
-  --dr-sel-ring: #eff6ff;
+  --dr-sel-bd: rgba(180, 83, 9, 0.42);
+  --dr-sel-ring: rgba(180, 83, 9, 0.10);
 
   /* 「下一步」提示卡 */
-  --dr-next-bg: #eff6ff;
-  --dr-next-bd: #bfdbfe;
-  --dr-next-t1: #1e3a8a;
-  --dr-next-t2: #3b5f9e;
-  --dr-next-t3: #5b6b80;
+  --dr-next-bg: #f8efe2;
+  --dr-next-bd: #e6c9a4;
+  --dr-next-t1: #5c3008;
+  --dr-next-t2: #7a5a36;
+  --dr-next-t3: #8a7a63;
 
   /* 视频底（始终深色，两套主题都一样） */
-  --dr-video-bg: #0b0f14;
+  --dr-video-bg: #0b0a08;
 
   /* 代码块 */
-  --dr-pre-bg: #0f172a;
-  --dr-pre-fg: #e2e8f0;
+  --dr-pre-bg: #16130f;
+  --dr-pre-fg: #ece7dd;
 
-  /* 阴影 */
-  --dr-shadow: rgba(15, 23, 42, 0.06);
-  --dr-shadow-sm: rgba(15, 23, 42, 0.08);
+  /* 阴影（中性、克制） */
+  --dr-shadow: rgba(28, 26, 22, 0.07);
+  --dr-shadow-sm: rgba(28, 26, 22, 0.10);
 
   /* ---- 公共外壳扩展（工坊首页 / 弹层 / 分区，三页共用） ---- */
-  --dr-accent-2: #4f46e5;
-  --dr-accent-3: #0ea5e9;
-  --dr-glow-1: rgba(109, 40, 217, 0.085);
-  --dr-glow-2: rgba(14, 165, 233, 0.065);
-  --dr-elev-1: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -16px rgba(15, 23, 42, 0.16);
-  --dr-elev-2: 0 2px 6px rgba(15, 23, 42, 0.06), 0 22px 48px -22px rgba(15, 23, 42, 0.24);
-  --dr-radius-lg: 16px;
-  --dr-radius-md: 12px;
+  --dr-accent-2: #b45309;
+  --dr-accent-3: #b45309;
+  --dr-glow-1: transparent;
+  --dr-glow-2: transparent;
+  --dr-elev-1: 0 1px 2px rgba(28, 26, 22, 0.04);
+  --dr-elev-2: 0 2px 8px rgba(28, 26, 22, 0.07);
+  --dr-radius-lg: 12px;
+  --dr-radius-md: 10px;
   --dr-radius-sm: 8px;
-  --dr-scrim: rgba(15, 23, 42, 0.42);
+  --dr-scrim: rgba(20, 18, 14, 0.46);
 }
 
 /* ============================================================
@@ -108,80 +107,79 @@
 .drama-root[data-drama-theme='dark'] {
   color-scheme: dark;
 
-  --dr-bg: #0b0e17;
-  --dr-surface: #12161f;
-  --dr-surface-2: #0e121a;
-  --dr-surface-3: #1a1f2b;
-  --dr-surface-hi: #262d3d;
-  --dr-hover: #1b2130;
-  --dr-cell: #141926;
-  --dr-track: #232a38;
-  --dr-code-bg: #10141d;
-  --dr-dot: #2a3141;
+  --dr-bg: #0f0e0c;
+  --dr-surface: #161512;
+  --dr-surface-2: #121110;
+  --dr-surface-3: #1e1b17;
+  --dr-surface-hi: #23201b;
+  --dr-hover: #1c1915;
+  --dr-cell: #151310;
+  --dr-track: #26221c;
+  --dr-code-bg: #12110e;
+  --dr-dot: #2c2823;
 
-  --dr-line: rgba(255, 255, 255, 0.09);
-  --dr-line-2: rgba(255, 255, 255, 0.06);
-  --dr-line-hover: rgba(255, 255, 255, 0.18);
+  --dr-line: rgba(232, 226, 214, 0.10);
+  --dr-line-2: rgba(232, 226, 214, 0.06);
+  --dr-line-hover: rgba(232, 226, 214, 0.24);
 
-  --dr-text-1: #e6e9f2;
-  --dr-text-2: #9aa2b6;
-  --dr-text-3: #7b8397;
-  --dr-text-4: #6b7488;   /* 箭头/空心圆等装饰元素：原 #5a6376 对比度 3.2:1，偏弱 */
-  --dr-text-code: #d7dde8;
+  --dr-text-1: #ece7dd;
+  --dr-text-2: #ada698;
+  --dr-text-3: #938b7e;
+  --dr-text-4: #6f685d;
+  --dr-text-code: #ece7dd;
 
-  --dr-accent: #a78bfa;
-  --dr-accent-soft: rgba(124, 58, 237, 0.18);
+  --dr-accent: #e6a15b;
+  --dr-accent-soft: rgba(230, 161, 91, 0.12);
 
-  --dr-ok: #4ade80;
-  --dr-ok-text: #86efac;
-  --dr-ok-bg: rgba(74, 222, 128, 0.13);
-  --dr-ok-bd: rgba(74, 222, 128, 0.38);
+  --dr-ok: #6faa7c;
+  --dr-ok-text: #94c49f;
+  --dr-ok-bg: rgba(111, 170, 124, 0.13);
+  --dr-ok-bd: rgba(111, 170, 124, 0.34);
 
-  --dr-warn: #fbbf24;
-  --dr-warn-text: #fcd34d;
-  --dr-warn-bg: rgba(251, 191, 36, 0.13);
-  --dr-warn-bd: rgba(251, 191, 36, 0.38);
-  --dr-warn-bg-soft: rgba(251, 191, 36, 0.08);
+  --dr-warn: #d49b4a;
+  --dr-warn-text: #e6b872;
+  --dr-warn-bg: rgba(212, 155, 74, 0.12);
+  --dr-warn-bd: rgba(212, 155, 74, 0.34);
+  --dr-warn-bg-soft: rgba(212, 155, 74, 0.06);
 
-  --dr-info: #60a5fa;
-  --dr-info-text: #93c5fd;
-  --dr-info-bg: rgba(96, 165, 250, 0.13);
-  --dr-info-bd: rgba(96, 165, 250, 0.38);
+  --dr-info: #d49b4a;
+  --dr-info-text: #e6b872;
+  --dr-info-bg: rgba(212, 155, 74, 0.12);
+  --dr-info-bd: rgba(212, 155, 74, 0.34);
 
-  --dr-bad: #f87171;
-  --dr-bad-text: #fca5a5;
-  --dr-bad-bg: rgba(248, 113, 113, 0.13);
-  --dr-bad-bd: rgba(248, 113, 113, 0.38);
-  --dr-bad-bg-strong: rgba(248, 113, 113, 0.22);
+  --dr-bad: #d97b72;
+  --dr-bad-text: #f0a69f;
+  --dr-bad-bg: rgba(217, 123, 114, 0.12);
+  --dr-bad-bd: rgba(217, 123, 114, 0.34);
+  --dr-bad-bg-strong: rgba(217, 123, 114, 0.20);
 
-  --dr-sel-bd: rgba(167, 139, 250, 0.5);
-  --dr-sel-ring: rgba(124, 58, 237, 0.2);
+  --dr-sel-bd: rgba(230, 161, 91, 0.45);
+  --dr-sel-ring: rgba(230, 161, 91, 0.12);
 
-  --dr-next-bg: rgba(124, 58, 237, 0.14);
-  --dr-next-bd: rgba(167, 139, 250, 0.4);
-  --dr-next-t1: #ddd6fe;
-  --dr-next-t2: #9fb0d8;
-  --dr-next-t3: #7c89a3;
+  --dr-next-bg: rgba(230, 161, 91, 0.10);
+  --dr-next-bd: rgba(230, 161, 91, 0.32);
+  --dr-next-t1: #f0c58f;
+  --dr-next-t2: #c9ab84;
+  --dr-next-t3: #9a8b74;
 
-  --dr-video-bg: #05070c;
+  --dr-video-bg: #080706;
 
-  --dr-pre-bg: #0a0d16;
-  --dr-pre-fg: #d7dde8;
+  --dr-pre-bg: #0c0b09;
+  --dr-pre-fg: #ece7dd;
 
   --dr-shadow: rgba(0, 0, 0, 0.45);
-  --dr-shadow-sm: rgba(0, 0, 0, 0.3);
+  --dr-shadow-sm: rgba(0, 0, 0, 0.30);
 
-  /* ---- 公共外壳扩展（暗色） ---- */
-  --dr-accent-2: #818cf8;
-  --dr-accent-3: #38bdf8;
-  --dr-glow-1: rgba(139, 92, 246, 0.16);
-  --dr-glow-2: rgba(56, 189, 248, 0.1);
-  --dr-elev-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 32px -18px rgba(0, 0, 0, 0.65);
-  --dr-elev-2: 0 2px 8px rgba(0, 0, 0, 0.35), 0 26px 56px -24px rgba(0, 0, 0, 0.8);
-  --dr-radius-lg: 16px;
-  --dr-radius-md: 12px;
+  --dr-accent-2: #e6a15b;
+  --dr-accent-3: #e6a15b;
+  --dr-glow-1: transparent;
+  --dr-glow-2: transparent;
+  --dr-elev-1: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --dr-elev-2: 0 2px 8px rgba(0, 0, 0, 0.40);
+  --dr-radius-lg: 12px;
+  --dr-radius-md: 10px;
   --dr-radius-sm: 8px;
-  --dr-scrim: rgba(2, 6, 16, 0.6);
+  --dr-scrim: rgba(2, 2, 1, 0.62);
 }
 
 /* ============================================================
@@ -194,23 +192,20 @@
   height: 30px;
   padding: 0 11px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1;
   border: 1px solid var(--dr-line, #e2e6ee);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--dr-surface, #fff);
   color: var(--dr-text-2, #5b6472);
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.16s, border-color 0.16s, background 0.16s, transform 0.12s;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 .drama-theme-btn:hover {
-  color: var(--dr-accent, #6d28d9);
-  border-color: var(--dr-sel-bd, #c4b5fd);
-  background: var(--dr-accent-soft, #f5f3ff);
-}
-.drama-theme-btn:active {
-  transform: scale(0.97);
+  color: var(--dr-text-1, #1c1a16);
+  border-color: var(--dr-line-hover, #c9c1b2);
+  background: var(--dr-hover, #f5f1e9);
 }
 .drama-theme-btn svg {
   width: 13.5px;
@@ -266,4 +261,163 @@
 .drama-root .dp-table-wrap code,
 .drama-root .dp-table-wrap strong {
   color: var(--dr-text-1, #1f2937);
+}
+
+/* ============================================================
+   短剧范围内的 Element Plus 控件与弹窗：拉进暖墨世界
+   （作者：工坊的新建项目向导 / 成片预览 / 确认框走的是 el-dialog）
+   ============================================================ */
+.drama-root {
+  --el-color-primary: #b45309;
+  --el-color-primary-light-3: #c97a3a;
+  --el-color-primary-light-5: #dba06e;
+  --el-color-primary-light-7: #ecc7a6;
+  --el-color-primary-light-8: #f3d9c2;
+  --el-color-primary-light-9: #f8efe2;
+  --el-color-primary-dark-2: #8f4307;
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f2eee6;
+  --el-fill-color-lighter: #f5f1e9;
+  --el-text-color-primary: #1c1a16;
+  --el-text-color-regular: #4f4a41;
+  --el-text-color-secondary: #6f685c;
+  --el-text-color-placeholder: #a9a294;
+  --el-border-color: #e6e0d4;
+  --el-border-color-light: #efebe2;
+  --el-border-color-lighter: #efebe2;
+  --el-border-radius-base: 6px;
+}
+.drama-root[data-drama-theme='dark'] {
+  --el-color-primary: #e6a15b;
+  --el-color-primary-light-3: #c98b4f;
+  --el-color-primary-light-5: #a8743f;
+  --el-color-primary-light-7: #6b4c2b;
+  --el-color-primary-light-8: #4a3520;
+  --el-color-primary-light-9: #2b2015;
+  --el-color-primary-dark-2: #f0c58f;
+  --el-bg-color: #161512;
+  --el-bg-color-overlay: #1b1916;
+  --el-fill-color-blank: #161512;
+  --el-fill-color-light: #1c1915;
+  --el-fill-color-lighter: #1b1916;
+  --el-text-color-primary: #ece7dd;
+  --el-text-color-regular: #ada698;
+  --el-text-color-secondary: #938b7e;
+  --el-text-color-placeholder: #6f685d;
+  --el-border-color: rgba(232, 226, 214, 0.16);
+  --el-border-color-light: rgba(232, 226, 214, 0.10);
+  --el-border-color-lighter: rgba(232, 226, 214, 0.06);
+}
+.drama-root .el-dialog {
+  --el-dialog-bg-color: var(--dr-bg);
+  background: var(--dr-bg) !important;
+  border: 1px solid var(--dr-line) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35) !important;
+  backdrop-filter: none !important;
+}
+.drama-root .el-dialog .el-dialog__header {
+  border-bottom: 1px solid var(--dr-line-2);
+  padding: 16px 20px;
+  margin-right: 0;
+}
+.drama-root .el-dialog .el-dialog__title { color: var(--dr-text-1); font-size: 15px; font-weight: 600; }
+.drama-root .el-dialog .el-dialog__body { color: var(--dr-text-1); padding: 16px 20px; }
+.drama-root .el-dialog .el-dialog__footer { border-top: 1px solid var(--dr-line-2); padding: 12px 20px; }
+.drama-root .el-dialog .el-dialog__headerbtn { top: 6px; right: 6px; }
+.drama-root .el-dialog .el-dialog__headerbtn .el-dialog__close { color: var(--dr-text-3); font-size: 18px; }
+.drama-root .el-dialog .el-dialog__headerbtn:hover .el-dialog__close { color: var(--dr-text-1); }
+
+/* 短剧范围覆盖 el-button 主按钮与步骤条（站点级是紫→紫渐变 + 彩色投影） */
+
+.drama-root .el-button {
+  border-radius: 6px;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.drama-root .el-button.el-button--primary {
+  --el-button-bg-color: var(--dr-accent);
+  --el-button-border-color: var(--dr-accent);
+  --el-button-hover-bg-color: #9a4608;
+  --el-button-hover-border-color: #9a4608;
+  --el-button-active-bg-color: #833c07;
+  --el-button-active-border-color: #833c07;
+  background: #b45309 !important;
+  border: 1px solid transparent !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+.drama-root .el-button.el-button--primary:hover {
+  background: #9a4608 !important;
+  transform: none !important;
+}
+.drama-root .el-button.el-button--primary.is-link,
+.drama-root .el-button.el-button--primary.is-text {
+  background: transparent !important;
+  color: var(--dr-accent) !important;
+}
+.drama-root .el-button.el-button--primary.is-link:hover,
+.drama-root .el-button.el-button--primary.is-text:hover {
+  background: var(--dr-accent-soft) !important;
+}
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary {
+  background: #e6a15b !important;
+  color: #1a1309 !important;
+}
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary:hover {
+  background: #f0b272 !important;
+}
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary.is-link,
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary.is-text {
+  background: transparent !important;
+  color: var(--dr-accent) !important;
+}
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary.is-link:hover,
+.drama-root[data-drama-theme='dark'] .el-button.el-button--primary.is-text:hover {
+  background: var(--dr-accent-soft) !important;
+}
+.drama-root .el-step__head.is-process { color: var(--dr-accent); border-color: var(--dr-accent); }
+.drama-root .el-step__title.is-process { color: var(--dr-text-1); font-weight: 600; }
+.drama-root .el-step__title.is-wait, .drama-root .el-step__description.is-wait { color: var(--dr-text-3); }
+.drama-root .el-step__head.is-finish { color: var(--dr-accent); border-color: var(--dr-accent); }
+.drama-root .el-step__title.is-finish { color: var(--dr-text-2); }
+
+.drama-root .el-drawer {
+  background: var(--dr-bg) !important;
+  color: var(--dr-text-1);
+  border-left: 1px solid var(--dr-line);
+}
+.drama-root .el-drawer__header {
+  color: var(--dr-text-1);
+  padding: 16px 20px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--dr-line-2);
+}
+.drama-root .el-drawer__title { color: var(--dr-text-1); font-size: 15px; font-weight: 600; }
+.drama-root .el-drawer__body { padding: 16px 20px; }
+
+.drama-root .el-button {
+  color: var(--dr-text-1);
+}
+.drama-root .el-button.is-text,
+.drama-root .el-button.is-link {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--dr-text-2) !important;
+}
+.drama-root .el-button.is-text:hover,
+.drama-root .el-button.is-link:hover {
+  color: var(--dr-text-1) !important;
+  background: var(--dr-hover) !important;
+}
+.drama-root .el-button:not(.is-text):not(.is-link):not(.el-button--primary) {
+  background: var(--dr-surface);
+  border: 1px solid var(--dr-line);
+  color: var(--dr-text-1);
+}
+.drama-root .el-button:not(.is-text):not(.is-link):not(.el-button--primary):hover {
+  background: var(--dr-hover);
+  border-color: var(--dr-line-hover);
+  color: var(--dr-text-1);
 }

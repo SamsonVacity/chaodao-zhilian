@@ -25,7 +25,7 @@ const emit = defineEmits<{ (e: 'primary'): void; (e: 'secondary'): void }>()
       <div class="wb-nextcard-d" :title="desc">{{ desc }}</div>
     </div>
     <div class="wb-nextcard-act">
-      <n-button size="small" type="primary" :disabled="primaryDisabled" @click="emit('primary')">
+      <n-button size="small" :type="kind === 'running' ? 'error' : 'primary'" :disabled="primaryDisabled" @click="emit('primary')">
         {{ primaryLabel }}
       </n-button>
       <n-button
@@ -43,8 +43,8 @@ const emit = defineEmits<{ (e: 'primary'): void; (e: 'secondary'): void }>()
 
 <style scoped>
 .wb-nextcard {
-  margin: 0 0 8px;
-  padding: 9px 14px;
+  margin: 0 0 12px;
+  padding: 12px 16px;
   border-radius: 10px;
   border: 1px solid var(--wb-line);
   border-left: 3px solid var(--wb-accent);
@@ -61,14 +61,11 @@ const emit = defineEmits<{ (e: 'primary'): void; (e: 'secondary'): void }>()
 .wb-nextcard-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wb-nextcard-k {
   flex: none;
-  font-size: 10.5px;
-  color: var(--wb-accent);
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--dr-sel-ring, rgba(79, 110, 247, 0.1));
+  font-size: 11px;
+  color: var(--wb-t3);
+  font-weight: 500;
 }
-.wb-nextcard-t { font-size: 13.5px; font-weight: 600; color: var(--wb-t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-nextcard-t { font-size: 14px; font-weight: 600; color: var(--wb-t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-nextcard-d {
   margin-top: 3px;
   font-size: 11.5px;
