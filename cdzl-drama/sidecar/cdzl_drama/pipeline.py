@@ -638,12 +638,15 @@ def _run_episode(
                 return
 
             duration = int((time.monotonic() - t0) * 1000)
+            u_snapshot = llm.usage()
+            fr_snapshot = llm.finish_reason()
 
             if aborted:
                 # 停止了就不落盘：半截文档比没有文档更危险（会被当成草稿继续往下走）
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "stopped",
                                    "chars": len("".join(chunks)), "gate_ok": False,
                                    "at": _now(), "duration_ms": duration,
+                                   "usage": u_snapshot, "finish_reason": fr_snapshot,
                                    "skill_digest": digest})
                 save_state(proj, data)
                 yield ("pipeline_done", _finish(proj, data, ep, "stopped",
@@ -661,6 +664,7 @@ def _run_episode(
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
                                    "chars": len(text), "gate_ok": False, "error": msg,
                                    "at": _now(), "duration_ms": duration,
+                                   "usage": u_snapshot, "finish_reason": "length",
                                    "skill_digest": digest})
                 save_state(proj, data)
                 yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
@@ -671,6 +675,7 @@ def _run_episode(
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
                                    "chars": 0, "gate_ok": False, "error": "模型返回空内容",
                                    "at": _now(), "duration_ms": duration,
+                                   "usage": u_snapshot, "finish_reason": fr_snapshot,
                                    "skill_digest": digest})
                 save_state(proj, data)
                 msg = "模型返回空内容，检查模型是否支持长上下文 / 增大 max_tokens"
@@ -707,6 +712,7 @@ def _run_episode(
                 "chars": len(text), "gate_ok": ok, "gate_reasons": reasons[:6],
                 "gate_issues": stage_issues,
                 "at": _now(), "duration_ms": duration,
+                "usage": u_snapshot, "finish_reason": fr_snapshot,
                 "skill": stage.skill, "skill_digest": digest,
             })
             st_ep["current"] = stage.id
@@ -716,7 +722,7 @@ def _run_episode(
             yield ("step_done", {
                 "ep": ep, "stage": stage.id, "name": stage.name, "chars": len(text),
                 "gate": {"ok": ok, "reasons": reasons[:6], "issues": stage_issues},
-                "duration_ms": duration, "skill_digest": digest,
+                "duration_ms": duration, "skill_digest": digest, "usage": u_snapshot,
                 # 故事开发通过后可能按分集地图补建了 EP002…EP00N 骨架：把最新集列表带给前端
                 "episodes": proj.episodes(),
             })

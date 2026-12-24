@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, scan, skills, source_book, source_extract, source_import, translate
+from . import episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, review_loop, scan, skills, source_book, source_extract, source_import, translate, usage_stats
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -458,6 +458,16 @@ class Handler(WorkspaceHTTPHandler):
                         stage_id = (q.get("stage") or [""])[0] or "image-prompts"
                         ep = self._ep(q, proj)
                         return self._json(images.entries(proj, ep, stage_id))
+                    if len(seg) == 5 and seg[4] == "delivery":
+                        return self._json(images.delivery(proj, self._ep(q, proj)))
+                    if len(seg) == 5 and seg[4] == "batch":
+                        return self._json(images.batch_status(proj, (q.get("batch_id") or [""])[0]))
+                # 审查回环：解析 REV-* 问题单并路由到责任阶段
+                if seg[3] == "review-loop" and len(seg) == 4:
+                    return self._json(review_loop.summary(proj, self._ep(q, proj)))
+                # 各阶段 token/耗时分位数、截断率与门禁一次通过率
+                if seg[3] == "usage-stats" and len(seg) == 4:
+                    return self._json(usage_stats.summary(proj))
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
                 # 配乐提示词（MUSIC-* 文本条目与提示级 lint）
@@ -574,13 +584,27 @@ class Handler(WorkspaceHTTPHandler):
                         return self._err(404, "阶段不存在")
                     ep = self._ep(q, proj)
                     return self._json(proj.restore_version(stage, ep, seg[6]))
-                # ---------- 阶段配图：生成 3 张候选 / 确认保存 ----------
+                # ---------- 阶段配图：生成 3 张候选 / 批量后台出图 / 确认保存 / 打包 ----------
+                if action == "images" and len(seg) == 5 and seg[4] == "batch":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    return self._json(images.start_batch(
+                        proj, ep, body.get("keys"), body.get("count", 1),
+                    ))
+                if action == "images" and len(seg) == 5 and seg[4] == "batch-stop":
+                    body = self._body()
+                    return self._json(images.stop_batch(proj))
+                if action == "images" and len(seg) == 5 and seg[4] == "pack-zip":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    return self._json(images.pack_saved_zip(proj, ep))
                 if action == "images" and len(seg) == 5 and seg[4] == "generate":
                     body = self._body()
                     ep = self._ep(q, proj)
                     return self._json(images.generate(
                         proj, ep, str(body.get("stage") or "image-prompts"),
                         str(body.get("prompt") or ""), str(body.get("entry_id") or ""),
+                        count=body.get("count", images.PER_BATCH),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "confirm":
                     body = self._body()
@@ -923,7 +947,11 @@ class Handler(WorkspaceHTTPHandler):
         stop_beat = _start_heartbeat(self, config.sse_heartbeat)
         try:
             try:
-                res = gate_fix.fix(proj, stage, episode, str(body.get("instruction") or ""))
+                eb = body.get("extra_blockers")
+                res = gate_fix.fix(
+                    proj, stage, episode, str(body.get("instruction") or ""),
+                    extra_blockers=eb if isinstance(eb, list) else None,
+                )
             except (gate_fix.GateFixError, llm.LLMError) as e:
                 return self._sse("error", {"message": str(e)})
             self._sse("fix_done", res)
@@ -1088,16 +1116,45 @@ class Handler(WorkspaceHTTPHandler):
         )
 
         written, unmapped = [], []
+        injected_images = 0
         template_path = proj.path / "模板.json"
         if template_path.is_file() and body.get("render_workflows", True):
             template = json.loads(template_path.read_text(encoding="utf-8"))
             mapping = proj.meta.get("comfy", {}).get("mapping", {})
             size = body.get("size") or {"width": 720, "height": 1280}
+            # 已确认/绑定图片的导出相对路径索引：条目 ID → 导出目录下的 images/<文件名>
+            img_export_by_id = {}
+            export_rel_by_src = {b.get("rel"): b.get("export_rel") for b in (pack.get("bound_images") or []) if b.get("export_rel")}
+
+            def _export_img_rel(b_rel: str) -> str:
+                return export_rel_by_src.get(b_rel) or ("images/" + pathlib.PurePosixPath(b_rel).name)
+
+            for img_e in pack.get("images") or []:
+                b_rel = (img_e.get("saved_image") or {}).get("rel") or ""
+                if b_rel:
+                    img_export_by_id[img_e["id"]] = _export_img_rel(b_rel)
+            for shot_e in pack.get("shots") or []:
+                f_rel = (shot_e.get("first_frame_image") or {}).get("rel") or ""
+                if f_rel:
+                    img_export_by_id[shot_e["id"]] = _export_img_rel(f_rel)
+
             for entry in pack["images"] + [v for v in pack["videos"] if not str(v.get("id", "")).startswith("MUSIC-")]:
                 wf, missed = export.render(
                     template, entry, mapping, size,
                     extra_negative=body.get("negative") or "",
                 )
+                # 把真实已绑定图片写进模板的 image 节点（覆盖原先用 REF- 槽位号占位的情况）
+                bound_img = img_export_by_id.get(entry["id"])
+                if not bound_img and entry.get("source_shot"):
+                    m_shot = re.search(r"SHOT-[A-Za-z0-9-]+", str(entry.get("source_shot")))
+                    if m_shot:
+                        bound_img = img_export_by_id.get(m_shot.group(0))
+                if bound_img:
+                    wf2 = json.loads(json.dumps(wf))
+                    target_node = mapping.get("image") or export.DEFAULT_MAPPING.get("image", "10.inputs.image")
+                    if export._set_path(wf2, target_node, bound_img):
+                        wf = wf2
+                        injected_images += 1
                 name = export.filename_for(entry)
                 (out_dir / name).write_text(
                     json.dumps(wf, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -1113,6 +1170,7 @@ class Handler(WorkspaceHTTPHandler):
             "bound_images": len(pack.get("bound_images") or []),
             "images_copied": sorted(set(copied_images)),
             "workflows": written,
+            "image_injected_workflows": injected_images,
             "unmapped": sorted(set(unmapped)),
             "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan") and not str(v.get("id", "")).startswith("MUSIC-")],
             "note": None if written else "未渲染工作流：先上传 API 格式的 ComfyUI 模板",

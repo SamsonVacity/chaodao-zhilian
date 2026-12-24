@@ -92,6 +92,18 @@ import {
   type DramaMusicEntry,
   type DramaPreflightResult,
   type DramaImageProbeResult,
+  getDramaReviewLoop,
+  getDramaUsageStats,
+  getDramaImageDelivery,
+  startDramaImageBatch,
+  getDramaImageBatchStatus,
+  stopDramaImageBatch,
+  packDramaImagesZip,
+  type DramaReviewLoop,
+  type DramaReviewLoopItem,
+  type DramaUsageStats,
+  type DramaImageDelivery,
+  type DramaImageBatchResult,
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
@@ -109,14 +121,15 @@ const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
-type Tab = 'pipeline' | 'matrix' | 'source' | 'memory' | 'review'
+type Tab = 'pipeline' | 'matrix' | 'source' | 'memory' | 'review' | 'images'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
   { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
   { id: 'memory', label: '记忆', hint: '7 份连载记忆 + 一致性检查' },
-  { id: 'review', label: '审查', hint: '剧本与提示词的审查报告与问题单' },
+  { id: 'review', label: '审查', hint: '审查报告问题单与按阶段一键回修' },
+  { id: 'images', label: '图片交付', hint: '参考图/首帧绑定进度、批量出图、打包下载' },
 ]
 
 const TAB_IDS = TABS.map((t) => t.id)
@@ -610,10 +623,14 @@ watch([pid, ep], ([id, episode], [oldId, oldEp]) => {
 })
 watch(tab, (t) => {
   // 用量卡在流水线页右栏：进这一页时拉一次
-  if (t === 'pipeline') void loadUsage()
+  if (t === 'pipeline') { void loadUsage(); void loadStageStats() }
   if (t === 'memory') void loadMemory()
   if (t === 'review') void loadReview()
   if (t === 'source') void syncBookStatus()
+  if (t === 'images') void loadImageDelivery()
+})
+watch(ep, () => {
+  if (tab.value === 'images') { imgPick.value = {}; void loadImageDelivery() }
 })
 watch(stageId, () => {
   editing.value = false
@@ -2856,7 +2873,260 @@ const loadReview = async () => {
   } finally {
     reviewLoading.value = false
   }
+  try {
+    reviewLoop.value = await getDramaReviewLoop(pid.value, ep.value || undefined)
+  } catch {
+    reviewLoop.value = null
+  }
 }
+
+// ---------- 批次 1：分位数用量、审查回修、图片批量与交付 ----------
+
+const stageStats = ref<DramaUsageStats | null>(null)
+const stageStatsLoading = ref(false)
+let stageStatsAt = 0
+const loadStageStats = async (force = false) => {
+  if (!pid.value) return
+  if (!force && Date.now() - stageStatsAt < 30000 && stageStats.value) return
+  stageStatsLoading.value = true
+  try {
+    stageStats.value = await getDramaUsageStats(pid.value)
+    stageStatsAt = Date.now()
+  } catch {
+    /* 老后端未透传时静默忽略，不影响其它面板 */
+  } finally {
+    stageStatsLoading.value = false
+  }
+}
+
+const fmtDurMs = (ms?: number) => {
+  const n = Number(ms || 0)
+  if (!n) return '—'
+  const sec = Math.round(n / 1000)
+  if (sec < 60) return `${sec}s`
+  return `${Math.floor(sec / 60)}m${String(sec % 60).padStart(2, '0')}s`
+}
+
+const reviewLoop = ref<DramaReviewLoop | null>(null)
+const revFixStage = ref('')
+const revOverride = ref<Record<string, string>>({})
+const revForcePick = ref<Record<string, boolean>>({})
+
+const displayReviewItems = computed(() => {
+  if (reviewLoop.value && reviewLoop.value.items.length) {
+    return reviewLoop.value.items.map((x) => ({ ...x, fromLoop: true }))
+  }
+  return reviewParsed.value.items.map((x, i) => ({
+    ...x, key: `raw-${i}`, fromLoop: false, stage: null, stage_name: '', route_by: '',
+    can_fix: false, extra_blocker: {} as Record<string, any>,
+  }))
+})
+
+const revTargetOf = (it: { key: string; stage?: string | null }) => revOverride.value[it.key] || it.stage || ''
+const revStageName = (sid: string) => {
+  if (!sid) return '未选择'
+  const s = reviewLoop.value?.candidate_stages.find((x) => x.id === sid)
+  return s?.name || stages.value.find((x) => x.id === sid)?.name || sid
+}
+
+const fixReview = async (targetStage: string, extraBlockers: Record<string, any>[], label: string) => {
+  if (!pid.value || !targetStage || !extraBlockers.length || revFixStage.value) return
+  if (pipeBusy.value || pipeRunning.value) {
+    msg.warning('流水线正在跑，先等它跑完或停止后再做审查回修（避免同时改同一集文档）')
+    return
+  }
+  revFixStage.value = targetStage
+  try {
+    let r: any = null
+    let streamErr = ''
+    await fixDramaGate(
+      pid.value,
+      targetStage,
+      ep.value || '',
+      `这是《审查报告.md》提出的问题单（${label}），请逐条按要求修改到位，同时保持官方格式规范与无关内容不变。`,
+      (e) => {
+        if (e.event === 'fix_done') r = e.data
+        else if (e.event === 'error') streamErr = String((e.data as any)?.message || 'AI 回修失败')
+      },
+      undefined,
+      extraBlockers,
+    )
+    if (!r) throw new Error(streamErr || 'AI 回修没有返回结果')
+    if (stageId.value === targetStage) await loadDoc()
+    await loadProject()
+    await loadReview()
+    if (r.ok) {
+      msg.success(`「${revStageName(targetStage)}」已按审查意见改写并通过门禁（旧稿已存历史版本）；重跑审查报告可确认问题是否关闭`)
+    } else {
+      msg.warning(`「${revStageName(targetStage)}」改写后仍未通过门禁：${(r.reasons || []).slice(0, 2).join('；') || '请在流水线查看门禁明细'}`)
+    }
+  } catch (e: any) {
+    msg.error('审查回修失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    revFixStage.value = ''
+  }
+}
+
+const fixReviewItem = (it: any) => {
+  const sid = revTargetOf(it)
+  if (!sid) { msg.info('请先选择这条问题属于哪个阶段'); return }
+  void fixReview(sid, [it.extra_blocker], `${it.id} ${it.title}`.trim())
+}
+
+const fixReviewGroup = (g: NonNullable<DramaReviewLoop['by_stage']>[number]) => {
+  if (!g.stage) { msg.info('有未识别目标阶段的问题，请先逐条选择目标阶段'); return }
+  void fixReview(g.stage, g.extra_blockers, `${g.stage_name} 共 ${g.count} 条审查问题`)
+}
+
+const rerunReviewReport = async () => {
+  if (pipeBusy.value || pipeRunning.value) {
+    msg.info('流水线正在跑，跑完再重跑审查报告')
+    return
+  }
+  if (!window.confirm('重新运行「成片审查」阶段生成新的审查报告？旧报告会先自动存历史版本。')) return
+  stageId.value = 'review'
+  setTab('pipeline')
+  await runPipeline({ mode: 'auto', stages: ['review'] })
+  await loadReview()
+}
+
+// 图片交付与批量出图
+const imgDeliv = ref<DramaImageDelivery | null>(null)
+const imgDelivLoading = ref(false)
+const imgPick = ref<Record<string, boolean>>({})
+const imgBatchCount = ref(1)
+const imgOnlyUnbound = ref(true)
+const imgSavingBatchKey = ref('')
+const imgZipping = ref(false)
+let imgBatchTimer: number | null = null
+
+const imgBatchRunning = computed(() => imgDeliv.value?.batch?.status === 'running')
+const imgDelivItemsFiltered = computed(() => {
+  const list = imgDeliv.value?.items || []
+  return imgOnlyUnbound.value ? list.filter((x) => !x.bound) : list
+})
+const imgPickedKeys = computed(() => Object.keys(imgPick.value).filter((k) => imgPick.value[k]))
+const imgBatchPct = computed(() => {
+  const b = imgDeliv.value?.batch
+  if (!b || !b.total) return 0
+  return Math.min(100, Math.round((b.done / b.total) * 100))
+})
+
+const _clearImgBatchPoll = () => {
+  if (imgBatchTimer !== null) {
+    window.clearInterval(imgBatchTimer)
+    imgBatchTimer = null
+  }
+}
+const _ensureImgBatchPoll = () => {
+  if (imgBatchTimer !== null) return
+  imgBatchTimer = window.setInterval(async () => {
+    if (!pid.value) { _clearImgBatchPoll(); return }
+    try {
+      const st = await getDramaImageBatchStatus(pid.value)
+      if (imgDeliv.value) imgDeliv.value = { ...imgDeliv.value, batch: st }
+      if (st.status !== 'running') {
+        _clearImgBatchPoll()
+        await loadImageDelivery()
+      }
+    } catch { /* 网络抖动时下一轮再试 */ }
+  }, 2500)
+}
+
+const loadImageDelivery = async () => {
+  if (!pid.value) return
+  imgDelivLoading.value = true
+  try {
+    imgDeliv.value = await getDramaImageDelivery(pid.value, ep.value || undefined)
+    if (imgDeliv.value.batch?.status === 'running') _ensureImgBatchPoll()
+    else _clearImgBatchPoll()
+  } catch (e: any) {
+    msg.error('读取图片交付状态失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    imgDelivLoading.value = false
+  }
+}
+
+const pickAllFilteredImages = () => {
+  const next: Record<string, boolean> = {}
+  for (const x of imgDelivItemsFiltered.value) next[x.key] = true
+  imgPick.value = next
+}
+
+const startImgBatch = async (keys?: string[]) => {
+  if (!pid.value || imgBatchRunning.value) return
+  if (!llmCfg.value?.image_configured) {
+    msg.warning('还没配置好图片模型，请先在「模型与图片设置」里填写并自检通过')
+    openModelSettings()
+    return
+  }
+  const useKeys = keys && keys.length ? keys : undefined
+  const nKeys = useKeys ? useKeys.length : (imgDeliv.value?.unbound_keys.length || 0)
+  if (!useKeys && !nKeys) { msg.info('所有条目都已经绑定图片了，没有缺图要补'); return }
+  if (!window.confirm(
+    `将对 ${nKeys} 个条目各生成 ${imgBatchCount.value} 张候选图（共约 ${nKeys * imgBatchCount.value} 次图片请求，按网关/模型价格计费）。\n` +
+    '出图只进候选目录，不会自动覆盖已确认的图；完成后在下方逐张挑选保存。继续？',
+  )) return
+  try {
+    const st = await startDramaImageBatch(pid.value, ep.value || '', useKeys, imgBatchCount.value)
+    if (imgDeliv.value) imgDeliv.value = { ...imgDeliv.value, batch: st }
+    _ensureImgBatchPoll()
+  } catch (e: any) {
+    msg.error('启动批量出图失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+const stopImgBatch = async () => {
+  if (!pid.value) return
+  try {
+    await stopDramaImageBatch(pid.value)
+    msg.info('已发送停止指令：当前这张图出完后停止，不再处理后续条目')
+  } catch (e: any) {
+    msg.error(e?.response?.data?.message || e?.message || e)
+  }
+}
+
+const saveBatchCandidate = async (r: DramaImageBatchResult, candIndex: number) => {
+  if (!pid.value) return
+  const sk = `${r.key}:${candIndex}`
+  imgSavingBatchKey.value = sk
+  try {
+    await confirmDramaImage(pid.value, ep.value || '', {
+      gen_id: r.gen_id || '',
+      index: candIndex,
+      stage: r.stage || '',
+      entry_id: r.key,
+    })
+    msg.success(`已保存并绑定到 ${r.key}`)
+    await loadImageDelivery()
+    await loadImageGallery()
+  } catch (e: any) {
+    msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    imgSavingBatchKey.value = ''
+  }
+}
+
+const downloadImagesZip = async () => {
+  if (!pid.value || imgZipping.value) return
+  imgZipping.value = true
+  try {
+    const r = await packDramaImagesZip(pid.value, ep.value || undefined)
+    const a = document.createElement('a')
+    a.href = dramaFileUrl(pid.value, r.rel)
+    a.download = `images-${ep.value || ''}.zip`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    msg.success(`已打包 ${r.count} 张图片并开始下载`)
+  } catch (e: any) {
+    msg.error('打包失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    imgZipping.value = false
+  }
+}
+
+onBeforeUnmount(() => _clearImgBatchPoll())
 
 const goRunReview = () => {
   stageId.value = 'review'
@@ -3810,6 +4080,28 @@ watch(pipeRunning, (now, before) => {
                 </div>
               </div>
 
+              <!-- 批次 1：按阶段统计的分位数与稳定性（sidecar 本地步骤记录，不依赖网关记账权限） -->
+              <details v-if="stageStats && stageStats.per_stage.length" class="wb-card wb-pstat-card">
+                <summary class="wb-card-hd wb-pstat-sum">
+                  <b>耗时 / token 分位数</b>
+                  <n-button size="tiny" quaternary text :loading="stageStatsLoading" @click.prevent="loadStageStats(true)">刷新</n-button>
+                </summary>
+                <div class="wb-pstat-table">
+                  <div class="wb-pstat-row hd">
+                    <span>阶段</span><span>通过率</span><span>耗时 P50/P90</span><span>输出 token P50/P90</span><span>截断</span>
+                  </div>
+                  <div v-for="r in stageStats.per_stage" :key="r.stage" class="wb-pstat-row">
+                    <span :title="`样本 ${r.runs} 次`">{{ r.name }}</span>
+                    <span>{{ r.pass_rate === null ? '—' : Math.round(r.pass_rate * 100) + '%' }}</span>
+                    <span>{{ fmtDurMs(r.p50_duration_ms) }} / {{ fmtDurMs(r.p90_duration_ms) }}</span>
+                    <span v-if="r.token_samples">{{ r.p50_completion_tokens }} / {{ r.p90_completion_tokens }}</span>
+                    <span v-else class="wb-kv-s">无样本</span>
+                    <span :class="{ 'wb-kv-bad': r.truncations > 0 }">{{ r.truncations || 0 }}</span>
+                  </div>
+                </div>
+                <p class="wb-card-note">{{ stageStats.note || '按最近本地流水线步骤记录统计（含 token 用量记录的自新版起）。' }}</p>
+              </details>
+
               <!-- 项目速览：一眼看到风格、画幅、进度与产出 -->
               <div class="wb-card">
                 <div class="wb-card-hd">
@@ -4011,12 +4303,49 @@ watch(pipeRunning, (now, before) => {
                     Note {{ reviewParsed.counts.note }}）
                   </span>
                 </div>
-                <div v-if="reviewParsed.items.length" class="wb-rev-cards">
+                <!-- 批次 1：审查回环（按责任阶段分组一键定向回修；仅改文档并过门禁，不改审查报告原文） -->
+                <section v-if="reviewLoop && reviewLoop.by_stage.length" class="wb-rev-fix">
+                  <div class="wb-rev-fix-hd">
+                    <b>按责任阶段一键回修</b>
+                    <span class="wb-rev-fix-tip">直接把对应审查意见交给该阶段改稿并过门禁，旧稿自动存历史版本；改完重跑审查报告确认问题关闭。</span>
+                    <button
+                      type="button"
+                      class="wb-btn"
+                      :disabled="pipeBusy || pipeRunning"
+                      @click="rerunReviewReport"
+                    >
+                      重跑审查报告 ↻
+                    </button>
+                  </div>
+                  <div class="wb-rev-fix-groups">
+                    <div v-for="g in reviewLoop.by_stage" :key="g.stage || '__none'" class="wb-rev-fix-grp">
+                      <div class="wb-rev-fix-grp-l">
+                        <b>{{ g.stage_name }}</b>
+                        <span class="wb-kv-s">
+                          {{ g.count }} 条<template v-if="g.blockers"> · Blocker {{ g.blockers }}</template>
+                        </span>
+                        <span v-if="!g.stage" class="wb-rev-fix-warn">未识别阶段，请在下方逐条指定</span>
+                      </div>
+                      <button
+                        v-if="g.stage"
+                        type="button"
+                        class="wb-btn primary"
+                        :disabled="!!revFixStage || pipeBusy || pipeRunning || !g.can_fix"
+                        :title="!g.can_fix ? '该阶段前置条件未满足：' + (g.items.find((x) => !x.can_fix)?.block_reason || '请先完成上游阶段') : '合并本阶段全部审查问题一次改稿（比逐条改更稳）'"
+                        @click="fixReviewGroup(g)"
+                      >
+                        {{ revFixStage === g.stage ? '正在回修…' : `一键回修本阶段 ${g.count} 条` }}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <div v-if="displayReviewItems.length" class="wb-rev-cards">
                   <article
-                    v-for="it in reviewParsed.items"
-                    :key="it.id + it.title"
+                    v-for="it in displayReviewItems"
+                    :key="it.key || it.id + it.title"
                     class="wb-rev-card"
-                    :class="'lv-' + it.level.toLowerCase()"
+                    :class="'lv-' + String(it.level).toLowerCase()"
                   >
                     <header>
                       <span class="wb-rev-lv">{{ it.level }}</span>
@@ -4029,6 +4358,33 @@ watch(pipeRunning, (now, before) => {
                       <template v-if="it.fix"><dt>修改要求</dt><dd>{{ it.fix }}</dd></template>
                       <template v-if="it.rule"><dt>规则</dt><dd>{{ it.rule }}</dd></template>
                     </dl>
+                    <div v-if="it.fromLoop" class="wb-rev-card-act">
+                      <span class="wb-kv-s">目标阶段：</span>
+                      <n-select
+                        v-if="!it.stage || revForcePick[it.key]"
+                        size="tiny"
+                        style="width: 170px"
+                        :value="revTargetOf(it) || null"
+                        :options="reviewLoop?.candidate_stages || []"
+                        label-field="name"
+                        value-field="id"
+                        placeholder="选择要改哪个阶段"
+                        @update:value="(v: string) => { if (v) revOverride = { ...revOverride, [it.key]: v } }"
+                      />
+                      <template v-else>
+                        <b>{{ revTargetOf(it) ? revStageName(revTargetOf(it)) : it.stage_name }}</b>
+                        <button type="button" class="wb-link" @click="revForcePick = { ...revForcePick, [it.key]: true }">改</button>
+                      </template>
+                      <span v-if="it.route_by" class="wb-kv-s" :title="'路由依据：' + it.route_by">（{{ it.route_by }}）</span>
+                      <button
+                        type="button"
+                        class="wb-btn"
+                        :disabled="!!revFixStage || pipeBusy || pipeRunning || !revTargetOf(it)"
+                        @click="fixReviewItem(it)"
+                      >
+                        {{ revFixStage && revTargetOf(it) === revFixStage ? '回修中…' : '让 AI 按此条修改' }}
+                      </button>
+                    </div>
                   </article>
                 </div>
                 <details class="wb-rev-raw">
@@ -4045,6 +4401,154 @@ watch(pipeRunning, (now, before) => {
             面板里点矩阵某一行会 emit open-episode，这里把它落到流水线。
             原著页顶部额外挂一条书级汇总 + 分集地图摘要（不占面板内部滚动区）。
           -->
+          <!-- ---------- 图片交付：绑定进度、缺图批量补图、候选挑选保存与 zip 打包 ---------- -->
+          <template v-else-if="tab === 'images'">
+            <div class="wb-idel">
+              <div class="wb-idel-hd">
+                <div>
+                  <b>图片交付 · {{ ep || '—' }}</b>
+                  <span class="wb-kv-s" style="margin-left: 8px">只出参考图与镜头帧图，不出视频；保存后才进正式图库并绑定到条目</span>
+                </div>
+                <div class="wb-idel-hd-btns">
+                  <button class="wb-btn" type="button" :disabled="imgDelivLoading" @click="loadImageDelivery">刷新</button>
+                  <button
+                    class="wb-btn"
+                    type="button"
+                    :disabled="exporting || !ep"
+                    title="导出本集 prompt-pack.json 与 ComfyUI 工作流；已绑定的图片会复制进导出目录并写入工作流图片节点"
+                    @click="doExport"
+                  >导出提示词包与工作流</button>
+                  <button
+                    class="wb-btn primary"
+                    type="button"
+                    :disabled="imgZipping || !(imgDeliv?.saved_count)"
+                    :title="!(imgDeliv?.saved_count) ? '先在下方或流水线里确认保存至少一张图片' : '把本集已确认保存的图片打包成 zip 下载'"
+                    @click="downloadImagesZip"
+                  >{{ imgZipping ? '打包中…' : '下载已确认图片 ZIP' }}</button>
+                </div>
+              </div>
+
+              <div v-if="!imgDeliv && imgDelivLoading" class="wb-empty">读取中…</div>
+              <template v-else-if="imgDeliv">
+                <div v-if="!imgDeliv.image_configured" class="wb-idel-warn">
+                  图片模型还没配置好，目前只能查看/绑定已有图片。
+                  <button type="button" class="wb-link" @click="openModelSettings">去模型设置 →</button>
+                </div>
+
+                <div class="wb-idel-stats">
+                  <div class="wb-idel-stat">
+                    <b>{{ imgDeliv.img.bound }}/{{ imgDeliv.img.total }}</b>
+                    <span>IMG 参考图已绑定</span>
+                  </div>
+                  <div class="wb-idel-stat">
+                    <b>{{ imgDeliv.shot_first.bound }}/{{ imgDeliv.shot_first.total }}</b>
+                    <span>镜头首帧已绑定</span>
+                  </div>
+                  <div class="wb-idel-stat">
+                    <b>{{ imgDeliv.shot_tail.bound }}/{{ imgDeliv.shot_tail.total }}</b>
+                    <span>镜头尾帧已绑定</span>
+                  </div>
+                  <div class="wb-idel-stat">
+                    <b>{{ imgDeliv.saved_count }}</b>
+                    <span>已确认保存图片</span>
+                  </div>
+                </div>
+
+                <section class="wb-idel-batch">
+                  <div class="wb-idel-sec-hd">
+                    <b>批量补图</b>
+                    <label class="wb-idel-chk">
+                      <input v-model="imgOnlyUnbound" type="checkbox" /> 只显示未绑定条目
+                    </label>
+                    <label class="wb-idel-chk">
+                      每条出
+                      <select v-model.number="imgBatchCount" :disabled="imgBatchRunning">
+                        <option :value="1">1 张（省钱）</option>
+                        <option :value="3">3 张候选</option>
+                      </select>
+                    </label>
+                    <span class="wb-kv-s">已勾选 {{ imgPickedKeys.length }} 项</span>
+                    <button type="button" class="wb-btn" :disabled="imgBatchRunning || !imgDelivItemsFiltered.length" @click="pickAllFilteredImages">全选当前列表</button>
+                    <button type="button" class="wb-btn" :disabled="imgBatchRunning" @click="imgPick = {}">清空勾选</button>
+                    <div class="wb-idel-batch-go">
+                      <button
+                        v-if="!imgBatchRunning"
+                        type="button"
+                        class="wb-btn"
+                        :disabled="!imgPickedKeys.length"
+                        @click="startImgBatch(imgPickedKeys)"
+                      >对勾选项出图（{{ imgPickedKeys.length }}）</button>
+                      <button
+                        v-if="!imgBatchRunning"
+                        type="button"
+                        class="wb-btn primary"
+                        :disabled="!imgDeliv.unbound_keys.length"
+                        title="对所有还没绑定图片的条目各出一批候选"
+                        @click="startImgBatch()"
+                      >一键补齐全部缺图（{{ imgDeliv.unbound_keys.length }}）</button>
+                      <button v-else type="button" class="wb-btn" @click="stopImgBatch">停止批量（出完当前张停）</button>
+                    </div>
+                  </div>
+
+                  <div v-if="imgDeliv.batch && imgDeliv.batch.status !== 'idle'" class="wb-idel-prog">
+                    <div class="wb-mini-bar"><i :style="{ width: imgBatchPct + '%' }" /></div>
+                    <div class="wb-idel-prog-txt">
+                      <span>
+                        {{ imgBatchRunning ? `批量出图中 ${imgDeliv.batch.done}/${imgDeliv.batch.total}` : `上次批量：${imgDeliv.batch.done}/${imgDeliv.batch.total}` }}
+                        <template v-if="imgDeliv.batch.current_label"> · 正在出 {{ imgDeliv.batch.current_label }}</template>
+                        <template v-else-if="!imgBatchRunning"> · {{ imgDeliv.batch.status === 'done' ? '全部完成' : imgDeliv.batch.status === 'stopped' ? '已手动停止' : '部分完成，失败原因见下' }}</template>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="wb-idel-items">
+                    <div v-for="it in imgDelivItemsFiltered" :key="it.key" class="wb-idel-item">
+                      <input
+                        type="checkbox"
+                        :checked="!!imgPick[it.key]"
+                        :disabled="imgBatchRunning"
+                        @change="imgPick = { ...imgPick, [it.key]: ($event.target as HTMLInputElement).checked }"
+                      />
+                      <img v-if="it.bound?.rel" :src="imgUrl(it.bound.rel)" class="wb-idel-thumb" alt="" loading="lazy" />
+                      <span class="wb-idel-item-name">{{ it.label }}</span>
+                      <span class="wb-idel-tag" :class="{ ok: !!it.bound }">{{ it.bound ? '已绑定' : '缺图' }}</span>
+                      <button
+                        type="button"
+                        class="wb-btn"
+                        :disabled="imgBatchRunning"
+                        @click="startImgBatch([it.key])"
+                      >单条出图</button>
+                    </div>
+                    <div v-if="!imgDelivItemsFiltered.length" class="wb-empty">
+                      {{ imgOnlyUnbound ? '没有缺图条目（或取消「只显示未绑定条目」查看全部）' : '当前文档里还没有可出图的 IMG-*/SHOT-* 条目' }}
+                    </div>
+                  </div>
+
+                  <div v-if="imgDeliv.batch?.results?.length" class="wb-idel-results">
+                    <div class="wb-idel-sec-hd"><b>本次批量候选结果</b><span class="wb-kv-s">挑一张点「保存并绑定」，不满意可跳过</span></div>
+                    <div v-for="r in imgDeliv.batch.results" :key="r.key" class="wb-idel-res">
+                      <div class="wb-idel-res-hd">
+                        <b>{{ r.label }}</b>
+                        <span v-if="!r.ok" class="wb-kv-bad">{{ r.error }}</span>
+                      </div>
+                      <div v-if="r.candidates?.length" class="wb-idel-cands">
+                        <div v-for="c in r.candidates" :key="c.index" class="wb-idel-cand">
+                          <img v-if="c.rel" :src="imgUrl(c.rel)" alt="" loading="lazy" />
+                          <button
+                            type="button"
+                            class="wb-btn primary"
+                            :disabled="!c.rel || imgSavingBatchKey === `${r.key}:${c.index}`"
+                            @click="saveBatchCandidate(r, c.index)"
+                          >{{ imgSavingBatchKey === `${r.key}:${c.index}` ? '保存中…' : '保存并绑定' }}</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </template>
+            </div>
+          </template>
+
           <template v-else-if="tab === 'source'">
             <div class="wb-source">
               <section class="wb-book" aria-label="全书汇总与分集地图">
@@ -6097,4 +6601,43 @@ watch(pipeRunning, (now, before) => {
 .wb-pf-sec-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .wb-pf-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--wb-t1); line-height: 1.5; }
 .wb-pf-notices { margin: 12px 0 0; padding-left: 18px; font-size: 11.5px; color: var(--wb-t3); line-height: 1.7; }
+
+/* 批次 1：分位数用量卡、审查回修、图片交付 */
+.wb-pstat-sum { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.wb-pstat-table { margin-top: 8px; font-size: 11px; color: var(--wb-t2); }
+.wb-pstat-row { display: grid; grid-template-columns: 1.3fr .8fr 1.3fr 1.3fr .5fr; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--wb-bd, rgba(128,128,128,.14)); }
+.wb-pstat-row.hd { color: var(--wb-t3); font-size: 10.5px; }
+.wb-rev-fix { margin: 10px 0 14px; border: 1px solid var(--dr-warn-bd, rgba(230,160,32,.3)); border-radius: 8px; padding: 10px 12px; background: var(--dr-warn-bg, transparent); }
+.wb-rev-fix-hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb-rev-fix-tip { flex: 1; min-width: 220px; font-size: 12px; color: var(--wb-t3); }
+.wb-rev-fix-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.wb-rev-fix-grp { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-radius: 6px; background: rgba(128,128,128,.06); flex-wrap: wrap; }
+.wb-rev-fix-grp-l { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb-rev-fix-warn { font-size: 11px; color: var(--wb-warn, #d48806); }
+.wb-rev-card-act { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(128,128,128,.2); flex-wrap: wrap; }
+.wb-rev-card-act .wb-btn { margin-left: auto; }
+
+.wb-idel { display: flex; flex-direction: column; gap: 14px; padding: 4px 0; }
+.wb-idel-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wb-idel-hd-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.wb-idel-warn { padding: 10px 12px; border-radius: 8px; background: var(--dr-warn-bg, rgba(230,160,32,.1)); border: 1px solid var(--dr-warn-bd, rgba(230,160,32,.35)); font-size: 12px; }
+.wb-idel-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.wb-idel-stat { padding: 12px; border: 1px solid rgba(128,128,128,.18); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.wb-idel-stat b { font-size: 22px; }
+.wb-idel-stat span { font-size: 12px; color: var(--wb-t3); }
+.wb-idel-batch { border: 1px solid rgba(128,128,128,.18); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.wb-idel-sec-hd { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wb-idel-chk { font-size: 12px; color: var(--wb-t2); display: inline-flex; align-items: center; gap: 4px; }
+.wb-idel-batch-go { margin-left: auto; display: flex; gap: 8px; }
+.wb-idel-items { display: flex; flex-direction: column; max-height: 340px; overflow: auto; border: 1px solid rgba(128,128,128,.12); border-radius: 6px; }
+.wb-idel-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid rgba(128,128,128,.1); font-size: 12px; }
+.wb-idel-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; }
+.wb-idel-item-name { flex: 1; min-width: 180px; }
+.wb-idel-tag { font-size: 11px; color: var(--wb-t3); padding: 1px 6px; border-radius: 4px; background: rgba(128,128,128,.12); }
+.wb-idel-tag.ok { color: #18a058; background: rgba(24,160,88,.12); }
+.wb-idel-results { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid rgba(128,128,128,.16); padding-top: 10px; }
+.wb-idel-res-hd { display: flex; gap: 10px; font-size: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+.wb-idel-cands { display: flex; gap: 10px; flex-wrap: wrap; }
+.wb-idel-cand { display: flex; flex-direction: column; gap: 4px; width: 160px; }
+.wb-idel-cand img { width: 160px; height: 160px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(128,128,128,.2); }
 </style>

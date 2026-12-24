@@ -29,6 +29,36 @@ def _set_finish_reason(reason: str) -> None:
     _finish_state.value = reason or ""
 
 
+# 最近一次模型调用的 token 用量（线程局部）。上游没返回 usage 时为 None。
+_usage_state = threading.local()
+
+
+def usage() -> dict:
+    """当前线程最近一次模型调用的 token 用量；未知时返回空 dict（键含 prompt/completion/total）。"""
+    u = getattr(_usage_state, "value", None)
+    return dict(u) if isinstance(u, dict) else {}
+
+
+def _record_usage(u: dict) -> None:
+    if not isinstance(u, dict):
+        return
+    cur = getattr(_usage_state, "value", None)
+    cur = dict(cur) if isinstance(cur, dict) else {}
+    pt = u.get("prompt_tokens", u.get("input_tokens"))
+    ct = u.get("completion_tokens", u.get("output_tokens"))
+    tt = u.get("total_tokens")
+    if isinstance(pt, (int, float)) and pt >= 0:
+        cur["prompt_tokens"] = int(pt)
+    if isinstance(ct, (int, float)) and ct >= 0:
+        cur["completion_tokens"] = int(ct)
+    if isinstance(tt, (int, float)) and tt >= 0:
+        cur["total_tokens"] = int(tt)
+    elif "prompt_tokens" in cur or "completion_tokens" in cur:
+        cur["total_tokens"] = cur.get("prompt_tokens", 0) + cur.get("completion_tokens", 0)
+    if cur:
+        _usage_state.value = cur
+
+
 def _is_anthropic() -> bool:
     return (config.llm_provider or "").lower() == "anthropic"
 
@@ -57,7 +87,7 @@ def usage_tag(project: str, stage, episode: str = "") -> str:
     return ":".join(parts)[:120]
 
 
-def _post(messages: List[dict], stream: bool, stage=None, tag: str = ""):
+def _post(messages: List[dict], stream: bool, stage=None, tag: str = "", with_usage_opt: bool = False):
     if not config.llm_configured:
         raise LLMError("未接入模型：请先配置模型接口（base_url 与 model）")
     # 每个阶段可以用不同的模型和输出上限：剧本要长，提示词要省。
@@ -88,6 +118,9 @@ def _post(messages: List[dict], stream: bool, stage=None, tag: str = ""):
             # 费用也不可控，所以显式给上限。
             "max_tokens": max_tokens,
         }
+        if stream and with_usage_opt:
+            # 让 OpenAI 兼容网关在流末尾回传 token usage（不认该参数的 400 由 stream() 降级重发）
+            payload["stream_options"] = {"include_usage": True}
         # 思考强度：配置了才带（空 = 交给上游默认）。网关按原样透传给上游；
         # 思考型模型若一直用默认 high，会把 max_tokens 全耗在 reasoning 上。
         if getattr(config, "llm_reasoning_effort", ""):
@@ -149,6 +182,14 @@ def _iter_sse(resp) -> Iterator[str]:
                 except json.JSONDecodeError:
                     continue
 
+                # token 用量（OpenAI 末尾 chunk 或 Anthropic message_delta）
+                u_obj = obj.get("usage")
+                if isinstance(u_obj, dict):
+                    _record_usage(u_obj)
+                msg_obj = obj.get("message")
+                if isinstance(msg_obj, dict) and isinstance(msg_obj.get("usage"), dict):
+                    _record_usage(msg_obj["usage"])
+
                 # ---------- OpenAI 格式 ----------
                 choices = obj.get("choices")
                 if choices:
@@ -195,7 +236,16 @@ def _iter_sse(resp) -> Iterator[str]:
 def stream(messages: List[dict], stage=None, tag: str = "") -> Iterator[str]:
     """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
     _set_finish_reason("")
-    resp = _post(messages, stream=True, stage=stage, tag=tag)
+    _usage_state.value = {}
+    try:
+        resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True)
+    except LLMError as e:
+        msg = str(e)
+        # 部分本地推理服务 / 老网关严格校验字段，不认 stream_options 会报 400：去掉后重发一次
+        if any(k in msg.lower() for k in ("stream_options", "include_usage", "extra_forbidden", "unexpected keyword")):
+            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False)
+        else:
+            raise
     yield from _iter_sse(resp)
 
 

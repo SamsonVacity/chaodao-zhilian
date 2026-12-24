@@ -1043,6 +1043,89 @@ export class DramaController {
     );
   }
 
+  @Get('projects/:id/review-loop')
+  @SkipThrottle()
+  @ApiOperation({ summary: '审查报告 REV-* 问题单解析与责任阶段路由（只读）' })
+  reviewLoop(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/review-loop?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 20000 },
+    );
+  }
+
+  @Get('projects/:id/usage-stats')
+  @SkipThrottle()
+  @ApiOperation({ summary: '各阶段 token/耗时分位数、截断率与门禁一次通过率' })
+  usageStats(@Param('id') id: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/usage-stats`,
+      { timeoutMs: 20000 },
+    );
+  }
+
+  @Get('projects/:id/images/delivery')
+  @SkipThrottle()
+  @ApiOperation({ summary: '本集图片绑定覆盖率、缺图清单与交付汇总' })
+  imageDelivery(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/delivery?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 20000 },
+    );
+  }
+
+  @Get('projects/:id/images/batch')
+  @SkipThrottle()
+  @ApiOperation({ summary: '查询后台批量出图进度与候选结果' })
+  imageBatchStatus(@Param('id') id: string, @Query('batch_id') batchId?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/batch?batch_id=${encodeURIComponent(batchId || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/images/batch')
+  @SkipThrottle()
+  @ApiOperation({ summary: '启动后台批量出图（只生成候选图，人工确认后才进正式图库）' })
+  async imageBatchStart(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/batch?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 30000 },
+    );
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_image',
+        resourceId: `${id}/${ep || ''}`,
+        details: { kind: 'batch_generate', count: body?.count || 1, keys: (body?.keys || []).length || 'auto-unbound' },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('projects/:id/images/batch-stop')
+  @SkipThrottle()
+  @ApiOperation({ summary: '停止当前正在跑的批量出图任务（当前这张完成后停）' })
+  imageBatchStop(@Param('id') id: string, @Body() body: any, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/batch-stop?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/images/pack-zip')
+  @SkipThrottle()
+  @ApiOperation({ summary: '把本集已确认保存的图片打包成 zip 到导出目录供下载' })
+  imagePackZip(@Param('id') id: string, @Body() body: any, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/pack-zip?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 60000 },
+    );
+  }
+
   // ================= AI 生产 =================
 
   @Post('projects/:id/run/:stage')
@@ -1093,15 +1176,20 @@ export class DramaController {
     @Res() res: Response,
     @Param('id') id: string,
     @Param('stage') stage: string,
-    @Body() body?: { instruction?: string },
+    @Body() body?: { instruction?: string; extra_blockers?: any[] },
     @Query('ep') ep?: string,
   ): Promise<void> {
     // 修复要模型按问题单重写整份文档再重跑官方门禁（可能几分钟）：
     // 走 SSE 透传，sidecar 每 5 秒发心跳，不会被链路上的读超时掐断。
+    // extra_blockers 供审查报告 REV-* 回修传入定向修改要求（即便原文已过门禁也改写）。
+    const payload: Record<string, any> = { instruction: body?.instruction || '' };
+    if (Array.isArray(body?.extra_blockers) && body!.extra_blockers!.length) {
+      payload.extra_blockers = body!.extra_blockers;
+    }
     await this.svc.streamSse(
       res,
       `/api/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}/fix?ep=${encodeURIComponent(ep || '')}`,
-      { instruction: body?.instruction || '' },
+      payload,
       600000,
     );
   }

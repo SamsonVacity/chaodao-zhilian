@@ -204,8 +204,13 @@ def _result(stage: Stage, episode: str, gate: dict, text: str, cleaned: int, ok:
     }
 
 
-def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dict:
-    """让模型按门禁问题单修（最多两轮）；覆盖前自动快照，改完立刻重跑门禁。"""
+def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
+        extra_blockers: Optional[List[dict]] = None) -> dict:
+    """让模型按问题单修（最多两轮）；覆盖前自动快照，改完立刻重跑门禁。
+
+    extra_blockers：外部补充的修改要求（如审查报告 REV-* 问题单）。
+    传入后即便原文本身已过门禁也会按这些要求改写，且改写结果仍须过本阶段门禁。
+    """
     before_raw = proj.read_doc(stage, episode)
     before = "" if is_skeleton_text(before_raw) else before_raw
     storyboard_text = ""
@@ -220,8 +225,10 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
                 proj.write_doc(sb_stage, episode, sb2)
                 sb = sb2
             storyboard_text = sb
+    force_by_review = bool(extra_blockers)
+    extra_list = [b for b in (extra_blockers or []) if isinstance(b, dict)]
     gate = proj.gate(stage, episode)
-    if gate.get("ok") and before:
+    if gate.get("ok") and before and not force_by_review:
         return {
             "ok": True, "already": True, "fixed": False,
             "stage": stage.id, "name": stage.name, "doc": stage.doc, "ep": episode,
@@ -246,7 +253,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         if removed or adjusted:
             proj.write_doc(stage, episode, before)
             gate = proj.gate(stage, episode)
-            if gate.get("ok"):
+            if gate.get("ok") and not force_by_review:
                 pipeline.after_stage_pass(proj, stage, episode)
                 return _result(stage, episode, gate, before, cleaned, ok=True)
 
@@ -275,7 +282,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "") -> dic
         before = text  # 生成版没过门禁：接着走修复轮次
 
     for _round in range(_FIX_ROUNDS):
-        blockers = _blockers(gate, stage)
+        blockers = list(extra_list) + _blockers(gate, stage)
         messages = build_fix_messages(stage, skill, proj, episode, before, blockers, instruction)
         text = _ask(messages, stage, tag, len(before))
         # 模型仍可能把小节内的分隔线/档位外时长写回来：写回前同样修掉，再让真实门禁判定

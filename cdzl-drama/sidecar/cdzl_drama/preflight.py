@@ -179,15 +179,28 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
             if t and t.strip():
                 samples.append(est_tokens(t))
         hist_peak = max(samples) if samples else 0
+        # 若已有新版记录的真实 usage（≥2 个样本），用输出 token 的 P90 作为更准的预估参考
+        usage_p90 = 0
+        try:
+            from . import usage_stats
+
+            usage_p90 = usage_stats.p90_output_tokens(proj, sid)
+        except Exception:  # noqa: BLE001
+            usage_p90 = 0
         default_out = _DEFAULT_OUT.get(sid, 4500)
-        expected_out = max(hist_peak, int(default_out * 0.85))
+        expected_out = max(hist_peak, usage_p90, int(default_out * 0.85))
         if mt < expected_out * 1.05:
             cap = config.llm_max_tokens_cap or 65536
             suggest = min(cap, max(mt, ((int(expected_out * 1.35) + 1023) // 1024) * 1024))
+            basis_txt = []
+            if hist_peak:
+                basis_txt.append(f"项目已有成稿最高约 {hist_peak} tokens")
+            if usage_p90:
+                basis_txt.append(f"真实输出 P90 为 {usage_p90} tokens")
             warnings.append({
                 "code": "token_tight", "stage": sid, "suggest": suggest, "current": mt,
                 "message": (
-                    f"「{s.name}」输出上限 {mt} 偏紧：{('项目已有成稿最高约 ' + str(hist_peak) + ' tokens，') if hist_peak else ''}"
+                    f"「{s.name}」输出上限 {mt} 偏紧：{('，'.join(basis_txt) + '，') if basis_txt else ''}"
                     f"本次估算需约 {expected_out} tokens，建议调到 {suggest} 以上。"
                 ),
             })

@@ -947,10 +947,14 @@ export const fixDramaGate = (
   instruction: string,
   onEvent: (e: DramaSseEvent) => void,
   signal?: AbortSignal,
+  extraBlockers?: Record<string, any>[],
 ): Promise<void> =>
   ssePost(
     `${apiBase()}/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}/fix?ep=${encodeURIComponent(ep)}`,
-    { instruction: instruction || '' },
+    {
+      instruction: instruction || '',
+      ...(extraBlockers && extraBlockers.length ? { extra_blockers: extraBlockers } : {}),
+    },
     onEvent,
     signal,
   )
@@ -1586,3 +1590,156 @@ export const syncDramaMemory = (id: string, ep?: string) =>
       { params: { ep }, timeout: 60000 },
     )
     .then((r) => unwrap<DramaMemorySyncResult>(r.data))
+
+// ---------- 批次 1：审查回修 / 分位数用量 / 图片批量与交付 ----------
+
+export interface DramaReviewLoopItem {
+  key: string
+  id: string
+  level: string
+  title: string
+  pos?: string
+  evidence?: string
+  impact?: string
+  fix?: string
+  rule?: string
+  stage: string | null
+  stage_name: string
+  route_by?: string
+  can_fix: boolean
+  block_reason?: string
+  extra_blocker: Record<string, any>
+}
+
+export interface DramaReviewLoopGroup {
+  stage: string | null
+  stage_name: string
+  count: number
+  blockers: number
+  can_fix: boolean
+  items: DramaReviewLoopItem[]
+  extra_blockers: Record<string, any>[]
+}
+
+export interface DramaReviewLoop {
+  ep: string
+  exists: boolean
+  conclusion: string
+  range?: string
+  mode?: string
+  counts: { blocker: number; major: number; minor: number; note: number }
+  total: number
+  items: DramaReviewLoopItem[]
+  by_stage: DramaReviewLoopGroup[]
+  candidate_stages: { id: string; name: string }[]
+}
+
+export const getDramaReviewLoop = (id: string, ep?: string) =>
+  http
+    .get<DramaReviewLoop>(`/drama/projects/${encodeURIComponent(id)}/review-loop`, {
+      params: { ep }, timeout: 20000,
+    })
+    .then((r) => unwrap<DramaReviewLoop>(r.data))
+
+export interface DramaStageUsageStat {
+  stage: string
+  name: string
+  runs: number
+  passed: number
+  failed: number
+  pass_rate: number | null
+  duration_samples: number
+  p50_duration_ms: number
+  p90_duration_ms: number
+  token_samples: number
+  p50_completion_tokens: number
+  p90_completion_tokens: number
+  p50_prompt_tokens: number
+  p90_prompt_tokens: number
+  truncations: number
+  truncation_rate: number
+}
+
+export interface DramaUsageStats {
+  overall: DramaStageUsageStat
+  per_stage: DramaStageUsageStat[]
+  has_token_usage: boolean
+  note: string
+}
+
+export const getDramaUsageStats = (id: string) =>
+  http
+    .get<DramaUsageStats>(`/drama/projects/${encodeURIComponent(id)}/usage-stats`, { timeout: 20000 })
+    .then((r) => unwrap<DramaUsageStats>(r.data))
+
+export interface DramaImageBatchResult {
+  key: string
+  ok: boolean
+  entry_id?: string
+  label: string
+  gen_id?: string
+  stage?: string
+  error?: string
+  candidates?: { index: number; ok: boolean; rel: string | null; error?: string | null }[]
+}
+
+export interface DramaImageBatchStatus {
+  status: 'idle' | 'running' | 'done' | 'partial' | 'stopped' | 'error' | string
+  batch_id?: string
+  total: number
+  done: number
+  count_per_entry?: number
+  current_key?: string
+  current_label?: string
+  started_at?: string
+  finished_at?: string
+  results: DramaImageBatchResult[]
+}
+
+export interface DramaImageDelivery {
+  ep: string
+  image_configured: boolean
+  img: { total: number; bound: number; unbound: number; unbound_keys: string[] }
+  shot_first: { total: number; bound: number; unbound: number; unbound_keys: string[] }
+  shot_tail: { total: number; bound: number; unbound: number; unbound_keys: string[] }
+  unbound_keys: string[]
+  items: { key: string; id: string; label: string; part: string; stage_id: string; bound?: { rel?: string } | null; prompt?: string }[]
+  saved_count: number
+  bindings_count: number
+  batch: DramaImageBatchStatus
+}
+
+export const getDramaImageDelivery = (id: string, ep?: string) =>
+  http
+    .get<DramaImageDelivery>(`/drama/projects/${encodeURIComponent(id)}/images/delivery`, {
+      params: { ep }, timeout: 20000,
+    })
+    .then((r) => unwrap<DramaImageDelivery>(r.data))
+
+export const startDramaImageBatch = (id: string, ep: string, keys?: string[], count = 1) =>
+  http
+    .post<DramaImageBatchStatus>(`/drama/projects/${encodeURIComponent(id)}/images/batch`, {
+      keys: keys || [], count,
+    }, { params: { ep }, timeout: 30000 })
+    .then((r) => unwrap<DramaImageBatchStatus>(r.data))
+
+export const getDramaImageBatchStatus = (id: string, batchId?: string) =>
+  http
+    .get<DramaImageBatchStatus>(`/drama/projects/${encodeURIComponent(id)}/images/batch`, {
+      params: { batch_id: batchId || '' }, timeout: 15000,
+    })
+    .then((r) => unwrap<DramaImageBatchStatus>(r.data))
+
+export const stopDramaImageBatch = (id: string) =>
+  http
+    .post<{ ok: boolean }>(`/drama/projects/${encodeURIComponent(id)}/images/batch-stop`, {}, { timeout: 15000 })
+    .then((r) => unwrap<{ ok: boolean }>(r.data))
+
+export const packDramaImagesZip = (id: string, ep?: string) =>
+  http
+    .post<{ ok: boolean; count: number; rel: string; size_bytes: number }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/pack-zip`,
+      {},
+      { params: { ep }, timeout: 60000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; count: number; rel: string; size_bytes: number }>(r.data))

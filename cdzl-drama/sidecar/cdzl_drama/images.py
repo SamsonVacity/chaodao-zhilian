@@ -18,8 +18,10 @@ import pathlib
 import re
 import secrets
 import shutil
+import threading
 import urllib.error
 import urllib.request
+import zipfile
 
 from . import llm
 from .config import config
@@ -511,11 +513,12 @@ def _require_ready() -> None:
 # ---------- 生成 / 确认保存 / 图库 ----------
 
 
-def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "") -> dict:
-    """一次生成 PER_BATCH(3) 张候选图，结果放 `.cdzl-images/candidates/<gen_id>/`。
+def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
+             count: int = PER_BATCH) -> dict:
+    """一次生成 count 张候选图（默认 PER_BATCH=3），结果放 `.cdzl-images/candidates/<gen_id>/`。
 
-    3 张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
-    全部失败才抛错（带接口原始原因）。
+    多张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
+    全部失败才抛错（带接口原始原因）。count 限制 1–4 张。
     """
     from .project import project_dir
     from .workspace_scope import bind_job
@@ -538,10 +541,14 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     cdir.mkdir(parents=True, exist_ok=False)
     tag = llm.usage_tag(proj.meta.get("id", ""), stage_id, ep)
 
+    try:
+        n_cand = max(1, min(4, int(count or PER_BATCH)))
+    except (TypeError, ValueError):
+        n_cand = PER_BATCH
     items = []
     errors = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=PER_BATCH) as pool:
-        futs = {pool.submit(call_one, prompt, tag): i for i in range(PER_BATCH)}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(n_cand, PER_BATCH)) as pool:
+        futs = {pool.submit(call_one, prompt, tag): i for i in range(n_cand)}
         for fut in concurrent.futures.as_completed(futs):
             idx = futs[fut]
             try:
@@ -681,3 +688,236 @@ def list_saved(proj: Project, ep: str = "") -> dict:
     bindings = list(bmap.values())
     bindings.sort(key=lambda b: b.get("base_id") or "")
     return {"images": records, "count": len(records), "ep": ep_filter, "bindings": bindings}
+
+
+# ---------- 批量出图（后台线程，存候选目录，不自动覆盖正式图库） ----------
+
+_batch_lock = threading.Lock()
+_batches: dict = {}          # batch_id -> 状态 dict
+_latest_batch: dict = {}     # pid -> batch_id
+
+
+def all_image_items(proj: Project, ep: str) -> dict:
+    """合并两个出图阶段的可出图条目，按唯一 key 索引并带上来源阶段。"""
+    out = {}
+    for stage_id in ("image-prompts", "storyboard"):
+        try:
+            data = entries(proj, ep, stage_id)
+        except Exception:  # noqa: BLE001
+            continue
+        for it in data.get("entries") or []:
+            item = dict(it)
+            item["stage_id"] = stage_id
+            out[item["key"]] = item
+    return out
+
+
+def start_batch(proj: Project, ep: str, keys=None, count: int = 1) -> dict:
+    """启动后台批量出图。keys 为空时默认取所有尚未绑定图片的条目（先出 count 张候选）。"""
+    from .workspace_scope import bind_job
+
+    _require_ready()
+    ep = _ensure_ep(proj, ep)
+    pid = proj.meta.get("id", "")
+    amap = all_image_items(proj, ep)
+    try:
+        n_cand = max(1, min(4, int(count or 1)))
+    except (TypeError, ValueError):
+        n_cand = 1
+
+    if isinstance(keys, list) and keys:
+        clean_keys = []
+        for k in keys:
+            ks = str(k or "").strip()
+            if not ks:
+                continue
+            if ks not in amap:
+                raise ImageError(f"找不到出图条目：{ks}（请刷新条目列表）", 404)
+            if ks not in clean_keys:
+                clean_keys.append(ks)
+    else:
+        # 默认只挑未绑定的，避免把已经配好图的镜头再花一遍钱
+        clean_keys = [k for k, it in amap.items() if not it.get("bound")]
+    if not clean_keys:
+        raise ImageError("没有需要批量出图的条目（所选条目已绑定图片，或文档里还没有提示词条目）", 400)
+    if len(clean_keys) > 200:
+        raise ImageError("一次批量最多 200 个条目，请分批处理", 400)
+
+    with _batch_lock:
+        prev_id = _latest_batch.get(pid)
+        prev = _batches.get(prev_id) if prev_id else None
+        if prev and prev.get("status") == "running":
+            raise ImageError("本集已有批量出图任务正在跑，先等它完成或点停止", 409)
+        bid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+        state = {
+            "batch_id": bid, "project": pid, "ep": ep,
+            "status": "running", "total": len(clean_keys), "done": 0,
+            "count_per_entry": n_cand,
+            "current_key": "", "current_label": "",
+            "results": [], "started_at": _now(), "finished_at": "",
+            "_stop": threading.Event(),
+        }
+        _batches[bid] = state
+        _latest_batch[pid] = bid
+
+    def _run():
+        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap)
+
+    # 捕获当前认证 workspace，后台线程内也能通过 project_dir / bind_job 的作用域校验
+    scoped = bind_job(_run)
+    t = threading.Thread(target=scoped, daemon=True, name=f"drama-img-batch-{bid[-6:]}")
+    t.start()
+    return _public_batch(state)
+
+
+def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: int, amap: dict) -> None:
+    state = _batches.get(bid)
+    if state is None:
+        return
+    stop_ev = state["_stop"]
+    for k in clean_keys:
+        if stop_ev.is_set():
+            state["status"] = "stopped"
+            break
+        it = amap.get(k) or {}
+        state["current_key"] = k
+        state["current_label"] = it.get("label") or k
+        try:
+            r = generate(proj, ep, it.get("stage_id") or "image-prompts",
+                         it.get("prompt") or "", entry_id=it.get("id") or "", count=n_cand)
+            state["results"].append({
+                "key": k, "ok": True, "entry_id": it.get("id") or "",
+                "label": it.get("label") or k,
+                "gen_id": r.get("gen_id"), "candidates": r.get("candidates") or [],
+                "stage": it.get("stage_id") or "image-prompts",
+            })
+        except Exception as e:  # noqa: BLE001
+            state["results"].append({
+                "key": k, "ok": False, "entry_id": it.get("id") or "",
+                "label": it.get("label") or k, "error": str(e), "candidates": [],
+            })
+        finally:
+            state["done"] += 1
+    if state["status"] == "running":
+        ok_n = sum(1 for x in state["results"] if x.get("ok"))
+        fail_n = state["done"] - ok_n
+        state["status"] = "done" if fail_n == 0 else ("partial" if ok_n else "error")
+    state["current_key"] = ""
+    state["current_label"] = ""
+    state["finished_at"] = _now()
+
+
+def _public_batch(state: dict) -> dict:
+    return {k: v for k, v in state.items() if not k.startswith("_")}
+
+
+def batch_status(proj: Project, batch_id: str = "") -> dict:
+    pid = proj.meta.get("id", "")
+    with _batch_lock:
+        bid = batch_id or _latest_batch.get(pid) or ""
+        st = _batches.get(bid)
+        if not st or st.get("project") != pid:
+            return {"status": "idle", "total": 0, "done": 0, "results": []}
+        return _public_batch(st)
+
+
+def stop_batch(proj: Project) -> dict:
+    pid = proj.meta.get("id", "")
+    with _batch_lock:
+        bid = _latest_batch.get(pid) or ""
+        st = _batches.get(bid)
+        if not st or st.get("status") != "running":
+            return {"ok": False, "status": st.get("status") if st else "idle"}
+        st["_stop"].set()
+        return {"ok": True, "batch_id": bid}
+
+
+# ---------- 图片交付汇总与打包下载 ----------
+
+
+def delivery(proj: Project, ep: str) -> dict:
+    """本集图片产出交付看板：绑定覆盖率、缺图清单、已确认保存数、批量出图状态。"""
+    ep = _ensure_ep(proj, ep)
+    amap = all_image_items(proj, ep)
+    # IMG 条目 key 为 IMG-xxx，SHOT 条目 key 为 SHOT-xxx#first / #tail
+    img_keys = [k for k in amap if k.startswith("IMG-")]
+    shot_first_keys = [k for k in amap if k.startswith("SHOT-") and k.endswith("#first")]
+    shot_tail_keys = [k for k in amap if k.startswith("SHOT-") and k.endswith("#tail")]
+
+    def _stat(keys):
+        unb = [k for k in keys if not amap[k].get("bound")]
+        return {
+            "total": len(keys), "bound": len(keys) - len(unb), "unbound": len(unb),
+            "unbound_keys": unb[:200],
+        }
+
+    saved = list_saved(proj, ep)
+    return {
+        "ep": ep,
+        "image_configured": bool(config.image_configured),
+        "img": _stat(img_keys),
+        "shot_first": _stat(shot_first_keys),
+        "shot_tail": _stat(shot_tail_keys),
+        "unbound_keys": [k for k in amap if not amap[k].get("bound")][:200],
+        "items": [
+            {
+                "key": k, "id": it.get("id") or "", "label": it.get("label") or k,
+                "part": it.get("part") or "", "stage_id": it.get("stage_id") or "",
+                "bound": it.get("bound"), "prompt": it.get("prompt") or "",
+            }
+            for k, it in amap.items()
+        ],
+        "saved_count": saved.get("count", 0),
+        "bindings_count": len(saved.get("bindings") or []),
+        "batch": batch_status(proj),
+    }
+
+
+def pack_saved_zip(proj: Project, ep: str) -> dict:
+    """把本集已确认保存的图片（含被绑定引用的图）打包成 zip 放到导出目录，供直接下载。"""
+    ep = _ensure_ep(proj, ep)
+    saved = list_saved(proj, ep).get("images") or []
+    rels = []
+    for r in saved:
+        rel = str(r.get("rel") or "")
+        if not rel:
+            continue
+        # 优先本集已存图；绑定里若引用了其它集同名资源也一并纳入
+        if f"/{ep}/" in rel or rel in rels:
+            rels.append(rel)
+    for b in (list_saved(proj, ep).get("bindings") or []):
+        rel = str(b.get("rel") or "")
+        if rel and rel not in rels:
+            rels.append(rel)
+
+    files = []
+    root = proj.path.resolve()
+    for rel in rels:
+        p = (proj.path / rel).resolve()
+        try:
+            p.relative_to(root)
+        except ValueError:
+            continue
+        if p.is_file() and p.suffix.lower() in IMG_EXTS and p not in files:
+            files.append(p)
+    if not files:
+        raise ImageError("本集还没有已确认保存的图片：先在配图面板确认保存至少一张图再打包", 400)
+
+    out_dir = proj.path / "导出" / ep
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "images-confirmed.zip"
+    with zipfile.ZipFile(str(out_path), "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        used_names = {}
+        for p in files:
+            name = p.name
+            if name in used_names:
+                used_names[name] += 1
+                name = f"{p.stem}-{used_names[p.name]}{p.suffix}"
+            else:
+                used_names[name] = 1
+            zf.write(str(p), arcname=name)
+    rel_out = out_path.relative_to(proj.path).as_posix()
+    return {
+        "ok": True, "count": len(files), "rel": rel_out,
+        "size_bytes": out_path.stat().st_size,
+    }
