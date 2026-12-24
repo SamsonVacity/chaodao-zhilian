@@ -57,11 +57,15 @@ def _fmt_ts(epoch: float) -> str:
 
 def _count_entries(text: str, prefix: Optional[str],
                    pattern: Optional[str] = None) -> int:
+    # 占位注释里带着示例编号（`## SHOT-EP001-001 · <标题>`），不剥掉会被当成真的
+    # 第一条——摸排实测：空的分镜.md / 视频提示词.md 扫出 entries=1，界面显示
+    # "1 条"，用户以为已经写了一个镜头。先剥注释再数。
+    body = re.sub(r"<!--.*?-->", "", text or "", flags=re.S)
     if pattern:
-        return len(re.findall(pattern, text or "", re.MULTILINE))
+        return len(re.findall(pattern, body, re.MULTILINE))
     if not prefix:
         return 0
-    return len(set(re.findall(rf"\b({re.escape(prefix)}[A-Za-z0-9_-]+)", text)))
+    return len(set(re.findall(rf"\b({re.escape(prefix)}[A-Za-z0-9_-]+)", body)))
 
 
 def _read_text(path: pathlib.Path, limit: int = 400_000) -> str:

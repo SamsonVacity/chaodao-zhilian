@@ -76,7 +76,11 @@ def report(proj) -> dict:
         tot_first_total += sf_total
         tot_first_bound += sf_bound
         missing_kinds = list(ms.get("missing_kinds") or [])
-        if missing_kinds:
+        # 没跑到视频提示词阶段，就不存在"该有配乐"这回事——0/10 阶段的项目
+        # 首屏就报「MUSIC 缺: 主题曲、插曲、过渡音乐、背景音乐」是过早噪音
+        # （摸排 P2-13）。只对已过该阶段的集计数；用 passed() 而不是 states()，
+        # 后者每个阶段都会跑 block_reason（含文件 IO），逐集调用太贵。
+        if missing_kinds and "video-prompts" in proj.passed(ep):
             music_incomplete_eps += 1
         c_blk = len(cc.get("blockers") or [])
         c_wrn = len(cc.get("warnings") or [])

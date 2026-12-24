@@ -1583,7 +1583,7 @@ watch(
                   <div class="dp-nx-hd">下一步</div>
                   <template v-if="row.next_action">
                     <div class="dp-nx-t">{{ row.next_action.name }}</div>
-                    <div class="dp-nx-d">{{ row.next_action.hint }}</div>
+                    <div class="dp-nx-d clamp" :title="row.next_action.hint">{{ row.next_action.hint }}</div>
                     <div class="dp-nx-m">
                       <span :class="'st ' + row.next_action.state">{{ STATE_LABEL[row.next_action.state] }}</span>
                       <span>{{ row.next_action.doc }}</span>
@@ -2897,6 +2897,15 @@ watch(
 .dp-nx-hd { font-size: 11px; color: var(--dr-info-text); letter-spacing: 0.04em; margin-bottom: 4px; }
 .dp-nx-t { font-size: 14px; font-weight: 650; color: var(--dr-next-t1); }
 .dp-nx-d { font-size: 12px; color: var(--dr-next-t2); line-height: 1.6; margin-top: 4px; }
+/* next_action.hint 是300+ 字的多步说明（"请到「原著」页…再跑…"），内联会把
+   下一步卡片撑爆——截两行保留"发生了什么"，全文收进 title（摸排 P2-12）。 */
+.dp-nx-d.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: help;
+}
 .dp-nx-m { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 11px; color: var(--dr-next-t3); }
 .dp-nx-m .st { padding: 1px 6px; border-radius: 4px; background: var(--dr-info-bg); color: var(--dr-info-text); }
 .dp-nx-m .st.stale { background: var(--dr-warn-bg); color: var(--dr-warn-text); }
