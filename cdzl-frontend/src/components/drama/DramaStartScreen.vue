@@ -18,6 +18,15 @@ const emit = defineEmits<{
 const data = ref<DramaDeliveryReport | null>(null)
 const busy = ref(false)
 const err = ref('')
+/**
+ * 首屏唯一主行动：第一个还有「下一步」的分集。
+ * 原来这里 primary 挂的是「去交付台」——项目 0/10 阶段时用户该去的是**流水线**，
+ * 不是交付台；下一步信息散在左栏、表格、缺漏三处，要用户自己拼（摸排 P1-10）。
+ */
+const nextUp = computed(() => {
+  const eps = (data.value?.episodes || []) as Array<{ ep: string; next_stage?: { id?: string; name?: string } | null }>
+  return eps.find((e) => e.next_stage) || null
+})
 
 async function load() {
   if (!props.pid || busy.value) return
@@ -73,9 +82,20 @@ function cellCls(st?: string) {
         <p>跨集进度与全季缺漏一览；点任意一集的「下一步」直接落到对应集和阶段开跑。</p>
       </div>
       <div class="st-hd-act">
-        <n-button size="small" quaternary :loading="busy" @click="load">刷新汇总</n-button>
+        <!--
+          首屏只有一个主行动：有下一步就「继续」，全部做完才退回交付台。
+          主按钮原来固定是「去交付台」，0/10 阶段时点它只会扑空。
+        -->
+        <n-button
+          v-if="nextUp"
+          size="small"
+          type="primary"
+          :title="`落到 ${nextUp.ep} 的「${nextUp.next_stage?.name || '下一步'}」并进流水线开跑`"
+          @click="emit('open-episode', nextUp.ep, nextUp.next_stage?.id)"
+        >▶ 继续：{{ nextUp.next_stage?.name || '下一步' }}（{{ nextUp.ep }}）</n-button>
+        <n-button v-else size="small" type="primary" @click="emit('go-screen', 'delivery')">去交付台 →</n-button>
         <n-button size="small" secondary @click="emit('go-source')">去原著拆解</n-button>
-        <n-button size="small" type="primary" @click="emit('go-screen', 'delivery')">去交付台 →</n-button>
+        <n-button size="small" quaternary :loading="busy" @click="load">刷新汇总</n-button>
       </div>
     </div>
 
