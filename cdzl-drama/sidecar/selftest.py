@@ -1608,6 +1608,16 @@ def test_duration_rules():
 def main():
     if os.getenv("DRAMA_SKILLS_HOME"):
         config.skills_home = pathlib.Path(os.environ["DRAMA_SKILLS_HOME"])
+    # Project.* 全部依赖 workspace 上下文（bind_workspace），不绑就抛
+    # `Missing authenticated workspace`——README:223 说本脚本「不依赖网络」，
+    # 但没说它依赖 workspace，于是自检在跑到 test_pipeline 时必崩（摸排实测，
+    # 用 stash 对比确认过是既有问题）。这里绑一个临时根，随进程退出清理。
+    import base64
+    from cdzl_drama.workspace_scope import bind_workspace
+    bind_workspace(
+        pathlib.Path(tempfile.mkdtemp(prefix="selftest-ws-")),
+        base64.urlsafe_b64encode(b"selftest").rstrip(b"=").decode(),
+    ).__enter__()   # 故意不退出：selftest 结束即进程结束
     test_stage_graph()
     test_parse()
     test_pack()

@@ -904,6 +904,13 @@ class Project:
                                 )
             except Exception:  # noqa: BLE001
                 pass
+            # 有原著拆解时，原著分析是开发的前置（拆解的唯一消费者就是它）。
+            # 这条原本只写在 can_run 里——**灰按钮零解释**，用户只知道点不动。
+            # 挪进 block_reason，让「为什么灰」和「按钮状态」由同一处产生。
+            if (stage.id == "develop" and "analyze" not in self.passed(episode)
+                    and self.source_extract_started()):
+                return ("项目已导入并拆解了原著，「原著分析」是「故事开发」的前置——"
+                        "先跑原著分析把已拆章节读成结构化结论，再回来做故事开发。")
             return None
         if stage.id != "analyze":
             return None
