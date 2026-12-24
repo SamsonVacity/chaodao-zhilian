@@ -1813,29 +1813,59 @@ const runGateFix = async (
   const b = targetBlock || pipeBlock.value
   if (!b || fixBusy.value || pipeBusy.value || !pid.value) return
   const isCloud = !!cloudOpts?.use_cloud
+  const pidAtStart = pid.value
+  const epAtStart = b.ep || ep.value || ''
   fixBusy.value = true
   if (isCloud) pipeUpgrade.value = null
+  // 修复正文也走直播通道（pipeCur + streamText），用户能实时看到改稿而不是几分钟干等
+  batchStreamActive.value = true
+  editing.value = false
+  streamFollow.value = true
+  resetStreamText()
+  if (stageId.value !== b.stage) stageId.value = b.stage
+  pipeCur.value = { stage: b.stage, name: b.name, index: 1, total: 1, ep: epAtStart }
   pipeNotice.value = {
     kind: 'info',
-    text: isCloud ? `云端强模型正在按门禁问题单修复「${b.name}」…` : `AI 正在按门禁问题单修复「${b.name}」…`,
+    text: isCloud ? `云端强模型正在按门禁问题单修复「${b.name}」，正文实时输出如下…` : `AI 正在按门禁问题单修复「${b.name}」，正文实时输出如下…`,
   }
   try {
     let r: DramaGateFixResult | null = null
     let streamErr = ''
     await fixDramaGate(
-      pid.value,
+      pidAtStart,
       b.stage,
-      b.ep || ep.value || '',
+      epAtStart,
       '',
       (e) => {
         if (e.event === 'fix_done') r = e.data as DramaGateFixResult
         else if (e.event === 'error') streamErr = String((e.data as any)?.message || 'AI 修复失败')
+        else if (e.event === 'delta') {
+          appendStreamDelta(String((e.data as any)?.text || ''))
+        } else if (e.event === 'fix_progress') {
+          const d = (e.data || {}) as any
+          if (d.phase === 'round_start') {
+            pipeNotice.value = {
+              kind: 'info',
+              text: `${d.cloud ? '云端强模型' : 'AI'}正在修复「${b.name}」（第 ${d.round}/${d.rounds} 轮，处理 ${d.blockers} 个门禁问题）…`,
+            }
+          } else if (d.phase === 'round_done' && !d.ok) {
+            pipeNotice.value = { kind: 'info', text: `第 ${d.round} 轮修改已写盘但未过门禁，正在按最新问题单继续修…` }
+          } else if (d.phase === 'autofix') {
+            pipeNotice.value = {
+              kind: 'info',
+              text: `已完成格式确定性清理（清理 ${d.cleaned || 0} 行）${d.ok ? '，门禁通过' : '，继续处理剩余门禁问题…'}`,
+            }
+          }
+        }
       },
       undefined,
       undefined,
       isCloud ? { use_cloud: true, upgrade_reason: cloudOpts?.upgrade_reason || '' } : undefined,
     )
+    flushStreamText()
     if (!r) throw new Error(streamErr || 'AI 修复没有返回结果')
+    // 用户中途切了项目：只刷新当前项目无关的旧稿结果，不污染新项目界面或自动续跑
+    if (pid.value !== pidAtStart) return
     // 闭包里的赋值 TS 控制流分析不一定认（会收窄成 null → never），显式断言
     const res = r as DramaGateFixResult
     if (stageId.value === b.stage) await loadDoc()
@@ -1895,6 +1925,13 @@ const runGateFix = async (
     msg.error((isCloud ? '云端修复失败：' : 'AI 修复失败：') + m)
   } finally {
     fixBusy.value = false
+    batchStreamActive.value = false
+    // 若修复通过后已自动续跑流水线，pipeBusy 为 true，直播通道交给 runPipeline 继续管
+    if (!pipeBusy.value) {
+      if (pipeCur.value && pipeCur.value.stage === b.stage) pipeCur.value = null
+      resetStreamText()
+      if (pid.value === pidAtStart && stageId.value === b.stage) void loadDoc()
+    }
   }
 }
 const fixBlockedStage = () => runGateFix()

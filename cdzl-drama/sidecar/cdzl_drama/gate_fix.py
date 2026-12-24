@@ -10,8 +10,9 @@
 写回走 Project.write_doc：覆盖前自动快照旧稿（版本历史可回滚）。
 """
 
+import threading
 from dataclasses import replace
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from . import cloud_upgrade, llm, pipeline
 from .config import config
@@ -24,6 +25,7 @@ from .project import (
     load_skill_for,
     resolve_pending_refs_to_text2video,
     strip_copyable_intruders,
+    strip_empty_unshot,
 )
 from .stages import BY_ID, Stage
 
@@ -35,6 +37,42 @@ _FIX_ROUNDS = 2
 
 class GateFixError(RuntimeError):
     """门禁修复的前置条件不满足（不是模型/网络错误，按 400 返回）。"""
+
+
+# 门禁修复互斥锁：按 (项目, 集) 粒度，进程内全局共享。
+# 服务端是多线程 HTTP server，不加锁时两次点击会并发重写同一篇文档互相覆盖。
+_fix_lock_guard = threading.Lock()
+_fix_locks = set()
+
+
+def _fix_key(pid: str, episode: str) -> tuple:
+    return (str(pid or ""), str(episode or "").upper())
+
+
+def try_begin_fix(pid: str, episode: str) -> bool:
+    """尝试占用该集的修复锁；已有修复在跑时返回 False（纯内存操作，不依赖请求上下文）。
+
+    与流水线的互斥由 HTTP 路由层在调用前检查 pipeline.busy 保证。
+    """
+    key = _fix_key(pid, episode)
+    with _fix_lock_guard:
+        if key in _fix_locks:
+            return False
+        _fix_locks.add(key)
+        return True
+
+
+def end_fix(pid: str, episode: str) -> None:
+    key = _fix_key(pid, episode)
+    with _fix_lock_guard:
+        _fix_locks.discard(key)
+
+
+def is_fixing(pid: str, episode: str = "") -> bool:
+    with _fix_lock_guard:
+        if episode:
+            return _fix_key(pid, episode) in _fix_locks
+        return any(k[0] == str(pid or "") for k in _fix_locks)
 
 
 def _blockers(gate: dict, stage: Stage) -> List[dict]:
@@ -69,10 +107,12 @@ def _issue_text(blockers: List[dict]) -> str:
 
 
 def _autofix(text: str, stage: Stage, target: Optional[float], storyboard_text: str = "") -> tuple:
-    """确定性修复：清可复制提示词小节侵入行；分镜时长吸附档位并凑目标；视频提示词时长对齐分镜。"""
+    """确定性修复：清可复制提示词小节侵入行；清「未拍场次：无」；分镜时长吸附档位并凑目标；视频提示词时长对齐分镜。"""
     text, removed = strip_copyable_intruders(text)
     adjusted = False
     if stage.id == "storyboard":
+        text, n_unshot = strip_empty_unshot(text)
+        removed += n_unshot
         text, adjusted = fix_durations(text, target)
     elif stage.id == "video-prompts" and storyboard_text:
         text, adjusted = align_video_durations(text, storyboard_text)
@@ -105,7 +145,12 @@ def build_fix_messages(
         "- `### 可复制提示词` / `### 首帧提示词` / `### 尾帧提示词` 小节里只允许顶格以 `>` 开头的引用行；\n"
         "- 小节内不得出现 `---` 分隔线、编号、列表、备注、路径等任何不以 `>` 开头的行；\n"
         "- 分隔线只能放到下一个 `##`/`###` 标题之前，或直接删掉，绝不能留在这些 `###` 小节内。\n"
-        "\n【本阶段技能规范】\n" + skill_body
+        + (
+            "\n- `未拍场次`：全部场次都拍时**整行不要写**（绝不能写 `未拍场次：无`）；"
+            "确有未拍场次才写 `- 未拍场次：<场景ID>（理由：……）`。"
+            if stage.id == "storyboard" else ""
+        )
+        + "\n\n【本阶段技能规范】\n" + skill_body
     )
     # 参考文档里有「未拍场次」「画外」「九列字段」的精确语法；生成时 build_prompt 会带，
     # 修复时以前漏了，模型只能凭记忆编格式（写错画外清单/未拍场次语法）。
@@ -131,7 +176,8 @@ def build_fix_messages(
     hints = []
     if "未拍场次" in joined:
         hints.append(
-            "未拍场次写法：放在第一个 `## SHOT-` 之前，独占一行："
+            "未拍场次写法：先判断是不是所有场次都已拍——如果是，直接把原文的 `- 未拍场次…` 整行删掉，"
+            "千万不要写「无」（官方 checker 不接受「无」）。只有确有场次未拍时才在第一个 `## SHOT-` 之前独占一行写："
             "`- 未拍场次：EP001-SC003（理由：……）`；场景 ID 后必须是全角括号里的理由"
             "（不要写场景名、破折号或冒号解释），多个用全角分号 `；` 分隔。"
         )
@@ -168,10 +214,11 @@ def build_fix_messages(
 
 
 def _ask(messages: List[dict], stage: Stage, tag: str, before_chars: int,
-         cloud: bool = False) -> str:
+         cloud: bool = False, on_delta: Optional[Callable[[str], None]] = None) -> str:
     """调模型重写全文：输出预算按文本长度给足，撞上限被截断则不返回半截稿。
 
     cloud=True 时用云端强模型 override（单次生效，不改全局阶段模型配置）。
+    on_delta 提供时走 llm.stream 边生成边回调（前端可实时看到修复正文，不再几分钟干等）。
     """
     cap = 32768 if cloud else _FIX_MAX_OUTPUT
     budget = min(cap, max(config.max_tokens_for(stage), int(before_chars) + 2048))
@@ -179,11 +226,19 @@ def _ask(messages: List[dict], stage: Stage, tag: str, before_chars: int,
     override = cloud_upgrade.cloud_override(stage) if cloud else None
     if override is not None:
         override = {**override, "max_tokens": budget}
-    raw = (
-        llm.complete(messages, stage=eff_stage, tag=tag, override=override)
-        if override is not None
-        else llm.complete(messages, stage=eff_stage, tag=tag)
-    )
+    if on_delta is not None:
+        chunks: List[str] = []
+        for d in llm.stream(messages, stage=eff_stage, tag=tag, override=override):
+            chunks.append(d)
+            if d:
+                on_delta(d)
+        raw = "".join(chunks)
+    else:
+        raw = (
+            llm.complete(messages, stage=eff_stage, tag=tag, override=override)
+            if override is not None
+            else llm.complete(messages, stage=eff_stage, tag=tag)
+        )
     text = pipeline._clean(raw)
     if llm.finish_reason() == "length":
         raise llm.LLMError(
@@ -235,7 +290,9 @@ def _cloud_guard(proj: Project, messages: List[dict]) -> None:
 
 def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
         extra_blockers: Optional[List[dict]] = None,
-        use_cloud: bool = False, upgrade_reason: str = "") -> dict:
+        use_cloud: bool = False, upgrade_reason: str = "",
+        on_delta: Optional[Callable[[str], None]] = None,
+        on_event: Optional[Callable[[str, dict], None]] = None) -> dict:
     """让模型按问题单修（最多两轮）；覆盖前自动快照，改完立刻重跑门禁。
 
     extra_blockers：外部补充的修改要求（如审查报告 REV-* 问题单）。
@@ -274,6 +331,10 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
             "cleaned": 0, "used_cloud": False, "model_used": config.model_for(stage),
         }
 
+    def _emit(event: str, data: dict) -> None:
+        if on_event is not None:
+            on_event(event, data)
+
     cleaned = 0
     target = proj.target_seconds()
     if before and not use_cloud:
@@ -282,6 +343,10 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
         if removed or adjusted:
             proj.write_doc(stage, episode, before)
             gate = proj.gate(stage, episode)
+            _emit("fix_progress", {
+                "phase": "autofix", "stage": stage.id, "ep": episode,
+                "cleaned": removed, "adjusted": bool(adjusted), "ok": bool(gate.get("ok")),
+            })
             if gate.get("ok") and not force_by_review:
                 pipeline.after_stage_pass(proj, stage, episode)
                 return _result(stage, episode, gate, before, cleaned, ok=True)
@@ -320,19 +385,23 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
                 used_cloud = True
                 used_reason = upgrade_reason or cloud_upgrade.SIGNAL_MANUAL
                 return True, cur
+        total_rounds = rounds
+        round_idx = 0
         while rounds_left > 0:
             rounds_left -= 1
+            round_idx += 1
             blockers = list(extra_list) + _blockers(cur_g, stage)
+            _emit("fix_progress", {
+                "phase": "round_start", "round": round_idx, "rounds": total_rounds,
+                "cloud": bool(is_cloud), "stage": stage.id, "ep": episode,
+                "blockers": len(blockers),
+            })
             messages = build_fix_messages(stage, skill, proj, episode, cur, blockers, instruction)
             last_messages = messages
             if is_cloud:
                 _cloud_guard(proj, messages)
                 rollback_vid = rollback_vid or cloud_upgrade.snapshot_before_id(proj, stage, episode)
-            text = (
-                _ask(messages, stage, tag, len(cur), cloud=True)
-                if is_cloud
-                else _ask(messages, stage, tag, len(cur))
-            )
+            text = _ask(messages, stage, tag, len(cur), cloud=is_cloud, on_delta=on_delta)
             text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
             cleaned += removed
             if not text:
@@ -340,6 +409,11 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
             proj.write_doc(stage, episode, text)
             gate = proj.gate(stage, episode)
             cur_g = gate
+            _emit("fix_progress", {
+                "phase": "round_done", "round": round_idx, "rounds": total_rounds,
+                "cloud": bool(is_cloud), "stage": stage.id, "ep": episode,
+                "ok": bool(cur_g.get("ok")), "chars": len(text),
+            })
             if cur_g.get("ok"):
                 if is_cloud:
                     used_cloud = True

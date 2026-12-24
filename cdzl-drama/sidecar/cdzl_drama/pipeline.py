@@ -48,6 +48,7 @@ from .project import (
     load_skill_for,
     resolve_pending_refs_to_text2video,
     strip_copyable_intruders,
+    strip_empty_unshot,
 )
 from .stages import BY_ID, STAGES, Stage
 
@@ -493,6 +494,7 @@ def _drive_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[di
 def _post_process_text(stage: Stage, text: str, storyboard_text: str, proj: Project) -> str:
     text, _cleaned = strip_copyable_intruders(text)
     if stage.id == "storyboard":
+        text, _ = strip_empty_unshot(text)
         text, _ = fix_durations(text, proj.target_seconds())
     elif stage.id == "video-prompts" and storyboard_text:
         text, _ = align_video_durations(text, storyboard_text)
@@ -1008,6 +1010,11 @@ def _run_episode(
                 return
     finally:
         _end(pid, ep)
+        # 门禁抛异常或连接中断时，项目元数据里的阶段状态也要从 running 复位
+        try:
+            proj.mark_idle(ep)
+        except Exception:  # noqa: BLE001
+            pass
         # 客户端断开 / 生成器被提前关闭时也要把状态收尾，不能永远停在 running
         try:
             st = data["episodes"].get(ep)

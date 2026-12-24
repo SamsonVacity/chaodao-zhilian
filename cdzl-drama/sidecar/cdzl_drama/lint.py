@@ -309,6 +309,23 @@ def stable_id(prefix: str, message: str) -> str:
     return f"{prefix}-{hashlib.sha1(norm.encode('utf-8')).hexdigest()[:6]}"
 
 
+def _cross_doc_stage(doc: str, msg: str, ref: str) -> str:
+    """跨文档一致性问题归到下游阶段验收，不能拿下游旧稿卡上游新稿。
+
+    流水线顺序是 分镜(storyboard) → 视频提示词(video-prompts)。分镜重跑后，
+    目录里可能还留着旧《视频提示词.md》，官方 checker 会报「分镜时长与视频提示词
+    不一致 / SHOT 与 MOTION 未一一对应」。这些是 video-prompts 生成时必须对齐分镜的
+    契约（在 video-prompts 门禁里照样会拦），不归 storyboard。
+    """
+    if "视频提示词.md" in (doc or "") and "分镜.md" in (doc or ""):
+        return "video-prompts"
+    if "与视频提示词" in (msg or "") and ("分镜" in msg or (ref or "").startswith("SHOT-")):
+        return "video-prompts"
+    if (ref or "").startswith("MOTION-") and ("分镜" in (msg or "") or "SHOT" in (msg or "")) and ("不一致" in msg or "一一对应" in msg):
+        return "video-prompts"
+    return ""
+
+
 def parse_official(out: str, stage_of) -> LintResult:
     """把官方 checker 的 stdout 解析成问题单。
 
@@ -339,7 +356,7 @@ def parse_official(out: str, stage_of) -> LintResult:
             # 官方消息里「必须写成 …」「要拍就写进 …」这类就是修法，原样带出来；
             # 认不出来就留空 —— 猜错的修法比没有修法更糟。
             fix=_extract_fix(msg),
-            stage=stage_of(doc) or "",
+            stage=_cross_doc_stage(doc, msg, ref) or stage_of(doc) or "",
         ))
     return res
 
@@ -457,7 +474,7 @@ def _lint_placeholder(res: LintResult, text: str, doc: str, stage: str) -> None:
     if m:
         res.add(Issue(
             id="GN-001", level="blocker", source="sidecar", doc=doc, stage=stage,
-            message=f"仍有未完成的占位内容（{m.group(1)}）",
+            message=f"仍有未完成的占位内容（{m.group(0)}）",
             fix="把占位词换成实际内容；确实要留的，先跑通再回来补",
         ))
 

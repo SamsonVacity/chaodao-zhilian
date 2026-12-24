@@ -653,6 +653,8 @@ class Handler(WorkspaceHTTPHandler):
                     # （不能等 SSE 头都发出去了再说"正在跑"）
                     if pipeline.busy(pid, ep):
                         return self._err(409, f"{ep} 已经有一条流水线在跑，先停止或等它跑完")
+                    if gate_fix.is_fixing(pid, ep):
+                        return self._err(409, f"{ep} 正在做 AI 门禁修复，等修复完成后再启动流水线")
                     return self._run_pipeline(proj, ep, self._body())
                 if action == "pipeline" and len(seg) == 5 and seg[4] == "stop":
                     ep = self._ep(q, proj)
@@ -668,9 +670,21 @@ class Handler(WorkspaceHTTPHandler):
                     if not stage:
                         return self._err(404, "阶段不存在")
                     ep = self._ep(q, proj)
-                    if pipeline.busy(proj.meta.get("id", ""), ep):
+                    pid = proj.meta.get("id", "")
+                    if pipeline.busy(pid, ep):
                         return self._err(409, f"{ep} 正在跑流水线，先停止或等它跑完再修")
-                    return self._run_gate_fix(proj, stage, ep, self._body())
+                    # 先占互斥锁再开 SSE：重复点击直接 409，不会两个线程并发改写同一篇文档
+                    if not gate_fix.try_begin_fix(pid, ep):
+                        return self._err(409, f"{ep} 已有一个 AI 修复正在运行，请等它完成（可在正文区看实时进度），不要重复点击")
+                    try:
+                        body = self._body()
+                    except Exception:
+                        gate_fix.end_fix(pid, ep)
+                        raise
+                    try:
+                        return self._run_gate_fix(proj, stage, ep, body)
+                    finally:
+                        gate_fix.end_fix(pid, ep)
                 if action == "gate" and len(seg) == 5:
                     stage = BY_ID.get(seg[4])
                     if not stage:
@@ -991,11 +1005,22 @@ class Handler(WorkspaceHTTPHandler):
                                "episodes": proj.episodes()})
         finally:
             stop_beat.set()
+            try:
+                proj.mark_idle(episode)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _run_gate_fix(self, proj: Project, stage, episode: str, body: dict):
-        """门禁卡住后的 AI 修复（SSE）：心跳保活，修完发 fix_done / error。"""
+        """门禁卡住后的 AI 修复（SSE）：心跳保活 + 实时 delta / fix_progress，修完发 fix_done / error。"""
         self._sse_open()
         stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        disconnected = threading.Event()
+
+        def _push(event: str, data: dict) -> None:
+            if disconnected.is_set():
+                raise BrokenPipeError("client disconnected")
+            self._sse(event, data)
+
         try:
             try:
                 eb = body.get("extra_blockers")
@@ -1004,10 +1029,16 @@ class Handler(WorkspaceHTTPHandler):
                     extra_blockers=eb if isinstance(eb, list) else None,
                     use_cloud=bool(body.get("use_cloud")),
                     upgrade_reason=str(body.get("upgrade_reason") or ""),
+                    on_delta=lambda d: _push("delta", {"text": d, "kind": "gate_fix"}),
+                    on_event=_push,
                 )
+            except (BrokenPipeError, ConnectionResetError):
+                disconnected.set()
+                raise
             except (gate_fix.GateFixError, llm.LLMError) as e:
                 return self._sse("error", {"message": str(e)})
-            self._sse("fix_done", res)
+            if not disconnected.is_set():
+                self._sse("fix_done", res)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:  # noqa: BLE001

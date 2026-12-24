@@ -82,6 +82,32 @@ def strip_copyable_intruders(text: str) -> Tuple[str, int]:
     return "".join(out), removed
 
 
+_UNSHOT_NONE_LINE_RE = re.compile(
+    r"^\s*(?:[-*+]\s*)?未拍场次\s*[：:]\s*无(?:\s*[（(][^）)\n]*[）)]|\s*[—–-][^\n]*)?\s*[。.]?\s*$"
+)
+
+
+def strip_empty_unshot(text: str) -> Tuple[str, int]:
+    """删除 `未拍场次：无（……）` 这类占位行，返回 (文本, 删除行数)。
+
+    官方 checker 规定：没有未拍场次时整行不写；只要出现「未拍场次」就必须写
+    `<场景ID>（理由：……）`。模型很喜欢写「无（三场全覆盖）」，这里确定性删掉。
+    """
+    if not text or "未拍场次" not in text:
+        return text, 0
+    out: List[str] = []
+    removed = 0
+    for line in text.splitlines(keepends=True):
+        core = line.rstrip("\r\n")
+        if _UNSHOT_NONE_LINE_RE.match(core):
+            removed += 1
+            continue
+        out.append(line)
+    if not removed:
+        return text, 0
+    return "".join(out), removed
+
+
 # 骨架行：标题 `# ...`、空字段 `- 制作形态：`、空列表项 `- `
 _SKELETON_FIELD = re.compile(r"^[-*+]\s*[^：:]{1,24}[：:]\s*$")
 _SKELETON_BULLET = re.compile(r"^[-*+]\s*$")
@@ -968,6 +994,21 @@ class Project:
     def mark_running(self, stage: Stage, episode: str) -> None:
         self.meta["episodes"].setdefault(episode, {}).setdefault(stage.id, {})["status"] = "running"
         self.save()
+
+    def mark_idle(self, episode: str) -> int:
+        """把本集残留为 running 的阶段状态复位为 draft（异常中断/客户端断开收尾用）。
+
+        返回复位的阶段数。已通过或已 draft 的阶段不动。
+        """
+        ep = (self.meta.get("episodes") or {}).get(episode) or {}
+        n = 0
+        for rec in ep.values():
+            if isinstance(rec, dict) and rec.get("status") == "running":
+                rec["status"] = "draft"
+                n += 1
+        if n:
+            self.save()
+        return n
 
     # ---------- 门禁：官方 checker ----------
 

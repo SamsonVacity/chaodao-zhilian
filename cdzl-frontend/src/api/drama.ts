@@ -970,7 +970,7 @@ export interface DramaGateFixResult {
 
 /**
  * 门禁未通过时让 AI 按问题单修复文档并重跑门禁（SSE）。
- * 事件：error {message} / fix_done（DramaGateFixResult）。
+ * 事件：delta {text}（修复正文实时流）/ fix_progress {phase, ...} / error {message} / fix_done（DramaGateFixResult）。
  * 走 SSE 是为了服务端心跳保活：修复要模型重写整份文档，可能几分钟。
  */
 export const fixDramaGate = (
