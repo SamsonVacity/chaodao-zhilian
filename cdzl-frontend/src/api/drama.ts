@@ -1089,8 +1089,8 @@ const ssePost = (
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      buf += decoder.decode(value, { stream: true })
-      // SSE 以空行分帧；最后一段可能不完整，留在 buf 里等下一批
+      buf = (buf + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n')
+      // SSE 以空行分帧；兼容 CRLF 代理改写；最后一段不完整则留在 buf 里等下一批
       const frames = buf.split('\n\n')
       buf = frames.pop() || ''
       for (const frame of frames) {

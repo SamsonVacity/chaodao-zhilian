@@ -73,7 +73,15 @@ const emit = defineEmits<{ (e: 'follow-live'): void }>()
 .wb-doc-state.live { color: var(--wb-accent); font-weight: 500; }
 .wb-doc-live-link { border: none; background: none; padding: 0; font-size: 11px; color: var(--wb-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .wb-doc-act { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-.wb-doc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.wb-doc-body > :deep(.wb-editor) { min-height: 340px; width: 100%; box-sizing: border-box; }
-.wb-doc-body > :deep(.wb-stream) { min-height: 320px; }
+/*
+ * 必须同时是 flex 纵向容器：
+ * 若这里退回 display:block，流式直播的 .wb-stream 会被内容无限撑高，
+ * 导致内层 .wb-stream-b（scrollBodyRef 所在）clientHeight===scrollHeight、
+ * scrollTop 永远是 0（计数器在涨、页面却卡在开头不动）。
+ */
+.wb-doc-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.wb-doc-body > :deep(.wb-editor) { flex: 1 0 auto; min-height: 320px; width: 100%; box-sizing: border-box; }
+.wb-doc-body > :deep(.wb-stream) { flex: 1 1 0; min-height: 200px; }
+.wb-doc-body > :deep(.wb-stream .wb-stream-b) { min-height: 0; overflow-y: auto; }
+.wb-doc-body > :deep(.wb-md:not(.wb-stream-b)) { flex: 0 0 auto; }
 </style>

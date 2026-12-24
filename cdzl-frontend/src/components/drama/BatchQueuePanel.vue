@@ -16,6 +16,7 @@ import {
   runDramaPipeline,
   stopDramaPipeline,
   type DramaPreflightResult,
+  type DramaSseEvent,
 } from '@/api/drama'
 
 const { message: msg } = createDiscreteApi(['message'])
@@ -38,6 +39,8 @@ const emit = defineEmits<{
   (e: 'finished'): void
   (e: 'open-episode', ep: string): void
   (e: 'state-change', s: { running: boolean; currentEp: string; doneCount: number; totalCount: number }): void
+  /** 把批量队列自己的 SSE 事件同步透传给工作台主视图，让流水线正文区也能实时吐字（关闭抽屉也不断流） */
+  (e: 'pipeline-event', ev: DramaSseEvent): void
 }>()
 
 const STORAGE_KEY = () => `drama-batch-selected:${props.pid}`
@@ -174,6 +177,7 @@ async function runQueue() {
         include_optional: includeOptional.value,
       },
       (e) => {
+        emit('pipeline-event', e)
         const d = e.data || {}
         if (e.event === 'batch_queue_start') {
           queue.value = d.queue || list
@@ -228,6 +232,7 @@ async function runQueue() {
   } finally {
     streaming.value = false
     abortCtrl.value = null
+    emit('pipeline-event', { event: 'local_stream_end', data: {} } as DramaSseEvent)
     void syncFromServer()
   }
 }

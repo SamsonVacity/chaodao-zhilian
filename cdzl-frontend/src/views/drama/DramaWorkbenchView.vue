@@ -72,6 +72,7 @@ import {
   type PipelineSnapshot,
   type PipelineStep,
   type RunPipelineOptions,
+  type DramaSseEvent,
   type StageLlmInfo,
   dramaFileUrl,
   getDramaDocVersions,
@@ -316,6 +317,44 @@ const sourceBanner = computed(() => {
   return null
 })
 const streamText = ref('')
+/** 批量队列等非本页 runPipeline 发起的流式事件桥接期间为 true（防止 watch(stageId) 误清实时正文） */
+const batchStreamActive = ref(false)
+
+/**
+ * 流式正文微批合并：模型逐 token 推 delta 时，不要每个 token 都触发一次全量 Markdown 渲染
+ * （长文 + 提示词块渲染较重，频繁同步渲染会卡住主线程，表现为「页面不跟着实时显示」）。
+ * 缓冲累积后每 40ms 最多落盘到响应式 ref 一次；步骤结束/切步骤时立即 flush。
+ */
+let streamBuf = ''
+let streamFlushTimer: number | null = null
+const flushStreamText = () => {
+  if (streamFlushTimer !== null) {
+    window.clearTimeout(streamFlushTimer)
+    streamFlushTimer = null
+  }
+  streamText.value = streamBuf
+}
+const appendStreamDelta = (text: string) => {
+  if (!text) return
+  streamBuf += text
+  if (streamFlushTimer === null) {
+    streamFlushTimer = window.setTimeout(() => {
+      streamFlushTimer = null
+      streamText.value = streamBuf
+    }, 40)
+  }
+}
+const resetStreamText = () => {
+  if (streamFlushTimer !== null) {
+    window.clearTimeout(streamFlushTimer)
+    streamFlushTimer = null
+  }
+  streamBuf = ''
+  streamText.value = ''
+}
+onBeforeUnmount(() => {
+  if (streamFlushTimer !== null) window.clearTimeout(streamFlushTimer)
+})
 
 // ---------- 全书汇总（书级 S1 + S3–S5，后台 map-reduce）与分集地图摘要 ----------
 
@@ -688,8 +727,8 @@ watch(ep, () => {
 watch(stageId, () => {
   editing.value = false
   // 流水线正在跑时不要清实时正文：那是用户盯着的产出
-  if (!pipeBusy.value) {
-    streamText.value = ''
+  if (!pipeBusy.value && !batchStreamActive.value) {
+    resetStreamText()
     gateResult.value = null
   } else if (stageId.value !== pipeCur.value?.stage) {
     // 生成中切去看别的阶段：收掉上一阶段的门禁面板，别张冠李戴
@@ -712,10 +751,25 @@ onMounted(() => {
   void loadProjects()
   void loadPipeline()
   void loadLlmConfig()
-  // 页面刷新 / SSE 被网关切断时，定时刷新服务端流水线状态，保证「停止生成」按钮不会丢
+  // 页面刷新 / 批量队列 / 别处发起的运行：定时刷新服务端流水线状态，并在每步落盘或换步时即时刷新正文
+  let extRunSig = ''
   pipePollTimer = window.setInterval(() => {
-    if (pipeRunning.value && !pipeBusy.value) void loadPipeline()
-  }, 4000)
+    if (!pipeRunning.value || pipeBusy.value) { extRunSig = ''; return }
+    void loadPipeline().then(() => {
+      const st: any = (pipe.value as any)?.state
+      if (!st) return
+      const steps = Array.isArray(st.steps) ? st.steps : []
+      const sig = `${st.ep || ''}:${st.current || ''}:${steps.length}:${st.status || ''}`
+      if (sig === extRunSig) return
+      const first = !extRunSig
+      extRunSig = sig
+      // 首次只记录基线（避免刚进页面无谓重拉），后续换步/落盘立即同步已保存正文
+      if (first || batchStreamActive.value || pipeCur.value || editing.value) return
+      void refreshProjSilent().then(() => {
+        if (!pipeCur.value && !pipeBusy.value && !editing.value) void loadDoc()
+      })
+    })
+  }, 2500)
   // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
   if (tab.value === 'pipeline') void loadUsage()
   // 右栏「记忆与审查」卡片需要摘要；深链到记忆/审查标签时同样直接展示
@@ -1133,6 +1187,11 @@ watch(pipeCur, (cur, prev) => {
 
 /** 服务端还有任务在跑（可能是别的标签页/别的电脑开的） */
 const pipeRunning = computed(() => !!pipe.value?.running)
+const serverRunningStageName = computed(() => {
+  const sid = String(((pipe.value as any)?.state?.current || '') as string)
+  if (!sid) return ''
+  return stages.value.find((s) => s.id === sid)?.name || sid
+})
 
 const fmtLen = (n?: number) => {
   const v = n || 0
@@ -1846,7 +1905,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   editing.value = false
   streamFollow.value = true
   pipePinnedStage.value = ''
-  streamText.value = ''
+  resetStreamText()
   gateResult.value = null
   pipeLive.value = []
   pipeSkips.value = []
@@ -1882,7 +1941,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           stage: d.stage, name: d.name, index: d.index || 1, total: d.total || 1,
           ep: d.ep || ep.value,
         }
-        streamText.value = ''
+        resetStreamText()
         streamFollow.value = true
         // 事件里的构成是真正发出去的那份（预检可能因为指令不同而字数不同）
         if (d.inject) inject.value = { ...(inject.value || {}), ...d.inject } as InjectStats
@@ -1892,8 +1951,9 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           stageId.value = d.stage
         }
       } else if (e.event === 'delta') {
-        streamText.value += d.text ?? ''
+        appendStreamDelta(String(d.text ?? ''))
       } else if (e.event === 'step_done') {
+        flushStreamText()
         pipeLive.value.push({
           stage: d.stage,
           name: d.name,
@@ -1988,6 +2048,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   } finally {
     pipeBusy.value = false
     pipeAbort = null
+    flushStreamText()
     pipeCur.value = null
     pipePinnedStage.value = ''
     // 每一步 sidecar 都已落盘，重新拉文档与阶段状态；顺带刷新流水线快照
@@ -2000,6 +2061,95 @@ const runPipeline = async (opts: RunPipelineOptions) => {
       void loadImageEntries()
       void loadImageGallery()
     }
+  }
+}
+
+/**
+ * 批量队列抽屉透传过来的 SSE：复用正文的 pipeCur + streamText 直播通道。
+ * 以前这些事件只在抽屉组件内部计数，导致工作台主视图只轮询到 running=true，
+ * 既没有实时流式正文，也不刷新已落盘文档，用户看着像「没在实时输出」。
+ */
+const onBatchPipelineEvent = (e: DramaSseEvent) => {
+  if (pipeBusy.value) return // 本页 runPipeline 已有本地流，以本地流为准不重复叠加
+  const d: any = e.data || {}
+
+  if (e.event === 'local_stream_end') {
+    batchStreamActive.value = false
+    pipeCur.value = null
+    pipePinnedStage.value = ''
+    void loadDoc()
+    void refreshProjSilent()
+    void loadPipeline()
+    return
+  }
+
+  if (['batch_queue_start', 'series_episode_start', 'step_start', 'delta', 'step_done'].includes(e.event)) {
+    batchStreamActive.value = true
+  }
+
+  if (e.event === 'series_episode_start') {
+    pipeCur.value = null
+    pipeNotice.value = { kind: 'info', text: `批量队列：正在跑 ${d.ep}（${d.index}/${d.total}）` }
+    if (d.ep && d.ep !== ep.value && proj.value?.episodes?.includes(d.ep) && !editing.value) {
+      ep.value = d.ep
+    }
+  } else if (e.event === 'step_start') {
+    pipeCur.value = {
+      stage: d.stage,
+      name: d.name || d.stage,
+      index: d.index || 1,
+      total: d.total || 1,
+      ep: d.ep || ep.value,
+    }
+    resetStreamText()
+    streamFollow.value = true
+    if (d.ep && d.ep !== ep.value && proj.value?.episodes?.includes(d.ep) && !editing.value) {
+      ep.value = d.ep
+    }
+    if (d.stage && (!pipePinnedStage.value || pipePinnedStage.value === d.stage)) {
+      pipePinnedStage.value = ''
+      stageId.value = d.stage
+    }
+  } else if (e.event === 'delta') {
+    if (pipeCur.value) appendStreamDelta(String(d.text ?? ''))
+  } else if (e.event === 'step_done') {
+    flushStreamText()
+    pipeCur.value = null
+    pipeLive.value.push({
+      stage: d.stage,
+      name: d.name,
+      status: d.gate?.ok ? 'passed' : 'failed',
+      chars: d.chars || 0,
+      gate_ok: !!d.gate?.ok,
+      gate_reasons: d.gate?.reasons || [],
+      skill_digest: d.skill_digest,
+    })
+    const stLive = proj.value?.stages?.find((x) => x.id === d.stage)
+    if (stLive) {
+      stLive.status = d.gate?.ok ? 'passed' : 'draft'
+      stLive.chars = d.chars || stLive.chars
+      if (d.gate) stLive.gate = d.gate
+    }
+    if (Array.isArray(d.episodes) && proj.value) proj.value.episodes = d.episodes
+    if (stageId.value === d.stage) {
+      gateResult.value = d.gate ? toGateView(d.gate, d.stage) : null
+      if (!editing.value) void loadDoc()
+    }
+    if (d.gate && !d.gate.ok) {
+      pipeBlock.value = {
+        stage: d.stage,
+        name: d.name || d.stage,
+        ep: d.ep || ep.value || '',
+        reasons: d.gate.reasons || [],
+        issues: Array.isArray(d.gate.issues) ? d.gate.issues : [],
+      }
+    }
+  } else if (e.event === 'pipeline_done' || e.event === 'error') {
+    pipeCur.value = null
+    if (e.event === 'pipeline_done') handleDone(d)
+    else pipeNotice.value = { kind: 'bad', text: d.message || '批量队列出错' }
+    void refreshProjSilent()
+    void loadPipeline()
   }
 }
 
@@ -3987,21 +4137,23 @@ watch(pipeRunning, (now, before) => {
                     <n-button
                       size="small"
                       type="primary"
-                      :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
+                      :disabled="pipeBusy || pipeRunning || batchStreamActive || !llmConfigured || !curStage?.can_run"
                       :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
                       @click="runPipeline({ mode: 'step', stage: curStage?.id })"
                     >
                       跑这一步
                     </n-button>
                     <n-button
-                      v-if="pipeBusy || pipeRunning"
+                      v-if="pipeBusy || pipeRunning || batchStreamActive"
                       size="small"
                       type="error"
                       @click="stopPipelineRun"
                     >
                       停止生成
                     </n-button>
-                    <span v-if="pipeRunning && !pipeBusy" class="wb-orch-busy">服务端在跑</span>
+                    <span v-if="pipeRunning && !pipeBusy" class="wb-orch-busy">
+                      服务端在跑<template v-if="serverRunningStageName">：{{ serverRunningStageName }}</template>
+                    </span>
                   </div>
                 </div>
                 <div class="wb-stagebar-sub">
@@ -5403,6 +5555,7 @@ watch(pipeRunning, (now, before) => {
         @finished="onBatchFinished"
         @open-episode="(e: string) => openFromScreen(e)"
         @state-change="onBatchStateChange"
+        @pipeline-event="onBatchPipelineEvent"
       />
 
       <!-- ---------- 已保存配图大图预览 ---------- -->
