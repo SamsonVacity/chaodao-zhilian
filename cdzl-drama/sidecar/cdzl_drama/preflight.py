@@ -13,9 +13,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
-from typing import Dict, List, Optional
+import urllib.error
+import urllib.request
+from typing import Dict, List, Optional, Tuple
 
 from . import llm
 from .config import config
@@ -31,6 +35,161 @@ _DEFAULT_OUT = {
 _probe_cache: Dict[str, tuple] = {}
 _probe_lock = threading.Lock()
 PROBE_TTL = 30.0
+
+_quota_cache: Dict[str, tuple] = {}
+_quota_lock = threading.Lock()
+QUOTA_TTL = 60.0
+
+
+def _first_pass_rates(proj) -> Tuple[Dict[str, float], Dict[str, int]]:
+    """从流水线本地步骤记录算每个阶段「首次门禁判定通过率」与样本数（样本 ≥2 才用于修正）。"""
+    rates: Dict[str, float] = {}
+    samples: Dict[str, int] = {}
+    try:
+        from . import pipeline
+
+        data = pipeline.load_state(proj)
+        first_ok: Dict[str, int] = {}
+        first_tot: Dict[str, int] = {}
+        for ep_data in (data.get("episodes") or {}).values():
+            if not isinstance(ep_data, dict):
+                continue
+            seen = set()
+            for st in ep_data.get("steps") or []:
+                if not isinstance(st, dict) or not st.get("stage"):
+                    continue
+                sid = st["stage"]
+                if sid in seen:
+                    continue
+                if st.get("status") not in ("passed", "failed") and st.get("gate_ok") is None:
+                    continue
+                seen.add(sid)
+                first_tot[sid] = first_tot.get(sid, 0) + 1
+                if st.get("status") == "passed" or st.get("gate_ok") is True:
+                    first_ok[sid] = first_ok.get(sid, 0) + 1
+        for sid, n in first_tot.items():
+            samples[sid] = n
+            rates[sid] = round(first_ok.get(sid, 0) / n, 4) if n else 1.0
+    except Exception:  # noqa: BLE001
+        pass
+    return rates, samples
+
+
+def _query_quota(est_total_tokens: int) -> dict:
+    """只读探测网关预算余量：优先 cdzl-models `/api/v1/models/budgets/me`（Bearer JWT）。
+
+    网关对 `sk-` API Key 不开放管理接口（401/403）或查询超时时一律标 `unknown`，
+    只进 notices 不进 warnings/blockers，绝不因额度查询本身不通而误拦开跑。
+    可用环境变量 `DRAMA_QUOTA_URL` 指定完整的额度查询地址。
+    """
+    if not (config.llm_api_key or "").strip():
+        return {"status": "unknown", "message": "未配置模型令牌，跳过网关额度查询"}
+    base = (config.llm_base_url or "").rstrip("/")
+    origin = base
+    for suffix in ("/v1", "/api/v1"):
+        if origin.endswith(suffix):
+            origin = origin[: -len(suffix)]
+            break
+    url = (os.getenv("DRAMA_QUOTA_URL") or "").strip() or (origin + "/api/v1/models/budgets/me")
+    if not url.startswith(("http://", "https://")):
+        return {"status": "unknown", "message": "模型接口地址未配置完整，跳过网关额度查询"}
+    ckey = f"{url}|{hash(config.llm_api_key)}"
+    now = time.time()
+    with _quota_lock:
+        hit = _quota_cache.get(ckey)
+        if hit and now - hit[0] < QUOTA_TTL:
+            return hit[1]
+
+    out: dict
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {config.llm_api_key}"}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        units = data.get("units") if isinstance(data, dict) else None
+        tok_unit = None
+        if isinstance(units, list):
+            tok_unit = next((u for u in units if isinstance(u, dict) and u.get("unit") == "tokens"), None)
+        if tok_unit is not None and tok_unit.get("capacity") is not None and tok_unit.get("remaining") is not None:
+            remaining = int(str(tok_unit["remaining"]))
+            capacity = int(str(tok_unit["capacity"]))
+            used = int(str(tok_unit.get("used") or "0"))
+            period = str(((data.get("budget") or {}).get("period")) or "")
+            if remaining <= 0:
+                out = {"status": "exhausted", "remaining_tokens": remaining, "capacity_tokens": capacity,
+                       "used_tokens": used, "period": period,
+                       "message": f"网关 token 预算余量已耗尽（剩余 {remaining}，本周期额度 {capacity}），请先调整预算再开跑。"}
+            elif remaining < est_total_tokens:
+                out = {"status": "low", "remaining_tokens": remaining, "capacity_tokens": capacity,
+                       "used_tokens": used, "period": period,
+                       "message": f"网关剩余预算约 {remaining} tokens，少于本次预估总消耗约 {est_total_tokens} tokens（含通过率修正），跑到中途可能被预算门禁拦截。"}
+            else:
+                out = {"status": "ok", "remaining_tokens": remaining, "capacity_tokens": capacity,
+                       "used_tokens": used, "period": period,
+                       "message": f"网关预算余量充足：剩余 {remaining} / {capacity} tokens（本次预估约 {est_total_tokens}）。"}
+        else:
+            out = {"status": "unlimited", "message": "网关未给当前账号设 token 预算上限（不限额）。"}
+    except urllib.error.HTTPError as e:
+        out = {
+            "status": "unknown",
+            "message": f"网关未向当前令牌开放预算查询（HTTP {e.code}，API Key 令牌通常不支持查询账号预算），本次跳过额度硬检查。",
+        }
+    except Exception as e:  # noqa: BLE001
+        out = {"status": "unknown", "message": f"额度余量查询暂不可用（{str(e)[:80]}），不影响本次开跑，请自行留意网关预算。"}
+
+    with _quota_lock:
+        _quota_cache[ckey] = (now, out)
+    return out
+
+
+def _coverage_checks(proj, ep: str, target_eps: List[str], planned_union: List[str], sim_all_passed: set) -> Tuple[List[dict], List[dict]]:
+    """原著拆章覆盖率 + 分集地图覆盖率检查（有原著或已有分集地图时才启用，不干扰纯原创项目）。"""
+    b: List[dict] = []
+    w: List[dict] = []
+    try:
+        from . import episode_map as emap
+        from . import scan as _scan
+
+        try:
+            src = _scan.scan_source(proj.path, with_chapters=False)
+        except Exception:  # noqa: BLE001
+            src = None
+        if src and src.get("state") == "ready":
+            est = _scan.estimate_source_range(proj.path, proj.meta.get("brief"), src=src)
+            if est and "develop" not in sim_all_passed and "develop" in planned_union and not est.get("reached"):
+                done = int(est.get("done") or 0)
+                low, high = int(est.get("low") or 0), int(est.get("high") or 0)
+                if done < low:
+                    w.append({
+                        "code": "source_coverage_low",
+                        "message": (
+                            f"原著已拆 {done} 章，按 {est.get('episodes')} 集×{est.get('target_seconds'):g} 秒估算建议至少拆到第 {low} 章"
+                            f"（参考区间 {low}–{high} 章）；目前拆章覆盖率偏低，故事开发取材可能不够。"
+                        ),
+                        "action": {"label": "去原著页继续拆解", "kind": "tab", "tab": "source"},
+                    })
+
+        ms = emap.status(proj)
+        if ms.get("present"):
+            write_chain = {"write", "assets", "image-prompts", "director", "storyboard", "video-prompts", "review"}
+            touches_downstream = bool(set(planned_union) & write_chain)
+            if not ms.get("matches_plan") and (touches_downstream or "develop" in planned_union):
+                w.append({
+                    "code": "episode_map_plan_mismatch",
+                    "message": (
+                        f"分集地图（{ms.get('episode_count')} 集）与当前计划集数（{ms.get('planned_count')} 集）不一致或校验未过："
+                        + "；".join((ms.get("problems") or [])[:2])
+                    ),
+                })
+            map_ids = set(ms.get("episode_ids") or [])
+            missing_eps = [e for e in target_eps if e not in map_ids]
+            if missing_eps and touches_downstream:
+                w.append({
+                    "code": "episode_map_missing_ep",
+                    "message": f"分集地图还没有覆盖分集：{'、'.join(missing_eps[:8])}{'…' if len(missing_eps) > 8 else ''}；建议先通过「故事开发」刷新分集地图再写这些集的剧本。",
+                })
+    except Exception:  # noqa: BLE001
+        pass
+    return b, w
 
 
 def est_tokens(text: str) -> int:
@@ -130,6 +289,17 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
 
     sim_passed = set(proj.passed(ep))
     dur_hist = _duration_history(proj)
+    fp_rates, fp_samples = _first_pass_rates(proj)
+
+    def _factor_for(sid: str) -> Tuple[float, Optional[float], int]:
+        pr = fp_rates.get(sid)
+        n = int(fp_samples.get(sid, 0) or 0)
+        if pr is not None and n >= 2:
+            # 一次通过率越低预期尝试次数越多（1/rate），上下限保护在 1.0–3.0 倍
+            f = min(3.0, max(1.0, 1.0 / max(pr, 0.25)))
+            return f, pr, n
+        return 1.0, None, n
+
     eps = proj.episodes() or [ep]
     missing_models: Dict[str, List[str]] = {}
     est_rows: List[dict] = []
@@ -208,9 +378,11 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
         # 估算耗时：优先历史实测均值，否则按 25 tokens/s 估算
         ds = dur_hist.get(sid) or []
         if ds:
-            est_ms = int(sum(ds) / len(ds))
+            base_ms = int(sum(ds) / len(ds))
         else:
-            est_ms = int(max(20000, min(900000, expected_out / 25.0 * 1000)))
+            base_ms = int(max(20000, min(900000, expected_out / 25.0 * 1000)))
+        factor, fp_rate, fp_n = _factor_for(sid)
+        est_ms = int(base_ms * factor)
 
         est_in = 0
         try:
@@ -224,7 +396,8 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
 
         est_rows.append({
             "stage": sid, "name": s.name, "max_tokens": mt, "est_output": expected_out,
-            "hist_peak": hist_peak, "est_ms": est_ms, "est_input": est_in,
+            "hist_peak": hist_peak, "est_ms": est_ms, "base_est_ms": base_ms, "est_input": est_in,
+            "attempt_factor": round(factor, 3), "first_pass_rate": fp_rate, "pass_samples": fp_n,
         })
         sim_passed.add(sid)
 
@@ -250,17 +423,49 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
         for sid_e in extra_ids:
             s_e = BY_ID[sid_e]
             out_e = _DEFAULT_OUT.get(sid_e, 4500)
+            base_ms_e = int(max(20000, min(900000, out_e / 25.0 * 1000)))
+            f_e, fp_r_e, fp_n_e = _factor_for(sid_e)
             row = {
                 "stage": sid_e, "name": s_e.name,
                 "max_tokens": config.max_tokens_for(s_e),
                 "est_output": out_e, "hist_peak": 0,
-                "est_ms": int(max(20000, min(900000, out_e / 25.0 * 1000))),
+                "est_ms": int(base_ms_e * f_e), "base_est_ms": base_ms_e,
                 "est_input": int((s_e.min_chars + 6000) * 0.6),
+                "attempt_factor": round(f_e, 3), "first_pass_rate": fp_r_e, "pass_samples": fp_n_e,
             }
             unit_map[sid_e] = row
             est_rows.append(row)
         order = {s.id: i for i, s in enumerate(STAGES)}
         est_rows.sort(key=lambda r: order.get(r["stage"], 99))
+
+    batch_eps_raw = body.get("batch_episodes")
+    target_eps_for_check = [ep]
+    if isinstance(batch_eps_raw, list) and batch_eps_raw:
+        target_eps_for_check = [str(e).strip().upper() for e in batch_eps_raw if str(e).strip() in eps]
+        if not target_eps_for_check:
+            target_eps_for_check = [ep]
+        from . import pipeline as _pl_b
+
+        plan_by_ep = [_pl_b.plan(proj, e, include_optional=bool(body.get("include_optional"))) for e in target_eps_for_check]
+        unit_ids_b = {sid for p_e in plan_by_ep for sid in p_e}
+        for sid_b in sorted(unit_ids_b - set(unit_map.keys())):
+            if sid_b in BY_ID:
+                s_b = BY_ID[sid_b]
+                out_b = _DEFAULT_OUT.get(sid_b, 4500)
+                base_ms_b = int(max(20000, min(900000, out_b / 25.0 * 1000)))
+                fb, fpr_b, fpn_b = _factor_for(sid_b)
+                row_b = {
+                    "stage": sid_b, "name": s_b.name, "max_tokens": config.max_tokens_for(s_b),
+                    "est_output": out_b, "hist_peak": 0, "est_ms": int(base_ms_b * fb), "base_est_ms": base_ms_b,
+                    "est_input": int((s_b.min_chars + 6000) * 0.6),
+                    "attempt_factor": round(fb, 3), "first_pass_rate": fpr_b, "pass_samples": fpn_b,
+                }
+                unit_map[sid_b] = row_b
+                est_rows.append(row_b)
+        order_b = {s.id: i for i, s in enumerate(STAGES)}
+        est_rows.sort(key=lambda r: order_b.get(r["stage"], 99))
+    elif all_episodes:
+        target_eps_for_check = list(eps)
 
     total_steps = sum(len(p_e) for p_e in plan_by_ep)
     planned_union = list({sid for p_e in plan_by_ep for sid in p_e})
@@ -274,8 +479,14 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
     elif (set(planned_union) & {"image-prompts", "storyboard"}) and not config.image_configured:
         notices.append("本次只生成提示词文本，不会出图；之后想配参考图时再到「模型与图片设置」填图片模型即可。")
 
-    est_out_sum = sum(unit_map[sid]["est_output"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
-    est_in_sum = sum(unit_map[sid]["est_input"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
+    est_out_sum = sum(
+        int(unit_map[sid]["est_output"] * unit_map[sid].get("attempt_factor", 1.0))
+        for p_e in plan_by_ep for sid in p_e if sid in unit_map
+    )
+    est_in_sum = sum(
+        int(unit_map[sid]["est_input"] * unit_map[sid].get("attempt_factor", 1.0))
+        for p_e in plan_by_ep for sid in p_e if sid in unit_map
+    )
     est_ms_sum = sum(unit_map[sid]["est_ms"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
     low_ms = int(est_ms_sum * 0.8)
     high_ms = int(est_ms_sum * 1.4)
@@ -283,11 +494,34 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
     minutes_high = max(minutes_low, round(high_ms / 60000))
 
     steps = total_steps
+    has_factor = any(unit_map[sid].get("attempt_factor", 1.0) > 1.001 for p_e in plan_by_ep for sid in p_e if sid in unit_map)
+    basis_label = "已按历史一次通过率修正" if has_factor else "按历史/经验估算"
     summary_text = (
         f"预计 {steps} 步 · 约 {round(est_out_sum / 1000, 1)}k 输出 tokens · "
-        f"约 {minutes_low}–{minutes_high} 分钟（按历史/经验估算）"
+        f"约 {minutes_low}–{minutes_high} 分钟（{basis_label}）"
         if steps else "没有需要自动推进的阶段"
     )
+
+    # 新增 1：原著拆章与分集地图覆盖率（warning 级，有原著/地图才查）
+    _cb, _cw = _coverage_checks(proj, ep, target_eps_for_check, planned_union, set(proj.passed(ep)))
+    blockers.extend(_cb)
+    warnings.extend(_cw)
+
+    # 新增 2：网关额度 / 预算余量（exhausted→blocker，low→warning，查不到→notice 绝不误拦）
+    quota_fn = body.get("_quota_fn") or _query_quota
+    try:
+        quota = quota_fn(est_in_sum + est_out_sum)
+    except Exception:  # noqa: BLE001
+        quota = {"status": "unknown", "message": "额度查询异常，已跳过额度硬检查。"}
+    q_status = (quota or {}).get("status")
+    if q_status == "exhausted":
+        blockers.append({"code": "budget_exhausted", "message": quota.get("message") or "网关 token 预算余量已耗尽。"})
+    elif q_status == "low":
+        warnings.append({"code": "budget_low", "message": quota.get("message") or "网关预算余量低于本次预估消耗。"})
+    elif q_status == "unknown" and quota.get("message"):
+        notices.append(quota["message"])
+    elif q_status == "unlimited":
+        notices.append(quota.get("message") or "网关未设 token 预算上限。")
 
     # 去重 blocker message
     uniq_blockers, seen_b = [], set()
@@ -312,9 +546,11 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
             "est_duration_ms": est_ms_sum,
             "low_ms": low_ms,
             "high_ms": high_ms,
-            "basis": "history+estimate",
+            "basis": "history+passrate+estimate" if has_factor else "history+estimate",
+            "pass_rate_adjusted": has_factor,
             "per_stage": est_rows,
         },
+        "quota": quota or {"status": "unknown"},
         "probe": {"ok": bool(probe.get("ok")), "error": probe.get("error") or "",
                   "model_count": len(model_names)},
         "preflight_ms": 0,

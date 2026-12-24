@@ -303,11 +303,20 @@ def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
                 state = episode_state(proj, ep)
         except Exception:  # noqa: BLE001
             pass
+    try:
+        bq = load_state(proj).get("batch_queue")
+    except Exception:  # noqa: BLE001
+        bq = None
+    if isinstance(bq, dict) and bq.get("status") == "running":
+        bq = {**bq, "running": True}
+    elif isinstance(bq, dict):
+        bq = {**bq, "running": False}
     return {
         "id": pid,
         "ep": ep,
         "running": running,
         "state": state,
+        "batch_queue": bq,
         "plan": plan(proj, ep, include_optional),
         "passed": sorted(proj.passed(ep)),
         "upstream_stale": sorted(_impact_upstream_stale(proj, ep)),
@@ -1014,7 +1023,127 @@ def _run_episode(
             pass
 
 
-# ---------- 对外入口：单集（默认）/ 整季连跑 ----------
+# ---------- 对外入口：单集（默认）/ 整季连跑 / 勾选集数批量队列 ----------
+
+
+def _save_batch_queue(proj: Project, bq: dict) -> None:
+    try:
+        data = load_state(proj)
+        data["batch_queue"] = bq
+        save_state(proj, data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run_batch(
+    proj: Project,
+    episodes: List[str],
+    instruction: str = "",
+    include_optional: bool = False,
+) -> Iterator[Tuple[str, dict]]:
+    """勾选集数批量队列：按勾选顺序逐集跑 auto，单集卡住/失败**自动跳过继续下一集**。
+
+    - 只重跑勾选的分集（未勾选的集一律不碰）；
+    - 整批永不强制 `use_cloud=True`（是否走云端仍由用户自己在设置里开的 auto 模式决定）；
+    - 停止沿用 `/pipeline/stop`（复用 `_series` 停止事件）：用户点停止会掐断当前集并结束队列；
+    - 结果汇总写进流水线状态 `batch_queue` 并随 `pipeline_done(scope='batch')` 返回，刷新页面也能看到上次汇总。
+    """
+    pid = proj.meta.get("id", "")
+    all_eps = set(proj.episodes())
+    valid_eps: List[str] = []
+    for e in episodes or []:
+        eu = str(e or "").strip().upper()
+        if eu in all_eps and eu not in valid_eps:
+            valid_eps.append(eu)
+    if not valid_eps:
+        yield ("error", {"message": "没有可排队的有效分集（请勾选项目里已存在的集号）"})
+        return
+
+    with _runs_lock:
+        skey = _series_key(pid)
+        if skey in _series or any(k[:2] == skey for k in _runs):
+            yield ("error", {"message": "已有流水线或批量任务在跑，先停止或等它跑完"})
+            return
+        sev = threading.Event()
+        _series[skey] = sev
+
+    summary: List[dict] = []
+    t_start = _now()
+    bq = {
+        "status": "running", "reason": "", "started_at": t_start, "finished_at": None,
+        "queue": list(valid_eps), "current_ep": "", "index": 0,
+        "total": len(valid_eps), "items": summary, "running": True,
+    }
+    _save_batch_queue(proj, bq)
+    try:
+        yield ("batch_queue_start", {
+            "queue": list(valid_eps), "total": len(valid_eps), "started_at": t_start,
+        })
+        for idx, cur_ep in enumerate(valid_eps, 1):
+            if sev.is_set():
+                break
+            bq.update({"current_ep": cur_ep, "index": idx})
+            _save_batch_queue(proj, bq)
+            yield ("series_episode_start", {"ep": cur_ep, "index": idx, "total": len(valid_eps)})
+            last_pl: dict = {}
+            for ev, pl in _run_episode(
+                proj, cur_ep, mode="auto", instruction=instruction,
+                include_optional=include_optional, use_cloud=False,
+            ):
+                last_pl = pl
+                # 直播正文与步骤事件照常透传：用户停在对应集就能看到流式正文
+                yield (ev, pl)
+            st = last_pl.get("status") or "error"
+            reason = last_pl.get("reason") or ""
+            ok = st == "done"
+            entry = {
+                "ep": cur_ep, "status": st, "ok": ok, "reason": reason,
+                "ran": last_pl.get("ran") or [], "passed": last_pl.get("passed", 0),
+            }
+            summary.append(entry)
+            bq["items"] = list(summary)
+            _save_batch_queue(proj, bq)
+            yield ("batch_episode_done", {
+                "ep": cur_ep, "index": idx, "total": len(valid_eps),
+                "status": st, "ok": ok, "reason": reason,
+                "done_count": len(summary),
+                "succeeded": sum(1 for x in summary if x["ok"]),
+            })
+            if st == "stopped" and sev.is_set():
+                break
+
+        done_eps = {x["ep"] for x in summary}
+        unrun_eps = [e for e in valid_eps if e not in done_eps]
+        ok_cnt = sum(1 for x in summary if x["ok"])
+        skip_cnt = len(summary) - ok_cnt
+        stopped = sev.is_set()
+        if stopped:
+            status_ = "stopped"
+            reason = f"已手动停止：成功 {ok_cnt} 集，未过/跳过 {skip_cnt} 集，未跑 {len(unrun_eps)} 集"
+        elif not unrun_eps and skip_cnt == 0:
+            status_ = "done"
+            reason = f"批量队列完成：{ok_cnt} 集必需阶段全部通过门禁"
+        else:
+            bad_names = "、".join(x["ep"] for x in summary if not x["ok"])
+            reason = f"批量队列跑完：成功 {ok_cnt} 集，跳过/未过 {skip_cnt} 集（{bad_names}）"
+            if unrun_eps:
+                reason += f"，未跑 {len(unrun_eps)} 集"
+            status_ = "partial"
+        bq.update({
+            "status": status_, "reason": reason, "finished_at": _now(),
+            "current_ep": "", "items": summary, "running": False,
+        })
+        _save_batch_queue(proj, bq)
+        yield ("pipeline_done", {
+            "scope": "batch", "ep": summary[-1]["ep"] if summary else valid_eps[-1],
+            "status": status_, "reason": reason, "awaiting": False,
+            "episodes": summary, "queue": list(valid_eps),
+            "succeeded": ok_cnt, "failed": skip_cnt, "unrun": len(unrun_eps),
+            "ran": [x["ep"] for x in summary], "passed": ok_cnt, "total": len(valid_eps),
+        })
+    finally:
+        with _runs_lock:
+            _series.pop(_series_key(pid), None)
 
 
 def run(
@@ -1029,6 +1158,7 @@ def run(
     stages: Optional[List[str]] = None,
     use_cloud: bool = False,
     upgrade_reason: str = "",
+    batch_episodes: Optional[List[str]] = None,
 ) -> Iterator[Tuple[str, dict]]:
     """跑流水线。
 
@@ -1043,6 +1173,11 @@ def run(
         series_episode_start {ep, index, total}
         pipeline_done {scope:'series', status, reason, episodes:[{ep,status,reason}]}
     """
+    if batch_episodes is not None:
+        yield from run_batch(proj, batch_episodes, instruction=instruction,
+                             include_optional=include_optional)
+        return
+
     if not all_episodes:
         yield from _run_episode(
             proj, ep, mode=mode, instruction=instruction, stage_id=stage_id,

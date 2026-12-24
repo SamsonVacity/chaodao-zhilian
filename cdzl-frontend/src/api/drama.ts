@@ -835,9 +835,11 @@ export interface DramaPreflightResult {
     low_ms: number
     high_ms: number
     basis: string
-    per_stage: { stage: string; name: string; max_tokens: number; est_output: number; hist_peak: number; est_ms: number; est_input: number }[]
+    pass_rate_adjusted?: boolean
+    per_stage: { stage: string; name: string; max_tokens: number; est_output: number; hist_peak: number; est_ms: number; base_est_ms?: number; est_input: number; attempt_factor?: number; first_pass_rate?: number | null; pass_samples?: number }[]
   }
   probe: { ok: boolean; error: string; model_count: number }
+  quota?: { status: 'ok' | 'low' | 'exhausted' | 'unlimited' | 'unknown' | string; message?: string; remaining_tokens?: number; capacity_tokens?: number; used_tokens?: number }
   preflight_ms: number
 }
 
@@ -1204,6 +1206,17 @@ export interface PipelineSnapshot {
     /** 每个阶段生效的模型与上限 */
     stages?: Record<string, StageLlmInfo>
   }
+  batch_queue?: {
+    queue?: string[]
+    current_ep?: string
+    status?: string
+    running?: boolean
+    done?: number
+    skipped?: number
+    failed?: string[]
+    items?: { ep: string; status: string; [k: string]: unknown }[]
+    [k: string]: unknown
+  } | null
 }
 
 /** 流水线快照：上次跑到哪 + 当前计划 + 模型来源 */
@@ -1300,6 +1313,8 @@ export interface DramaLlmConfig {
   llm_backup_model?: string
   llm_backup_key_set?: boolean
   llm_failover?: boolean
+  cloud_price_in?: number
+  cloud_price_out?: number
   runtime_file?: string | null
 }
 
@@ -1328,6 +1343,8 @@ export interface RunPipelineOptions {
   overwrite?: boolean
   /** 整季连跑：按集顺序对每一集跑 auto 全流程（卡住即停） */
   all_episodes?: boolean
+  /** 勾选集数批量队列：按列表顺序跑，单集失败自动跳过继续，最后汇总 */
+  batch_episodes?: string[]
   /** 用云端强模型重跑（只重跑当前步，需允许云端增强已开启） */
   use_cloud?: boolean
   upgrade_reason?: string
@@ -1383,6 +1400,8 @@ export interface DramaLlmStagesPayload {
   llm_failover?: boolean
   cloud_api_key?: string
   llm_backup_api_key?: string
+  cloud_price_in?: number
+  cloud_price_out?: number
 }
 
 export interface DramaImageProbeResult {
@@ -1836,11 +1855,177 @@ export const stopDramaImageBatch = (id: string) =>
     .post<{ ok: boolean }>(`/drama/projects/${encodeURIComponent(id)}/images/batch-stop`, {}, { timeout: 15000 })
     .then((r) => unwrap<{ ok: boolean }>(r.data))
 
-export const packDramaImagesZip = (id: string, ep?: string) =>
+export const packDramaImagesZip = (id: string, ep?: string, allEpisodes = false) =>
   http
     .post<{ ok: boolean; count: number; rel: string; size_bytes: number }>(
       `/drama/projects/${encodeURIComponent(id)}/images/pack-zip`,
-      {},
-      { params: { ep }, timeout: 60000 },
+      { all_episodes: allEpisodes },
+      { params: { ep }, timeout: 120000 },
     )
     .then((r) => unwrap<{ ok: boolean; count: number; rel: string; size_bytes: number }>(r.data))
+
+// ---------- 第三批：路由预设 / 契约检查 / 成本周报 / 交付汇总 / ComfyUI 模板 ----------
+
+export interface RoutePresetRequest {
+  preset?: 'local-first' | 'quality-first' | string
+  small_model?: string
+  mid_model?: string
+  strong_model?: string
+  core_mode?: 'local' | 'cloud' | string
+  core_local_model?: string
+  apply?: boolean
+  check_models?: boolean
+  set_cloud_model?: boolean
+}
+
+export interface RoutePresetPlan {
+  preset: string
+  meta?: Record<string, any>
+  core_mode: string
+  overrides: Record<string, string>
+  models: Record<string, string>
+  rows: { stage: string; name: string; group: string; group_label: string; model: string; max_tokens: number; follow_global?: boolean; in_gateway?: boolean | null }[]
+  groups: { group: string; label: string; model: string; count: number; follow_global?: boolean; in_gateway?: boolean | null }[]
+  cloud_model_suggestion?: string
+  errors: string[]
+  warnings: string[]
+  note?: string
+  applied: boolean
+  gateway_checked?: boolean
+  config?: DramaLlmConfig
+}
+
+export const previewDramaRoutePreset = (body: RoutePresetRequest) =>
+  http
+    .post<RoutePresetPlan>('/drama/llm/route-presets', body || {}, { timeout: 30000 })
+    .then((r) => unwrap<RoutePresetPlan>(r.data))
+
+export interface DramaContractIssue {
+  code: string
+  level: 'blocker' | 'warning' | string
+  item_id: string
+  message: string
+  fix: string
+}
+
+export interface DramaContractReport {
+  ok: boolean
+  ep: string
+  checked_at: string
+  counts: { shots: number; motions: number; images: number; music: number; bound_first_frames: number }
+  first_frame_coverage: number
+  unbound_first_frames: string[]
+  blockers: DramaContractIssue[]
+  warnings: DramaContractIssue[]
+  rules_note?: string
+  manifest_dir?: string
+  manifests?: Record<string, { path: string; items: number; doc_sha256: string }>
+}
+
+export const getDramaContractCheck = (id: string, ep?: string) =>
+  http
+    .get<DramaContractReport>(`/drama/projects/${encodeURIComponent(id)}/contract-check`, {
+      params: { ep }, timeout: 30000,
+    })
+    .then((r) => unwrap<DramaContractReport>(r.data))
+
+export interface DramaCostAgg {
+  runs: number
+  passed: number
+  failed_runs: number
+  pass_rate: number | null
+  first_attempts: number
+  first_pass_rate: number | null
+  manual_edits: number
+  truncations: number
+  truncation_rate: number | null
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cloud_tokens: number
+  cloud_share: number | null
+  est_cost: number | null
+}
+
+export interface DramaCostReport {
+  generated_at: string
+  prices: { in_per_m: number; out_per_m: number; currency: string; note?: string }
+  summary: DramaCostAgg
+  baseline: {
+    ready: boolean
+    provisional: boolean
+    days_covered: number
+    window_label: string
+    current_label: string
+    note: string
+    compare: { key: string; label: string; baseline: number | null; current: number | null; delta: number | null; better: boolean | null }[]
+  }
+  weeks: (DramaCostAgg & { week: string; label: string })[]
+  episodes: (DramaCostAgg & { ep: string })[]
+  note?: string
+}
+
+export const getDramaCostReport = (id: string) =>
+  http
+    .get<DramaCostReport>(`/drama/projects/${encodeURIComponent(id)}/cost-report`, { timeout: 30000 })
+    .then((r) => unwrap<DramaCostReport>(r.data))
+
+export interface DramaDeliveryEp {
+  ep: string
+  passed_count: number
+  required_passed: number
+  required_total: number
+  all_required_passed: boolean
+  stage_states: Record<string, string>
+  stale_ids: string[]
+  stale_names?: string[]
+  next_stage?: { id: string; name: string; can_run: boolean; block_reason?: string } | null
+  image_saved_count: number
+  unbound_count: number
+  unbound_keys: string[]
+  shot_first_total: number
+  shot_first_bound: number
+  first_frame_coverage: number
+  music_count: number
+  music_missing_kinds: string[]
+  contract_blockers: number
+  contract_warnings: number
+  exported: boolean
+  exported_at?: string | null
+}
+
+export interface DramaDeliveryReport {
+  generated_at: string
+  project: { id: string; title: string; brief?: DramaBrief }
+  stage_defs: { id: string; name: string }[]
+  required_stage_ids: string[]
+  totals: {
+    episodes: number
+    all_required_passed_episodes: number
+    exported_episodes: number
+    saved_images: number
+    unbound_items: number
+    first_frame_total: number
+    first_frame_bound: number
+    first_frame_coverage: number
+    music_incomplete_episodes: number
+    contract_blockers: number
+    contract_warnings: number
+  }
+  episodes: DramaDeliveryEp[]
+}
+
+export const getDramaDeliveryReport = (id: string) =>
+  http
+    .get<DramaDeliveryReport>(`/drama/projects/${encodeURIComponent(id)}/delivery-report`, { timeout: 60000 })
+    .then((r) => unwrap<DramaDeliveryReport>(r.data))
+
+export const saveDramaComfyTemplate = (id: string, workflow: Record<string, any>) =>
+  http
+    .post<{ ok: boolean; nodes: string[] }>(`/drama/projects/${encodeURIComponent(id)}/comfy/template`, { workflow }, { timeout: 30000 })
+    .then((r) => unwrap<{ ok: boolean; nodes: string[] }>(r.data))
+
+export const saveDramaComfyMapping = (id: string, mapping: Record<string, string>) =>
+  http
+    .post<{ ok: boolean; mapping: Record<string, string> }>(`/drama/projects/${encodeURIComponent(id)}/comfy/mapping`, { mapping }, { timeout: 30000 })
+    .then((r) => unwrap<{ ok: boolean; mapping: Record<string, string> }>(r.data))

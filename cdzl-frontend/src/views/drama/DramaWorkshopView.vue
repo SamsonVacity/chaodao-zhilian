@@ -31,6 +31,7 @@ import {
 } from '@/api/drama'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
+import ProjectCreateWizard from '@/components/drama/ProjectCreateWizard.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
 import { directorHint } from '@/constants/directorStyles'
 const DirectorStyleGuide = defineAsyncComponent(() => import('@/components/drama/DirectorStyleGuide.vue'))
@@ -74,8 +75,10 @@ const styleGuideOpen = ref(false)
 /** 项目搜索：按剧名 / 一句话故事过滤 */
 const search = ref('')
 
-/** 新建 / 编辑共用一个弹窗，靠 mode 区分 */
+/** 新建走 5 步向导；编辑（或复制配置的副本）走原弹窗 */
 const modalOpen = ref(false)
+const wizardOpen = ref(false)
+const legacyCreate = ref(false)
 const mode = ref<'create' | 'edit'>('create')
 const target = ref<DramaProjectSummary | null>(null)
 const saving = ref(false)
@@ -214,6 +217,7 @@ const coverClass = (id: string) => {
 const duplicateSettings = (p: DramaProjectSummary) => {
   openEdit(p)
   mode.value = 'create'
+  legacyCreate.value = true
   target.value = null
   form.title = `${p.title.slice(0, 115)} · 副本`
 }
@@ -271,6 +275,8 @@ onMounted(() => {
 
 const openCreate = () => {
   mode.value = 'create'
+  legacyCreate.value = false
+  wizardOpen.value = true
   target.value = null
   activeTemplate.value = ''
   form.title = ''
@@ -286,6 +292,7 @@ const openCreate = () => {
 
 const openEdit = (p: DramaProjectSummary) => {
   mode.value = 'edit'
+  legacyCreate.value = false
   target.value = p
   activeTemplate.value = ''
   const b = p.brief || {}
@@ -311,6 +318,12 @@ const buildBrief = (): DramaBrief => {
   if (form.director_style || mode.value === 'edit') b.director_style = form.director_style.trim()
   if (form.director_notes.trim() || mode.value === 'edit') b.director_notes = form.director_notes.trim()
   return b
+}
+
+const onWizardCreated = async (pid: string) => {
+  msg.success('项目已创建')
+  await load()
+  if (pid) router.push({ path: `/drama/${pid}`, query: { screen: 'start' } })
 }
 
 const submit = async () => {
@@ -653,8 +666,10 @@ const pct = (p?: DramaProjectSummary) => {
         </div>
       </div>
 
-      <!-- ---------- 新建 / 编辑 ---------- -->
-      <el-dialog v-model="modalOpen" :title="mode === 'create' ? '新建短剧项目' : '编辑项目'" width="min(600px,94vw)" top="5vh" :close-on-click-modal="false" :close-on-press-escape="!saving && !styleGuideOpen" :show-close="!saving">
+      <ProjectCreateWizard v-model="wizardOpen" @created="onWizardCreated" @refresh-list="load" />
+
+      <!-- ---------- 编辑（或复制配置副本） ---------- -->
+      <el-dialog v-if="mode === 'edit' || legacyCreate" v-model="modalOpen" :title="mode === 'create' ? '新建短剧项目' : '编辑项目'" width="min(600px,94vw)" top="5vh" :close-on-click-modal="false" :close-on-press-escape="!saving && !styleGuideOpen" :show-close="!saving">
         <div class="dw-scope drama-root" :data-drama-theme="theme">
           <div v-if="mode === 'create'" class="dw-tpl">
             <span class="dw-tpl-hd">从模板开始</span>

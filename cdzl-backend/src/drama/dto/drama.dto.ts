@@ -6,7 +6,7 @@
  * 但危险操作（删项目）必须显式确认，不能靠默认值蒙混过去。
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 /** 简报：建项目时的一次性设定（语言、画幅、集数、时长等） */
 export class DramaBriefDto {
@@ -180,4 +180,11 @@ export class RunPipelineDto {
   @IsString()
   @MaxLength(100)
   upgrade_reason?: string;
+
+  @ApiPropertyOptional({ description: '勾选集数批量队列：按给定顺序逐集跑，单集失败自动跳过并汇总', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  batch_episodes?: string[];
 }

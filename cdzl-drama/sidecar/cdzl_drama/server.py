@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import cloud_upgrade, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, scan, skills, source_book, source_extract, source_import, translate, usage_stats
+from . import cloud_upgrade, contract, cost_report, delivery, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, routing, scan, skills, source_book, source_extract, source_import, translate, usage_stats
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -471,6 +471,15 @@ class Handler(WorkspaceHTTPHandler):
                 # 只读问答抽屉：为什么锁着 / 喂了什么 / 改了影响谁 / 上版改了什么
                 if seg[3] == "qa" and len(seg) == 4:
                     return self._json(qa.overview(proj, self._ep(q, proj), (q.get("stage") or [""])[0]))
+                # 4 产物轻量契约：manifest 重建 + 跨条目引用完整性分级检查
+                if seg[3] == "contract-check" and len(seg) == 4:
+                    return self._json(contract.report(proj, self._ep(q, proj), rebuild=True))
+                # 成本质量周报 / 趋势报表（按周、按集、基线对比）
+                if seg[3] == "cost-report" and len(seg) == 4:
+                    return self._json(cost_report.report(proj))
+                # 开工台 / 交付台汇总：跨集阶段矩阵、缺漏、未绑定图、MUSIC 缺类、契约 blocker
+                if seg[3] == "delivery-report" and len(seg) == 4:
+                    return self._json(delivery.report(proj))
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
                 # 配乐提示词（MUSIC-* 文本条目与提示级 lint）
@@ -547,6 +556,13 @@ class Handler(WorkspaceHTTPHandler):
                 return self._json({"id": proj.meta["id"],
                                    "project": self._project_view(proj, proj.episodes()[0])})
 
+            # 本地优先 / 质量优先路由预设：预览（apply=false）或整表套用（apply=true）
+            if seg == ["api", "llm", "route-presets"]:
+                try:
+                    return self._json(routing.preview_or_apply(self._body()))
+                except ValueError as e:
+                    return self._err(400, str(e))
+
             # ---------- 图片渠道测试出图（全局模型设置用，纯内存预览） ----------
             if seg == ["api", "llm", "image-test"]:
                 body = self._body()
@@ -602,6 +618,8 @@ class Handler(WorkspaceHTTPHandler):
                     return self._json(images.stop_batch(proj))
                 if action == "images" and len(seg) == 5 and seg[4] == "pack-zip":
                     body = self._body()
+                    if body.get("all_episodes"):
+                        return self._json(delivery.pack_all_images_zip(proj))
                     ep = self._ep(q, proj)
                     return self._json(images.pack_saved_zip(proj, ep))
                 if action == "images" and len(seg) == 5 and seg[4] == "generate":
@@ -733,6 +751,8 @@ class Handler(WorkspaceHTTPHandler):
                     "llm_failover": body.get("llm_failover") if isinstance(body.get("llm_failover"), bool) else None,
                     "cloud_api_key": body.get("cloud_api_key") if isinstance(body.get("cloud_api_key"), str) else None,
                     "llm_backup_api_key": body.get("llm_backup_api_key") if isinstance(body.get("llm_backup_api_key"), str) else None,
+                    "cloud_price_in": body.get("cloud_price_in") if isinstance(body.get("cloud_price_in"), (int, float)) and not isinstance(body.get("cloud_price_in"), bool) else None,
+                    "cloud_price_out": body.get("cloud_price_out") if isinstance(body.get("cloud_price_out"), (int, float)) and not isinstance(body.get("cloud_price_out"), bool) else None,
                 }
                 if "image_seed" in body:
                     kw["image_seed"] = body.get("image_seed")
@@ -752,6 +772,10 @@ class Handler(WorkspaceHTTPHandler):
                     return self._err(404, "阶段不存在")
                 ep = self._ep(q, proj)
                 proj.write_doc(stage, ep, self._body().get("text") or "")
+                try:
+                    proj.record_manual_edit(stage.id, ep)
+                except Exception:  # noqa: BLE001
+                    pass
                 return self._json({"ok": True, "chars": proj.doc_chars(stage, ep)})
 
             # 保存某一封记忆文件（key 或中文文件名均可）
@@ -1056,6 +1080,12 @@ class Handler(WorkspaceHTTPHandler):
                 stages=stage_list or None,
                 use_cloud=bool(body.get("use_cloud")),
                 upgrade_reason=str(body.get("upgrade_reason") or ""),
+                batch_episodes=(
+                    [str(x).strip().upper() for x in body.get("batch_episodes")
+                     if isinstance(x, str) and str(x).strip()]
+                    if isinstance(body.get("batch_episodes"), list)
+                    else None
+                ),
             )
             for event, payload in gen:
                 self._sse(event, payload)
@@ -1119,6 +1149,23 @@ class Handler(WorkspaceHTTPHandler):
             for b in sorted(bmap.values(), key=lambda x: (x.get("base_id") or "", x.get("part") or ""))
             if b.get("rel")
         ]
+        # 附 4 产物契约 manifest 清单与引用完整性分级结果（不改动 gate 判定）
+        try:
+            crep = contract.report(proj, episode, rebuild=True)
+            pack["manifest"] = {
+                "dir": crep.get("manifest_dir"),
+                "files": crep.get("manifests"),
+            }
+            pack["contract_check"] = {
+                "ok": crep.get("ok"),
+                "counts": crep.get("counts"),
+                "first_frame_coverage": crep.get("first_frame_coverage"),
+                "blockers": crep.get("blockers"),
+                "warnings": crep.get("warnings"),
+            }
+        except Exception as e:  # noqa: BLE001
+            pack["manifest"] = None
+            pack["contract_check"] = {"ok": False, "error": str(e)}
         return pack
 
     def _export_one(self, proj: Project, episode: str, body: dict) -> dict:
@@ -1144,6 +1191,15 @@ class Handler(WorkspaceHTTPHandler):
                 continue
         (out_dir / "prompt-pack.json").write_text(
             json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        manifest_payload = {
+            "episode": episode,
+            "generated_at": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "files": (pack.get("manifest") or {}).get("files"),
+            "check": pack.get("contract_check"),
+        }
+        (out_dir / "contract-manifest.json").write_text(
+            json.dumps(manifest_payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
         written, unmapped = [], []
@@ -1204,6 +1260,9 @@ class Handler(WorkspaceHTTPHandler):
             "image_injected_workflows": injected_images,
             "unmapped": sorted(set(unmapped)),
             "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan") and not str(v.get("id", "")).startswith("MUSIC-")],
+            "contract_ok": (pack.get("contract_check") or {}).get("ok"),
+            "contract_blockers": len((pack.get("contract_check") or {}).get("blockers") or []),
+            "contract_warnings": len((pack.get("contract_check") or {}).get("warnings") or []),
             "note": None if written else "未渲染工作流：先上传 API 格式的 ComfyUI 模板",
         }
 
@@ -1216,13 +1275,51 @@ class Handler(WorkspaceHTTPHandler):
                     results.append(self._export_one(proj, ep, body))
                 except Exception as e:  # noqa: BLE001
                     results.append({"ok": False, "episode": ep, "error": str(e)})
+            zip_rel = None
+            if body.get("zip") or body.get("pack_zip"):
+                import zipfile
+                zdir = proj.path / "导出"
+                zdir.mkdir(parents=True, exist_ok=True)
+                zname = "prompt-packs-all.zip"
+                zpath = zdir / zname
+                with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for ep in proj.episodes():
+                        ed = zdir / ep
+                        if not ed.is_dir():
+                            continue
+                        for fp in sorted(ed.rglob("*")):
+                            if fp.is_file():
+                                zf.write(fp, f"{ep}/{fp.relative_to(ed).as_posix()}")
+                    # 附全季汇总清单与质检总览
+                    summary = {
+                        "project": proj.meta.get("title"),
+                        "exported_episodes": [r.get("episode") for r in results if r.get("ok")],
+                        "results": [
+                            {k: r.get(k) for k in ("episode", "ok", "counts", "contract_ok", "contract_blockers", "contract_warnings", "error")}
+                            for r in results
+                        ],
+                    }
+                    zf.writestr("delivery-summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
+                zip_rel = f"导出/{zname}"
             return self._json({
                 "ok": True,
                 "all_episodes": True,
                 "episodes": len(results),
                 "results": results,
+                "zip_rel": zip_rel,
             })
-        return self._json(self._export_one(proj, episode, body))
+        res = self._export_one(proj, episode, body)
+        if body.get("zip") or body.get("pack_zip"):
+            import zipfile
+            ed = proj.path / "导出" / episode
+            zname = f"{episode}-prompt-pack.zip"
+            zpath = ed.parent / zname
+            with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+                for fp in sorted(ed.rglob("*")):
+                    if fp.is_file():
+                        zf.write(fp, f"{episode}/{fp.relative_to(ed).as_posix()}")
+            res["zip_rel"] = f"导出/{zname}"
+        return self._json(res)
 
 
 def serve():

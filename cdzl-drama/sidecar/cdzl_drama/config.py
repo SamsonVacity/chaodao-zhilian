@@ -23,6 +23,14 @@ def _opt_int(value) -> "int | None":
         return None
 
 
+def _opt_float(value) -> float:
+    try:
+        f = float(value)
+        return f if f >= 0 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # 模型配置项对应的环境变量名
 _LLM_ENV_NAMES = {
     "llm_base_url": "DRAMA_LLM_BASE_URL",
@@ -205,6 +213,9 @@ class Config:
         self.llm_backup_api_key = os.getenv("DRAMA_LLM_BACKUP_API_KEY", "").strip()
         self.llm_backup_model = os.getenv("DRAMA_LLM_BACKUP_MODEL", "").strip()
         self.llm_failover = os.getenv("DRAMA_LLM_FAILOVER", "1") != "0"
+        # 周报估算单价（元 / 百万 tokens）：默认 0 表示未填单价，报表返回 est_cost=None 不虚报 ¥0
+        self.cloud_price_in = _opt_float(os.getenv("DRAMA_CLOUD_PRICE_IN", "0"))
+        self.cloud_price_out = _opt_float(os.getenv("DRAMA_CLOUD_PRICE_OUT", "0"))
 
         self._lock = threading.RLock()
         # 记录运行时覆盖前后的差异来源，便于 /api/health 展示
@@ -350,6 +361,10 @@ class Config:
                 setattr(self, key, val.strip())
         if isinstance(payload.get("llm_failover"), bool):
             self.llm_failover = payload["llm_failover"]
+        for pkey in ("cloud_price_in", "cloud_price_out"):
+            pval = payload.get(pkey)
+            if isinstance(pval, (int, float)) and not isinstance(pval, bool) and pval >= 0:
+                setattr(self, pkey, float(pval))
         if "image_seed" in payload and payload["image_seed"] is not _UNSET:
             self.image_seed = _opt_int(payload["image_seed"])
         if isinstance(payload.get("image_style_suffix"), str):
@@ -368,6 +383,8 @@ class Config:
             "llm_failover": self.llm_failover,
             "image_seed": self.image_seed,
             "image_style_suffix": self.image_style_suffix,
+            "cloud_price_in": self.cloud_price_in,
+            "cloud_price_out": self.cloud_price_out,
         }
 
     def apply_runtime(self, payload: dict) -> dict:
@@ -481,6 +498,8 @@ class Config:
             self.llm_backup_api_key = os.getenv("DRAMA_LLM_BACKUP_API_KEY", "").strip()
             self.llm_backup_model = os.getenv("DRAMA_LLM_BACKUP_MODEL", "").strip()
             self.llm_failover = os.getenv("DRAMA_LLM_FAILOVER", "1") != "0"
+            self.cloud_price_in = _opt_float(os.getenv("DRAMA_CLOUD_PRICE_IN", "0"))
+            self.cloud_price_out = _opt_float(os.getenv("DRAMA_CLOUD_PRICE_OUT", "0"))
             if self.runtime_file and self.runtime_file.exists():
                 try:
                     self.runtime_file.unlink()
@@ -521,6 +540,8 @@ class Config:
         llm_failover=None,
         cloud_api_key=None,
         llm_backup_api_key=None,
+        cloud_price_in=None,
+        cloud_price_out=None,
     ) -> dict:
         """整表替换阶段级模型/上限（界面「模型与图片设置」保存用）。
 
@@ -529,9 +550,9 @@ class Config:
         """
         try:
             from .stages import EXTRACT_STAGE, STAGES
-            valid = {s.id for s in [*STAGES, EXTRACT_STAGE]}
+            valid = {s.id for s in [*STAGES, EXTRACT_STAGE]} | {"translate"}
         except Exception:  # noqa: BLE001
-            valid = set()
+            valid = {"translate"}
         clean_models = {}
         if isinstance(models, dict):
             for k, v in models.items():
@@ -589,6 +610,9 @@ class Config:
             payload["cloud_api_key"] = cloud_api_key.strip()
         if isinstance(llm_backup_api_key, str) and llm_backup_api_key.strip():
             payload["llm_backup_api_key"] = llm_backup_api_key.strip()
+        for pkey, pval in (("cloud_price_in", cloud_price_in), ("cloud_price_out", cloud_price_out)):
+            if isinstance(pval, (int, float)) and not isinstance(pval, bool) and pval >= 0:
+                payload[pkey] = float(pval)
         return self.apply_runtime(payload)
 
     def ensure(self) -> None:
@@ -643,6 +667,8 @@ class Config:
             "llm_backup_model": self.llm_backup_model,
             "llm_backup_key_set": bool(self.llm_backup_api_key or self.llm_api_key),
             "llm_failover": self.llm_failover,
+            "cloud_price_in": self.cloud_price_in,
+            "cloud_price_out": self.cloud_price_out,
             "runtime_file": str(self.runtime_file) if self.runtime_file else None,
             "gate_command": self.gate_command or None,
         }
@@ -653,7 +679,7 @@ class Config:
             from .stages import EXTRACT_STAGE, STAGES  # 延迟导入，避免 config ↔ stages 循环
         except Exception:  # noqa: BLE001
             return {}
-        return {
+        rows = {
             s.id: {
                 "name": s.name,
                 "model": self.model_for(s),
@@ -662,6 +688,16 @@ class Config:
             }
             for s in [*STAGES, EXTRACT_STAGE]
         }
+        # 翻译也支持独立小模型别名覆盖（translate.py 传 id='translate' 读 model_for）
+        from types import SimpleNamespace
+        tr = SimpleNamespace(id="translate", model=None, max_tokens=4096)
+        rows["translate"] = {
+            "name": "提示词翻译",
+            "model": self.model_for(tr),
+            "max_tokens": self.max_tokens_for(tr),
+            "source": self.source_for(tr),
+        }
+        return rows
 
 
 def _now() -> str:

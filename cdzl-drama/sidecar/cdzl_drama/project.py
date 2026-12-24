@@ -621,6 +621,18 @@ class Project:
         self.save()
         return applied
 
+    def record_manual_edit(self, stage_id: str, episode: str) -> None:
+        """记录一次人工在界面保存文档的干预，供成本质量周报按周/按集统计（自本版起累计）。"""
+        log = self.meta.get("manual_edit_log")
+        if not isinstance(log, list):
+            log = self.meta["manual_edit_log"] = []
+        log.append({"at": _now(), "stage": stage_id, "ep": episode})
+        del log[:-2000]
+        rec = self.meta.setdefault("episodes", {}).setdefault(episode, {}).setdefault(stage_id, {})
+        if isinstance(rec, dict):
+            rec["manual_edits"] = int(rec.get("manual_edits") or 0) + 1
+        self.save()
+
     def _sync_manifest_aspect_ratio(self, ratio: str) -> bool:
         """把 brief.aspect_ratio 同步进 short-drama.json 的 format.aspect_ratio。
 
@@ -1183,6 +1195,13 @@ class Project:
             try:
                 from . import episode_map as _emap
                 _emap.ensure_episodes(self)
+            except Exception:  # noqa: BLE001
+                pass
+        if ok:
+            # 4 个结构化产物的轻量契约 manifest：门禁通过时同步刷新 `.cdzl-contract/<阶段>.json`
+            try:
+                from . import contract as _contract
+                _contract.write_for_stage(self, episode, stage.id)
             except Exception:  # noqa: BLE001
                 pass
         return {

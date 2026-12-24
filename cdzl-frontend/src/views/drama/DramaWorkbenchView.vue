@@ -84,14 +84,12 @@ import {
   getDramaSavedImages,
   preflightDrama,
   probeDramaImage,
-  testDramaImage,
   bindDramaImage,
   type DramaImagePromptEntry,
   type DramaImageGenResult,
   type DramaSavedImage,
   type DramaMusicEntry,
   type DramaPreflightResult,
-  type DramaImageProbeResult,
   getDramaReviewLoop,
   getDramaUsageStats,
   getDramaImageDelivery,
@@ -112,6 +110,15 @@ import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
 import { directorHint } from '@/constants/directorStyles'
 import DirectorStyleGuide from '@/components/drama/DirectorStyleGuide.vue'
+import StageRail from '@/components/drama/StageRail.vue'
+import NextActionCard from '@/components/drama/NextActionCard.vue'
+import GateCard from '@/components/drama/GateCard.vue'
+import DocPane from '@/components/drama/DocPane.vue'
+import BookPanel from '@/components/drama/BookPanel.vue'
+import SettingsDrawer from '@/components/drama/SettingsDrawer.vue'
+import DramaStartScreen from '@/components/drama/DramaStartScreen.vue'
+import DramaDeliveryScreen from '@/components/drama/DramaDeliveryScreen.vue'
+import BatchQueuePanel from '@/components/drama/BatchQueuePanel.vue'
 
 const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
@@ -125,6 +132,7 @@ const auth = useAuthStore()
 // ---------- 标签页 ----------
 
 type Tab = 'pipeline' | 'matrix' | 'source' | 'memory' | 'review' | 'images'
+type Screen = 'start' | 'pipeline' | 'delivery'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
@@ -149,11 +157,46 @@ const readTab = (v: unknown): Tab => {
 
 const tab = ref<Tab>(readTab(route.query.tab))
 
+/** 三屏主视图：开工台 / 流水线 / 交付台。显式带旧 tab 深链（非 pipeline）时自动落在流水线屏，兼容旧链接。 */
+const readScreen = (q: typeof route.query): Screen => {
+  if (q.screen === 'start' || q.screen === 'pipeline' || q.screen === 'delivery') return q.screen
+  if (q.tab && q.tab !== 'pipeline') return 'pipeline'
+  if (q.ratioRerun || q.countRerun) return 'pipeline'
+  return 'start'
+}
+const screen = ref<Screen>(readScreen(route.query))
+const screenRefreshToken = ref(0)
+
+function setScreen(sc: Screen) {
+  if (screen.value === sc) return
+  screen.value = sc
+  const q: Record<string, any> = { ...route.query, screen: sc }
+  if (sc !== 'pipeline') delete q.tab
+  router.replace({ query: q })
+}
+
+watch(
+  () => route.query.screen,
+  () => {
+    const next = readScreen(route.query)
+    if (next !== screen.value) screen.value = next
+  },
+)
+
+watch(screen, (sc) => {
+  if (sc === 'pipeline') {
+    void loadPipeline()
+    if (tab.value === 'source') void syncBookStatus()
+    if (tab.value === 'images') void loadImageDelivery()
+  }
+})
+
 /** 切标签写进 URL：刷新 / 分享 / 后退都还停在同一个标签上 */
 function setTab(t: Tab) {
-  if (tab.value === t) return
+  if (tab.value === t && screen.value === 'pipeline') return
   tab.value = t
-  router.replace({ query: { ...route.query, tab: t } })
+  screen.value = 'pipeline'
+  router.replace({ query: { ...route.query, screen: 'pipeline', tab: t } })
 }
 
 watch(
@@ -268,12 +311,6 @@ const streamText = ref('')
 
 // ---------- 全书汇总（书级 S1 + S3–S5，后台 map-reduce）与分集地图摘要 ----------
 
-const BOOK_PRODUCTS: { file: string; label: string }[] = [
-  { file: 'story-units.md', label: '剧情单元' },
-  { file: 'characters.md', label: '人物' },
-  { file: 'world.md', label: '世界观' },
-  { file: 'adaptation-value.md', label: '改编价值' },
-]
 
 const bookLive = ref<SourceBookStatus | null>(null)
 const bookBusy = ref(false)
@@ -2116,153 +2153,75 @@ const diffStat = computed(() => {
   return { add, del }
 })
 
-// ---------- 模型与图片设置（阶段级模型 / 上限 + 图片模型） ----------
+// ---------- 统一设置抽屉（模型/路由/画幅/ComfyUI 模板已收进 SettingsDrawer） ----------
 
-interface CfgRow {
-  id: string
-  name: string
-  model: string
-  max_tokens: string
-}
 const cfgOpen = ref(false)
-const cfgSaving = ref(false)
-const cfgRows = ref<CfgRow[]>([])
-const cfgImageModel = ref('')
-const cfgImageSize = ref('1024x1024')
-const cfgImageBaseUrl = ref('')
-const cfgImageSeed = ref('')
-const cfgImageStyleSuffix = ref('')
-const cfgCloudAllow = ref(false)
-const cfgCloudMode = ref<'ask' | 'auto'>('ask')
-const cfgCloudModel = ref('')
-const cfgCloudBaseUrl = ref('')
-const cfgCloudApiKey = ref('')
-const cfgFailover = ref(true)
-const cfgBackupBaseUrl = ref('')
-const cfgBackupModel = ref('')
-const cfgBackupApiKey = ref('')
-const imgProbeBusy = ref(false)
-const imgProbeRes = ref<DramaImageProbeResult | null>(null)
-const imgTestBusy = ref(false)
-const imgTestRes = ref<{ data_url: string; message: string; model: string } | null>(null)
 
 const openModelSettings = () => {
-  const stages = llmCfg.value?.llm_stages || {}
-  const models = llmCfg.value?.llm_stage_models || {}
-  const tokens = llmCfg.value?.llm_stage_max_tokens || {}
-  cfgRows.value = Object.entries(stages).map(([id, info]) => ({
-    id,
-    name: (info as any)?.name || id,
-    model: models[id] || '',
-    max_tokens: tokens[id] ? String(tokens[id]) : '',
-  }))
-  cfgImageModel.value = llmCfg.value?.image_model || ''
-  cfgImageSize.value = llmCfg.value?.image_size || '1024x1024'
-  cfgImageBaseUrl.value = llmCfg.value?.image_base_url_override ?? ''
-  cfgImageSeed.value = llmCfg.value?.image_seed !== null && llmCfg.value?.image_seed !== undefined ? String(llmCfg.value.image_seed) : ''
-  cfgImageStyleSuffix.value = llmCfg.value?.image_style_suffix || ''
-  cfgCloudAllow.value = !!llmCfg.value?.cloud_allow
-  cfgCloudMode.value = llmCfg.value?.cloud_mode === 'auto' ? 'auto' : 'ask'
-  cfgCloudModel.value = llmCfg.value?.cloud_model || ''
-  cfgCloudBaseUrl.value = llmCfg.value?.cloud_base_url_override ?? ''
-  cfgCloudApiKey.value = ''
-  cfgFailover.value = llmCfg.value?.llm_failover !== false
-  cfgBackupBaseUrl.value = llmCfg.value?.llm_backup_base_url || ''
-  cfgBackupModel.value = llmCfg.value?.llm_backup_model || ''
-  cfgBackupApiKey.value = ''
-  imgProbeRes.value = null
-  imgTestRes.value = null
   cfgOpen.value = true
 }
 
-const saveModelSettings = async (opts?: { keepOpen?: boolean; silent?: boolean }) => {
-  if (cfgSaving.value) return false
-  const seedText = cfgImageSeed.value.trim()
-  if (seedText && (!/^\d+$/.test(seedText) || !Number.isSafeInteger(Number(seedText)))) {
-    msg.warning('默认 Seed 要是非负整数，留空表示不固定')
-    return false
-  }
-  // 总开关默认关：从关拨到开必须先弹费用与安全边界提示
-  if (cfgCloudAllow.value && !llmCfg.value?.cloud_allow) {
-    const tip =
-      '开启「允许云端增强」后，触发质量升级或手动选择时会调用云端强模型，按实际 token 计费。\n\n' +
-      (cfgCloudMode.value === 'auto'
-        ? '当前选的是「自动切换」：满足 4 个硬信号且未夹带原著原文时，不再逐次询问就会发云端请求，请确认预算可控。\n\n'
-        : '当前选的是「询问后再切」：每次切云端前都会弹卡片写明原因与预计 tokens，等你确认才发。\n\n') +
-      '原著原文不出本机（服务端强制扫描）；云端产出与本地过同一套门禁；覆盖前自动存快照可回退。\n\n确定开启？'
-    if (!window.confirm(tip)) return false
-  }
-  cfgSaving.value = true
+/** 不触发整屏 loading 闪屏地刷新项目元信息（设置抽屉改画幅/模板后调用） */
+const refreshProjSilent = async () => {
   try {
-    const stage_models: Record<string, string> = {}
-    const stage_max_tokens: Record<string, number> = {}
-    for (const r of cfgRows.value) {
-      const m = (r.model || '').trim()
-      if (m) stage_models[r.id] = m
-      const n = parseInt(String(r.max_tokens || '').trim(), 10)
-      if (Number.isFinite(n) && n > 0) stage_max_tokens[r.id] = n
-    }
-    const r = await saveDramaLlmStages({
-      stage_models,
-      stage_max_tokens,
-      image_model: cfgImageModel.value.trim(),
-      image_size: cfgImageSize.value.trim() || '1024x1024',
-      image_base_url: cfgImageBaseUrl.value.trim(),
-      image_seed: seedText ? Number(seedText) : null,
-      image_style_suffix: cfgImageStyleSuffix.value,
-      cloud_allow: cfgCloudAllow.value,
-      cloud_mode: cfgCloudMode.value,
-      cloud_model: cfgCloudModel.value.trim(),
-      cloud_base_url: cfgCloudBaseUrl.value.trim(),
-      llm_failover: cfgFailover.value,
-      llm_backup_base_url: cfgBackupBaseUrl.value.trim(),
-      llm_backup_model: cfgBackupModel.value.trim(),
-      ...(cfgCloudApiKey.value.trim() ? { cloud_api_key: cfgCloudApiKey.value.trim() } : {}),
-      ...(cfgBackupApiKey.value.trim() ? { llm_backup_api_key: cfgBackupApiKey.value.trim() } : {}),
-    })
-    if (r?.config) llmCfg.value = r.config as DramaLlmConfig
-    if (!opts?.keepOpen) cfgOpen.value = false
-    if (!opts?.silent) msg.success('已保存模型设置，下一次生成起按新配置执行')
-    await loadPipeline()
-    if (curStage.value) void loadInject()
-    void loadLlmConfig()
-    return true
-  } catch (e: any) {
-    msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
-    return false
-  } finally {
-    cfgSaving.value = false
+    const d = await getDramaProject(pid.value, ep.value || undefined)
+    proj.value = d
+    if (!ep.value && d.episodes.length) ep.value = d.episodes[0]
+  } catch { /* 保留现有展示 */ }
+}
+
+const onSettingsSaved = (cfg: DramaLlmConfig) => {
+  llmCfg.value = cfg
+  void loadPipeline()
+  if (curStage.value) void loadInject()
+}
+
+const onBriefSaved = async (oldBrief: Record<string, any>, newBrief: Record<string, any>) => {
+  const oldRatio = String(oldBrief?.aspect_ratio || '')
+  const newRatio = String(newBrief?.aspect_ratio || '')
+  const oldCount = Number(oldBrief?.episode_count || 0)
+  const newCount = Number(newBrief?.episode_count || 0)
+  await refreshProjSilent()
+  void loadPipeline()
+  if (curStage.value) await loadDoc()
+  if (!proj.value) return
+  if (oldRatio !== newRatio) {
+    openRatioRerunCheck(oldRatio, newRatio, proj.value)
+  } else if (oldCount !== newCount) {
+    openCountRerunCheck(oldCount, newCount, proj.value)
   }
 }
 
-/** 先保存弹窗里当前填的图片配置再自检，保证自检的就是眼前这组参数 */
-const doImageProbe = async () => {
-  if (imgProbeBusy.value) return
-  imgProbeBusy.value = true
-  try {
-    const ok = await saveModelSettings({ keepOpen: true, silent: true })
-    if (!ok) return
-    imgProbeRes.value = await probeDramaImage()
-  } catch (e: any) {
-    msg.error('图片自检失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    imgProbeBusy.value = false
-  }
+const onComfySaved = async () => {
+  await refreshProjSilent()
+  msg.success('项目模板配置已刷新')
 }
 
-const doImageTest = async () => {
-  if (imgTestBusy.value) return
-  if (!window.confirm('测试会真实调用图片接口生成 1 张图（纯预览，不进项目图库、不花文档生成的钱）。继续？')) return
-  imgTestBusy.value = true
-  try {
-    const ok = await saveModelSettings({ keepOpen: true, silent: true })
-    if (!ok) return
-    imgTestRes.value = await testDramaImage()
-  } catch (e: any) {
-    msg.error('测试出图失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    imgTestBusy.value = false
+/** 开工台 / 批量队列里点「下一步直达」：落到指定集与阶段，进流水线屏 */
+const openFromScreen = (episode: string, stageIdArg?: string) => {
+  const sameEp = ep.value === episode
+  if (stageIdArg) initialStage = stageIdArg
+  screen.value = 'pipeline'
+  tab.value = 'pipeline'
+  if (!sameEp) {
+    ep.value = episode
+  } else if (stageIdArg && proj.value?.stages.some((s) => s.id === stageIdArg)) {
+    stageId.value = stageIdArg
+    initialStage = ''
+    void loadPipeline()
+  } else {
+    void loadPipeline()
   }
+  const q: Record<string, any> = { ...route.query, screen: 'pipeline', tab: 'pipeline' }
+  if (ep.value) q.ep = ep.value
+  void router.replace({ query: q })
+}
+
+const onBatchFinished = async () => {
+  screenRefreshToken.value += 1
+  await refreshProjSilent()
+  await loadPipeline()
+  if (curStage.value) await loadDoc()
 }
 
 // ---------- 阶段配图（3 张候选对比 → 确认保存 / 重新生成） ----------
@@ -2967,6 +2926,10 @@ const maybeOpenRatioRerun = (d: DramaProjectDetail) => {
   delete q.from
   delete q.to
   void router.replace({ query: q })
+  openRatioRerunCheck(from, to, d)
+}
+
+function openRatioRerunCheck(from: string, to: string, d: DramaProjectDetail) {
   const stages = RATIO_RERUN_STAGES
     .map((id) => d.stages.find((s) => s.id === id))
     .filter((s): s is DramaStageState => !!s && ((s.chars || 0) > 0 || s.status === 'passed'))
@@ -3020,6 +2983,10 @@ const maybeOpenCountRerun = (d: DramaProjectDetail) => {
   delete q.fromCount
   delete q.toCount
   void router.replace({ query: q })
+  openCountRerunCheck(fromCount, toCount, d)
+}
+
+function openCountRerunCheck(fromCount: number, toCount: number, d: DramaProjectDetail) {
   const map = d.episode_map
   if (!map?.present) return
   if (map.matches_plan && map.episode_count === toCount) return
@@ -3553,7 +3520,7 @@ watch(pipeRunning, (now, before) => {
 
         <!-- 集级批量操作：一键跑本集属于「这一集」，不属于下面某一个阶段；
              放在分集列表下面，和阶段里的「跑这一步」分开，切阶段时按钮不会跟着换位置 -->
-        <template v-if="tab === 'pipeline'">
+        <template v-if="screen === 'pipeline' && tab === 'pipeline'">
           <div class="wb-batch">
             <div class="wb-batch-hd">本集操作</div>
             <n-button
@@ -3599,31 +3566,16 @@ watch(pipeRunning, (now, before) => {
           </div>
         </template>
 
-        <!-- 本集阶段：竖排走完八步，画草图时就是这一栏 -->
-        <template v-if="tab === 'pipeline' && stages.length">
-          <div class="wb-rail-hd wb-rail-hd2">
-            <span>本集阶段</span>
-            <span class="wb-rail-n">{{ stages.filter((s) => s.status === 'passed' || s.status === 'stale').length }}/{{ stages.length }}</span>
-          </div>
-          <button
-            v-for="s in stages"
-            :key="s.id"
-            class="wb-stg"
-            :class="[STATUS_META[s.status]?.cls || '', { on: s.id === stageId }]"
-            :title="stageTitle(s)"
-            @click="onStageClick(s.id)"
-          >
-            <span class="wb-stg-d" />
-            <span class="wb-stg-n">{{ s.name }}</span>
-            <span class="wb-stg-s">{{ STATUS_META[s.status]?.label || s.status }}</span>
-            <!-- 还有几条必须改：门禁跑过才有，没跑过不显示，免得误导 -->
-            <span
-              v-if="stageBlockers(s)"
-              class="wb-stg-i"
-              :title="`${stageBlockers(s)} 个必须改的问题，点开看门禁面板`"
-            >{{ stageBlockers(s) }}</span>
-          </button>
-        </template>
+        <!-- 本集阶段：竖排走完八步（StageRail 子组件） -->
+        <StageRail
+          v-if="screen === 'pipeline' && tab === 'pipeline' && stages.length"
+          :stages="stages"
+          :selected-id="stageId"
+          :status-meta="STATUS_META"
+          :title-of="stageTitle"
+          :blockers-of="stageBlockers"
+          @select="onStageClick"
+        />
 
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
@@ -3633,7 +3585,7 @@ watch(pipeRunning, (now, before) => {
             原先紧挨顶栏的主题切换，两者视觉同级，误点代价完全不对等。
           -->
           <n-button
-            v-if="tab === 'pipeline'"
+            v-if="screen === 'pipeline' && tab === 'pipeline'"
             size="tiny"
             quaternary
             type="error"
@@ -3667,7 +3619,7 @@ watch(pipeRunning, (now, before) => {
                   <h1>{{ proj.title }}</h1>
                   <span class="wb-brand-en">WORKBENCH</span>
                 </div>
-                <p class="wb-brand-sub">创作工作台 · {{ ep }}</p>
+                <p class="wb-brand-sub">{{ screen === 'start' ? '项目开工台' : screen === 'delivery' ? '文本图片交付台' : `创作工作台 · ${ep}` }}</p>
               </div>
               <span v-if="proj.brief?.aspect_ratio" class="wb-chip">{{ proj.brief.aspect_ratio }}</span>
               <span v-if="proj.brief?.logline" class="wb-log">{{ proj.brief.logline }}</span>
@@ -3697,12 +3649,20 @@ watch(pipeRunning, (now, before) => {
                 <button type="button" :class="{ on: viewMode === 'guide' }" @click="viewMode = 'guide'">引导</button>
                 <button type="button" :class="{ on: viewMode === 'pro' }" @click="viewMode = 'pro'">专业</button>
               </div>
+              <n-button size="tiny" quaternary title="模型与图片、路由预设、画幅集数、ComfyUI 模板统一设置" @click="openModelSettings">统一设置</n-button>
               <DramaThemeToggle />
             </div>
           </header>
 
-          <!-- 标签：看和做在同一页 -->
-          <nav class="wb-tabs">
+          <!-- 三屏主切换：开工台 / 流水线 / 交付台 -->
+          <nav class="wb-screens" aria-label="三屏切换">
+            <button type="button" class="wb-screen" :class="{ on: screen === 'start' }" @click="setScreen('start')">开工台</button>
+            <button type="button" class="wb-screen" :class="{ on: screen === 'pipeline' }" @click="setScreen('pipeline')">流水线</button>
+            <button type="button" class="wb-screen" :class="{ on: screen === 'delivery' }" @click="setScreen('delivery')">交付台</button>
+          </nav>
+
+          <!-- 标签：看和做在同一页（流水线屏内的六个标签） -->
+          <nav v-if="screen === 'pipeline'" class="wb-tabs">
             <button
               v-for="t in TABS"
               :key="t.id"
@@ -3715,6 +3675,28 @@ watch(pipeRunning, (now, before) => {
             </button>
           </nav>
 
+          <!-- 开工台：项目级首页 -->
+          <DramaStartScreen
+            v-if="screen === 'start'"
+            :pid="pid"
+            :refresh-token="screenRefreshToken"
+            @open-episode="openFromScreen"
+            @go-screen="(sc) => setScreen(sc)"
+            @go-source="() => setTab('source')"
+          />
+
+          <!-- 文本图片交付台 -->
+          <DramaDeliveryScreen
+            v-else-if="screen === 'delivery'"
+            :pid="pid"
+            :ep="ep"
+            :refresh-token="screenRefreshToken"
+            @go-images="() => setTab('images')"
+            @open-episode="(e: string) => openFromScreen(e)"
+          />
+
+          <!-- 流水线屏：保留原有标签体系 -->
+          <template v-else>
           <!-- ---------- 流水线（动手） ---------- -->
           <!--
             三段式，与草图一致：
@@ -3732,33 +3714,19 @@ watch(pipeRunning, (now, before) => {
             </button>
           </div>
 
-          <!-- 引导档：下一步行动卡（专业档不显示，保持高信息密度） -->
-          <div v-if="viewMode === 'guide'" class="wb-nextcard" :class="`k-${nextAction.kind}`">
-            <div class="wb-nextcard-main">
-              <div class="wb-nextcard-k">下一步该干什么</div>
-              <div class="wb-nextcard-t">{{ nextAction.title }}</div>
-              <div class="wb-nextcard-d">{{ nextAction.desc }}</div>
-            </div>
-            <div class="wb-nextcard-act">
-              <n-button
-                size="small"
-                type="primary"
-                :disabled="nextAction.primaryDisabled || (nextAction.kind !== 'running' && (pipeBusy || pipeRunning))"
-                @click="nextAction.primary && nextAction.primary()"
-              >
-                {{ nextAction.primaryLabel }}
-              </n-button>
-              <n-button
-                v-if="nextAction.secondaryLabel"
-                size="small"
-                quaternary
-                :disabled="pipeBusy || pipeRunning"
-                @click="nextAction.secondary && nextAction.secondary()"
-              >
-                {{ nextAction.secondaryLabel }}
-              </n-button>
-            </div>
-          </div>
+          <!-- 引导档：下一步行动卡（NextActionCard 子组件） -->
+          <NextActionCard
+            v-if="viewMode === 'guide'"
+            :kind="nextAction.kind"
+            :title="nextAction.title"
+            :desc="nextAction.desc"
+            :primary-label="nextAction.primaryLabel"
+            :secondary-label="nextAction.secondaryLabel"
+            :primary-disabled="nextAction.primaryDisabled || (nextAction.kind !== 'running' && (pipeBusy || pipeRunning))"
+            :secondary-disabled="pipeBusy || pipeRunning"
+            @primary="nextAction.primary && nextAction.primary()"
+            @secondary="nextAction.secondary && nextAction.secondary()"
+          />
 
           <!-- 影响传播提示：上游改动需重跑（可一键刷新）；手改稿只提示并支持一键确认门禁 -->
           <div v-if="staleInfo && staleInfo.count > 0" class="wb-stalebar">
@@ -3795,6 +3763,16 @@ watch(pipeRunning, (now, before) => {
               </n-button>
             </div>
           </div>
+
+          <BatchQueuePanel
+            :pid="pid"
+            :episodes="proj.episodes || []"
+            :pipe-busy="pipeBusy || pipeRunning"
+            :llm-configured="llmConfigured"
+            @started="loadPipeline"
+            @finished="onBatchFinished"
+            @open-episode="(e: string) => openFromScreen(e)"
+          />
 
           <div class="wb-pipe">
             <div class="wb-center">
@@ -3891,61 +3869,16 @@ watch(pipeRunning, (now, before) => {
                 </span>
               </div>
 
-              <!-- 门禁卡点：明确告诉用户「卡在哪、为什么卡、两条出路」——
-                   ① 我自己改（保存后自动重查门禁并继续） ② 让 AI 按问题单修（修完自动继续） -->
-              <div v-if="pipeBlock && !editing" class="wb-ask wb-block" role="alert">
-                <div class="wb-ask-t">
-                  <strong>
-                    「{{ pipeBlock.name }}」门禁未通过，流水线卡在这一步
-                    <span v-if="fixBusy" class="wb-block-busy">· AI 修复中…</span>
-                  </strong>
-                  <span v-if="pipeBlock.reasons.length" class="wb-block-reasons">
-                    {{ pipeBlock.reasons.slice(0, 3).join('；') }}
-                  </span>
-                  <ul v-if="pipeBlock.issues.length" class="wb-block-iss">
-                    <li v-for="(it, i) in pipeBlock.issues.slice(0, 4)" :key="it.id + '|' + it.ref + '|' + i">
-                      <code>{{ it.id }}</code>
-                      <span v-if="it.ref || it.doc" class="wb-block-ref">{{ it.ref || it.doc }}</span>
-                      {{ it.message }}
-                      <em v-if="it.fix">改法：{{ it.fix }}</em>
-                    </li>
-                    <li v-if="pipeBlock.issues.length > 4" class="wb-block-more">
-                      还有 {{ pipeBlock.issues.length - 4 }} 条，见下方完整问题单
-                    </li>
-                  </ul>
-                  <span class="wb-block-tip">
-                    可以自己点「编辑」改完保存（会自动重查门禁并接着跑），也可以让 AI 按问题单替你修。
-                  </span>
-                </div>
-                <div class="wb-ask-act">
-                  <n-button
-                    size="small"
-                    type="warning"
-                    :loading="fixBusy"
-                    :disabled="pipeBusy || fixBusy"
-                    @click="fixBlockedStage"
-                  >
-                    {{ fixBusy ? 'AI 修复中…' : '让 AI 修复并继续' }}
-                  </n-button>
-                  <n-button
-                    size="small"
-                    type="warning"
-                    ghost
-                    title="先出确认卡（写明原因与预计 token），确认后才发云端请求"
-                    :disabled="fixBusy || pipeBusy"
-                    @click="askCloudGateFix"
-                  >
-                    云端强模型修
-                  </n-button>
-                  <n-button
-                    size="small"
-                    :disabled="fixBusy || pipeBusy"
-                    @click="editing = true"
-                  >
-                    我自己改
-                  </n-button>
-                </div>
-              </div>
+              <!-- 门禁卡点：GateCard 子组件 -->
+              <GateCard
+                v-if="pipeBlock && !editing"
+                :block="pipeBlock"
+                :fix-busy="fixBusy"
+                :pipe-busy="pipeBusy"
+                @fix-ai="fixBlockedStage"
+                @fix-cloud="askCloudGateFix"
+                @edit-self="editing = true"
+              />
 
               <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 卡点提示 -->
               <div
@@ -4043,24 +3976,17 @@ watch(pipeRunning, (now, before) => {
                 </div>
               </div>
 
-              <!-- 文档区：生成时整块换成流式正文，跑完落盘再显示文件内容 -->
-              <section class="wb-doc">
-                <div class="wb-doc-hd">
-                  <div class="wb-doc-t">
-                    <button
-                      v-if="pipeCur && !liveStage"
-                      type="button"
-                      class="wb-doc-live-link"
-                      title="回到正在生成的那一步看实时正文"
-                      @click="followLiveStage"
-                    >
-                      「{{ pipeCur.name }}」正在生成 · 点此查看 →
-                    </button>
-                    <span v-if="liveStage" class="wb-doc-live">正在生成 · {{ streamText.length }} 字</span>
-                    <span v-else-if="docLoading">读取中…</span>
-                    <span v-else>{{ docText ? '已有内容' : '还没有内容' }}</span>
-                  </div>
-                  <div class="wb-doc-act">
+              <!-- 文档区：DocPane 子组件承载状态头，编辑器/流式正文/门禁单经插槽保留原绑定 -->
+              <DocPane
+                :live-stage="!!liveStage"
+                :live-link-name="pipeCur && !liveStage ? pipeCur.name : ''"
+                :doc-loading="docLoading"
+                :has-text="!!docText"
+                :stream-chars="streamText.length"
+                @follow-live="followLiveStage"
+              >
+                <template #actions>
+
                     <n-button
                       v-if="docText"
                       size="tiny"
@@ -4107,8 +4033,8 @@ watch(pipeRunning, (now, before) => {
                         删除
                       </n-button>
                     </template>
-                  </div>
-                </div>
+                  
+                </template>
 
                 <div v-if="liveStage" class="wb-stream">
                   <div
@@ -4233,7 +4159,7 @@ watch(pipeRunning, (now, before) => {
                     其它文档还有 {{ gateResult.others.length }} 个问题，本阶段先改完再看。
                   </p>
                 </div>
-              </section>
+              </DocPane>
 
               <!-- ---------- 配乐提示词（纯文本）：只在 视频提示词 阶段出现，只复制文本不出音频 ---------- -->
               <section v-if="curStage?.id === 'video-prompts'" class="wb-img wb-music">
@@ -5177,82 +5103,20 @@ watch(pipeRunning, (now, before) => {
 
           <template v-else-if="tab === 'source'">
             <div class="wb-source">
-              <section class="wb-book" aria-label="全书汇总与分集地图">
-                <div class="wb-book-row">
-                  <div class="wb-book-hd">
-                    <b>全书汇总</b>
-                    <span class="wb-book-tag" :class="bookStatus.status">{{ bookTagText }}</span>
-                    <span v-if="bookRunning && bookLive" class="wb-book-prog">
-                      {{ bookLive.phase_label || '处理中' }} · 分段 {{ bookLive.done_chunks }}/{{ bookLive.total_chunks }}
-                      <template v-if="bookLive.progress"> · {{ Math.round(bookLive.progress * 100) }}%</template>
-                    </span>
-                    <span class="wb-book-muted">整本书做一次：剧情单元 / 人物 / 世界观 / 改编价值 / 分集候选；「原著分析」与「故事开发」共用，不再每集重做</span>
-                  </div>
-                  <div class="wb-book-act">
-                    <button
-                      v-if="bookRunning"
-                      type="button"
-                      class="wb-book-btn stop"
-                      :disabled="bookBusy"
-                      @click="stopSourceBookRun"
-                    >停止汇总</button>
-                    <template v-else>
-                      <button
-                        type="button"
-                        class="wb-book-btn go"
-                        :disabled="bookBusy || (proj?.source?.done || 0) <= 0"
-                        :title="(proj?.source?.done || 0) <= 0 ? '先在下面的章节目录里拆解至少几章' : '按已拆章节生成 / 补齐汇总；已完成的段自动复用，可断点续跑'"
-                        @click="runSourceBook(false)"
-                      >{{ bookStatus.ready ? '补齐 / 更新汇总' : '生成全书汇总' }}</button>
-                      <button
-                        v-if="bookStatus.ready"
-                        type="button"
-                        class="wb-book-btn"
-                        :disabled="bookBusy"
-                        title="忽略已缓存的分段局部摘要，重新汇总全部已拆章节"
-                        @click="runSourceBook(true)"
-                      >全部重算</button>
-                    </template>
-                  </div>
-                </div>
-                <div class="wb-book-row2">
-                  <span
-                    v-for="p in BOOK_PRODUCTS"
-                    :key="p.file"
-                    class="wb-book-chip"
-                    :class="{ ok: bookOutputs[p.file]?.exists }"
-                  >
-                    {{ p.label }}
-                    <template v-if="bookOutputs[p.file]?.exists"> {{ bookOutputs[p.file].chars }} 字</template>
-                    <template v-else> 未生成</template>
-                  </span>
-                  <span class="wb-book-chip" :class="{ ok: bookOutputs['episode-candidates.jsonl']?.exists }">
-                    分集候选 {{ bookCandidates }} 条
-                  </span>
-                </div>
-                <div v-if="bookStatus.message" class="wb-book-msg" :class="bookStatus.status">
-                  {{ bookStatus.message }}
-                </div>
-                <div class="wb-book-row map">
-                  <div class="wb-book-hd">
-                    <b>分集地图</b>
-                    <template v-if="mapInfo?.present">
-                      <span class="wb-book-tag" :class="mapInfo.matches_plan ? 'done' : 'error'">
-                        {{ mapInfo.episode_count }} 集 · {{ mapInfo.matches_plan ? '与计划一致' : `与计划 ${mapInfo.planned_count} 集不一致` }}
-                      </span>
-                      <span class="wb-book-muted">{{ mapInfo.covered }} · 更新于 {{ mapInfo.updated_at }}</span>
-                    </template>
-                    <span v-else class="wb-book-muted">还没生成：跑「故事开发」时会在分集大纲末尾输出地图区块并落盘</span>
-                  </div>
-                  <div class="wb-book-act">
-                    <button type="button" class="wb-book-btn" @click="goDevelop">去「故事开发」</button>
-                  </div>
-                </div>
-                <div v-if="mapInfo?.present && (mapInfo.problems.length || mapInfo.warnings.length)" class="wb-book-msg">
-                  <span v-for="(t, i) in mapInfo.problems.slice(0, 2)" :key="'p' + i" class="bad">阻断：{{ t }}</span>
-                  <span v-for="(t, i) in mapInfo.warnings.slice(0, 2)" :key="'w' + i" class="warn">提示：{{ t }}</span>
-                </div>
-              </section>
+              <BookPanel
+                :book-status="bookStatus"
+                :tag-text="bookTagText"
+                :running="bookRunning"
+                :live="bookLive"
+                :busy="bookBusy"
+                :outputs="bookOutputs"
+                :candidates="bookCandidates"
+                :source-done="proj?.source?.done || 0"
+                :map-info="mapInfo"
+                @stop="stopSourceBookRun"
+                @run="(ow: boolean) => runSourceBook(ow)"
+                @go-develop="goDevelop"
+              />
               <div class="wb-panel">
                 <DramaBoardPanel
                   :project-id="pid"
@@ -5271,7 +5135,8 @@ watch(pipeRunning, (now, before) => {
               @open-episode="openEpisode"
             />
           </div>
-        </template>
+          </template>
+          </template>
       </div>
 
       <!-- ---------- 文档版本历史：对比当前 / 恢复旧版 ---------- -->
@@ -5344,158 +5209,18 @@ watch(pipeRunning, (now, before) => {
       </n-modal>
 
       <!-- ---------- 模型与图片设置（阶段级模型/上限 + 图片模型） ---------- -->
-      <n-modal v-model:show="cfgOpen" preset="card" title="模型与图片设置" style="max-width: 800px; width: 94vw">
-        <div class="wb-modal drama-root" :data-drama-theme="theme">
-        <p class="wb-cfg-note">
-          阶段模型与上限：留空 = 跟随全局默认（当前 {{ llmCfg?.llm_model || '—' }}）。保存为运行时配置并立即生效；
-          授权撤销会连同这些覆盖一起清掉。
-        </p>
-        <div class="wb-cfg-tbl">
-          <div class="wb-cfg-row wb-cfg-head">
-            <span>阶段</span>
-            <span>模型（留空跟随全局）</span>
-            <span>输出上限 tokens（留空用阶段建议）</span>
-          </div>
-          <div v-for="r in cfgRows" :key="r.id" class="wb-cfg-row">
-            <span class="wb-cfg-name">{{ r.name }}</span>
-            <n-input v-model:value="r.model" size="small" :placeholder="llmCfg?.llm_model || '模型名'" />
-            <n-input v-model:value="r.max_tokens" size="small" placeholder="例如 8192" />
-          </div>
-        </div>
-        <div class="wb-cfg-img">
-          <b>阶段配图（图片生成）</b>
-          <div class="wb-cfg-row2">
-            <label>
-              图片模型名
-              <n-input
-                v-model:value="cfgImageModel"
-                size="small"
-                placeholder="网关里 type=image 的模型，如 agnes-image-2.5-flash"
-              />
-            </label>
-            <label>
-              尺寸
-              <n-input v-model:value="cfgImageSize" size="small" placeholder="1024x1024" />
-            </label>
-          </div>
-          <label class="wb-cfg-base">
-            图片接口地址（留空跟随文本模型网关）
-            <n-input
-              v-model:value="cfgImageBaseUrl"
-              size="small"
-              :placeholder="llmCfg?.llm_base_url || 'https://…/v1'"
-            />
-          </label>
-          <div class="wb-cfg-img-testbtns">
-            <n-button size="small" :loading="imgProbeBusy" :disabled="cfgSaving || imgTestBusy" @click="doImageProbe">
-              渠道自检（免费，先保存）
-            </n-button>
-            <n-button size="small" type="warning" secondary :loading="imgTestBusy" :disabled="cfgSaving || imgProbeBusy" @click="doImageTest">
-              测试出 1 张（真出图，仅预览）
-            </n-button>
-          </div>
-          <div v-if="imgProbeRes" class="wb-img-probe-res" :class="imgProbeRes.ok ? 'ok' : 'warn'">
-            <b>{{ imgProbeRes.ok ? '✓ 渠道可用' : '自检提示' }}：</b>{{ imgProbeRes.message || imgProbeRes.suggestion }}
-            <p v-if="imgProbeRes.ok && !imgProbeRes.suggestion" class="wb-img-tip">图片模型已在网关列表中，可以直接出图。</p>
-            <p v-else-if="imgProbeRes.suggestion" class="wb-img-tip">建议：{{ imgProbeRes.suggestion }}</p>
-            <div v-if="imgProbeRes.image_candidates.length" class="wb-img-cands-chips">
-              <span class="wb-img-tip">点选填入疑似图片模型：</span>
-              <button
-                v-for="m in imgProbeRes.image_candidates"
-                :key="m"
-                type="button"
-                class="wb-music-chip"
-                @click="cfgImageModel = m"
-              >{{ m }}</button>
-            </div>
-          </div>
-          <div v-if="imgTestRes" class="wb-img-test-prev">
-            <img :src="imgTestRes.data_url" alt="测试图预览" />
-            <p>{{ imgTestRes.message }}（模型：{{ imgTestRes.model }}）</p>
-          </div>
-          <p class="wb-cfg-note">
-            图片生成走模型网关 /v1/images/generations，默认沿用当前 LLM 的地址与令牌；令牌需有权访问该图片模型
-            （也可用环境变量 DRAMA_IMAGE_BASE_URL / DRAMA_IMAGE_API_KEY 单独指定）。
-          </p>
-          <div class="wb-cfg-row2 wb-cfg-subrow">
-            <label>
-              默认 Seed（留空随机）
-              <n-input v-model:value="cfgImageSeed" size="small" placeholder="例如 20261206；多候选按 +1 递增" />
-            </label>
-            <label>
-              默认风格后缀（拼到每条出图提示词末尾）
-              <n-input v-model:value="cfgImageStyleSuffix" size="small" placeholder="留空不追加，如 cinematic lighting, film grain" />
-            </label>
-          </div>
-        </div>
-
-        <div class="wb-cfg-img wb-cfg-sec">
-          <b>云端强模型质量升级（只重跑当前这一步）</b>
-          <label class="wb-cfg-chk">
-            <input v-model="cfgCloudAllow" type="checkbox" />
-            允许云端增强（总开关默认关；从关拨到开保存时会弹费用提示）
-          </label>
-          <div class="wb-cfg-row2">
-            <label>
-              切换模式
-              <select v-model="cfgCloudMode" class="wb-proj">
-                <option value="ask">询问后再切（默认）：弹卡片写原因与预计 token，确认才发</option>
-                <option value="auto">自动切换：硬触发且未夹带原著原文时自动重跑本步</option>
-              </select>
-            </label>
-            <label>
-              云端强模型名（留空跟随当前模型）
-              <n-input v-model:value="cfgCloudModel" size="small" :placeholder="llmCfg?.llm_model || '模型名'" />
-            </label>
-          </div>
-          <div class="wb-cfg-row2 wb-cfg-subrow">
-            <label>
-              云端接口地址（留空用当前 LLM 网关）
-              <n-input v-model:value="cfgCloudBaseUrl" size="small" :placeholder="llmCfg?.llm_base_url || 'https://…/v1'" />
-            </label>
-            <label>
-              云端密钥（留空不改{{ llmCfg?.cloud_key_set ? '，当前已可用' : '' }}）
-              <n-input v-model:value="cfgCloudApiKey" type="password" show-password-on="click" size="small" placeholder="留空沿用原密钥 / 主网关令牌" />
-            </label>
-          </div>
-          <p class="wb-cfg-note">
-            4 个硬触发信号：① 调大上限后仍截断；② 2 轮定向修复仍不过门禁；③ 连续空输出或结构检查崩；④ 官方 checker 解析失败。
-            原著原文连续段落服务端强制拦截不出本机；云端产出与本地过同一套门禁；覆盖前自动快照，可一键回退本地版本。
-          </p>
-        </div>
-
-        <div class="wb-cfg-img wb-cfg-sec">
-          <b>网关传输层故障备用渠道</b>
-          <label class="wb-cfg-chk">
-            <input v-model="cfgFailover" type="checkbox" />
-            主渠道超时 / 连接失败 / 5xx 时自动切备用渠道（4xx 内容或鉴权问题不乱切）
-          </label>
-          <div class="wb-cfg-row2">
-            <label>
-              备用渠道接口地址（留空不启用降级）
-              <n-input v-model:value="cfgBackupBaseUrl" size="small" placeholder="https://backup…/v1" />
-            </label>
-            <label>
-              备用模型名（留空沿用原模型名）
-              <n-input v-model:value="cfgBackupModel" size="small" placeholder="备用渠道上的模型名" />
-            </label>
-          </div>
-          <label class="wb-cfg-base">
-            备用渠道密钥（留空不改{{ llmCfg?.llm_backup_key_set ? '，当前已可用' : '' }}）
-            <n-input v-model:value="cfgBackupApiKey" type="password" show-password-on="click" size="small" placeholder="留空沿用原密钥 / 主网关令牌" />
-          </label>
-          <p class="wb-cfg-note">
-            切到备用渠道生成的步骤会在提示里标注「本步走了备用渠道」，模型与 token 照常记录；云端单次重跑失败不会悄悄落回本地或备用渠道。
-          </p>
-        </div>
-        </div>
-        <template #footer>
-          <div class="wb-foot">
-            <n-button size="small" quaternary @click="cfgOpen = false">取消</n-button>
-            <n-button size="small" type="primary" :loading="cfgSaving" @click="saveModelSettings()">保存</n-button>
-          </div>
-        </template>
-      </n-modal>
+      <!-- ---------- 统一设置抽屉（右侧滑出） ---------- -->
+      <SettingsDrawer
+        v-model:show="cfgOpen"
+        :pid="pid"
+        :llm-cfg="llmCfg"
+        :brief="proj?.brief || {}"
+        :has-template="!!proj?.has_template"
+        :comfy-mapping="proj?.comfy?.mapping || {}"
+        @saved="onSettingsSaved"
+        @brief-saved="onBriefSaved"
+        @comfy-saved="onComfySaved"
+      />
 
       <!-- ---------- 已保存配图大图预览 ---------- -->
       <div v-if="imgPreview" class="wb-img-preview" @click.self="imgPreview = null">
@@ -5537,6 +5262,8 @@ watch(pipeRunning, (now, before) => {
               <span>预计 {{ Math.max(1, Math.round(pfData.estimate.low_ms / 60000)) }}–{{ Math.max(1, Math.round(pfData.estimate.high_ms / 60000)) }} 分钟</span>
             </div>
             <p class="wb-img-tip">估算按本集历史耗时与经验吞吐计算，只读体检（耗时 {{ pfData.preflight_ms }} ms），未修改任何文件。</p>
+            <p v-if="pfData.estimate.pass_rate_adjusted" class="wb-img-tip">已按本项目历史「门禁一次通过率」上调耗时与 token 预估。</p>
+            <p v-if="pfData.quota && pfData.quota.message" class="wb-img-tip">网关额度检查：{{ pfData.quota.message }}</p>
           </div>
 
           <div v-if="pfData.planned_names.length" class="wb-pf-planned">
@@ -7394,4 +7121,26 @@ watch(pipeRunning, (now, before) => {
 .wb-cfg-sec .wb-proj { width: 100%; }
 .wb-cfg-chk { display: flex; align-items: center; gap: 6px; margin: 8px 0 10px; font-size: 12px; color: var(--wb-t1); cursor: pointer; }
 .wb-cfg-chk input { accent-color: var(--wb-accent); }
+
+.wb-screens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+.wb-screen {
+  border: 1px solid var(--wb-line, #ddd);
+  background: transparent;
+  color: var(--wb-t2, #555);
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.wb-screen.on {
+  background: var(--wb-accent, #4f6ef7);
+  border-color: var(--wb-accent, #4f6ef7);
+  color: #fff;
+  font-weight: 600;
+}
 </style>

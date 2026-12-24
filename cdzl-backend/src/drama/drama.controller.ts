@@ -668,6 +668,28 @@ export class DramaController {
     return result;
   }
 
+  @Post('llm/route-presets')
+  @SkipThrottle()
+  @ApiOperation({ summary: '本地优先/质量优先模型路由预设：预览或确认套用（整表替换阶段模型覆盖）' })
+  async routePreset(@Body() body: any): Promise<any> {
+    const result = await this.json('/api/llm/route-presets', {
+      method: 'POST',
+      body: body || {},
+      timeoutMs: 30000,
+    });
+    if (body?.apply === true) {
+      await this.audit
+        .log({
+          action: 'update',
+          resource: 'drama_llm',
+          resourceId: 'route_preset',
+          after: { preset: body?.preset, core_mode: body?.core_mode },
+        })
+        .catch(() => {});
+    }
+    return result;
+  }
+
   // ================= 项目增删改查 =================
 
   @Get('projects')
@@ -1144,6 +1166,60 @@ export class DramaController {
     );
   }
 
+  @Get('projects/:id/contract-check')
+  @SkipThrottle()
+  @ApiOperation({ summary: '4 产物契约 manifest 与跨条目引用完整性检查（blocker/warning 分级）' })
+  contractCheck(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/contract-check?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 30000 },
+    );
+  }
+
+  @Get('projects/:id/cost-report')
+  @SkipThrottle()
+  @ApiOperation({ summary: '成本质量周报与趋势：按周/按集聚合、一次通过率与两周基线对比' })
+  costReport(@Param('id') id: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/cost-report`,
+      { timeoutMs: 30000 },
+    );
+  }
+
+  @Get('projects/:id/delivery-report')
+  @SkipThrottle()
+  @ApiOperation({ summary: '开工台/交付台全季汇总：跨集门禁矩阵、未绑定图、MUSIC 缺类、契约问题' })
+  deliveryReport(@Param('id') id: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/delivery-report`,
+      { timeoutMs: 60000 },
+    );
+  }
+
+  @Post('projects/:id/comfy/template')
+  @SkipThrottle()
+  @ApiOperation({ summary: '上传 ComfyUI API 格式工作流模板（写入项目 模板.json）' })
+  async saveComfyTemplate(@Param('id') id: string, @Body() body: any): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/comfy/template`,
+      { method: 'POST', body: body || {}, timeoutMs: 30000 },
+    );
+    await this.audit
+      .log({ action: 'update', resource: 'drama_project', resourceId: id, details: { kind: 'comfy_template' } })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('projects/:id/comfy/mapping')
+  @SkipThrottle()
+  @ApiOperation({ summary: '保存 ComfyUI 节点字段映射到项目设置' })
+  saveComfyMapping(@Param('id') id: string, @Body() body: any): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/comfy/mapping`,
+      { method: 'POST', body: body || {}, timeoutMs: 30000 },
+    );
+  }
+
   // ================= AI 生产 =================
 
   @Post('projects/:id/run/:stage')
@@ -1284,6 +1360,7 @@ export class DramaController {
           stage: dto?.stage,
           overwrite: dto?.overwrite === true,
           instruction: dto?.instruction,
+          batch_episodes: dto?.batch_episodes,
         },
       })
       .catch(() => {});
@@ -1303,8 +1380,13 @@ export class DramaController {
         all_episodes: dto?.all_episodes === true,
         use_cloud: dto?.use_cloud === true,
         upgrade_reason: dto?.upgrade_reason || '',
+        batch_episodes: Array.isArray(dto?.batch_episodes)
+          ? dto!.batch_episodes.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim().toUpperCase())
+          : undefined,
       },
-      dto?.all_episodes === true ? 6 * 3600 * 1000 : 3600000,
+      dto?.all_episodes === true || (Array.isArray(dto?.batch_episodes) && dto!.batch_episodes.length > 0)
+        ? 6 * 3600 * 1000
+        : 3600000,
     );
   }
 
@@ -1381,7 +1463,7 @@ export class DramaController {
     return this.json(`/api/projects/${encodeURIComponent(id)}/export?ep=${encodeURIComponent(ep || '')}`, {
       method: 'POST',
       body: body || {},
-      timeoutMs: 120000,
+      timeoutMs: 180000,
     });
   }
 }
