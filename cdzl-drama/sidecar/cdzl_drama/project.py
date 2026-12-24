@@ -399,8 +399,8 @@ class Project:
             # 但它占着名字、也让人以为"项目建了却没出现"。
             try:
                 shutil.rmtree(path, ignore_errors=True)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("rmtree(init失败清理)", _exc)
             raise DramaToolError(f"官方 init 失败：{out[:400]}")
 
         (path / "素材库").mkdir(exist_ok=True)
@@ -1255,8 +1255,8 @@ class Project:
                 try:
                     from . import episode_map as _emap
                     _emap.clear_candidate_map(self)
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as _exc:  # noqa: BLE001
+                    _warn_once("clear_candidate_map", _exc)
             ep = self.meta["episodes"].setdefault(episode, {})
             ep.setdefault(stage.id, {})
             empty_issue = lint.Issue(
@@ -1334,8 +1334,8 @@ class Project:
                     self.read_doc(stage, episode),
                     self.read_doc(BY_ID["storyboard"], episode),
                 ))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("music_prompts检查", _exc)
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:
             key = (i.id, i.doc, i.ref, i.message)
@@ -1358,8 +1358,8 @@ class Project:
                 if not x["ok"] and x["level"] == "error"
             ]
             warn_list = (warn_list + mem_warn)[:10]
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _exc:  # noqa: BLE001
+            _warn_once("记忆一致性检查", _exc)
 
         # 故事开发：分集地图先过门禁再提交覆盖正式文件。候选校验在 gate_issues 已跑过；
         # 提交若异常则回退门禁结论，且无论成败都清掉候选暂存，避免后续手动重检误读旧候选。
@@ -1415,8 +1415,8 @@ class Project:
                     for d in stage.deps if d in BY_ID
                 }
                 ep[stage.id]["own_hash"] = _impact.sha_text(self.read_doc(stage, episode))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("input_hashes基线(stale检测)", _exc)
             # 分集地图区间基线：之后改本集 chapter_range 会把本集已过的阶段标 stale
             if stage.id != "analyze":
                 try:
@@ -1424,22 +1424,22 @@ class Project:
                     ep[stage.id]["map_span_hash"] = _emap.span_hash_for(self, episode)
                     ep[stage.id].pop("map_span_stale", None)
                     ep[stage.id].pop("map_stale_reason", None)
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as _exc:  # noqa: BLE001
+                    _warn_once("map_span_hash基线", _exc)
             # 记录本次通过所用的技能版本指纹：之后 SKILL.md 换版只标「技能已换版」提醒，
             # 不自动塞进重跑计划（误报面大）。
             try:
                 skill = load_skill_for(stage)
                 ep[stage.id]["skill_digest"] = skill.digest() if skill is not None else ""
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("skill_digest记录", _exc)
             # 记录通过时的参考图绑定基线：之后换绑首帧/参考图，提示「图片已变更需复核」
             if stage.id in ("storyboard", "video-prompts"):
                 try:
                     from . import images as _images
                     ep[stage.id]["image_baseline"] = _images.bound_image_digest(self, episode, stage.id)
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as _exc:  # noqa: BLE001
+                    _warn_once("image_baseline记录", _exc)
         self.save()
         if ok and stage.id == "develop":
             # 分集地图通过后按地图里的集号补建缺失的分集骨架（EP002…EP00N）；
@@ -1447,15 +1447,15 @@ class Project:
             try:
                 from . import episode_map as _emap
                 _emap.ensure_episodes(self)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("ensure_episodes(补建分集)", _exc)
         if ok:
             # 4 个结构化产物的轻量契约 manifest：门禁通过时同步刷新 `.cdzl-contract/<阶段>.json`
             try:
                 from . import contract as _contract
                 _contract.write_for_stage(self, episode, stage.id)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("contract manifest写入", _exc)
         return {
             "ok": ok,
             "reasons": reasons,
