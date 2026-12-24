@@ -33,6 +33,7 @@ IMAGE_STAGE_DOC = {
 
 CAND_ROOT = ".cdzl-images/candidates"
 SAVED_INDEX = ".cdzl-images/saved.json"
+BINDINGS_INDEX = ".cdzl-images/bindings.json"
 SAVED_DIR = "制作成果/images"
 PER_BATCH = 3
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
@@ -165,11 +166,213 @@ def entries(proj: Project, ep: str, stage_id: str) -> dict:
     doc_name = IMAGE_STAGE_DOC[stage_id][0]
     doc_path = proj.path / EPISODE_DIR / ep / doc_name
     text = doc_path.read_text(encoding="utf-8") if doc_path.is_file() else ""
+    items = parse_entries(stage_id, text)
+    bmap = _bindings_map(proj, ep)
+    for it in items:
+        it["bound"] = _lookup_binding(bmap, ep, it.get("key") or "", it.get("id") or "", it.get("part") or "")
     return {
         "stage": stage_id,
         "doc": doc_name,
         "ep": ep,
-        "entries": parse_entries(stage_id, text),
+        "image_configured": config.image_configured,
+        "entries": items,
+    }
+
+
+# ---------- 参考绑定：条目 ↔ 已确认图片 ----------
+
+
+def _key_parts(key: str, part: str = "") -> tuple:
+    """`SHOT-xxx#tail` → (`SHOT-xxx`, `tail`)；`SHOT-xxx` 默认首帧；`IMG-xxx` 为 `image`。"""
+    k = (key or "").strip()
+    p = part or ""
+    base = k
+    if "#" in k:
+        base, p = k.split("#", 1)
+        p = p.strip() or "first"
+    elif k.startswith("SHOT-"):
+        p = p or "first"
+    else:
+        p = p or "image"
+    return base, p
+
+
+def _norm_key(key: str) -> str:
+    base, p = _key_parts(key)
+    if base.startswith("SHOT-") and p in ("first", "tail"):
+        return f"{base}#{p}"
+    return base
+
+
+def _load_bindings(proj: Project) -> dict:
+    data = _read_json(proj.path / BINDINGS_INDEX, {})
+    if isinstance(data, dict) and isinstance(data.get("items"), dict):
+        return data["items"]
+    return {}
+
+
+def _save_bindings(proj: Project, items: dict) -> None:
+    _write_json(proj.path / BINDINGS_INDEX, {"version": 1, "items": items})
+
+
+def _bindings_map(proj: Project, ep: str = "") -> dict:
+    items = _load_bindings(proj)
+    return {
+        k: v for k, v in items.items()
+        if isinstance(v, dict) and (not ep or v.get("ep") == ep)
+    }
+
+
+def _lookup_binding(bmap: dict, ep: str, key: str, entry_id: str = "", part: str = ""):
+    for cand in (key, _norm_key(key)):
+        hit = bmap.get(f"{ep}|{cand}") if cand else None
+        if hit:
+            return hit
+    base, p = _key_parts(key or entry_id, part)
+    if base:
+        return bmap.get(f"{ep}|{_norm_key(base + '#' + p if base.startswith('SHOT-') else base)}")
+    return None
+
+
+def _record_binding(proj: Project, ep: str, key: str, rec: dict) -> dict:
+    k = _norm_key(key)
+    items = _load_bindings(proj)
+    b = {
+        "key": k,
+        "entry_id": key,
+        "base_id": _key_parts(key)[0],
+        "part": _key_parts(key)[1],
+        "ep": ep,
+        "stage": rec.get("stage") or "",
+        "rel": rec.get("rel") or "",
+        "prompt": rec.get("prompt") or "",
+        "gen_id": rec.get("gen_id") or "",
+        "updated_at": _now(),
+    }
+    items[f"{ep}|{k}"] = b
+    _save_bindings(proj, items)
+    return b
+
+
+def bind_saved(proj: Project, ep: str, key: str, rel: str = "") -> dict:
+    """把图库里一张已保存的图指定为某条目的参考绑定；`rel` 为空表示解绑。"""
+    ep = _ensure_ep(proj, ep)
+    key = (key or "").strip()
+    if not (key.startswith("IMG-") or key.startswith("SHOT-")):
+        raise ImageError("绑定目标必须是 IMG-* 或 SHOT-* 条目编号", 400)
+    k = _norm_key(key)
+    items = _load_bindings(proj)
+    bkey = f"{ep}|{k}"
+    rel = (rel or "").strip()
+    if not rel:
+        existed = bkey in items
+        items.pop(bkey, None)
+        _save_bindings(proj, items)
+        return {"ok": True, "removed": existed, "key": k}
+    # rel 必须在本集图库（已登记或 制作成果/images 目录内真实文件）里
+    pool = list_saved(proj, ep)["images"]
+    rec = next((r for r in pool if r.get("rel") == rel), None)
+    if not rec:
+        raise ImageError("这张图不在本集图库里（请先确认保存或放进 制作成果/images）", 404)
+    b = _record_binding(proj, ep, key, rec)
+    return {"ok": True, "binding": b}
+
+
+def bindings_map(proj: Project, ep: str = "") -> dict:
+    """本集（或全项目）条目绑定表：`{"<ep>|<norm_key>": binding}`。"""
+    return _bindings_map(proj, ep)
+
+
+# ---------- 探活与测试出图 ----------
+
+
+def _fetch_models(base: str, key: str, timeout: float = 8.0) -> list:
+    url = base.rstrip("/") + "/models"
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8", "replace"))
+    arr = data.get("data") if isinstance(data, dict) else None
+    return arr if isinstance(arr, list) else []
+
+
+def probe() -> dict:
+    """图片模型自检（不花钱出图）：查配置齐全 + 网关 /models 里能不能看到该模型。"""
+    model = (config.image_model or "").strip()
+    base = config.effective_image_base()
+    key = config.effective_image_key()
+    out = {
+        "configured": config.image_configured,
+        "model": model,
+        "size": config.image_size,
+        "base_url": base,
+        "ok": False,
+        "code": "",
+        "found": False,
+        "message": "",
+        "suggestion": "",
+        "image_candidates": [],
+    }
+    if not model or not base or not key:
+        out["code"] = "no_config"
+        out["message"] = "图片模型还没配齐（需要模型名、接口地址和密钥）"
+        out["suggestion"] = "打开「模型与图片设置」填图片模型名后点保存；接口地址默认沿用文本模型网关。"
+        return out
+    try:
+        arr = _fetch_models(base, key)
+    except urllib.error.HTTPError as e:
+        out["code"] = "http_error"
+        out["message"] = f"图片接口 /models 返回 HTTP {e.code}：{_error_text(e.read())}"
+        out["suggestion"] = "检查图片接口地址与密钥是否有效；令牌需在网关有读取模型列表的权限。"
+        return out
+    except Exception as e:  # noqa: BLE001
+        out["code"] = "unreachable"
+        out["message"] = f"连不上图片接口 {base}（{e}）"
+        out["suggestion"] = "检查接口地址是否可访问、网关服务是否在线。"
+        return out
+
+    ids = [str(m.get("id")) for m in arr if isinstance(m, dict) and m.get("id")]
+    typed_image = [
+        str(m.get("id")) for m in arr
+        if isinstance(m, dict) and str(m.get("type") or "").lower() in ("image", "images", "image_generation")
+        and m.get("id")
+    ]
+    out["image_candidates"] = (typed_image or [
+        i for i in ids
+        if any(t in i.lower() for t in ("image", "dall-e", "flux", "seedream", "imagen", "sdxl", "stable-diffusion", "kolors", "cogview"))
+    ])[:12]
+    out["found"] = model in ids
+    if out["found"]:
+        out["ok"] = True
+        out["code"] = "ok"
+        out["message"] = f"网关已找到图片模型「{model}」（配置自检通过，未实际出图）。"
+    else:
+        out["code"] = "model_not_listed"
+        out["message"] = f"配置自检连通了网关，但模型列表里没有「{model}」。"
+        out["suggestion"] = (
+            "多半是网关还没建该图片模型渠道，或当前令牌没被授权这个模型。"
+            + (f" 列表里疑似图片模型有：{'、'.join(out['image_candidates'][:5])}" if out["image_candidates"] else "")
+        )
+    return out
+
+
+def test_image(prompt: str = "") -> dict:
+    """显式「测试出 1 张」：只调 1 次接口，纯内存回传预览，不落盘也不进正式图库。"""
+    _require_ready()
+    prompt = (prompt or "").strip() or (
+        "Cinematic portrait lighting test, warm tungsten key light and cool rim light, clean background, high detail"
+    )
+    raw = _call_one(prompt, tag="drama:image-probe:test")
+    ext = _ext_of(raw)
+    # 纯内存回传预览，不落盘也不进项目图库（测试图只是验证渠道通不通）
+    return {
+        "ok": True,
+        "model": config.image_model,
+        "size_bytes": len(raw),
+        "data_url": f"data:image/{'jpeg' if ext == '.jpg' else ext[1:]};base64," + base64.b64encode(raw).decode("ascii"),
+        "message": "测试图已生成，说明图片渠道与令牌授权可用。",
     }
 
 
@@ -437,7 +640,8 @@ def confirm(
     records = [r for r in records if isinstance(r, dict) and r.get("rel") != rel]
     records.append(rec)
     _write_json(proj.path / SAVED_INDEX, records)
-    return {"ok": True, "image": rec}
+    bound = _record_binding(proj, ep, key, rec) if key else None
+    return {"ok": True, "image": rec, "binding": bound}
 
 
 def list_saved(proj: Project, ep: str = "") -> dict:
@@ -473,4 +677,7 @@ def list_saved(proj: Project, ep: str = "") -> dict:
     if ep_filter:
         records = [r for r in records if r.get("ep") == ep_filter]
     records.sort(key=lambda r: (r.get("saved_at") or "", r.get("rel") or ""), reverse=True)
-    return {"images": records, "count": len(records), "ep": ep_filter}
+    bmap = _bindings_map(proj, ep_filter)
+    bindings = list(bmap.values())
+    bindings.sort(key=lambda b: b.get("base_id") or "")
+    return {"images": records, "count": len(records), "ep": ep_filter, "bindings": bindings}

@@ -82,9 +82,16 @@ import {
   generateDramaImages,
   confirmDramaImage,
   getDramaSavedImages,
+  preflightDrama,
+  probeDramaImage,
+  testDramaImage,
+  bindDramaImage,
   type DramaImagePromptEntry,
   type DramaImageGenResult,
   type DramaSavedImage,
+  type DramaMusicEntry,
+  type DramaPreflightResult,
+  type DramaImageProbeResult,
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
@@ -109,7 +116,7 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
   { id: 'memory', label: '记忆', hint: '7 份连载记忆 + 一致性检查' },
-  { id: 'review', label: '审查', hint: '成片审查报告与问题单' },
+  { id: 'review', label: '审查', hint: '剧本与提示词的审查报告与问题单' },
 ]
 
 const TAB_IDS = TABS.map((t) => t.id)
@@ -530,6 +537,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   ready: { label: '可生成', cls: 'ready' },
   locked: { label: '未解锁', cls: 'locked' },
   running: { label: '生成中', cls: 'ready' },
+  stale: { label: '需重跑', cls: 'stale' },
 }
 
 // ---------- 载入 ----------
@@ -1062,7 +1070,7 @@ const llmConfigured = computed(() => {
 })
 
 /** 右栏「项目速览」/「记忆与审查」卡片数据 */
-const passedCount = computed(() => stages.value.filter((x) => x.status === 'passed').length)
+const passedCount = computed(() => stages.value.filter((x) => x.status === 'passed' || x.status === 'stale').length)
 const totalChars = computed(() => stages.value.reduce((n, x) => n + (x.chars || 0), 0))
 const progressPct = computed(() =>
   stages.value.length ? Math.round((passedCount.value / stages.value.length) * 100) : 0,
@@ -1094,6 +1102,7 @@ const openModelAdmin = () => {
 function stageTitle(s: DramaStageState): string {
   const llm = stageLlmOf(s.id)
   const parts = [s.hint || '']
+  if (s.stale_reasons?.length) parts.push('需重跑：' + s.stale_reasons.join('；'))
   if (llm && llm.model) parts.push(`模型 ${llm.model} · 上限 ${llm.max_tokens} tokens`)
   return parts.filter(Boolean).join('\n')
 }
@@ -1793,6 +1802,11 @@ const cfgSaving = ref(false)
 const cfgRows = ref<CfgRow[]>([])
 const cfgImageModel = ref('')
 const cfgImageSize = ref('1024x1024')
+const cfgImageBaseUrl = ref('')
+const imgProbeBusy = ref(false)
+const imgProbeRes = ref<DramaImageProbeResult | null>(null)
+const imgTestBusy = ref(false)
+const imgTestRes = ref<{ data_url: string; message: string; model: string } | null>(null)
 
 const openModelSettings = () => {
   const stages = llmCfg.value?.llm_stages || {}
@@ -1806,11 +1820,14 @@ const openModelSettings = () => {
   }))
   cfgImageModel.value = llmCfg.value?.image_model || ''
   cfgImageSize.value = llmCfg.value?.image_size || '1024x1024'
+  cfgImageBaseUrl.value = llmCfg.value?.image_base_url || ''
+  imgProbeRes.value = null
+  imgTestRes.value = null
   cfgOpen.value = true
 }
 
-const saveModelSettings = async () => {
-  if (cfgSaving.value) return
+const saveModelSettings = async (opts?: { keepOpen?: boolean; silent?: boolean }) => {
+  if (cfgSaving.value) return false
   cfgSaving.value = true
   try {
     const stage_models: Record<string, string> = {}
@@ -1826,17 +1843,50 @@ const saveModelSettings = async () => {
       stage_max_tokens,
       image_model: cfgImageModel.value.trim(),
       image_size: cfgImageSize.value.trim() || '1024x1024',
+      image_base_url: cfgImageBaseUrl.value.trim(),
     })
     if (r?.config) llmCfg.value = r.config as DramaLlmConfig
-    cfgOpen.value = false
-    msg.success('已保存模型设置，下一次生成起按新配置执行')
+    if (!opts?.keepOpen) cfgOpen.value = false
+    if (!opts?.silent) msg.success('已保存模型设置，下一次生成起按新配置执行')
     await loadPipeline()
     if (curStage.value) void loadInject()
     void loadLlmConfig()
+    return true
   } catch (e: any) {
     msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
+    return false
   } finally {
     cfgSaving.value = false
+  }
+}
+
+/** 先保存弹窗里当前填的图片配置再自检，保证自检的就是眼前这组参数 */
+const doImageProbe = async () => {
+  if (imgProbeBusy.value) return
+  imgProbeBusy.value = true
+  try {
+    const ok = await saveModelSettings({ keepOpen: true, silent: true })
+    if (!ok) return
+    imgProbeRes.value = await probeDramaImage()
+  } catch (e: any) {
+    msg.error('图片自检失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    imgProbeBusy.value = false
+  }
+}
+
+const doImageTest = async () => {
+  if (imgTestBusy.value) return
+  if (!window.confirm('测试会真实调用图片接口生成 1 张图（纯预览，不进项目图库、不花文档生成的钱）。继续？')) return
+  imgTestBusy.value = true
+  try {
+    const ok = await saveModelSettings({ keepOpen: true, silent: true })
+    if (!ok) return
+    imgTestRes.value = await testDramaImage()
+  } catch (e: any) {
+    msg.error('测试出图失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    imgTestBusy.value = false
   }
 }
 
@@ -1858,6 +1908,21 @@ const imgGalleryLoading = ref(false)
 const imgPreview = ref<DramaSavedImage | null>(null)
 
 const imgUrl = (rel?: string | null) => (rel ? dramaFileUrl(pid.value, rel) : '')
+
+const quickImgProbeBusy = ref(false)
+const quickImageProbe = async () => {
+  if (quickImgProbeBusy.value) return
+  quickImgProbeBusy.value = true
+  try {
+    const r = await probeDramaImage()
+    if (r.ok) msg.success(r.message || '图片渠道可用')
+    else msg.warning((r.message || '图片渠道未就绪') + (r.suggestion ? `；${r.suggestion}` : ''))
+  } catch (e: any) {
+    msg.error('图片自检失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    quickImgProbeBusy.value = false
+  }
+}
 
 const loadImageEntries = async () => {
   imgEntries.value = []
@@ -1939,8 +2004,8 @@ const confirmImage = async (idx: number) => {
       prompt: imgGen.value.prompt || imgPrompt.value,
     })
     imgSaved.value = { ...imgSaved.value, [key]: true }
-    msg.success('已确认保存到 制作成果/images')
-    await loadImageGallery()
+    msg.success('已确认保存到 制作成果/images，并绑定到该条目')
+    await Promise.all([loadImageGallery(), loadImageEntriesKeep()])
   } catch (e: any) {
     msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {
@@ -1956,15 +2021,348 @@ const runSeries = () => {
     msg.info('只有 1 集，用「一键跑本集」即可')
     return
   }
+  void startPipelineWithPreflight({ mode: 'auto', all_episodes: true })
+}
+
+// ---------- 引导档 / 专业档 ----------
+
+const WB_MODE_KEY = 'cdzl-drama-wb-view-mode'
+const viewMode = ref<'guide' | 'pro'>(
+  localStorage.getItem(WB_MODE_KEY) === 'pro' ? 'pro' : 'guide',
+)
+watch(viewMode, (v) => {
+  try {
+    localStorage.setItem(WB_MODE_KEY, v)
+  } catch {
+    /* 隐私模式下忽略本地存储失败 */
+  }
+})
+
+/** 每个阶段一句人话：引导档卡片用来解释「这一步是干什么的」 */
+const PLAIN_STAGE: Record<string, string> = {
+  analyze: '把拆好的原著章节提炼成改编思路，后面写剧本才有依据。',
+  breakdown: '拆解对标短剧的节奏与爽点，借结构不抄剧情。',
+  develop: '定这一集讲什么、钩子在哪、结尾卡在哪，并排好整季章节区间。',
+  write: '按大纲写出这一集的对白与场次正文。',
+  assets: '把人物造型、场景、道具整理成设定清单，保证前后连戏。',
+  'image-prompts': '给人物、场景、道具写好出图提示词（可直接出参考图）。',
+  director: '定这一集的镜头风格、色调与表演分寸。',
+  storyboard: '把剧本拆成一个个镜头（SHOT-*），并写好首帧/尾帧出图提示词。',
+  'video-prompts': '给每个镜头写运镜与动作提示词，并在文末附上四类配乐提示词文本。',
+  review: '按审查清单挑一遍剧本与提示词的问题，给出修改建议。',
+}
+
+const staleInfo = computed(() => proj.value?.stale || null)
+const upstreamStaleIds = computed(() => staleInfo.value?.upstream_stale || [])
+const ownModifiedItems = computed(() =>
+  (staleInfo.value?.items || []).filter((i) => i.own_modified && !i.upstream_changed),
+)
+
+const confirmOwnModifiedGate = async () => {
+  const items = ownModifiedItems.value
+  if (!items.length || pipeBusy.value) return
+  try {
+    let ok = 0
+    for (const it of items) {
+      const g: any = await gateDramaStage(pid.value, it.stage, ep.value || undefined)
+      if (g?.ok) ok++
+    }
+    msg.success(`已重查门禁，${ok}/${items.length} 个手改阶段已确认新版`)
+    await loadProject()
+    await loadDoc()
+  } catch (e: any) {
+    msg.error('门禁检查失败：' + (e?.response?.data?.message || e?.message || e))
+  }
+}
+
+const rerunUpstreamStale = () => {
+  const ids = upstreamStaleIds.value
+  if (!ids.length || pipeBusy.value) return
+  const names = ids.map((id) => stages.value.find((s) => s.id === id)?.name || id).join('、')
   if (
     !window.confirm(
-      `整季连跑会对 ${n} 集按顺序跑「全自动」流水线：每集全部阶段通过门禁才进入下一集，中途卡住立即停下。\n\n` +
-        `已通过的阶段会自动跳过（断点续跑）。继续？`,
+      `将按顺序重新生成以下 ${ids.length} 个阶段：\n${names}\n\n` +
+        '覆盖前会自动保存历史版本（可在「历史」里回滚）；你手动改过的其它文档不会被覆盖。继续？',
     )
   ) {
     return
   }
-  void runPipeline({ mode: 'auto', all_episodes: true })
+  void runPipeline({ mode: 'auto', stages: ids })
+}
+
+// ---------- 下一步行动卡 ----------
+
+type NextAction = {
+  kind: 'running' | 'blocked' | 'gate' | 'llm' | 'stale' | 'step' | 'done'
+  title: string
+  desc: string
+  primaryLabel: string
+  primary?: () => void
+  primaryDisabled?: boolean
+  secondaryLabel?: string
+  secondary?: () => void
+}
+
+const nextAction = computed<NextAction>(() => {
+  if (pipeBusy.value || pipeRunning.value) {
+    const cur = pipeCur.value
+    return {
+      kind: 'running',
+      title: cur ? `正在生成：${cur.name}` : '流水线正在运行',
+      desc: cur
+        ? `第 ${cur.index}/${cur.total} 步，已写 ${streamText.value.length} 字；中途不要重复点击开始。`
+        : '服务端还有任务在跑，完成后这里会自动更新下一步建议。',
+      primaryLabel: '停止生成',
+      primary: stopPipelineRun,
+    }
+  }
+  if (pipeBlock.value) {
+    return {
+      kind: 'gate',
+      title: `卡在门禁：「${pipeBlock.value.name}」没过`,
+      desc: pipeBlock.value.reasons[0] || '门禁问题单已列出，可让 AI 按问题单定向修复（不会随机乱改其它内容）。',
+      primaryLabel: fixBusy.value ? 'AI 修复中…' : '让 AI 修复并继续',
+      primary: () => void fixBlockedStage(),
+      primaryDisabled: fixBusy.value,
+      secondaryLabel: '我自己改',
+      secondary: () => {
+        editing.value = true
+      },
+    }
+  }
+  if (!llmConfigured.value) {
+    return {
+      kind: 'llm',
+      title: '第 0 步：先接入文本模型',
+      desc: '还没有可用的模型配置，所有 AI 生成都需要它。管理员可在模型设置里填写或切换令牌。',
+      primaryLabel: '打开模型设置',
+      primary: openModelSettings,
+    }
+  }
+  const blockedWithReason = stages.value.find((s) => s.block_reason)
+  if (blockedWithReason?.block_reason && (!curStage.value || curStage.value.id === blockedWithReason.id || !curStage.value.can_run)) {
+    return {
+      kind: 'blocked',
+      title: `先处理前置：${blockedWithReason.name}`,
+      desc: blockedWithReason.block_reason,
+      primaryLabel: /拆解/.test(blockedWithReason.block_reason) ? '去「原著」页拆解' : `去看「${blockedWithReason.name}」`,
+      primary: () => {
+        if (/拆解/.test(blockedWithReason.block_reason!)) setTab('source')
+        else onStageClick(blockedWithReason.id)
+      },
+    }
+  }
+  if (upstreamStaleIds.value.length) {
+    const names = upstreamStaleIds.value
+      .map((id) => stages.value.find((s) => s.id === id)?.name || id)
+      .join('、')
+    return {
+      kind: 'stale',
+      title: `上游改过稿，${upstreamStaleIds.value.length} 个下游阶段还是旧的`,
+      desc: `受影响：${names}。一键按顺序刷新它们，手改稿不会被自动覆盖。`,
+      primaryLabel: '一键刷新受影响阶段',
+      primary: rerunUpstreamStale,
+    }
+  }
+  const nextStage =
+    stages.value.find((s) => s.can_run && s.status === 'ready') ||
+    stages.value.find((s) => s.can_run && s.status === 'draft') ||
+    stages.value.find((s) => s.can_run && s.status !== 'passed' && s.status !== 'stale' && !s.optional)
+  if (nextStage) {
+    return {
+      kind: 'step',
+      title: `下一步：${nextStage.name}`,
+      desc: PLAIN_STAGE[nextStage.id] || nextStage.hint || '生成这一步的产出文档并过门禁。',
+      primaryLabel: '帮我生成这一步',
+      primary: () => void startPipelineWithPreflight({ mode: 'step', stage: nextStage.id }),
+      secondaryLabel: '一键跑完本集剩余',
+      secondary: () => void startPipelineWithPreflight({ mode: 'auto' }),
+    }
+  }
+  if (curStage.value?.status === 'locked' && !curStage.value.can_run) {
+    return {
+      kind: 'blocked',
+      title: `「${curStage.value.name}」还在等上游`,
+      desc: `先完成它的前置阶段（${depList.value.map((d) => d.name).join('、') || '上游阶段'}），它会自动解锁。`,
+      primaryLabel: curStage.value.deps?.length ? `去看「${stages.value.find((s) => s.id === curStage.value?.deps?.[0])?.name || '上游'}」` : '查看总览',
+      primary: () => {
+        const d0 = curStage.value?.deps?.[0]
+        if (d0) onStageClick(d0)
+        else setTab('matrix')
+      },
+    }
+  }
+  return {
+    kind: 'done',
+    title: '本集必需文本与提示词已全部就绪',
+    desc: '可以导出提示词包（含 MOTION 与 MUSIC 配乐提示词文本，以及已确认绑定的图片文件）。',
+    primaryLabel: exporting.value ? '导出中…' : '导出文本与图片包',
+    primary: doExport,
+    primaryDisabled: exporting.value,
+    secondaryLabel: '看全局进度',
+    secondary: () => setTab('matrix'),
+  }
+})
+
+// ---------- 开跑体检（Preflight） ----------
+
+const pfOpen = ref(false)
+const pfBusy = ref(false)
+const pfData = ref<DramaPreflightResult | null>(null)
+const pfPendingOpts = ref<RunPipelineOptions | null>(null)
+const pfFixingTokens = ref(false)
+
+const pfBodyOf = (opts: RunPipelineOptions) => {
+  const b: Record<string, any> = { ...opts }
+  if (instruction.value.trim()) b.instruction = instruction.value.trim()
+  if (includeOptional.value) b.include_optional = true
+  return b
+}
+
+/** 把服务端 preflight 动作转成一次可执行回调 */
+const runPreflightAction = (it: { action?: { kind: string; tab?: string } | null }) => {
+  const act = it.action
+  if (!act) return
+  pfOpen.value = false
+  if (act.kind === 'model_settings') openModelSettings()
+  else if (act.kind === 'tab' && act.tab === 'source') setTab('source')
+}
+
+const startPipelineWithPreflight = async (opts: RunPipelineOptions, manual = false) => {
+  if (pipeBusy.value || pipeRunning.value || pfBusy.value || !pid.value || !ep.value) return
+  pfBusy.value = true
+  try {
+    const r = await preflightDrama(pid.value, ep.value, pfBodyOf(opts))
+    pfData.value = r
+    pfPendingOpts.value = opts
+    const hasIssues = r.blockers.length > 0 || r.warnings.length > 0 || r.steps === 0
+    if (manual || hasIssues) {
+      pfOpen.value = true
+      return
+    }
+    msg.info(r.summary_text)
+    await runPipeline(opts)
+  } catch (e: any) {
+    // 体检接口本身挂了（例如旧版后端还没透传）时不能拦死创作：提示后直接开跑
+    if (manual) msg.error('开跑体检失败：' + (e?.response?.data?.message || e?.message || e))
+    else {
+      msg.warning('体检接口暂不可用，已直接开始生成')
+      await runPipeline(opts)
+    }
+  } finally {
+    pfBusy.value = false
+  }
+}
+
+const confirmPreflightRun = async () => {
+  const opts = pfPendingOpts.value
+  pfOpen.value = false
+  if (opts) await runPipeline(opts)
+}
+
+const applyTokenSuggestions = async () => {
+  const rows = pfData.value?.warnings?.filter((w) => w.code === 'token_tight' && w.stage && w.suggest) || []
+  if (!rows.length || pfFixingTokens.value) return
+  pfFixingTokens.value = true
+  try {
+    const nextTokens: Record<string, number> = { ...(llmCfg.value?.llm_stage_max_tokens || {}) }
+    for (const w of rows) if (w.stage && w.suggest) nextTokens[w.stage] = w.suggest
+    const nextModels = { ...(llmCfg.value?.llm_stage_models || {}) }
+    const r = await saveDramaLlmStages({
+      stage_models: nextModels,
+      stage_max_tokens: nextTokens,
+      image_model: llmCfg.value?.image_model,
+      image_size: llmCfg.value?.image_size,
+    })
+    if (r?.config) llmCfg.value = r.config as DramaLlmConfig
+    msg.success('已按建议调高输出上限，正在重新体检…')
+    if (pfPendingOpts.value) await startPipelineWithPreflight(pfPendingOpts.value, true)
+  } catch (e: any) {
+    msg.error('调整上限失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    pfFixingTokens.value = false
+  }
+}
+
+// ---------- 配乐提示词（MUSIC-* 纯文本） ----------
+
+const musicFilter = ref('')
+const musicStatus = computed(() => proj.value?.music || null)
+const musicEntries = computed(() => {
+  const list = musicStatus.value?.entries || []
+  return musicFilter.value ? list.filter((e) => e.kind === musicFilter.value) : list
+})
+const musicWarnById = computed(() => {
+  const m: Record<string, string[]> = {}
+  for (const it of musicStatus.value?.issues || []) {
+    const k = it.ref || ''
+    if (!m[k]) m[k] = []
+    m[k].push(it.message)
+  }
+  return m
+})
+
+const copyText = async (text: string, label = '内容') => {
+  const ok = await writeClipboard(text)
+  if (ok) msg.success(`${label}已复制`)
+  else msg.warning('复制失败，请手动选中复制')
+}
+
+const copyMusicPrompt = (e: DramaMusicEntry) => copyText(e.prompt, `「${e.title || e.id}」配乐提示词`)
+
+const musicMarkdown = (e: DramaMusicEntry) =>
+  [
+    `## ${e.id} · ${e.title || e.kind || '配乐'}`,
+    `- 区间：${e.range || '—'}`,
+    `- 剧情作用：${e.role || '—'}`,
+    `- 情绪与乐器：${e.mood || '—'}`,
+    `- 禁用：${e.forbid || '—'}`,
+    '### 可复制提示词',
+    `> ${e.prompt}`,
+  ].join('\n')
+
+const copyMusicBlock = (e: DramaMusicEntry) => copyText(musicMarkdown(e), `整条 ${e.id}`)
+
+// ---------- 图片绑定回填 ----------
+
+const loadImageEntriesKeep = async () => {
+  if (!isImageStage.value || !pid.value || !curStage.value) return
+  try {
+    const r = await getDramaImagePrompts(pid.value, curStage.value.id, ep.value || undefined)
+    imgEntries.value = r?.entries || []
+  } catch {
+    /* 保留原列表 */
+  }
+}
+
+const curImgEntry = computed(
+  () => imgEntries.value.find((x) => x.key === imgEntryKey.value) || null,
+)
+
+const bindPickKey = ref('')
+
+watch(imgPreview, (v) => {
+  if (v) bindPickKey.value = imgEntryKey.value || ''
+})
+
+const bindImgBusy = ref(false)
+const doBindPreviewImage = async (rel: string, keyOverride = '') => {
+  const key = keyOverride || bindPickKey.value || imgEntryKey.value
+  if (!key) {
+    msg.warning('请先在上方选择要绑定到哪一条提示词（或先切回图片提示词/分镜阶段）')
+    return
+  }
+  if (bindImgBusy.value) return
+  bindImgBusy.value = true
+  try {
+    await bindDramaImage(pid.value, ep.value || '', key, rel)
+    msg.success(rel ? `已绑定到 ${key}` : `已解绑 ${key}`)
+    await Promise.all([loadImageEntriesKeep(), loadImageGallery()])
+  } catch (e: any) {
+    msg.error('绑定失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    bindImgBusy.value = false
+  }
 }
 
 // ---------- 导出提示词包 / ComfyUI 工作流 ----------
@@ -1979,7 +2377,7 @@ const doExport = async () => {
     const wf = r?.workflows?.length || 0
     if (wf) {
       msg.success(
-        `已导出 ${r.episode || ep.value}：提示词包（参考图 ${c.images ?? 0} / 视频 ${c.videos ?? 0}），ComfyUI 工作流 ${wf} 个 → ${r.dir}`,
+        `已导出 ${r.episode || ep.value}：提示词包（图片提示词 ${c.images ?? 0} 条、镜头与配乐提示词 ${c.videos ?? 0} 条、已绑定图片 ${r.bound_images ?? 0} 张） → ${r.dir}`,
       )
     } else {
       msg.warning(`提示词包已导出到 ${r?.dir || '导出目录'}${r?.note ? '；' + r.note : ''}`)
@@ -2510,7 +2908,7 @@ watch(pipeRunning, (now, before) => {
               :loading="pipeBusy"
               :disabled="pipeBusy || pipeRunning || !llmConfigured"
               :title="llmConfigured ? '按依赖顺序把本集必需阶段一路跑完：已通过的自动跳过，卡在门禁即停' : '未接入模型'"
-              @click="runPipeline({ mode: 'auto' })"
+              @click="startPipelineWithPreflight({ mode: 'auto' })"
             >
               一键跑本集
             </n-button>
@@ -2523,6 +2921,17 @@ watch(pipeRunning, (now, before) => {
               @click="runSeries"
             >
               整季连跑
+            </n-button>
+            <n-button
+              size="tiny"
+              quaternary
+              block
+              :loading="pfBusy"
+              :disabled="pipeBusy || pipeRunning || !llmConfigured"
+              title="开跑前检查模型连通、前置依赖与输出上限，并预估步数和耗时（不调正文模型）"
+              @click="startPipelineWithPreflight({ mode: 'auto' }, true)"
+            >
+              开跑体检
             </n-button>
             <label
               class="wb-batch-opt"
@@ -2538,7 +2947,7 @@ watch(pipeRunning, (now, before) => {
         <template v-if="tab === 'pipeline' && stages.length">
           <div class="wb-rail-hd wb-rail-hd2">
             <span>本集阶段</span>
-            <span class="wb-rail-n">{{ stages.filter((s) => s.status === 'passed').length }}/{{ stages.length }}</span>
+            <span class="wb-rail-n">{{ stages.filter((s) => s.status === 'passed' || s.status === 'stale').length }}/{{ stages.length }}</span>
           </div>
           <button
             v-for="s in stages"
@@ -2628,6 +3037,10 @@ watch(pipeRunning, (now, before) => {
                 <span class="wb-style-v">{{ proj.brief?.director_style || '按题材自动选择' }}</span>
                 <em>风格选择 →</em>
               </button>
+              <div class="wb-mode-switch" title="引导档：只给下一步该干什么；专业档：显示技能指纹、注入详情等全部细节">
+                <button type="button" :class="{ on: viewMode === 'guide' }" @click="viewMode = 'guide'">引导</button>
+                <button type="button" :class="{ on: viewMode === 'pro' }" @click="viewMode = 'pro'">专业</button>
+              </div>
               <DramaThemeToggle />
             </div>
           </header>
@@ -2662,6 +3075,71 @@ watch(pipeRunning, (now, before) => {
               {{ proj?.source?.done ? '继续拆解 ›' : '去原著拆解 ›' }}
             </button>
           </div>
+
+          <!-- 引导档：下一步行动卡（专业档不显示，保持高信息密度） -->
+          <div v-if="viewMode === 'guide'" class="wb-nextcard" :class="`k-${nextAction.kind}`">
+            <div class="wb-nextcard-main">
+              <div class="wb-nextcard-k">下一步该干什么</div>
+              <div class="wb-nextcard-t">{{ nextAction.title }}</div>
+              <div class="wb-nextcard-d">{{ nextAction.desc }}</div>
+            </div>
+            <div class="wb-nextcard-act">
+              <n-button
+                size="small"
+                type="primary"
+                :disabled="nextAction.primaryDisabled || (nextAction.kind !== 'running' && (pipeBusy || pipeRunning))"
+                @click="nextAction.primary && nextAction.primary()"
+              >
+                {{ nextAction.primaryLabel }}
+              </n-button>
+              <n-button
+                v-if="nextAction.secondaryLabel"
+                size="small"
+                quaternary
+                :disabled="pipeBusy || pipeRunning"
+                @click="nextAction.secondary && nextAction.secondary()"
+              >
+                {{ nextAction.secondaryLabel }}
+              </n-button>
+            </div>
+          </div>
+
+          <!-- 影响传播提示：上游改动需重跑（可一键刷新）；手改稿只提示并支持一键确认门禁 -->
+          <div v-if="staleInfo && staleInfo.count > 0" class="wb-stalebar">
+            <div class="wb-stalebar-t">
+              <b>{{ staleInfo.count }} 个已通过阶段建议重跑</b>
+              <span
+                v-for="it in staleInfo.items.slice(0, 4)"
+                :key="it.stage"
+                class="wb-stalebar-tag"
+                :title="it.reasons.join('；')"
+              >{{ it.name }}{{ it.upstream_changed ? '（上游改动）' : '（手改过）' }}</span>
+              <span v-if="staleInfo.items.length > 4" class="wb-img-tip">等 {{ staleInfo.items.length }} 个</span>
+            </div>
+            <div class="wb-stalebar-act">
+              <n-button
+                v-if="upstreamStaleIds.length"
+                size="tiny"
+                type="warning"
+                secondary
+                :disabled="pipeBusy || pipeRunning"
+                @click="rerunUpstreamStale"
+              >
+                重跑受上游影响的 {{ upstreamStaleIds.length }} 步
+              </n-button>
+              <n-button
+                v-if="ownModifiedItems.length"
+                size="tiny"
+                quaternary
+                :disabled="pipeBusy"
+                title="不重新生成，只对这些手改过的阶段重跑门禁，通过即确认新版"
+                @click="confirmOwnModifiedGate"
+              >
+                手改稿只跑门禁确认
+              </n-button>
+            </div>
+          </div>
+
           <div class="wb-pipe">
             <div class="wb-center">
               <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
@@ -2678,7 +3156,7 @@ watch(pipeRunning, (now, before) => {
                 <!-- 右组：技术细节与集级动作——别和阶段身份挤在同一行 -->
                 <div class="wb-shd-r">
                   <span
-                    v-if="stageSkillStat"
+                    v-if="viewMode === 'pro' && stageSkillStat"
                     class="wb-shd-rate"
                     :title="`本阶段按技能版本统计的门禁通过率；指纹 ${stageSkillStat.skill_digest} 换版后会变`"
                   >
@@ -2686,11 +3164,11 @@ watch(pipeRunning, (now, before) => {
                     · 通过 {{ stageSkillStat.passed }}/{{ stageSkillStat.attempts }}
                   </span>
                   <span
-                    v-if="inject?.skill"
+                    v-if="viewMode === 'pro' && inject?.skill"
                     class="wb-shd-skill"
                     title="本步注入的技能；换版后指纹会变，通过率按指纹统计"
                   >{{ inject.skill }}</span>
-                  <el-button v-if="ep && pid" size="small" plain type="primary" aria-haspopup="dialog" @click="openRenders">本集成片</el-button>
+                  <!-- 产品边界：短剧工坊只做文本与图片产出，不做视频/音频生成，工作台隐藏成片入口 -->
                 </div>
                 <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
                   append-to-body destroy-on-close @close="rendersOpen = false">
@@ -3002,6 +3480,79 @@ watch(pipeRunning, (now, before) => {
                 </div>
               </section>
 
+              <!-- ---------- 配乐提示词（纯文本）：只在 视频提示词 阶段出现，只复制文本不出音频 ---------- -->
+              <section v-if="curStage?.id === 'video-prompts'" class="wb-img wb-music">
+                <div class="wb-img-hd">
+                  <b>剧情配乐提示词</b>
+                  <span class="wb-img-tip">纯文本 · 主题曲 / 插曲 / 过渡音乐 / 背景音乐，复制给配乐模型用（工坊不生成音频）</span>
+                  <span v-if="musicStatus" class="wb-img-model" :class="{ ok: musicStatus.count > 0 }">
+                    {{ musicStatus.count }} 条
+                  </span>
+                </div>
+                <template v-if="musicStatus && musicStatus.count > 0">
+                  <div class="wb-music-filter">
+                    <button
+                      type="button"
+                      class="wb-music-chip"
+                      :class="{ on: !musicFilter }"
+                      @click="musicFilter = ''"
+                    >全部 {{ musicStatus.count }}</button>
+                    <button
+                      v-for="k in musicStatus.kinds"
+                      :key="k"
+                      type="button"
+                      class="wb-music-chip"
+                      :class="{ on: musicFilter === k, miss: !musicStatus.by_kind[k] }"
+                      :title="musicStatus.by_kind[k] ? `${k}：${musicStatus.by_kind[k]} 条` : `还缺「${k}」，重跑视频提示词可补齐`"
+                      @click="musicFilter = musicFilter === k ? '' : k"
+                    >
+                      {{ k }} {{ musicStatus.by_kind[k] || 0 }}
+                    </button>
+                    <button
+                      v-if="musicStatus.missing_kinds.length"
+                      type="button"
+                      class="wb-btn wb-music-refill"
+                      :disabled="pipeBusy || !curStage?.can_run"
+                      title="重跑视频提示词会自动按四类补齐 MUSIC-*（旧稿自动存历史版本）"
+                      @click="runPipeline({ mode: 'step', stage: 'video-prompts' })"
+                    >
+                      重跑补齐缺类
+                    </button>
+                  </div>
+                  <div class="wb-music-list">
+                    <div v-for="m in musicEntries" :key="m.id" class="wb-music-item">
+                      <div class="wb-music-hd">
+                        <b>{{ m.label }}</b>
+                        <span class="wb-music-kind">{{ m.kind }}</span>
+                        <div class="wb-music-btns">
+                          <button class="wb-btn" type="button" @click="copyMusicBlock(m)">复制整条</button>
+                          <button class="wb-btn primary" type="button" :disabled="!m.prompt" @click="copyMusicPrompt(m)">
+                            复制配乐提示词
+                          </button>
+                        </div>
+                      </div>
+                      <div class="wb-music-meta">
+                        <span v-if="m.range">区间：{{ m.range }}</span>
+                        <span v-if="m.mood">情绪/乐器：{{ m.mood }}</span>
+                        <span v-if="m.forbid">禁用：{{ m.forbid }}</span>
+                      </div>
+                      <pre class="wb-music-prompt">{{ m.prompt || '（这一条还没写可复制提示词）' }}</pre>
+                      <div v-if="musicWarnById[m.id]?.length" class="wb-music-warn">
+                        <p v-for="(w, i) in musicWarnById[m.id]" :key="i">提示：{{ w }}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div v-if="!musicEntries.length" class="wb-img-empty">当前筛选类型下还没有条目。</div>
+                </template>
+                <div v-else class="wb-img-empty">
+                  还没有配乐提示词（MUSIC-*）。点「跑这一步」或重跑「视频提示词」，会在《视频提示词.md》末尾生成四类配乐提示词文本；
+                  也可以手动按 `## MUSIC-EP001-01 · 名称` 格式添加。
+                </div>
+                <div v-if="musicStatus?.missing_kinds?.length && musicStatus.count > 0" class="wb-music-foot-warn">
+                  未覆盖类型：{{ musicStatus.missing_kinds.join('、') }}（若本片确不需要某类，可在文档里注明「本片不需要…」）
+                </div>
+              </section>
+
               <!-- ---------- 阶段配图：只在 图片提示词 / 分镜 阶段出现 ---------- -->
               <section v-if="isImageStage" class="wb-img">
                 <div class="wb-img-hd">
@@ -3010,6 +3561,9 @@ watch(pipeRunning, (now, before) => {
                   <span class="wb-img-model" :class="{ ok: !!llmCfg?.image_configured }">
                     {{ llmCfg?.image_model ? `图片模型 ${llmCfg.image_model}` : '未配置图片模型' }}
                   </span>
+                  <button class="wb-btn" type="button" :disabled="quickImgProbeBusy" @click="quickImageProbe">
+                    {{ quickImgProbeBusy ? '自检中…' : '图片渠道自检' }}
+                  </button>
                 </div>
                 <div v-if="!llmCfg?.image_configured" class="wb-img-empty">
                   还没配置图片模型：到右栏「模型接入」点「阶段模型与图片」填写图片模型名
@@ -3038,6 +3592,27 @@ watch(pipeRunning, (now, before) => {
                     >
                       刷新条目
                     </button>
+                  </div>
+                  <!-- 当前条目的参考图绑定情况：已确认或手工指定的图会随导出包带走 -->
+                  <div v-if="curImgEntry" class="wb-img-boundbar">
+                    <template v-if="curImgEntry.bound">
+                      <img :src="imgUrl(curImgEntry.bound.rel)" alt="已绑定参考图" />
+                      <div>
+                        <b>已绑定参考图</b>
+                        <p>{{ curImgEntry.bound.rel.split('/').pop() }} · 导出时会一并打进提示词包</p>
+                      </div>
+                      <button
+                        class="wb-btn"
+                        type="button"
+                        :disabled="bindImgBusy"
+                        @click="doBindPreviewImage('', imgEntryKey)"
+                      >
+                        解绑
+                      </button>
+                    </template>
+                    <span v-else class="wb-img-tip">
+                      本条还没绑定参考图：「确认保存」的图会自动绑定；也可在下方图库大图里手动指定。
+                    </span>
                   </div>
                   <textarea
                     v-model="imgPrompt"
@@ -3108,12 +3683,13 @@ watch(pipeRunning, (now, before) => {
                     v-for="g in imgGallery"
                     :key="g.rel"
                     class="wb-img-gal-item"
+                    :class="{ bound: curImgEntry?.bound?.rel === g.rel }"
                     type="button"
                     :title="g.prompt || g.rel"
                     @click="imgPreview = g"
                   >
                     <img :src="imgUrl(g.rel)" :alt="g.entry_id || g.rel" loading="lazy" />
-                    <span>{{ g.entry_id || g.rel.split('/').pop() }}</span>
+                    <span>{{ curImgEntry?.bound?.rel === g.rel ? '✓ ' : '' }}{{ g.entry_id || g.rel.split('/').pop() }}</span>
                   </button>
                 </div>
                 <div v-else class="wb-img-empty">还没有确认保存的图片。</div>
@@ -3658,6 +4234,41 @@ watch(pipeRunning, (now, before) => {
               <n-input v-model:value="cfgImageSize" size="small" placeholder="1024x1024" />
             </label>
           </div>
+          <label class="wb-cfg-base">
+            图片接口地址（留空跟随文本模型网关）
+            <n-input
+              v-model:value="cfgImageBaseUrl"
+              size="small"
+              :placeholder="llmCfg?.llm_base_url || 'https://…/v1'"
+            />
+          </label>
+          <div class="wb-cfg-img-testbtns">
+            <n-button size="small" :loading="imgProbeBusy" :disabled="cfgSaving || imgTestBusy" @click="doImageProbe">
+              渠道自检（免费，先保存）
+            </n-button>
+            <n-button size="small" type="warning" secondary :loading="imgTestBusy" :disabled="cfgSaving || imgProbeBusy" @click="doImageTest">
+              测试出 1 张（真出图，仅预览）
+            </n-button>
+          </div>
+          <div v-if="imgProbeRes" class="wb-img-probe-res" :class="imgProbeRes.ok ? 'ok' : 'warn'">
+            <b>{{ imgProbeRes.ok ? '✓ 渠道可用' : '自检提示' }}：</b>{{ imgProbeRes.message || imgProbeRes.suggestion }}
+            <p v-if="imgProbeRes.ok && !imgProbeRes.suggestion" class="wb-img-tip">图片模型已在网关列表中，可以直接出图。</p>
+            <p v-else-if="imgProbeRes.suggestion" class="wb-img-tip">建议：{{ imgProbeRes.suggestion }}</p>
+            <div v-if="imgProbeRes.image_candidates.length" class="wb-img-cands-chips">
+              <span class="wb-img-tip">点选填入疑似图片模型：</span>
+              <button
+                v-for="m in imgProbeRes.image_candidates"
+                :key="m"
+                type="button"
+                class="wb-music-chip"
+                @click="cfgImageModel = m"
+              >{{ m }}</button>
+            </div>
+          </div>
+          <div v-if="imgTestRes" class="wb-img-test-prev">
+            <img :src="imgTestRes.data_url" alt="测试图预览" />
+            <p>{{ imgTestRes.message }}（模型：{{ imgTestRes.model }}）</p>
+          </div>
           <p class="wb-cfg-note">
             图片生成走模型网关 /v1/images/generations，默认沿用当前 LLM 的地址与令牌；令牌需有权访问该图片模型
             （也可用环境变量 DRAMA_IMAGE_BASE_URL / DRAMA_IMAGE_API_KEY 单独指定）。
@@ -3667,7 +4278,7 @@ watch(pipeRunning, (now, before) => {
         <template #footer>
           <div class="wb-foot">
             <n-button size="small" quaternary @click="cfgOpen = false">取消</n-button>
-            <n-button size="small" type="primary" :loading="cfgSaving" @click="saveModelSettings">保存</n-button>
+            <n-button size="small" type="primary" :loading="cfgSaving" @click="saveModelSettings()">保存</n-button>
           </div>
         </template>
       </n-modal>
@@ -3680,6 +4291,15 @@ watch(pipeRunning, (now, before) => {
             <b>{{ imgPreview.entry_id || imgPreview.rel.split('/').pop() }}</b>
             <span>{{ imgPreview.saved_at || '' }}</span>
             <p v-if="imgPreview.prompt">{{ imgPreview.prompt }}</p>
+            <div class="wb-img-bind-row" @click.stop>
+              <select v-model="bindPickKey" class="wb-proj" title="选择要绑定到哪一条 IMG / SHOT 条目">
+                <option value="" disabled>选择目标条目（IMG / SHOT 首或尾帧）</option>
+                <option v-for="e in imgEntries" :key="e.key" :value="e.key">{{ e.label }}</option>
+              </select>
+              <button class="wb-btn primary" type="button" :disabled="bindImgBusy || !bindPickKey" @click="doBindPreviewImage(imgPreview.rel)">
+                设为参考图
+              </button>
+            </div>
             <button class="wb-btn" type="button" @click="imgPreview = null">关闭</button>
           </div>
         </div>
@@ -3691,6 +4311,74 @@ watch(pipeRunning, (now, before) => {
         :current="proj?.brief?.director_style || ''"
         @select="applyDirectorStyle"
       />
+
+      <!-- ---------- 开跑体检报告（Preflight） ---------- -->
+      <n-modal v-model:show="pfOpen" preset="card" title="开跑前体检" style="max-width: 620px; width: 94vw">
+        <div v-if="pfData" class="wb-pf" :data-drama-theme="theme">
+          <div class="wb-pf-sum">
+            <b>{{ pfData.summary_text }}</b>
+            <div class="wb-pf-stats">
+              <span>计划 {{ pfData.steps }} 步</span>
+              <span>预计输出 ~{{ Math.round(pfData.estimate.est_output_tokens / 100) / 10 }}k tokens</span>
+              <span>预计 {{ Math.max(1, Math.round(pfData.estimate.low_ms / 60000)) }}–{{ Math.max(1, Math.round(pfData.estimate.high_ms / 60000)) }} 分钟</span>
+            </div>
+            <p class="wb-img-tip">估算按本集历史耗时与经验吞吐计算，只读体检（耗时 {{ pfData.preflight_ms }} ms），未修改任何文件。</p>
+          </div>
+
+          <div v-if="pfData.planned_names.length" class="wb-pf-planned">
+            本次阶段：{{ pfData.planned_names.join(' → ') }}
+          </div>
+
+          <div v-if="pfData.blockers.length" class="wb-pf-sec bad">
+            <b>不能开跑（{{ pfData.blockers.length }}）</b>
+            <div v-for="(b, i) in pfData.blockers" :key="'b' + i" class="wb-pf-item">
+              <span>{{ b.message }}</span>
+              <n-button v-if="b.action" size="tiny" type="error" secondary @click="runPreflightAction(b)">{{ b.action.label }}</n-button>
+            </div>
+          </div>
+
+          <div v-if="pfData.warnings.length" class="wb-pf-sec warn">
+            <div class="wb-pf-sec-hd">
+              <b>提醒（{{ pfData.warnings.length }}）· 不拦门禁，但建议看一眼</b>
+              <n-button
+                v-if="pfData.warnings.some((w) => w.code === 'token_tight')"
+                size="tiny"
+                type="warning"
+                secondary
+                :loading="pfFixingTokens"
+                @click="applyTokenSuggestions"
+              >
+                一键按建议调高输出上限
+              </n-button>
+            </div>
+            <div v-for="(w, i) in pfData.warnings" :key="'w' + i" class="wb-pf-item">
+              <span>{{ w.message }}</span>
+              <n-button v-if="w.action" size="tiny" quaternary @click="runPreflightAction(w)">{{ w.action.label }}</n-button>
+            </div>
+          </div>
+
+          <ul v-if="pfData.notices.length" class="wb-pf-notices">
+            <li v-for="(n, i) in pfData.notices" :key="'n' + i">{{ n }}</li>
+          </ul>
+        </div>
+        <template #footer>
+          <div class="wb-foot">
+            <n-button size="small" quaternary @click="pfOpen = false">
+              {{ pfData?.steps ? '再想想' : '关闭' }}
+            </n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :disabled="!pfData || pfData.steps === 0"
+              :loading="pipeBusy"
+              title="忽略上面的提醒直接开跑（依赖硬拦截仍由服务端执行）"
+              @click="confirmPreflightRun"
+            >
+              {{ pfData?.blockers.length ? '仍然尝试开跑' : '开始生成' }}
+            </n-button>
+          </div>
+        </template>
+      </n-modal>
 
       <!-- ---------- 换风格后重跑导演定调确认（已有旧风格文档才弹） ---------- -->
       <n-modal v-model:show="styleRerunOpen" preset="card" title="导演风格已更改" style="max-width: 460px">
@@ -5317,4 +6005,82 @@ watch(pipeRunning, (now, before) => {
 .wb-cfg-img b { font-size: 12px; color: var(--wb-t1); display: block; margin-bottom: 8px; }
 .wb-cfg-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
 .wb-cfg-row2 label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--wb-t2); }
+
+/* ---------- 引导/专业切换 + 下一步行动卡 + 需重跑 ---------- */
+.wb-mode-switch { display: inline-flex; border: 1px solid var(--wb-line); border-radius: 8px; overflow: hidden; }
+.wb-mode-switch button { border: 0; background: transparent; color: var(--wb-t3); font-size: 11px; padding: 4px 10px; cursor: pointer; }
+.wb-mode-switch button.on { background: var(--wb-accent); color: #fff; }
+.wb-stg.stale .wb-stg-d { background: var(--wb-warn); }
+.wb-stg.stale .wb-stg-s { color: var(--wb-warn); font-weight: 600; }
+.wb-shd-st.stale { color: var(--wb-warn); border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); }
+
+.wb-nextcard {
+  margin: 0 0 12px; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--dr-sel-bd, var(--wb-line)); background: var(--dr-surface, #fff);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.wb-nextcard.k-gate, .wb-nextcard.k-blocked { border-color: var(--dr-bad-bd, var(--wb-warn)); }
+.wb-nextcard.k-stale { border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); }
+.wb-nextcard-k { font-size: 10.5px; color: var(--wb-accent); font-weight: 600; letter-spacing: 0.06em; margin-bottom: 3px; }
+.wb-nextcard-t { font-size: 15px; font-weight: 700; color: var(--wb-t1); margin-bottom: 4px; }
+.wb-nextcard-d { font-size: 12px; color: var(--wb-t2); line-height: 1.6; max-width: 760px; }
+.wb-nextcard-act { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+.wb-stalebar {
+  margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 12px;
+  border: 1px solid var(--dr-warn-bd); background: var(--dr-warn-bg);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.wb-stalebar-t { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--wb-t1); }
+.wb-stalebar-tag { padding: 1px 7px; border-radius: 999px; background: var(--dr-surface, rgba(255,255,255,0.5)); border: 1px solid var(--dr-warn-bd); font-size: 11px; }
+.wb-stalebar-act { display: flex; gap: 6px; }
+
+/* ---------- 配乐提示词面板 ---------- */
+.wb-music-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+.wb-music-chip { border: 1px solid var(--wb-line); background: transparent; color: var(--wb-t2); font-size: 11px; padding: 3px 9px; border-radius: 999px; cursor: pointer; }
+.wb-music-chip.on { border-color: var(--wb-accent); color: var(--wb-accent); font-weight: 600; }
+.wb-music-chip.miss { border-style: dashed; color: var(--wb-warn); }
+.wb-music-refill { margin-left: auto; font-size: 11px; }
+.wb-music-list { display: flex; flex-direction: column; gap: 10px; }
+.wb-music-item { border: 1px solid var(--wb-line); border-radius: 10px; padding: 10px 12px; background: var(--dr-surface, transparent); }
+.wb-music-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-music-hd b { font-size: 12.5px; color: var(--wb-t1); }
+.wb-music-kind { font-size: 10.5px; color: var(--wb-accent); background: var(--dr-sel-bg, transparent); border: 1px solid var(--dr-sel-bd, var(--wb-line)); padding: 0 6px; border-radius: 4px; }
+.wb-music-btns { margin-left: auto; display: flex; gap: 6px; }
+.wb-btn.primary { border-color: var(--wb-accent); color: var(--wb-accent); }
+.wb-music-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--wb-t3); margin: 6px 0; }
+.wb-music-prompt { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(127, 127, 127, 0.08); color: var(--wb-t1); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono, ui-monospace, monospace); }
+.wb-music-warn { margin-top: 6px; font-size: 11px; color: var(--wb-warn); }
+.wb-music-warn p { margin: 2px 0; }
+.wb-music-foot-warn { margin-top: 8px; font-size: 11px; color: var(--wb-warn); }
+
+/* ---------- 图片绑定 / 自检 / 测试预览 ---------- */
+.wb-img-boundbar { display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 6px 10px; border: 1px dashed var(--wb-line); border-radius: 8px; font-size: 11.5px; }
+.wb-img-boundbar img { width: 44px; height: 56px; object-fit: cover; border-radius: 5px; border: 1px solid var(--wb-line); }
+.wb-img-boundbar b { font-size: 11.5px; color: var(--wb-t1); display: block; }
+.wb-img-boundbar p { margin: 2px 0 0; font-size: 11px; color: var(--wb-t3); }
+.wb-img-gal-item.bound { border-color: var(--wb-ok); box-shadow: 0 0 0 1px var(--wb-ok); }
+.wb-img-bind-row { display: flex; gap: 6px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.wb-img-bind-row .wb-proj { max-width: 240px; font-size: 11.5px; }
+.wb-cfg-base { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--wb-t2); margin-top: 8px; }
+.wb-cfg-img-testbtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.wb-img-probe-res { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.6; border: 1px solid var(--wb-line); }
+.wb-img-probe-res.ok { border-color: var(--wb-ok); color: var(--wb-ok); }
+.wb-img-probe-res.warn { border-color: var(--dr-warn-bd); background: var(--dr-warn-bg); color: var(--wb-t1); }
+.wb-img-cands-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
+.wb-img-test-prev { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+.wb-img-test-prev img { width: 140px; height: 140px; object-fit: contain; border-radius: 8px; border: 1px solid var(--wb-line); background: #000; }
+.wb-img-test-prev p { font-size: 11.5px; color: var(--wb-t2); }
+
+/* ---------- 开跑体检弹窗 ---------- */
+.wb-pf-sum { padding-bottom: 10px; border-bottom: 1px solid var(--wb-line); }
+.wb-pf-sum > b { font-size: 14px; color: var(--wb-t1); }
+.wb-pf-stats { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0 2px; font-size: 12px; color: var(--wb-t2); }
+.wb-pf-planned { margin-top: 10px; font-size: 11.5px; color: var(--wb-t3); }
+.wb-pf-sec { margin-top: 12px; border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+.wb-pf-sec.bad { border: 1px solid var(--dr-bad-bd); background: var(--dr-bad-bg); }
+.wb-pf-sec.warn { border: 1px solid var(--dr-warn-bd); background: var(--dr-warn-bg); }
+.wb-pf-sec-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.wb-pf-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--wb-t1); line-height: 1.5; }
+.wb-pf-notices { margin: 12px 0 0; padding-left: 18px; font-size: 11.5px; color: var(--wb-t3); line-height: 1.7; }
 </style>

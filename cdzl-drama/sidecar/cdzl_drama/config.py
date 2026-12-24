@@ -424,6 +424,7 @@ class Config:
         max_tokens=None,
         image_model=None,
         image_size=None,
+        image_base_url=None,
     ) -> dict:
         """整表替换阶段级模型/上限（界面「模型与图片设置」保存用）。
 
@@ -464,6 +465,8 @@ class Config:
             sz = image_size.strip().lower()
             if re.match(r"^\d{2,4}x\d{2,4}$", sz):
                 payload["image_size"] = sz
+        if isinstance(image_base_url, str) and image_base_url.strip():
+            payload["image_base_url"] = image_base_url.strip()
         return self.apply_runtime(payload)
 
     def ensure(self) -> None:

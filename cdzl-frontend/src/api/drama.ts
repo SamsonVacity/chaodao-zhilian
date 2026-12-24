@@ -716,13 +716,18 @@ export interface DramaStageState {
   deps: string[]
   optional: boolean
   hint: string
-  status: 'ready' | 'draft' | 'passed' | 'locked' | string
+  status: 'ready' | 'draft' | 'passed' | 'locked' | 'stale' | string
   can_run: boolean
   /** 依赖之外拦住这一阶段的原因（例如原著分析要求先拆解）；能跑时为空 */
   block_reason?: string | null
   chars: number
   /** 老项目的 meta 里没有 issues 字段，读取时要做兜底 */
   gate?: DramaGate | null
+  /** 上游内容在通过后有改动 */
+  stale?: boolean
+  /** 是否属于上游改动导致的需重跑（可被一键重跑自动刷新，人工改稿不算） */
+  upstream_stale?: boolean
+  stale_reasons?: string[]
 }
 
 export interface DramaProjectSummary {
@@ -767,7 +772,86 @@ export interface DramaProjectDetail {
   has_template?: boolean
   progress?: { episodes: number; passed: number; total: number }
   skill_stats?: DramaSkillStat[]
+  stale?: {
+    count: number
+    stale: string[]
+    upstream_stale: string[]
+    items: { stage: string; name: string; upstream_changed: boolean; own_modified: boolean; changed_deps: string[]; reasons: string[] }[]
+  }
+  music?: DramaMusicStatus
 }
+
+export interface DramaMusicEntry {
+  id: string
+  title: string
+  label: string
+  kind: string
+  range: string
+  role: string
+  mood: string
+  forbid: string
+  prompt: string
+  shots: string[]
+}
+
+export interface DramaMusicStatus {
+  ep: string
+  count: number
+  by_kind: Record<string, number>
+  kinds: string[]
+  missing_kinds: string[]
+  entries: DramaMusicEntry[]
+  issues: DramaGateIssue[]
+}
+
+export interface DramaPreflightItem {
+  code: string
+  stage?: string
+  message: string
+  suggest?: number
+  current?: number
+  action?: { label: string; kind: string; tab?: string } | null
+}
+
+export interface DramaPreflightResult {
+  ok: boolean
+  steps: number
+  stages: string[]
+  planned_names: string[]
+  blockers: DramaPreflightItem[]
+  warnings: DramaPreflightItem[]
+  notices: string[]
+  summary_text: string
+  estimate: {
+    steps: number
+    est_input_tokens: number
+    est_output_tokens: number
+    est_duration_ms: number
+    low_ms: number
+    high_ms: number
+    basis: string
+    per_stage: { stage: string; name: string; max_tokens: number; est_output: number; hist_peak: number; est_ms: number; est_input: number }[]
+  }
+  probe: { ok: boolean; error: string; model_count: number }
+  preflight_ms: number
+}
+
+export const preflightDrama = (id: string, ep: string, body: Record<string, any> = {}) =>
+  http
+    .post<DramaPreflightResult>(
+      `/drama/projects/${encodeURIComponent(id)}/preflight`,
+      body || {},
+      { params: { ep }, timeout: 60000 },
+    )
+    .then((r) => unwrap<DramaPreflightResult>(r.data))
+
+export const getDramaMusic = (id: string, ep?: string) =>
+  http
+    .get<DramaMusicStatus>(`/drama/projects/${encodeURIComponent(id)}/music`, {
+      params: { ep },
+      timeout: 15000,
+    })
+    .then((r) => unwrap<DramaMusicStatus>(r.data))
 
 export interface DramaHealth {
   ok: boolean
@@ -1232,7 +1316,35 @@ export interface DramaLlmStagesPayload {
   stage_max_tokens?: Record<string, number>
   image_model?: string
   image_size?: string
+  image_base_url?: string
 }
+
+export interface DramaImageProbeResult {
+  configured: boolean
+  model: string
+  size: string
+  base_url: string
+  ok: boolean
+  code: string
+  found: boolean
+  message: string
+  suggestion: string
+  image_candidates: string[]
+}
+
+export const probeDramaImage = () =>
+  http
+    .get<DramaImageProbeResult>('/drama/llm/image-probe', { timeout: 25000 })
+    .then((r) => unwrap<DramaImageProbeResult>(r.data))
+
+export const testDramaImage = (prompt = '') =>
+  http
+    .post<{ ok: boolean; model: string; size_bytes: number; data_url: string; message: string }>(
+      '/drama/llm/image-test',
+      { prompt },
+      { timeout: 200000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; model: string; size_bytes: number; data_url: string; message: string }>(r.data))
 
 /** 保存阶段级模型/输出上限覆盖 + 图片模型与尺寸（运行时生效并落盘） */
 export const saveDramaLlmStages = (body: DramaLlmStagesPayload) =>
@@ -1288,17 +1400,18 @@ export interface DramaImagePromptEntry {
   name: string
   part: string
   prompt: string
+  bound?: { rel: string; key: string; updated_at?: string } | null
 }
 
 export const getDramaImagePrompts = (id: string, stage: string, ep?: string) =>
   http
-    .get<{ stage: string; doc: string; ep: string; entries: DramaImagePromptEntry[] }>(
+    .get<{ stage: string; doc: string; ep: string; image_configured?: boolean; entries: DramaImagePromptEntry[] }>(
       `/drama/projects/${encodeURIComponent(id)}/images/prompts`,
       { params: { stage, ep }, timeout: 15000 },
     )
     .then(
       (r) =>
-        unwrap<{ stage: string; doc: string; ep: string; entries: DramaImagePromptEntry[] }>(
+        unwrap<{ stage: string; doc: string; ep: string; image_configured?: boolean; entries: DramaImagePromptEntry[] }>(
           r.data,
         ),
     )
@@ -1348,13 +1461,36 @@ export interface DramaSavedImage {
   size?: number
 }
 
+export interface DramaImageBinding {
+  key: string
+  entry_id: string
+  base_id: string
+  part: string
+  ep: string
+  stage?: string
+  rel: string
+  prompt?: string
+  updated_at?: string
+}
+
 export const getDramaSavedImages = (id: string, ep?: string) =>
   http
-    .get<{ images: DramaSavedImage[]; count: number }>(
+    .get<{ images: DramaSavedImage[]; count: number; ep?: string; bindings?: DramaImageBinding[] }>(
       `/drama/projects/${encodeURIComponent(id)}/images`,
       { params: { ep }, timeout: 15000 },
     )
-    .then((r) => unwrap<{ images: DramaSavedImage[]; count: number }>(r.data))
+    .then((r) =>
+      unwrap<{ images: DramaSavedImage[]; count: number; ep?: string; bindings?: DramaImageBinding[] }>(r.data),
+    )
+
+export const bindDramaImage = (id: string, ep: string, key: string, rel: string) =>
+  http
+    .post<{ ok: boolean; binding?: DramaImageBinding; removed?: boolean }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/bind`,
+      { key, rel },
+      { params: { ep }, timeout: 20000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; binding?: DramaImageBinding; removed?: boolean }>(r.data))
 
 export const confirmDramaImage = (
   id: string,

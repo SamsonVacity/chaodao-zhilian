@@ -608,6 +608,35 @@ export class DramaController {
     return this.json('/api/llm/probe', { timeoutMs: 30000 });
   }
 
+  @Get('llm/image-probe')
+  @WorkshopMinimum(PermissionLevel.WRITE)
+  @SkipThrottle()
+  @ApiOperation({ summary: '图片模型渠道自检（查 /models，不出图不扣费）' })
+  imageProbe(): Promise<any> {
+    return this.json('/api/llm/image-probe', { timeoutMs: 20000 });
+  }
+
+  @Post('llm/image-test')
+  @WorkshopMinimum(PermissionLevel.WRITE)
+  @SkipThrottle()
+  @ApiOperation({ summary: '测试生成 1 张图验证图片渠道（纯内存预览，不进项目图库）' })
+  async imageTest(@Body() body: any): Promise<any> {
+    const result = await this.json('/api/llm/image-test', {
+      method: 'POST',
+      body: body || {},
+      timeoutMs: 180000,
+    });
+    await this.audit
+      .log({
+        action: 'ai_generate',
+        resource: 'drama_image',
+        resourceId: 'channel-test',
+        details: { kind: 'image_test' },
+      })
+      .catch(() => {});
+    return result;
+  }
+
   @Put('llm/stages')
   @SkipThrottle()
   @ApiOperation({
@@ -629,6 +658,7 @@ export class DramaController {
           stage_max_tokens: body?.stage_max_tokens,
           image_model: body?.image_model,
           image_size: body?.image_size,
+          image_base_url: body?.image_base_url,
         },
       })
       .catch(() => {});
@@ -964,6 +994,53 @@ export class DramaController {
       })
       .catch(() => {});
     return result;
+  }
+
+  @Post('projects/:id/images/bind')
+  @SkipThrottle()
+  @ApiOperation({ summary: '把图库中已保存的图绑定/解绑到 IMG-* 或 SHOT-* 条目' })
+  async bindImage(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/bind?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 20000 },
+    );
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_image',
+        resourceId: `${id}/${ep || ''}`,
+        details: { kind: 'bind', key: body?.key || body?.entry_id, rel: body?.rel || '' },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Get('projects/:id/music')
+  @SkipThrottle()
+  @ApiOperation({ summary: '读取本集配乐提示词 MUSIC-* 文本条目与提示级检查' })
+  music(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/music?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 15000 },
+    );
+  }
+
+  @Post('projects/:id/preflight')
+  @SkipThrottle()
+  @ApiOperation({ summary: '开跑前体检：模型探活、依赖、输出上限与步数/耗时预估（只读）' })
+  preflight(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/preflight?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 60000 },
+    );
   }
 
   // ================= AI 生产 =================

@@ -10,7 +10,9 @@ import mimetypes
 import os
 import pathlib
 import re
+import shutil
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.parse
@@ -19,7 +21,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import episode_map, export, gate_fix, images, llm, pipeline, scan, skills, source_book, source_extract, source_import, translate
+from . import episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, scan, skills, source_book, source_extract, source_import, translate
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -355,6 +357,9 @@ class Handler(WorkspaceHTTPHandler):
             if path == "/api/llm/probe":
                 # 连通性探活：能通就说明地址与密钥对得上
                 return self._json(llm.probe())
+            if path == "/api/llm/image-probe":
+                # 图片渠道自检（查 /models，不出图、不扣费）
+                return self._json(images.probe())
             # PlotPilot 里写好的小说清单（工坊「原著」页的导入入口用）
             if path == "/api/plotpilot/novels":
                 return self._json(source_import.list_novels(force=(q.get("force") or [""])[0] == "1"))
@@ -455,6 +460,9 @@ class Handler(WorkspaceHTTPHandler):
                         return self._json(images.entries(proj, ep, stage_id))
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
+                # 配乐提示词（MUSIC-* 文本条目与提示级 lint）
+                if seg[3] == "music" and len(seg) == 4:
+                    return self._json(music_prompts.status(proj, self._ep(q, proj)))
                 # 流水线快照：上次跑到哪、现在计划是什么、模型来自哪
                 if seg[3] == "pipeline" and len(seg) == 4:
                     return self._json(pipeline.status(proj, self._ep(q, proj)))
@@ -526,10 +534,29 @@ class Handler(WorkspaceHTTPHandler):
                 return self._json({"id": proj.meta["id"],
                                    "project": self._project_view(proj, proj.episodes()[0])})
 
+            # ---------- 图片渠道测试出图（全局模型设置用，纯内存预览） ----------
+            if seg == ["api", "llm", "image-test"]:
+                body = self._body()
+                return self._json(images.test_image(str(body.get("prompt") or "")))
+
             if seg[:2] == ["api", "projects"] and len(seg) >= 4:
                 proj = Project.load(seg[2])
                 action = seg[3]
 
+                # 开跑前体检（只读：探活、依赖、输出上限、耗时估算）
+                if action == "preflight" and len(seg) == 4:
+                    body = self._body()
+                    t0 = time.time()
+                    res = preflight.check(proj, self._ep(q, proj), body)
+                    res["preflight_ms"] = int((time.time() - t0) * 1000)
+                    return self._json(res)
+                if action == "images" and len(seg) == 5 and seg[4] == "bind":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    return self._json(images.bind_saved(
+                        proj, ep, str(body.get("key") or body.get("entry_id") or ""),
+                        str(body.get("rel") or ""),
+                    ))
                 if action == "episodes":
                     body = self._body()
                     ep = (body.get("episode") or "").strip()
@@ -662,6 +689,7 @@ class Handler(WorkspaceHTTPHandler):
                     max_tokens=body.get("stage_max_tokens"),
                     image_model=body.get("image_model"),
                     image_size=body.get("image_size"),
+                    image_base_url=body.get("image_base_url"),
                 )})
 
             # 改项目元信息（剧名 / 简报）
@@ -767,6 +795,30 @@ class Handler(WorkspaceHTTPHandler):
             src_scan = src_one if src_one.get("state") != "none" else None
         except Exception:  # noqa: BLE001
             src_scan = None
+        try:
+            _ev = impact.evaluate(proj, episode)
+            imp_details = _ev.get("details") or {}
+            _by_id = {s.id: s.name for s in STAGES}
+            stale_summary = {
+                "count": len(_ev["stale"]),
+                "stale": _ev["stale"],
+                "upstream_stale": _ev["upstream_stale"],
+                "items": [
+                    {"stage": sid, "name": _by_id.get(sid, sid),
+                     "upstream_changed": bool(imp_details[sid]["upstream_changed"]),
+                     "own_modified": bool(imp_details[sid]["own_modified"]),
+                     "changed_deps": imp_details[sid]["changed_deps"],
+                     "reasons": imp_details[sid]["reasons"]}
+                    for sid in _ev["stale"] if sid in imp_details
+                ],
+            }
+        except Exception:  # noqa: BLE001
+            stale_summary = {"count": 0, "stale": [], "upstream_stale": [], "items": []}
+            imp_details = {}
+        try:
+            music_summary = music_prompts.status(proj, episode)
+        except Exception:  # noqa: BLE001
+            music_summary = {"ep": episode, "count": 0, "entries": [], "issues": [], "missing_kinds": []}
         return {
             "id": proj.meta["id"],
             "title": proj.meta["title"],
@@ -783,6 +835,8 @@ class Handler(WorkspaceHTTPHandler):
             "episode": episode,
             "episodes": eps,
             "states": states,
+            "stale": stale_summary,
+            "music": music_summary,
             "stages": [
                 {
                     "id": s.id, "name": s.name, "doc": s.doc, "deps": s.deps,
@@ -793,6 +847,9 @@ class Handler(WorkspaceHTTPHandler):
                     "block_reason": proj.block_reason(s, episode),
                     "chars": proj.doc_chars(s, episode),
                     "gate": proj.meta.get("episodes", {}).get(episode, {}).get(s.id, {}).get("gate"),
+                    "stale": bool((imp_details.get(s.id) or {}).get("stale")),
+                    "upstream_stale": bool((imp_details.get(s.id) or {}).get("upstream_changed")),
+                    "stale_reasons": (imp_details.get(s.id) or {}).get("reasons") or [],
                 }
                 for s in STAGES
             ],
@@ -962,18 +1019,63 @@ class Handler(WorkspaceHTTPHandler):
             stop_beat.set()
 
     def _pack(self, proj: Project, episode: str) -> dict:
-        return export.build_pack(
+        pack = export.build_pack(
             proj, episode,
             proj.read_doc(BY_ID["image-prompts"], episode),
             proj.read_doc(BY_ID["video-prompts"], episode),
             proj.read_doc(BY_ID["storyboard"], episode),
             proj.read_doc(BY_ID["assets"], episode),
         )
+        # MUSIC-* 是配乐提示词文本（不是视频条目）：单独归组一份，去掉 orphan 标记
+        pack["music"] = [v for v in pack.get("videos") or [] if str(v.get("id", "")).startswith("MUSIC-")]
+        for v in pack.get("videos") or []:
+            if str(v.get("id", "")).startswith("MUSIC-"):
+                v.pop("orphan", None)
+        # 把已确认/人工绑定的图片带进提示词包（仅文本与图片，不含视频）
+        bmap = images.bindings_map(proj, episode)
+        by_base = {}
+        for b in bmap.values():
+            by_base.setdefault(b.get("base_id"), {})[b.get("part")] = b
+        for img in pack.get("images") or []:
+            b = (bmap.get(f"{episode}|{images._norm_key(img['id'])}")
+                 or (by_base.get(img["id"], {}) or {}).get("image"))
+            if b and b.get("rel"):
+                img["saved_image"] = {"rel": b["rel"], "updated_at": b.get("updated_at")}
+        for shot in pack.get("shots") or []:
+            smap = by_base.get(shot["id"], {}) or {}
+            for part, field in (("first", "first_frame_image"), ("tail", "tail_frame_image")):
+                b = smap.get(part)
+                if b and b.get("rel"):
+                    shot[field] = {"rel": b["rel"], "key": b.get("key")}
+        pack["bound_images"] = [
+            {"key": b.get("key"), "base_id": b.get("base_id"), "part": b.get("part"),
+             "rel": b.get("rel"), "entry_id": b.get("entry_id")}
+            for b in sorted(bmap.values(), key=lambda x: (x.get("base_id") or "", x.get("part") or ""))
+            if b.get("rel")
+        ]
+        return pack
 
     def _export_one(self, proj: Project, episode: str, body: dict) -> dict:
         pack = self._pack(proj, episode)
         out_dir = proj.path / "导出" / episode
         out_dir.mkdir(parents=True, exist_ok=True)
+        # 已绑定的图片一并复制到导出目录 images/ 下，方便整包取走
+        copied_images = []
+        for item in pack.get("bound_images") or []:
+            rel = item.get("rel") or ""
+            src = (proj.path / rel)
+            try:
+                src = src.resolve()
+                if not str(src).startswith(str(proj.path.resolve()) + os.sep) or not src.is_file():
+                    continue
+                dst_dir = out_dir / "images"
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                dst = dst_dir / src.name
+                shutil.copy2(src, dst)
+                item["export_rel"] = f"images/{src.name}"
+                copied_images.append(item["export_rel"])
+            except OSError:
+                continue
         (out_dir / "prompt-pack.json").write_text(
             json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -984,7 +1086,7 @@ class Handler(WorkspaceHTTPHandler):
             template = json.loads(template_path.read_text(encoding="utf-8"))
             mapping = proj.meta.get("comfy", {}).get("mapping", {})
             size = body.get("size") or {"width": 720, "height": 1280}
-            for entry in pack["images"] + pack["videos"]:
+            for entry in pack["images"] + [v for v in pack["videos"] if not str(v.get("id", "")).startswith("MUSIC-")]:
                 wf, missed = export.render(
                     template, entry, mapping, size,
                     extra_negative=body.get("negative") or "",
@@ -1001,9 +1103,11 @@ class Handler(WorkspaceHTTPHandler):
             "episode": episode,
             "dir": str(out_dir),
             "counts": pack["counts"],
+            "bound_images": len(pack.get("bound_images") or []),
+            "images_copied": sorted(set(copied_images)),
             "workflows": written,
             "unmapped": sorted(set(unmapped)),
-            "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan")],
+            "orphan_videos": [v["id"] for v in pack["videos"] if v.get("orphan") and not str(v.get("id", "")).startswith("MUSIC-")],
             "note": None if written else "未渲染工作流：先上传 API 格式的 ComfyUI 模板",
         }
 

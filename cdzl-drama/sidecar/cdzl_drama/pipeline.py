@@ -234,14 +234,27 @@ def _analyze_required(proj: Project) -> bool:
         return False
 
 
+def _impact_upstream_stale(proj: Project, ep: str) -> Set[str]:
+    """上游内容在通过后发生变化的已通过阶段（自动流水线应刷新它们）。"""
+    try:
+        from . import impact
+        return set(impact.evaluate(proj, ep).get("upstream_stale") or [])
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
-    """这一集还差哪些阶段。只排除已通过的，不判断依赖是否满足 ——
-    依赖不满足时那是「锁着」，列出来正好让人看见卡在上游。"""
+    """这一集还需要自动推进的阶段（未通过 + 因上游改动需重跑的）。
+
+    只判断要不要跑，不判断依赖是否满足 —— 依赖不满足时那是「锁着」，
+    列出来正好让人看见卡在上游。人工改稿（own_modified）不在这里自动覆盖。
+    """
     passed = proj.passed(ep)
+    up_stale = _impact_upstream_stale(proj, ep)
     analyze_required = _analyze_required(proj)
     return [
         s.id for s in STAGES
-        if s.id not in passed and (
+        if (s.id not in passed or s.id in up_stale) and (
             include_optional or not s.optional
             or (s.id == "analyze" and analyze_required)
         )
@@ -252,12 +265,13 @@ def _pick(proj: Project, ep: str, include_optional: bool) -> Optional[Stage]:
     """按 STAGES 的顺序找第一个「现在能跑」的阶段。
 
     STAGES 的顺序本身就是合法拓扑序（deps 一定排在前面），所以顺着走、
-    跳过已通过 / 锁着的，第一个 can_run 的就是下一步。
+    跳过已通过且无需刷新 / 锁着的，第一个 can_run 的就是下一步。
     """
     passed = proj.passed(ep)
+    up_stale = _impact_upstream_stale(proj, ep)
     analyze_required = _analyze_required(proj)
     for s in STAGES:
-        if s.id in passed:
+        if s.id in passed and s.id not in up_stale:
             continue
         if s.optional and not include_optional and not (s.id == "analyze" and analyze_required):
             continue
@@ -295,6 +309,7 @@ def status(proj: Project, ep: str, include_optional: bool = False) -> dict:
         "state": state,
         "plan": plan(proj, ep, include_optional),
         "passed": sorted(proj.passed(ep)),
+        "upstream_stale": sorted(_impact_upstream_stale(proj, ep)),
         "stages": [
             {
                 "id": s.id,

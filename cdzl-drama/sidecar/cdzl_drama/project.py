@@ -713,11 +713,22 @@ class Project:
         return out
 
     def states(self, episode: str) -> dict:
-        return stage_states(
+        out = stage_states(
             self.passed(episode),
             self.docs_present(episode),
             analyze_required=self.source_extract_started(),
         )
+        # 影响传播：已通过但输入哈希变了（或本稿被改过）→ 标 stale（需重跑）。
+        # `passed()` 不变，下游 `can_run` 的依赖检查不会被硬锁。
+        try:
+            from . import impact as _impact
+            ev = _impact.evaluate(self, episode)
+            for sid in ev.get("stale") or []:
+                if out.get(sid) == "passed":
+                    out[sid] = "stale"
+        except Exception:  # noqa: BLE001
+            pass
+        return out
 
     def can_run(self, stage: Stage, episode: str) -> bool:
         if self.block_reason(stage, episode):
@@ -1068,6 +1079,16 @@ class Project:
                     stage="develop", message=f"分集地图校验出错：{e}",
                     fix="检查 项目开发/source-analysis/episode-map.jsonl 是否可读",
                 ))
+        if stage.id == "video-prompts":
+            # 配乐提示词 MUSIC-* 文本：自有确定性检查，只给 warning，不拦门禁。
+            try:
+                from . import music_prompts as _music
+                own.issues.extend(_music.check(
+                    self.read_doc(stage, episode),
+                    self.read_doc(BY_ID["storyboard"], episode),
+                ))
+            except Exception:  # noqa: BLE001
+                pass
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:
             key = (i.id, i.doc, i.ref, i.message)
@@ -1112,6 +1133,18 @@ class Project:
                 },
             }
         )
+        if ok:
+            # 影响传播基线：记下本次通过时直接上游文档与自身文档的内容哈希。
+            # 之后上游内容哈希变了，impact.evaluate 会把本阶段标为 stale。
+            try:
+                from . import impact as _impact
+                ep[stage.id]["input_hashes"] = {
+                    d: _impact.sha_text(self.read_doc(BY_ID[d], episode))
+                    for d in stage.deps if d in BY_ID
+                }
+                ep[stage.id]["own_hash"] = _impact.sha_text(self.read_doc(stage, episode))
+            except Exception:  # noqa: BLE001
+                pass
         self.save()
         if ok and stage.id == "develop":
             # 分集地图通过后按地图里的集号补建缺失的分集骨架（EP002…EP00N）；
@@ -1618,6 +1651,12 @@ def build_prompt(
                 "不要重新规划全部集数，也不要输出 <<<EPISODE_MAP_JSONL>>> 区块。",
             ])
 
+    music_note = ""
+    if stage.id == "video-prompts":
+        # 剧情配乐提示词（MUSIC-* 文本条目，四类），附在 MOTION 之后的文档末尾
+        from . import music_prompts as _music
+        music_note = _music.prompt_note(episode)
+
     parts = [
         "## 项目简报",
         project.brief_text(episode),
@@ -1637,6 +1676,7 @@ def build_prompt(
         *hard_stage_rules(stage.id, project.target_seconds()),
         instruction.strip() or "按技能说明完成本阶段。",
         map_note,
+        music_note,
         "",
         f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",
         "不要写前言、解释、结语，不要包代码围栏，不要输出文件写入命令。",

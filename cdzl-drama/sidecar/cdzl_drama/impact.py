@@ -1,0 +1,168 @@
+"""影响传播：上游文档内容变了，下游自动标「需重跑」。
+
+设计边界：
+1. 只判「内容哈希」与「记录时的输入哈希」，不靠模型、不靠猜；纯代码、可复现。
+2. 不动 `Project.passed()` 的语义（门禁曾经通过就是 passed），所以下游 `can_run`
+   的依赖检查不会因为上游 stale 被硬锁死，用户仍然能按顺序重跑。
+3. 区分两种 stale：
+   - upstream_changed：上游文档在通过后被改了 → 可进自动流水线的重跑计划；
+   - own_modified：本阶段文档被人工改过 → 只提示「需重跑/确认」，不自动覆盖用户手改稿。
+4. 门禁通过时（`Project.gate`）写入 `input_hashes`（直接上游文档 sha256）与
+   `own_hash`。老项目没有这些字段时退化为 mtime 兜底，不会一升级就满屏标脏。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Dict, List, Optional
+
+from .stages import BY_ID, STAGES
+
+__all__ = ["sha_text", "evaluate", "summary"]
+
+
+def sha_text(text: str) -> str:
+    return hashlib.sha256((text or "").replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def _parse_ts(s: Optional[str]) -> Optional[float]:
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return time.mktime(time.strptime(str(s)[:19], fmt))
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _doc_mtime(proj, stage, episode: str) -> Optional[float]:
+    try:
+        p = proj.doc_path(stage, episode)
+        if p.is_file():
+            return p.stat().st_mtime
+        if stage.book_rel:
+            old = proj.ep_dir(episode) / stage.doc
+            if old.is_file():
+                return old.stat().st_mtime
+            ep_root = proj.path / "剧集"
+            if ep_root.is_dir():
+                times = [
+                    f.stat().st_mtime
+                    for f in ep_root.glob(f"EP*/{stage.doc}")
+                    if f.is_file()
+                ]
+                return max(times) if times else None
+    except OSError:
+        return None
+    return None
+
+
+def evaluate(proj, episode: str) -> dict:
+    """计算某集各已通过阶段的 stale 情况。
+
+    返回：
+    - `stale`：所有需重跑的阶段 id（含 upstream_stale 与 own_modified）
+    - `upstream_stale`：上游改动导致的 stale（自动流水线会重跑这些）
+    - `details`：`{stage_id: {stale, upstream_changed, own_modified, reasons, changed_deps}}`
+    """
+    eps_meta = proj.meta.get("episodes") or {}
+    recs = eps_meta.get(episode) or {}
+    text_cache: Dict[str, str] = {}
+    hash_cache: Dict[str, str] = {}
+
+    def doc_text(sid: str) -> str:
+        if sid not in text_cache:
+            text_cache[sid] = proj.read_doc(BY_ID[sid], episode)
+        return text_cache[sid]
+
+    def doc_hash(sid: str) -> str:
+        if sid not in hash_cache:
+            hash_cache[sid] = sha_text(doc_text(sid))
+        return hash_cache[sid]
+
+    details: Dict[str, dict] = {}
+    stale_ids: List[str] = []
+    up_ids: List[str] = []
+
+    for s in STAGES:
+        rec = recs.get(s.id) or {}
+        if rec.get("status") != "passed":
+            continue
+        if not doc_text(s.id).strip():
+            continue
+        gate = rec.get("gate") or {}
+        at_ts = _parse_ts(gate.get("at")) or _parse_ts(rec.get("updated"))
+
+        own_hash = rec.get("own_hash")
+        if isinstance(own_hash, str) and own_hash:
+            own_modified = doc_hash(s.id) != own_hash
+        else:
+            mt = _doc_mtime(proj, s, episode)
+            own_modified = bool(mt and at_ts and mt > at_ts + 1)
+
+        ih = rec.get("input_hashes")
+        ih_map = ih if isinstance(ih, dict) else {}
+        changed_deps: List[str] = []
+        for d in s.deps:
+            if d not in BY_ID:
+                continue
+            if d in ih_map:
+                if doc_hash(d) != ih_map.get(d):
+                    changed_deps.append(d)
+            elif not ih_map and at_ts:
+                # 老记录没存输入哈希：按上游文档 mtime 晚于本阶段通过时间兜底
+                mt_up = _doc_mtime(proj, BY_ID[d], episode)
+                if mt_up and mt_up > at_ts + 1:
+                    changed_deps.append(d)
+
+        reasons: List[str] = []
+        if changed_deps:
+            names = "》《".join(BY_ID[d].name for d in changed_deps)
+            reasons.append(f"上游《{names}》在通过后有改动，本阶段仍是按旧稿生成的")
+        if own_modified:
+            reasons.append("本阶段文档在通过后被修改过（手动改稿可点「只跑门禁」确认新版）")
+
+        is_stale = bool(changed_deps or own_modified)
+        details[s.id] = {
+            "stale": is_stale,
+            "upstream_changed": bool(changed_deps),
+            "own_modified": own_modified,
+            "changed_deps": changed_deps,
+            "reasons": reasons,
+        }
+        if is_stale:
+            stale_ids.append(s.id)
+        if changed_deps:
+            up_ids.append(s.id)
+
+    return {
+        "stale": stale_ids,
+        "upstream_stale": up_ids,
+        "own_modified": [sid for sid, d in details.items() if d["own_modified"]],
+        "details": details,
+    }
+
+
+def summary(proj, episode: str) -> dict:
+    """给项目详情接口用的精简摘要。"""
+    ev = evaluate(proj, episode)
+    by_id = {s.id: s for s in STAGES}
+    items = []
+    for sid in ev["stale"]:
+        d = ev["details"].get(sid) or {}
+        items.append({
+            "stage": sid,
+            "name": by_id[sid].name if sid in by_id else sid,
+            "upstream_changed": bool(d.get("upstream_changed")),
+            "own_modified": bool(d.get("own_modified")),
+            "changed_deps": d.get("changed_deps") or [],
+            "reasons": d.get("reasons") or [],
+        })
+    return {
+        "count": len(items),
+        "stale": ev["stale"],
+        "upstream_stale": ev["upstream_stale"],
+        "items": items,
+    }
