@@ -2157,6 +2157,17 @@ const diffStat = computed(() => {
 
 const cfgOpen = ref(false)
 
+// 批量队列收进右侧抽屉：主界面只留轻量运行状态条与入口
+const batchOpen = ref(false)
+const batchState = ref<{ running: boolean; currentEp: string; doneCount: number; totalCount: number }>({
+  running: false, currentEp: '', doneCount: 0, totalCount: 0,
+})
+const batchRunning = computed(() => batchState.value.running)
+const batchCurEp = computed(() => batchState.value.currentEp)
+const onBatchStateChange = (s: { running: boolean; currentEp: string; doneCount: number; totalCount: number }) => {
+  batchState.value = s
+}
+
 const openModelSettings = () => {
   cfgOpen.value = true
 }
@@ -3537,6 +3548,15 @@ watch(pipeRunning, (now, before) => {
             </n-button>
             <n-button
               size="tiny"
+              secondary
+              block
+              title="勾选任意分集排队跑，单集失败自动跳过并汇总"
+              @click="batchOpen = true"
+            >
+              多集批量排队
+            </n-button>
+            <n-button
+              size="tiny"
               quaternary
               block
               :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
@@ -3654,46 +3674,63 @@ watch(pipeRunning, (now, before) => {
             </div>
           </header>
 
-          <!-- 三屏主切换：开工台 / 流水线 / 交付台 -->
-          <nav class="wb-screens" aria-label="三屏切换">
-            <button type="button" class="wb-screen" :class="{ on: screen === 'start' }" @click="setScreen('start')">开工台</button>
-            <button type="button" class="wb-screen" :class="{ on: screen === 'pipeline' }" @click="setScreen('pipeline')">流水线</button>
-            <button type="button" class="wb-screen" :class="{ on: screen === 'delivery' }" @click="setScreen('delivery')">交付台</button>
-          </nav>
+          <!-- 三屏主切换 + 流水线子标签合并为一行（保持 wb-main 严格三行网格），右侧放批量队列入口 -->
+          <div class="wb-nav">
+            <nav class="wb-screens" aria-label="三屏切换">
+              <button type="button" class="wb-screen" :class="{ on: screen === 'start' }" @click="setScreen('start')">开工台</button>
+              <button type="button" class="wb-screen" :class="{ on: screen === 'pipeline' }" @click="setScreen('pipeline')">流水线</button>
+              <button type="button" class="wb-screen" :class="{ on: screen === 'delivery' }" @click="setScreen('delivery')">交付台</button>
+            </nav>
+            <nav v-if="screen === 'pipeline'" class="wb-tabs">
+              <button
+                v-for="t in TABS"
+                :key="t.id"
+                class="wb-tab"
+                :class="{ on: tab === t.id }"
+                :title="t.hint"
+                @click="setTab(t.id)"
+              >
+                {{ t.label }}
+              </button>
+            </nav>
+            <div class="wb-nav-r">
+              <n-button
+                size="tiny"
+                :type="batchRunning ? 'warning' : 'default'"
+                :secondary="!batchRunning"
+                :quaternary="batchRunning"
+                title="勾选任意集排队跑，失败自动跳过并汇总"
+                @click="batchOpen = true"
+              >
+                {{ batchRunning ? '● 批量运行中' : '批量队列' }}
+              </n-button>
+            </div>
+          </div>
 
-          <!-- 标签：看和做在同一页（流水线屏内的六个标签） -->
-          <nav v-if="screen === 'pipeline'" class="wb-tabs">
-            <button
-              v-for="t in TABS"
-              :key="t.id"
-              class="wb-tab"
-              :class="{ on: tab === t.id }"
-              :title="t.hint"
-              @click="setTab(t.id)"
-            >
-              {{ t.label }}
-            </button>
-          </nav>
+          <!-- 主体统一放进 wb-main 第 3 行（minmax(0,1fr)），杜绝隐式网格行撑破与裁切 -->
+          <div class="wb-body">
 
           <!-- 开工台：项目级首页 -->
-          <DramaStartScreen
-            v-if="screen === 'start'"
-            :pid="pid"
-            :refresh-token="screenRefreshToken"
-            @open-episode="openFromScreen"
-            @go-screen="(sc) => setScreen(sc)"
-            @go-source="() => setTab('source')"
-          />
+          <div v-if="screen === 'start'" class="wb-scroll-pane">
+            <DramaStartScreen
+              :pid="pid"
+              :refresh-token="screenRefreshToken"
+              @open-episode="openFromScreen"
+              @go-screen="(sc) => setScreen(sc)"
+              @go-source="() => setTab('source')"
+            />
+          </div>
 
           <!-- 文本图片交付台 -->
-          <DramaDeliveryScreen
-            v-else-if="screen === 'delivery'"
-            :pid="pid"
-            :ep="ep"
-            :refresh-token="screenRefreshToken"
-            @go-images="() => setTab('images')"
-            @open-episode="(e: string) => openFromScreen(e)"
-          />
+          <div v-else-if="screen === 'delivery'" class="wb-scroll-pane">
+            <DramaDeliveryScreen
+              :pid="pid"
+              :ep="ep"
+              :refresh-token="screenRefreshToken"
+              @go-images="() => setTab('images')"
+              @open-episode="(e: string) => openFromScreen(e)"
+            />
+          </div>
 
           <!-- 流水线屏：保留原有标签体系 -->
           <template v-else>
@@ -3704,7 +3741,8 @@ watch(pipeRunning, (now, before) => {
               中栏  阶段头 · 编排按钮 · 步骤流水 · 文档（生成时换成流式正文）
               右栏  外部 API · 这一步注入
           -->
-          <template v-if="tab === 'pipeline'">
+          <div v-if="tab === 'pipeline'" class="wb-pipe-tab">
+          <div class="wb-alerts">
           <!-- 原著进度提示：导入过原著才有；按计划集数 × 单集时长给出建议拆解章数 -->
           <div v-if="sourceBanner" class="wb-srcban" :class="sourceBanner.kind">
             <div class="wb-srcban-t">{{ sourceBanner.title }}</div>
@@ -3716,7 +3754,7 @@ watch(pipeRunning, (now, before) => {
 
           <!-- 引导档：下一步行动卡（NextActionCard 子组件） -->
           <NextActionCard
-            v-if="viewMode === 'guide'"
+            v-if="viewMode === 'guide' && !pipeBlock"
             :kind="nextAction.kind"
             :title="nextAction.title"
             :desc="nextAction.desc"
@@ -3764,47 +3802,69 @@ watch(pipeRunning, (now, before) => {
             </div>
           </div>
 
-          <BatchQueuePanel
-            :pid="pid"
-            :episodes="proj.episodes || []"
-            :pipe-busy="pipeBusy || pipeRunning"
-            :llm-configured="llmConfigured"
-            @started="loadPipeline"
-            @finished="onBatchFinished"
-            @open-episode="(e: string) => openFromScreen(e)"
-          />
+          <div v-if="batchRunning && !batchOpen" class="wb-batch-live">
+            <span>批量队列运行中：当前 {{ batchCurEp || '…' }}<template v-if="batchState.totalCount">（已出结果 {{ batchState.doneCount }}/{{ batchState.totalCount }} 集）</template></span>
+            <n-button size="tiny" type="primary" secondary @click="batchOpen = true">查看进度 / 停止</n-button>
+          </div>
+          </div>
 
           <div class="wb-pipe">
             <div class="wb-center">
-              <!-- 阶段头：这一步是什么、产出什么文件、现在多少字、用哪个技能 -->
-              <div class="wb-shd">
-                <!-- 左组：这一步的身份（阶段名 / 状态 / 产出文件 / 字数） -->
-                <div class="wb-shd-l">
-                  <b>{{ curStage?.name || '—' }}</b>
-                  <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
-                    {{ STATUS_META[curStage.status]?.label || curStage.status }}
-                  </code>
-                  <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}</span>
-                  <span v-if="curStage?.chars" class="wb-shd-n">{{ curStage.chars }} 字</span>
+              <!-- 当前阶段卡：阶段身份 + 本步操作 + 额外指令收进一张紧凑卡片 -->
+              <div class="wb-stagebar">
+                <div class="wb-stagebar-top">
+                  <div class="wb-shd-l">
+                    <b class="wb-shd-title">{{ curStage?.name || '—' }}</b>
+                    <code v-if="curStage?.status" class="wb-shd-st" :class="curStage.status">
+                      {{ STATUS_META[curStage.status]?.label || curStage.status }}
+                    </code>
+                    <span v-if="curStage" class="wb-shd-doc">{{ curStage.doc }}<template v-if="curStage?.chars"> · {{ curStage.chars }} 字</template></span>
+                  </div>
+                  <div class="wb-orch-act">
+                    <n-button
+                      size="small"
+                      type="primary"
+                      :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
+                      :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
+                      @click="runPipeline({ mode: 'step', stage: curStage?.id })"
+                    >
+                      跑这一步
+                    </n-button>
+                    <n-button
+                      v-if="pipeBusy || pipeRunning"
+                      size="small"
+                      type="error"
+                      @click="stopPipelineRun"
+                    >
+                      停止生成
+                    </n-button>
+                    <span v-if="pipeRunning && !pipeBusy" class="wb-orch-busy">服务端在跑</span>
+                  </div>
                 </div>
-                <!-- 右组：技术细节与集级动作——别和阶段身份挤在同一行 -->
-                <div class="wb-shd-r">
-                  <span
-                    v-if="viewMode === 'pro' && stageSkillStat"
-                    class="wb-shd-rate"
-                    :title="`本阶段按技能版本统计的门禁通过率；指纹 ${stageSkillStat.skill_digest} 换版后会变`"
-                  >
-                    技能 {{ stageSkillStat.skill_digest.slice(0, 6) }}
-                    · 通过 {{ stageSkillStat.passed }}/{{ stageSkillStat.attempts }}
-                  </span>
-                  <span
-                    v-if="viewMode === 'pro' && inject?.skill"
-                    class="wb-shd-skill"
-                    title="本步注入的技能；换版后指纹会变，通过率按指纹统计"
-                  >{{ inject.skill }}</span>
-                  <!-- 产品边界：短剧工坊只做文本与图片产出，不做视频/音频生成，工作台隐藏成片入口 -->
+                <div class="wb-stagebar-sub">
+                  <div class="wb-shd-r">
+                    <span
+                      v-if="viewMode === 'pro' && stageSkillStat"
+                      class="wb-shd-rate"
+                      :title="`本阶段按技能版本统计的门禁通过率；指纹 ${stageSkillStat.skill_digest} 换版后会变`"
+                    >
+                      技能 {{ stageSkillStat.skill_digest.slice(0, 6) }}
+                      · 通过 {{ stageSkillStat.passed }}/{{ stageSkillStat.attempts }}
+                    </span>
+                    <span v-if="viewMode === 'pro' && inject?.skill" class="wb-shd-skill" title="本步注入的技能">{{ inject.skill }}</span>
+                  </div>
+                  <div class="wb-orch-opt">
+                    <span class="wb-orch-opt-k">额外指令</span>
+                    <input
+                      v-model="instruction"
+                      class="wb-instr"
+                      :disabled="pipeBusy || pipeRunning"
+                      placeholder="可留空；作用于「跑这一步」与「一键跑本集」"
+                    />
+                  </div>
                 </div>
-                <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
+              </div>
+              <el-dialog v-model="rendersOpen" title="成片预览与下载" width="min(720px, 94vw)" top="6vh"
                   append-to-body destroy-on-close @close="rendersOpen = false">
                   <div class="drama-root" :data-drama-theme="theme">
                     <div role="status">{{ checkingRenderAccess ? '正在核对成片权限…' : accessLabel[renderAccess] }}
@@ -3815,47 +3875,6 @@ watch(pipeRunning, (now, before) => {
                       :project-id="pid" :episode="ep" :read-catalog="readRenderCatalog" />
                   </div>
                 </el-dialog>
-              </div>
-
-              <!-- 编排条：只放「当前这一步」的操作；整集/整季批量操作在左栏分集下方（集级） -->
-              <div class="wb-orch">
-                <div class="wb-orch-act">
-                  <!-- 跑这一步是逐阶段迭代里用得最多的动作，升为主按钮 -->
-                  <n-button
-                    size="small"
-                    type="primary"
-                    :disabled="pipeBusy || pipeRunning || !llmConfigured || !curStage?.can_run"
-                    :title="!llmConfigured ? '未接入模型' : (curStage?.can_run ? '只跑当前选中的这一步，跑完停下' : curStage?.block_reason || '这一阶段还锁着')"
-                    @click="runPipeline({ mode: 'step', stage: curStage?.id })"
-                  >
-                    跑这一步
-                  </n-button>
-                  <n-button
-                    v-if="pipeBusy || pipeRunning"
-                    size="small"
-                    type="error"
-                    @click="stopPipelineRun"
-                  >
-                    停止生成
-                  </n-button>
-                  <span
-                    v-if="pipeRunning && !pipeBusy"
-                    class="wb-orch-busy"
-                    title="服务端还有一条流水线在跑（可能是别的页面开的），可点右侧「停止生成」"
-                  >
-                    服务端在跑 · 可停止
-                  </span>
-                </div>
-                <div class="wb-orch-opt">
-                  <input
-                    v-model="instruction"
-                    class="wb-instr"
-                    :disabled="pipeBusy || pipeRunning"
-                    placeholder="本次运行的额外指令（可留空）"
-                    title="给模型的额外要求，作用于本次「跑这一步」或左栏的本集/整季运行，例如：女主改成失忆，节奏再快一点"
-                  />
-                </div>
-              </div>
 
               <!-- 依赖之外被拦住（原著分析要求先拆解）：光把按钮变灰不够，要把原因和去处摆出来 -->
               <div v-if="!pipeBusy && curStage?.block_reason" class="wb-steps">
@@ -3882,7 +3901,7 @@ watch(pipeRunning, (now, before) => {
 
               <!-- 步骤流水：本次运行的每一步结果 + 门禁 / 卡点提示 -->
               <div
-                v-if="pipeLive.length || pipeSkips.length || pipeCur || pipeNotice"
+                v-if="pipeLive.length || pipeSkips.length || pipeCur || (pipeNotice && !(pipeBlock && pipeNotice.kind === 'warn'))"
                 class="wb-steps"
               >
                 <span v-for="s in pipeLive" :key="s.stage" class="wb-pstep" :class="s.gate_ok ? 'ok' : 'bad'">
@@ -3978,6 +3997,7 @@ watch(pipeRunning, (now, before) => {
 
               <!-- 文档区：DocPane 子组件承载状态头，编辑器/流式正文/门禁单经插槽保留原绑定 -->
               <DocPane
+                :title="curStage?.name || '文档'"
                 :live-stage="!!liveStage"
                 :live-link-name="pipeCur && !liveStage ? pipeCur.name : ''"
                 :doc-loading="docLoading"
@@ -3986,54 +4006,15 @@ watch(pipeRunning, (now, before) => {
                 @follow-live="followLiveStage"
               >
                 <template #actions>
-
-                    <n-button
-                      v-if="docText"
-                      size="tiny"
-                      quaternary
-                      title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版"
-                      @click="openHistory"
-                    >
-                      历史
-                    </n-button>
-                    <n-button
-                      size="tiny"
-                      quaternary
-                      :disabled="pipeBusy || !curStage?.can_run"
-                      title="只重算门禁，不调模型"
-                      @click="runGate"
-                    >
-                      只跑门禁
-                    </n-button>
-                    <n-button
-                      size="tiny"
-                      quaternary
-                      type="warning"
-                      :disabled="pipeBusy || !curStage?.can_run"
-                      title="用云端强模型只重跑当前这一步（先出确认卡，确认后才发请求）"
-                      @click="askManualCloudRerun"
-                    >
-                      云端重跑本步
-                    </n-button>
-                    <template v-if="!liveStage && !pipeBusy">
-                      <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
-                        编辑
-                      </n-button>
-                      <template v-else>
-                        <n-button size="tiny" quaternary @click="editing = false">取消</n-button>
-                        <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
-                      </template>
-                      <n-button
-                        v-if="!editing && docText"
-                        size="tiny"
-                        quaternary
-                        type="error"
-                        @click="askDeleteDoc"
-                      >
-                        删除
-                      </n-button>
-                    </template>
-                  
+                  <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText || !!liveStage || pipeBusy" @click="editing = true">编辑</n-button>
+                  <template v-else>
+                    <n-button size="tiny" quaternary :disabled="pipeBusy" @click="editing = false">取消</n-button>
+                    <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
+                  </template>
+                  <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage?.can_run" title="只重算门禁，不调模型" @click="runGate">只跑门禁</n-button>
+                  <n-button v-if="docText" size="tiny" quaternary title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版" @click="openHistory">历史</n-button>
+                  <n-button size="tiny" quaternary type="warning" :disabled="pipeBusy || !curStage?.can_run" title="用云端强模型只重跑当前这一步（先出确认卡）" @click="askManualCloudRerun">云端重跑</n-button>
+                  <n-button v-if="!editing && docText && !liveStage" size="tiny" quaternary type="error" :disabled="pipeBusy" @click="askDeleteDoc">删除</n-button>
                 </template>
 
                 <div v-if="liveStage" class="wb-stream">
@@ -4662,13 +4643,13 @@ watch(pipeRunning, (now, before) => {
                 </div>
                 <dl class="wb-kv">
                   <dt>导演风格</dt>
-                  <dd>{{ proj.brief?.director_style || '按题材自动' }}</dd>
+                  <dd>{{ proj?.brief?.director_style || '按题材自动' }}</dd>
                   <!--
                     原著分析推荐：develop 阶段按 style-fit-index.md 从 20 位导演里选，
                     写成 `- 推荐导演风格：X`。创作者通常不知道该选哪个——这里直接把
                     结论摆出来并给一键采用，而不是让人对着 20 个名字猜。
                   -->
-                  <template v-if="styleSuggestion && styleSuggestion.style !== (proj.brief?.director_style || '')">
+                  <template v-if="styleSuggestion && styleSuggestion.style !== (proj?.brief?.director_style || '')">
                     <dt>原著分析推荐</dt>
                     <dd class="wb-kv-rec">
                       <span class="wb-style-v">{{ styleSuggestion.style }}</span>
@@ -4686,11 +4667,11 @@ watch(pipeRunning, (now, before) => {
                     </dd>
                   </template>
                   <dt>画幅 / 时长</dt>
-                  <dd>{{ proj.brief?.aspect_ratio || '—' }} · {{ proj.brief?.target_seconds || '—' }} 秒/集</dd>
+                  <dd>{{ proj?.brief?.aspect_ratio || '—' }} · {{ proj?.brief?.target_seconds || '—' }} 秒/集</dd>
                   <dt>集数</dt>
                   <dd>
-                    计划 {{ proj.brief?.episode_count || '—' }} 集
-                    <span class="wb-kv-s">· 已建 {{ proj.episodes?.length || 0 }} 集</span>
+                    计划 {{ proj?.brief?.episode_count || '—' }} 集
+                    <span class="wb-kv-s">· 已建 {{ proj?.episodes?.length || 0 }} 集</span>
                   </dd>
                   <dt>本集产出</dt>
                   <dd>{{ fmtLen(totalChars) }} <span class="wb-kv-s">· 当前阶段 {{ curStage?.name || '—' }}</span></dd>
@@ -4757,7 +4738,7 @@ watch(pipeRunning, (now, before) => {
               </div>
             </aside>
           </div>
-          </template>
+          </div>
 
           <!-- ---------- 记忆：7 份连载记忆 + 22 项一致性检查 ---------- -->
           <template v-else-if="tab === 'memory'">
@@ -5136,6 +5117,7 @@ watch(pipeRunning, (now, before) => {
             />
           </div>
           </template>
+          </div>
           </template>
       </div>
 
@@ -5220,6 +5202,18 @@ watch(pipeRunning, (now, before) => {
         @saved="onSettingsSaved"
         @brief-saved="onBriefSaved"
         @comfy-saved="onComfySaved"
+      />
+
+      <BatchQueuePanel
+        v-model:show="batchOpen"
+        :pid="pid"
+        :episodes="proj?.episodes || []"
+        :pipe-busy="pipeBusy || pipeRunning"
+        :llm-configured="llmConfigured"
+        @started="loadPipeline"
+        @finished="onBatchFinished"
+        @open-episode="(e: string) => openFromScreen(e)"
+        @state-change="onBatchStateChange"
       />
 
       <!-- ---------- 已保存配图大图预览 ---------- -->
@@ -6988,7 +6982,7 @@ watch(pipeRunning, (now, before) => {
 .wb-music-hd b { font-size: 12.5px; color: var(--wb-t1); }
 .wb-music-kind { font-size: 10.5px; color: var(--wb-accent); background: var(--dr-sel-bg, transparent); border: 1px solid var(--dr-sel-bd, var(--wb-line)); padding: 0 6px; border-radius: 4px; }
 .wb-music-btns { margin-left: auto; display: flex; gap: 6px; }
-.wb-btn.primary { border-color: var(--wb-accent); color: var(--wb-accent); }
+.wb-music-btns .wb-btn.primary { background: var(--dr-sel-ring); border-color: var(--dr-sel-bd); color: var(--wb-accent); box-shadow: none; }
 .wb-music-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--wb-t3); margin: 6px 0; }
 .wb-music-prompt { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(127, 127, 127, 0.08); color: var(--wb-t1); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono, ui-monospace, monospace); }
 .wb-music-warn { margin-top: 6px; font-size: 11px; color: var(--wb-warn); }
@@ -7143,4 +7137,133 @@ watch(pipeRunning, (now, before) => {
   color: #fff;
   font-weight: 600;
 }
+
+
+/* ---------- 工作台布局修复与紧凑化（第三批界面梳理） ---------- */
+.wb-main { grid-template-rows: auto auto minmax(0, 1fr); }
+.wb-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px 8px;
+  border-bottom: 1px solid var(--wb-line-2);
+  background: var(--dr-surface);
+  min-width: 0;
+}
+.wb-screens {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--dr-surface-2);
+  border: 1px solid var(--wb-line-2);
+}
+.wb-screen {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wb-t2);
+  padding: 4px 14px;
+  font-size: 12.5px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.wb-screen:hover { color: var(--wb-t1); }
+.wb-screen.on {
+  background: var(--dr-surface);
+  color: var(--wb-accent);
+  border-color: var(--dr-sel-bd);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  font-weight: 600;
+}
+.wb-nav .wb-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border-bottom: none;
+  background: transparent;
+}
+.wb-nav .wb-tab { padding: 4px 11px; font-size: 12px; }
+.wb-nav .wb-tab.on { background: var(--dr-sel-ring); border-color: var(--dr-sel-bd); box-shadow: none; }
+.wb-nav-r { flex: none; margin-left: auto; }
+
+.wb-body {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.wb-scroll-pane { min-height: 0; min-width: 0; overflow-y: auto; padding: 12px 18px 24px; }
+.wb-body > .wb-idel { height: 100%; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; }
+
+.wb-pipe-tab {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding-top: 8px;
+  overflow: hidden;
+}
+.wb-alerts { flex: none; margin: 0 16px; max-height: 34%; overflow-y: auto; }
+.wb-alerts .wb-srcban {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  gap: 8px;
+  border: 1px solid var(--wb-line);
+  background: var(--dr-surface);
+  border-radius: 8px;
+}
+.wb-alerts .wb-srcban.warn { border-color: var(--wb-line); }
+.wb-alerts .wb-srcban.warn .wb-srcban-t { color: var(--wb-t1); font-weight: 500; }
+.wb-alerts .wb-srcban-t { font-size: 11.5px; flex: none; }
+.wb-alerts .wb-srcban-d { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-alerts .wb-srcban-go { font-size: 11px; padding: 1px 8px; color: var(--wb-accent); border-color: var(--dr-sel-bd); }
+.wb-alerts .wb-stalebar { margin: 0 0 8px; padding: 5px 10px; font-size: 11.5px; }
+.wb-alerts .wb-stalebar-tag { font-size: 10.5px; padding: 0 6px; }
+
+.wb-batch-live {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--wb-accent);
+  background: var(--dr-sel-ring);
+  border: 1px solid var(--dr-sel-bd);
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.wb-pipe-tab > .wb-pipe {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 16px 12px;
+  overflow: hidden;
+}
+.wb-center { overflow-y: auto; min-height: 0; padding-right: 2px; }
+.wb-center > * { flex-shrink: 0; }
+.wb-center > .wb-doc { flex: 1 1 auto; min-height: 380px; }
+
+.wb-stagebar {
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--dr-surface);
+  padding: 9px 12px;
+  margin-bottom: 10px;
+}
+.wb-stagebar-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wb-shd-title { font-size: 14px; color: var(--wb-t1); font-weight: 650; }
+.wb-stagebar-sub {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+.wb-stagebar-sub .wb-shd-r { margin-left: 0; margin-right: auto; }
+.wb-stagebar-sub .wb-orch-opt { margin-left: 0; max-width: 480px; flex: 0 1 460px; }
+.wb-orch-opt-k { flex: none; font-size: 11px; color: var(--wb-t3); }
+.wb-pipe-tab .wb-gate { flex: none; }
 </style>

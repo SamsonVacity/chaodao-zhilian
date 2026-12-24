@@ -7,7 +7,8 @@
  *  - 可停止（走 pipeline/stop，置位 _series 停止事件）；刷新页面后自动从 pipeline 快照恢复队列状态
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NButton, createDiscreteApi } from 'naive-ui'
+import { NButton, NDrawer, NDrawerContent, createDiscreteApi } from 'naive-ui'
+import { useDramaTheme } from '@/composables/useDramaTheme'
 import {
   getDramaDeliveryReport,
   getDramaPipeline,
@@ -19,10 +20,12 @@ import {
 
 const { message: msg } = createDiscreteApi(['message'])
 const { notification } = createDiscreteApi(['notification'])
+const { theme } = useDramaTheme()
 
 interface BqItem { ep: string; status: string; ok: boolean; reason: string; ran?: string[]; passed?: number }
 
 const props = defineProps<{
+  show?: boolean
   pid: string
   episodes: string[]
   pipeBusy?: boolean
@@ -30,9 +33,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'update:show', v: boolean): void
   (e: 'started'): void
   (e: 'finished'): void
   (e: 'open-episode', ep: string): void
+  (e: 'state-change', s: { running: boolean; currentEp: string; doneCount: number; totalCount: number }): void
 }>()
 
 const STORAGE_KEY = () => `drama-batch-selected:${props.pid}`
@@ -273,119 +278,173 @@ const pendingEps = computed(() => {
   const q = queue.value.length ? queue.value : selected.value
   return q.filter((e) => !doneSet.has(e) && e !== currentEp.value)
 })
+
+watch(
+  () => [activeQueueRunning.value, currentEp.value, queue.value.length, displayItems.value.length],
+  () => {
+    emit('state-change', {
+      running: activeQueueRunning.value,
+      currentEp: currentEp.value,
+      doneCount: displayItems.value.length,
+      totalCount: queue.value.length || selected.value.length,
+    })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <section class="bq-card">
-    <div class="bq-hd">
-      <div>
-        <b>勾选集数批量队列</b>
-        <span class="bq-sub">按勾选顺序逐集跑必需阶段（已通过自动跳过）；单集卡住/失败自动跳过继续，跑完出汇总。绝不强开云端增强。</span>
-      </div>
-      <span class="bq-badge" :class="{ on: activeQueueRunning }">{{ activeQueueRunning ? '批量运行中' : '空闲' }}</span>
-    </div>
+  <n-drawer :show="show" :width="680" placement="right" @update:show="(v: boolean) => emit('update:show', v)">
+    <n-drawer-content title="多集批量队列" closable body-content-style="padding: 14px 18px 24px;">
+      <div class="drama-root bq-drawer" :data-drama-theme="theme">
+        <div class="bq-topline">
+          <span class="bq-badge" :class="{ on: activeQueueRunning }">{{ activeQueueRunning ? '批量运行中' : '空闲' }}</span>
+          <span class="bq-sub">按勾选顺序逐集跑必需阶段（已通过自动跳过）；单集卡住/失败自动跳过继续下一集，跑完出汇总。绝不强开云端增强。</span>
+        </div>
 
-    <div class="bq-ops">
-      <label class="bq-chk"><input type="checkbox" :checked="allChecked" :disabled="activeQueueRunning || pipeBusy" @change="toggleAll" /> 全选</label>
-      <button type="button" class="bq-link" :disabled="activeQueueRunning || pipeBusy" @click="selectUnpassed">只选未全过集</button>
-      <span class="bq-sub">已选 {{ selected.length }} 集</span>
-      <input v-model="instruction" class="bq-instr" placeholder="可选：本次批量额外指令（留空即可）" :disabled="activeQueueRunning" />
-      <label class="bq-chk"><input v-model="includeOptional" type="checkbox" :disabled="activeQueueRunning" /> 含可选阶段</label>
-    </div>
+        <!-- 1. 选集 -->
+        <div class="bq-sec">
+          <div class="bq-sec-hd">
+            <b>选择要排队的分集</b>
+            <div class="bq-sec-ops">
+              <button type="button" class="bq-link" :disabled="activeQueueRunning || pipeBusy" @click="toggleAll">{{ allChecked ? '清空全选' : '全选' }}</button>
+              <button type="button" class="bq-link" :disabled="activeQueueRunning || pipeBusy" @click="selectUnpassed">只选未全过集</button>
+              <span class="bq-cnt">已选 <b>{{ selected.length }}</b> / {{ episodes.length }} 集</span>
+            </div>
+          </div>
+          <div class="bq-eps">
+            <label v-for="ep in episodes" :key="ep" class="bq-ep" :class="{ on: selected.includes(ep) }">
+              <input type="checkbox" :checked="selected.includes(ep)" :disabled="activeQueueRunning || pipeBusy" @change="(ev: Event) => toggleOneKeepOrder(ep, (ev.target as HTMLInputElement).checked)" />
+              {{ ep }}
+            </label>
+          </div>
+        </div>
 
-    <div class="bq-eps">
-      <label v-for="ep in episodes" :key="ep" class="bq-ep" :class="{ on: selected.includes(ep) }">
-        <input type="checkbox" :checked="selected.includes(ep)" :disabled="activeQueueRunning || pipeBusy" @change="(ev: Event) => toggleOneKeepOrder(ep, (ev.target as HTMLInputElement).checked)" />
-        {{ ep }}
-      </label>
-    </div>
+        <!-- 2. 运行设置 -->
+        <div class="bq-sec">
+          <div class="bq-sec-hd"><b>本次批量设置</b></div>
+          <input v-model="instruction" class="bq-instr" placeholder="可选：本次批量的额外指令（只作用于批量队列，留空即可）" :disabled="activeQueueRunning" />
+          <div class="bq-runrow">
+            <label class="bq-chk" title="勾选后连可选阶段（如对标拆解）一起跑">
+              <input v-model="includeOptional" type="checkbox" :disabled="activeQueueRunning" /> 含可选阶段
+            </label>
+            <div class="bq-act">
+              <n-button size="small" type="primary" :loading="pfBusy" :disabled="activeQueueRunning || pipeBusy || !selected.length || !llmConfigured" @click="startPreflight">
+                体检并开跑批量队列
+              </n-button>
+              <n-button v-if="activeQueueRunning" size="small" type="error" @click="stopQueue">停止批量队列</n-button>
+            </div>
+          </div>
+          <p v-if="pipeBusy" class="bq-sub">当前有单步/本集任务在跑，等它结束或先停止后再开批量队列。</p>
+        </div>
 
-    <div class="bq-act">
-      <n-button size="small" type="primary" :loading="pfBusy" :disabled="activeQueueRunning || pipeBusy || !selected.length || !llmConfigured" @click="startPreflight">
-        体检并开跑批量队列
-      </n-button>
-      <n-button v-if="activeQueueRunning" size="small" type="error" @click="stopQueue">停止批量队列</n-button>
-    </div>
+        <!-- 体检确认（内嵌展开） -->
+        <div v-if="pfOpen" class="bq-pf">
+          <div class="bq-pf-hd">
+            <b>批量开跑体检（{{ selected.length }} 集）</b>
+            <button type="button" class="bq-link" @click="pfOpen = false">收起</button>
+          </div>
+          <template v-if="pfData">
+            <p class="bq-sub">{{ pfData.summary_text }}</p>
+            <p v-if="pfData.estimate.pass_rate_adjusted" class="bq-warn">已按该项目历史「门禁一次通过率」上调耗时与 token 预估。</p>
+            <p v-if="pfData.quota?.message" class="bq-sub">网关额度：{{ pfData.quota.message }}</p>
+            <ul v-if="pfData.blockers.length" class="bq-pf-list bad">
+              <li v-for="(b, i) in pfData.blockers" :key="'b' + i">【拦】{{ b.message }}</li>
+            </ul>
+            <ul v-if="pfData.warnings.length" class="bq-pf-list warn">
+              <li v-for="(w, i) in pfData.warnings.slice(0, 8)" :key="'w' + i">{{ w.message }}</li>
+            </ul>
+            <ul v-if="pfData.notices.length" class="bq-pf-list">
+              <li v-for="(n, i) in pfData.notices.slice(0, 5)" :key="'n' + i">{{ n }}</li>
+            </ul>
+          </template>
+          <p v-else class="bq-sub">体检接口暂不可用，可直接尝试开跑（依赖与并发锁仍由服务端把关）。</p>
+          <div class="bq-act bq-pf-act">
+            <n-button size="small" type="primary" :disabled="activeQueueRunning" @click="confirmStart">
+              {{ pfData?.blockers?.length ? '忽略拦项强制尝试（仍受门禁约束）' : '确认开跑批量队列' }}
+            </n-button>
+            <n-button size="small" quaternary @click="pfOpen = false">再改改勾选</n-button>
+          </div>
+        </div>
 
-    <!-- 进度与汇总 -->
-    <div v-if="activeQueueRunning || queue.length || summary || displayItems.length" class="bq-live">
-      <div v-if="activeQueueRunning" class="bq-cur">
-        正在跑 <b>{{ currentEp || '…' }}</b>
-        <template v-if="curStageName"> · 当前阶段：{{ curStageName }}（已输出 {{ streamChars }} 字）</template>
-        <template v-if="serverQueue?.index"> · 队列第 {{ serverQueue.index }}/{{ serverQueue.total }} 集</template>
-        <template v-if="pendingEps.length"> · 后面还有 {{ pendingEps.length }} 集</template>
+        <!-- 3. 进度与汇总 -->
+        <div v-if="activeQueueRunning || queue.length || summary || displayItems.length" class="bq-sec bq-live">
+          <div class="bq-sec-hd"><b>进度与结果汇总</b></div>
+          <div v-if="activeQueueRunning" class="bq-cur">
+            正在跑 <b>{{ currentEp || '…' }}</b>
+            <template v-if="curStageName"> · {{ curStageName }}（已输出 {{ streamChars }} 字）</template>
+            <template v-if="serverQueue?.index"> · 队列第 {{ serverQueue.index }}/{{ serverQueue.total }} 集</template>
+            <template v-if="pendingEps.length"> · 后面还有 {{ pendingEps.length }} 集</template>
+          </div>
+          <div v-if="summary" class="bq-sum" :class="summary.status === 'done' ? 'ok' : 'warn'">
+            <b>{{ summary.status === 'done' ? '✓ 批量队列完成' : summary.status === 'stopped' ? '■ 批量队列已停止' : '⚠ 批量队列跑完（有跳过/未过）' }}</b>
+            <span>{{ summary.reason }}</span>
+          </div>
+          <div v-if="pendingEps.length && activeQueueRunning" class="bq-pending">待跑：{{ pendingEps.join('、') }}</div>
+          <div v-if="displayItems.length" class="bq-res">
+            <button v-for="it in displayItems" :key="it.ep" type="button" class="bq-res-chip" :class="it.ok ? 'ok' : 'bad'" :title="it.reason || statusLabel(it.status)" @click="emit('open-episode', it.ep); emit('update:show', false)">
+              {{ it.ep }} · {{ statusLabel(it.status) }}
+            </button>
+          </div>
+        </div>
       </div>
-      <div v-if="summary" class="bq-sum" :class="summary.status === 'done' ? 'ok' : summary.status === 'stopped' ? 'warn' : 'warn'">
-        <b>{{ summary.status === 'done' ? '✓ 批量队列完成' : summary.status === 'stopped' ? '■ 批量队列已停止' : '⚠ 批量队列跑完（有跳过/未过）' }}</b>
-        <span>{{ summary.reason }}</span>
-      </div>
-      <div v-if="displayItems.length" class="bq-res">
-        <button v-for="it in displayItems" :key="it.ep" type="button" class="bq-res-chip" :class="it.ok ? 'ok' : 'bad'" :title="it.reason || statusLabel(it.status)" @click="emit('open-episode', it.ep)">
-          {{ it.ep }} · {{ statusLabel(it.status) }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 体检确认弹层（内嵌展开，不抢全局 modal） -->
-    <div v-if="pfOpen" class="bq-pf">
-      <div class="bq-pf-hd">
-        <b>批量开跑体检（{{ selected.length }} 集）</b>
-        <button type="button" class="bq-link" @click="pfOpen = false">收起</button>
-      </div>
-      <template v-if="pfData">
-        <p class="bq-sub">{{ pfData.summary_text }}</p>
-        <p v-if="pfData.estimate.pass_rate_adjusted" class="bq-warn">已按该项目历史「门禁一次通过率」上调耗时与 token 预估。</p>
-        <p v-if="pfData.quota?.message" class="bq-sub">网关额度：{{ pfData.quota.message }}</p>
-        <ul v-if="pfData.blockers.length" class="bq-pf-list bad">
-          <li v-for="(b, i) in pfData.blockers" :key="'b' + i">【拦】{{ b.message }}</li>
-        </ul>
-        <ul v-if="pfData.warnings.length" class="bq-pf-list warn">
-          <li v-for="(w, i) in pfData.warnings.slice(0, 8)" :key="'w' + i">{{ w.message }}</li>
-        </ul>
-        <ul v-if="pfData.notices.length" class="bq-pf-list">
-          <li v-for="(n, i) in pfData.notices.slice(0, 5)" :key="'n' + i">{{ n }}</li>
-        </ul>
-      </template>
-      <p v-else class="bq-sub">体检接口暂不可用，可直接尝试开跑（依赖与并发锁仍由服务端把关）。</p>
-      <div class="bq-act">
-        <n-button size="small" type="primary" :disabled="activeQueueRunning" @click="confirmStart">
-          {{ pfData?.blockers?.length ? '忽略拦项强制尝试（仍受门禁约束）' : '确认开跑批量队列' }}
-        </n-button>
-        <n-button size="small" quaternary @click="pfOpen = false">再改改勾选</n-button>
-      </div>
-    </div>
-  </section>
+    </n-drawer-content>
+  </n-drawer>
 </template>
 
 <style scoped>
-.bq-card { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 12px; padding: 12px 14px; background: var(--dr-surface, #fff); color: var(--wb-t1, #1f2328); margin-bottom: 12px; font-size: 12.5px; }
-.bq-hd { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.bq-hd b { font-size: 13.5px; }
-.bq-sub { font-size: 11.5px; color: var(--wb-t3, #888); line-height: 1.6; margin-top: 3px; }
-.bq-badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--wb-line, #ddd); color: var(--wb-t3, #888); }
-.bq-badge.on { color: var(--wb-accent, #4f6ef7); border-color: var(--wb-accent, #4f6ef7); }
-.bq-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
-.bq-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.bq-drawer {
+  /* 抽屉 teleport 到 body 后脱离 .wb 作用域，必须显式把 --wb-* 映射到 .drama-root 的 --dr-* */
+  --wb-t1: var(--dr-text-1);
+  --wb-t2: var(--dr-text-2);
+  --wb-t3: var(--dr-text-3);
+  --wb-line: var(--dr-line);
+  --wb-line-2: var(--dr-line-2);
+  --wb-accent: var(--dr-accent);
+  --wb-ok: var(--dr-ok);
+  --wb-warn: var(--dr-warn);
+  color: var(--dr-text-1);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bq-topline { display: flex; align-items: flex-start; gap: 8px; background: var(--dr-surface-2, rgba(127, 127, 127, 0.06)); border-radius: 8px; padding: 8px 10px; }
+.bq-sub { font-size: 11.5px; color: var(--wb-t3, #888); line-height: 1.55; margin: 0; }
+.bq-badge { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--wb-line, #ddd); color: var(--wb-t3, #888); }
+.bq-badge.on { color: var(--wb-accent, #4f6ef7); border-color: var(--wb-accent, #4f6ef7); background: var(--dr-sel-ring, rgba(79, 110, 247, 0.08)); }
+.bq-sec { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 10px; padding: 12px 14px; background: var(--dr-surface, #fff); }
+.bq-sec-hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.bq-sec-hd b, .bq-pf-hd b { color: var(--wb-t1); }
+.bq-sec-ops { display: flex; align-items: center; gap: 12px; }
+.bq-cnt { font-size: 11.5px; color: var(--wb-t3); }
+.bq-cnt b { color: var(--wb-t1); }
+.bq-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; color: var(--wb-t2); }
 .bq-link { border: none; background: none; color: var(--wb-accent, #4f6ef7); font-size: 12px; cursor: pointer; padding: 0; }
 .bq-link:disabled { opacity: 0.5; cursor: not-allowed; }
-.bq-instr { flex: 1; min-width: 180px; border: 1px solid var(--wb-line, #ddd); border-radius: 6px; background: transparent; color: inherit; padding: 5px 8px; font-size: 12px; }
-.bq-eps { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-.bq-ep { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--wb-line, #ddd); border-radius: 6px; font-size: 12px; cursor: pointer; }
-.bq-ep.on { border-color: var(--wb-accent, #4f6ef7); background: var(--dr-sel-ring, rgba(79, 110, 247, 0.08)); }
+.bq-instr { width: 100%; box-sizing: border-box; border: 1px solid var(--wb-line, #ddd); border-radius: 7px; background: var(--dr-surface, transparent); color: inherit; padding: 7px 10px; font-size: 12px; margin-bottom: 10px; }
+.bq-instr:focus { outline: none; border-color: var(--wb-accent); }
+.bq-eps { display: flex; flex-wrap: wrap; gap: 6px; max-height: 240px; overflow-y: auto; }
+.bq-ep { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--wb-line, #ddd); border-radius: 7px; font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--wb-t2); }
+.bq-ep input { accent-color: var(--wb-accent); margin: 0; }
+.bq-ep.on { border-color: var(--wb-accent, #4f6ef7); background: var(--dr-sel-ring, rgba(79, 110, 247, 0.08)); color: var(--wb-t1); }
+.bq-runrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .bq-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.bq-live { margin-top: 10px; border-top: 1px solid var(--wb-line-2, #eee); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-.bq-cur { font-size: 12px; color: var(--wb-accent, #4f6ef7); }
-.bq-sum { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: var(--dr-ok-bg, rgba(22, 128, 58, 0.08)); }
+.bq-live { background: var(--dr-surface, #fff); }
+.bq-cur { font-size: 12px; color: var(--wb-accent, #4f6ef7); margin-bottom: 6px; }
+.bq-sum { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; line-height: 1.55; }
 .bq-sum.warn { background: var(--dr-warn-bg, rgba(230, 160, 30, 0.1)); }
 .bq-sum.ok { background: var(--dr-ok-bg, rgba(22, 128, 58, 0.08)); }
+.bq-pending { font-size: 11.5px; color: var(--wb-t3); margin-bottom: 8px; }
 .bq-res { display: flex; flex-wrap: wrap; gap: 6px; }
-.bq-res-chip { border: 1px solid currentColor; border-radius: 6px; background: transparent; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+.bq-res-chip { border: 1px solid currentColor; border-radius: 6px; background: transparent; padding: 3px 9px; font-size: 11.5px; cursor: pointer; }
 .bq-res-chip.ok { color: var(--wb-ok, #16803a); }
 .bq-res-chip.bad { color: #c42b1c; }
-.bq-pf { margin-top: 10px; border: 1px dashed var(--wb-line, #ccc); border-radius: 10px; padding: 10px 12px; }
-.bq-pf-hd { display: flex; justify-content: space-between; align-items: center; }
-.bq-pf-list { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+.bq-pf { border: 1px dashed var(--wb-accent); border-radius: 10px; padding: 12px 14px; background: var(--dr-surface, #fff); }
+.bq-pf-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; }
+.bq-pf-list { margin: 6px 0; padding-left: 18px; font-size: 12px; line-height: 1.6; max-height: 180px; overflow-y: auto; }
 .bq-pf-list.bad { color: #c42b1c; }
 .bq-pf-list.warn { color: var(--wb-warn, #b76e00); }
+.bq-pf-act { margin-top: 8px; }
 .bq-warn { font-size: 11.5px; color: var(--wb-accent, #4f6ef7); margin: 4px 0; }
 </style>
