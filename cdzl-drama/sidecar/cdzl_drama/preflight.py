@@ -172,21 +172,45 @@ def _coverage_checks(proj, ep: str, target_eps: List[str], planned_union: List[s
         if ms.get("present"):
             write_chain = {"write", "assets", "image-prompts", "director", "storyboard", "video-prompts", "review"}
             touches_downstream = bool(set(planned_union) & write_chain)
-            if not ms.get("matches_plan") and (touches_downstream or "develop" in planned_union):
-                w.append({
-                    "code": "episode_map_plan_mismatch",
-                    "message": (
-                        f"分集地图（{ms.get('episode_count')} 集）与当前计划集数（{ms.get('planned_count')} 集）不一致或校验未过："
-                        + "；".join((ms.get("problems") or [])[:2])
-                    ),
-                })
+            map_problems = list(ms.get("problems") or [])
             map_ids = set(ms.get("episode_ids") or [])
             missing_eps = [e for e in target_eps if e not in map_ids]
-            if missing_eps and touches_downstream:
-                w.append({
-                    "code": "episode_map_missing_ep",
-                    "message": f"分集地图还没有覆盖分集：{'、'.join(missing_eps[:8])}{'…' if len(missing_eps) > 8 else ''}；建议先通过「故事开发」刷新分集地图再写这些集的剧本。",
-                })
+            will_fix_map = "develop" in planned_union
+
+            if not map_problems and ms.get("matches_plan") and not (missing_eps and touches_downstream):
+                pass
+            elif not will_fix_map and touches_downstream:
+                # 本次计划不重跑 develop 修地图：坏地图 / 未覆盖目标集都不能给「一键跑本集」放行
+                if map_problems or not ms.get("valid"):
+                    b.append({
+                        "code": "episode_map_invalid",
+                        "message": "分集地图校验未过，且本次计划不会重跑「故事开发」修复："
+                        + "；".join(map_problems[:3] or ["地图区间不完整"]),
+                        "action": {"label": "去原著页处理分集地图", "kind": "tab", "tab": "source"},
+                    })
+                elif missing_eps:
+                    b.append({
+                        "code": "episode_map_missing_ep",
+                        "message": (
+                            f"滚动分集地图尚未覆盖目标分集：{'、'.join(missing_eps[:8])}"
+                            f"{'…' if len(missing_eps) > 8 else ''}；请先在「原著」页补拆原文并跑「故事开发」延展地图。"
+                        ),
+                        "action": {"label": "去原著页拆解", "kind": "tab", "tab": "source"},
+                    })
+            else:
+                if map_problems or not ms.get("matches_plan"):
+                    w.append({
+                        "code": "episode_map_plan_mismatch",
+                        "message": (
+                            "分集地图当前校验未过，将在本次「故事开发」中重新规划："
+                            + "；".join(map_problems[:2])
+                        ),
+                    })
+                if missing_eps and touches_downstream:
+                    w.append({
+                        "code": "episode_map_missing_ep",
+                        "message": f"分集地图还没有覆盖分集：{'、'.join(missing_eps[:8])}{'…' if len(missing_eps) > 8 else ''}；本次或后续需通过「故事开发」延展地图再写这些集的剧本。",
+                    })
     except Exception:  # noqa: BLE001
         pass
     return b, w
@@ -316,7 +340,10 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
 
         br = None
         try:
-            br = proj.block_reason(s, ep)
+            # 若本次计划会先跑 develop（刷新/延展地图），write 的地图区间检查留到 develop 之后执行时再做，
+            # 避免拿「当前地图还没本集区间」误报成开跑 blocker。
+            skip_map_br = sid == "write" and "develop" in planned and planned.index("develop") < planned.index(sid)
+            br = None if skip_map_br else proj.block_reason(s, ep)
         except Exception:  # noqa: BLE001
             br = None
         if br:

@@ -237,18 +237,28 @@ def _post(
 
 
 def _iter_sse(resp) -> Iterator[str]:
-    """从 SSE 字节流里逐块产出增量文本（兼容 OpenAI / Anthropic 两种事件格式）。"""
+    """从 SSE 字节流里逐块产出增量文本（兼容 OpenAI / Anthropic 两种事件格式）。
+
+    防半截稿铁律：必须收到结束标记（`[DONE]`、`finish_reason`、Anthropic `stop_reason`
+    或 `message_stop`）才算正常结束。网关超时掐断、上游断连产生的「干净 EOF」一律抛
+    `LLMError`，绝不让调用方把半截正文当完整稿落盘。
+    """
     buf = b""
     pending_reasoning: List[str] = []
     emitted_any = False
+    completed = False
+    stop_stream = False
 
     with resp:
-        while True:
-            raw = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
+        while not stop_stream:
+            try:
+                raw = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
+            except (http.client.HTTPException, OSError, TimeoutError) as e:
+                raise LLMError(f"模型流读取中断：{e}；本次产出按失败处理，不落盘") from e
             if not raw:
                 break
             buf += raw
-            while b"\n" in buf:
+            while b"\n" in buf and not stop_stream:
                 line, buf = buf.split(b"\n", 1)
                 line = line.strip()
                 if not line or line.startswith(b":"):
@@ -259,11 +269,24 @@ def _iter_sse(resp) -> Iterator[str]:
 
                 data = line[5:].strip()
                 if data == b"[DONE]":
+                    completed = True
+                    stop_stream = True
                     break
                 try:
                     obj = json.loads(data.decode("utf-8", "replace"))
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(obj, dict):
+                    continue
+
+                # 网关/上游在 SSE 里下发的错误事件（如超时掐断、上游异常）
+                if obj.get("error") or obj.get("type") == "error":
+                    err_obj = obj.get("error") or obj.get("message") or obj
+                    if isinstance(err_obj, dict):
+                        msg = err_obj.get("message") or json.dumps(err_obj, ensure_ascii=False)[:300]
+                    else:
+                        msg = str(err_obj)[:300]
+                    raise LLMError(f"模型流返回错误事件：{msg}；本次产出不予落盘")
 
                 # token 用量（OpenAI 末尾 chunk 或 Anthropic message_delta）
                 u_obj = obj.get("usage")
@@ -279,6 +302,7 @@ def _iter_sse(resp) -> Iterator[str]:
                     reason = choices[0].get("finish_reason")
                     if isinstance(reason, str) and reason:
                         _set_finish_reason(reason)
+                        completed = True
                     delta = choices[0].get("delta") or {}
                     content = delta.get("content")
                     reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
@@ -296,8 +320,10 @@ def _iter_sse(resp) -> Iterator[str]:
                     stop = (obj.get("delta") or {}).get("stop_reason") or obj.get("stop_reason")
                     if stop == "max_tokens":
                         _set_finish_reason("length")
+                        completed = True
                     elif isinstance(stop, str) and stop:
                         _set_finish_reason(stop)
+                        completed = True
                 elif etype == "content_block_delta":
                     delta = obj.get("delta") or {}
                     text = delta.get("text")
@@ -308,7 +334,15 @@ def _iter_sse(resp) -> Iterator[str]:
                     elif thinking:
                         pending_reasoning.append(thinking)
                 elif etype == "message_stop":
+                    completed = True
+                    stop_stream = True
                     break
+
+    if not completed:
+        raise LLMError(
+            "模型输出流中途断开：未收到结束标记（[DONE]/finish_reason），"
+            "疑似网关超时掐断或上游连接中断；本次半截产出不予落盘"
+        )
 
     # 整个流里 content 始终为空但有思考内容 —— 说明模型把预算全花在思考上。
     # 这时把思考内容作为产出，否则前端会收到空正文（qwen3 + max_tokens 偏小必现）。

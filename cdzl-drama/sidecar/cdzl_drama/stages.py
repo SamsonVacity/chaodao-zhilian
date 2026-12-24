@@ -91,11 +91,11 @@ STAGES: List[Stage] = [
         deps=["analyze", "breakdown"],   # 任一存在即可推进
         min_chars=600,
         required_sections=["分集"],
-        hint="产出本集分集大纲；需要时（首集 / 地图缺失或与计划集数不一致）在文末附分集地图 "
-             "JSONL 区块（集 ↔ 原著章节区间 + 钩子/爽点），系统拆出存成 "
-             "项目开发/source-analysis/episode-map.jsonl 并经官方 check-map 门禁。",
-        # 除分集大纲正文外，首集/计划变动时还要在文末输出整张分集地图 JSONL；
-        # 计划集数多时地图本身就有几千字，12288 余量偏紧，给到 16384。
+        hint="产出本集分集大纲；滚动规划当前已拆原文能支撑的集区间（首集建图 / 补拆后延展时在文末附 "
+             "本批分集地图 JSONL 区块：集 ↔ 原著章节区间 + 钩子/爽点，门禁通过后系统才写入 "
+             "项目开发/source-analysis/episode-map.jsonl 并经官方 check-map 门禁）。",
+        # 除分集大纲正文外，建图/滚动延展时还要在文末输出本批分集地图 JSONL；
+        # 滚动批次限制集数上限，单次输出量可控，12288–16384 余量充足。
         max_tokens=16384,
         refs=["structure-models.md", "style-fit-index.md"],
     ),

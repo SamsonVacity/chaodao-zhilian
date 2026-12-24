@@ -128,10 +128,13 @@ class EpisodeMapTest(unittest.TestCase):
         self.assertEqual(ok["episode_count"], 2)
         self.assertEqual(ok["episodes"][0], {"episode_id": "EP001", "start": 1, "end": 30})
 
-        # 计划集数不一致
-        mis = episode_map.check_text(text, list(range(1, 61)), 3)
-        self.assertFalse(mis["valid"])
-        self.assertTrue(any("计划集数" in p for p in mis["problems"]))
+        # 滚动规划：已规划行数少于计划集数是允许的（后续随补拆延展），超过计划集数才拦截
+        partial = episode_map.check_text(text, list(range(1, 61)), 3)
+        self.assertTrue(partial["valid"], partial["problems"])
+        self.assertEqual(partial["warnings"], [], "滚动进度未覆盖全季属于正常状态，不应刷 warnings 误报黄警")
+        over = episode_map.check_text(text, list(range(1, 61)), 1)
+        self.assertFalse(over["valid"])
+        self.assertTrue(any("超过简报计划集数" in p for p in over["problems"]))
 
         # 区间越界 / 重叠
         bad_range = "\n".join(json.dumps(r, ensure_ascii=False) for r in [
@@ -163,23 +166,31 @@ class EpisodeMapTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             with bind_workspace(root, HEADER):
-                proj = make_project(root, chapters=6)
+                proj = make_project(root, chapters=6, extracts=6)
                 proj.write_doc(BY_ID["develop"], "EP001", combined)
                 doc = proj.read_doc(BY_ID["develop"], "EP001")
                 self.assertNotIn(episode_map.BEGIN, doc)
+                # 新规则：write_doc 只暂存候选地图，门禁通过前正式地图文件尚不存在
+                self.assertFalse((proj.path / episode_map.MAP_REL).is_file())
+                self.assertTrue(episode_map.candidate_path(proj.path).is_file())
+                g = proj.gate(BY_ID["develop"], "EP001")
+                self.assertTrue(g["ok"], g["reasons"])
                 self.assertTrue((proj.path / episode_map.MAP_REL).is_file())
+                self.assertFalse(episode_map.candidate_path(proj.path).exists())
                 st = episode_map.status(proj)
                 self.assertTrue(st["present"])
                 self.assertEqual(st["episode_count"], 2)
                 self.assertTrue(st["matches_plan"], st)
-                # 再写一次（内容有变）会留旧地图备份
+                # 再写一次并过门禁（内容有变）会留旧地图备份；EP001 已过门禁锁定在 1-3，只改 EP002
                 changed = "\n".join(json.dumps(r, ensure_ascii=False) for r in [
-                    _rec("EP001", "第1-2章"), _rec("EP002", "第3-6章"),
+                    _rec("EP001", "第1-3章"), _rec("EP002", "第4-5章"),
                 ])
                 proj.write_doc(
                     BY_ID["develop"], "EP001",
                     f"{main}\n\n{episode_map.BEGIN}\n{changed}\n{episode_map.END}\n",
                 )
+                g2 = proj.gate(BY_ID["develop"], "EP001")
+                self.assertTrue(g2["ok"], g2["reasons"])
                 backups = list((proj.path / "项目开发/source-analysis/_work").glob("episode-map.prev-*.jsonl"))
                 self.assertTrue(backups)
 
@@ -216,7 +227,7 @@ class EpisodeMapTest(unittest.TestCase):
                 self.assertTrue(stats.get("map_required"))
                 msgs = build_prompt(BY_ID["develop"], skill, proj, "EP001", "")[0]
                 self.assertIn(episode_map.BEGIN, msgs[-1]["content"])
-                # 已有合法地图且与计划一致 → 只写本集，不再要求区块
+                # 已有合法地图且本集已在地图内 → 只写本集，不再要求区块
                 _write_jsonl(proj.path / episode_map.MAP_REL, [
                     _rec("EP001", "第1-3章"), _rec("EP002", "第4-6章"),
                 ])

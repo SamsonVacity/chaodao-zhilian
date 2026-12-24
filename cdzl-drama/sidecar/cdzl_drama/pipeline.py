@@ -635,8 +635,18 @@ def _run_episode(
                         f"本集必需阶段全部通过（{names}是可选阶段，自动流程不跑）",
                     ))
                 else:
+                    br_msg = ""
+                    for sid_b in rest:
+                        try:
+                            br0 = proj.block_reason(BY_ID[sid_b], ep)
+                        except Exception:  # noqa: BLE001
+                            br0 = None
+                        if br0:
+                            br_msg = f"{BY_ID[sid_b].name}：{br0}"
+                            break
                     yield ("pipeline_done", _finish(
-                        proj, data, ep, "blocked", "没有可以推进的阶段：上游还没通过门禁"))
+                        proj, data, ep, "blocked",
+                        br_msg or "没有可以推进的阶段：上游还没通过门禁"))
                 return
 
             # 点名跑某一步（或强制重跑指定阶段）时也要过依赖检查：

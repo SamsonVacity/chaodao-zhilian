@@ -29,6 +29,10 @@ interface ProxyRequest {
 }
 
 const MAX_RETRIES = 3;
+// 本地推理长文（分集大纲 + 全批分集地图、剧本等）单次流式生成经常超过 5 分钟。
+// 旧值写死 300000ms 会把正常吐字的流硬掐断，客户端收到无结束标记的 EOF。
+const STREAM_TIMEOUT_MS = Math.max(60000, Number(process.env.MODEL_STREAM_TIMEOUT_MS) || 20 * 60 * 1000);
+const NONSTREAM_TIMEOUT_MS = Math.max(60000, Number(process.env.MODEL_NONSTREAM_TIMEOUT_MS) || 10 * 60 * 1000);
 
 @Injectable()
 export class ProxyService {
@@ -379,6 +383,13 @@ export class ProxyService {
           break;
         }
 
+        // 流式响应一旦已经向客户端写出任何内容（含 keepalive 或半截正文），
+        // 换渠道重试只会往同一个响应里拼接第二段不同的流，甚至写到已关闭的响应上。
+        if (isStream && (res.headersSent || res.writableEnded || res.destroyed)) {
+          if (!res.writableEnded && !res.destroyed) res.end();
+          break;
+        }
+
         // 策略降级：auto → least-busy → weighted-random
         const originalStrategy = (token.routingStrategy || RoutingStrategy.WEIGHTED_RANDOM) as RoutingStrategy;
         if (originalStrategy === RoutingStrategy.AUTO && !strategyOverride) {
@@ -400,6 +411,9 @@ export class ProxyService {
     // 只说「服务暂时不可用」的话，用户对接外部 API 时无从下手 ——
     // 到底是密钥错、模型名错、余额不足还是网络不通，必须看得见。
     // 但不能把上游密钥之类的敏感信息原样带出去，所以做长度截断。
+    if (isStream && (res.writableEnded || res.destroyed)) {
+      return;
+    }
     const detail = (lastError?.message || '').slice(0, 300);
     throw new ServiceUnavailableException(
       detail
@@ -507,7 +521,7 @@ export class ProxyService {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(NONSTREAM_TIMEOUT_MS),
     });
 
     if (!resp.ok) {
@@ -572,7 +586,7 @@ export class ProxyService {
       method: 'POST',
       headers,
       body: JSON.stringify(upstreamBody),
-      signal: AbortSignal.timeout(300000),
+      signal: AbortSignal.timeout(STREAM_TIMEOUT_MS),
     });
 
     if (!resp.ok) {
@@ -599,6 +613,8 @@ export class ProxyService {
     let pendingReasoning = '';
     let emittedContent = false;
     let lineBuffer = '';
+    let sawDoneOrStop = false;
+    let streamFailure: Error | null = null;
 
     const keepaliveInterval = setInterval(() => {
       if (!res.destroyed) {
@@ -626,7 +642,9 @@ export class ProxyService {
         lineBuffer = lines.pop() ?? '';
 
         for (const line of lines) {
-          if (line.startsWith('data: ') && line.trim() === 'data: [DONE]') {
+          const trimmed = line.trim();
+          if (trimmed === 'data:[DONE]' || trimmed === 'data: [DONE]') {
+            sawDoneOrStop = true;
             // 到这里上游流结束了 —— 若全程没有正文，把思考内容作为正文补发一次
             if (!emittedContent && pendingReasoning.trim()) {
               const patch = {
@@ -653,17 +671,26 @@ export class ProxyService {
 
           res.write(`${line}\n`);
 
-          if (line.startsWith('data: ') && line.trim() !== 'data: [DONE]') {
+          if (line.startsWith('data:')) {
+            let json: any = null;
             try {
-              const json = JSON.parse(line.slice(6));
+              json = JSON.parse(line.slice(5).trim());
+            } catch { /* 非完整 JSON 行忽略 */ }
+            if (json && typeof json === 'object') {
+              if (json.error) {
+                const em = typeof json.error === 'string'
+                  ? json.error
+                  : (json.error.message || JSON.stringify(json.error));
+                throw new Error(String(em).slice(0, 300));
+              }
               if (json.usage) {
                 if (json.usage.prompt_tokens) promptTokens = json.usage.prompt_tokens;
                 if (json.usage.completion_tokens) completionTokens = json.usage.completion_tokens;
                 if (json.usage.total_tokens) totalTokens = json.usage.total_tokens;
               }
-              // 累计输出字符数，作为拿不到 usage 时的兜底估算依据
               const choices = json.choices || [];
               for (const c of choices) {
+                if (c && c.finish_reason) sawDoneOrStop = true;
                 const content = c?.delta?.content;
                 if (typeof content === 'string' && content.length > 0) {
                   outputChars += content.length;
@@ -674,13 +701,34 @@ export class ProxyService {
                   pendingReasoning += reasoning;
                 }
               }
-            } catch { /* ignore */ }
+              if (json.type === 'message_stop' || (json.type === 'message_delta' && json.delta?.stop_reason)) {
+                sawDoneOrStop = true;
+              }
+            }
           }
         }
       }
+    } catch (e: any) {
+      streamFailure = e instanceof Error ? e : new Error(String(e));
     } finally {
       clearInterval(keepaliveInterval);
-      res.end();
+      // 流未正常收尾时显式下发错误事件，绝不能无提示地干净 EOF（否则调用方会把半截稿当完整稿落盘）。
+      if ((streamFailure || !sawDoneOrStop) && !res.writableEnded && !res.destroyed) {
+        const msg = (
+          streamFailure?.message || '上游流提前结束（未收到结束标记），疑似网关超时或上游连接中断'
+        ).slice(0, 300);
+        try {
+          res.write(`data: ${JSON.stringify({ error: { message: msg, type: 'upstream_incomplete_stream' } })}\n\n`);
+        } catch { /* 客户端已断开 */ }
+      }
+      if (!res.writableEnded) res.end();
+    }
+
+    if (streamFailure) {
+      throw streamFailure;
+    }
+    if (!sawDoneOrStop) {
+      throw new Error('上游流提前结束（未收到结束标记），本次结果按失败处理');
     }
 
     // [BUG FIX] 流式请求：使用首 token 延迟替代硬编码 0

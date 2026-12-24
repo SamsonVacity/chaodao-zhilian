@@ -7,18 +7,19 @@
 就无法校验区间是否越界、改集数时也不知道哪些集受影响，更不会按计划集数
 自动把 EP002…EP00N 的骨架建出来。
 
-所以故事开发在需要时（首集 / 地图缺失或与计划集数不一致时）会在
+所以故事开发在需要时（首集 / 地图缺失 / 滚动延展到补拆的新章节时）会在
 `分集大纲.md` 末尾附一段机器可读的 JSONL 区块：
 
     <<<EPISODE_MAP_JSONL>>>
     {"episode_id":"EP001", ...官方 12 个核心键..., "chapter_range":"第1-5章"}
     <<<END_EPISODE_MAP_JSONL>>>
 
-sidecar 把它拆出来存到 `项目开发/source-analysis/episode-map.jsonl`，
-门禁时既跑自己的确定性检查（集号唯一递增、12 键齐全、区间在索引内且不重叠），
-也调官方 `short-drama-develop/scripts/episode_intake.py check-map`（带
-`--novel-index`）——规则以官方为准，自己的检查只把官方只报警告的
-「章节不在索引里 / 缺少区间」升级成阻断，并补上「与计划集数一致」。
+地图采用**滚动窗口规划**：只正式规划当前已拆解原文能支撑的连续前缀区间
+（只拆了第 1 章就只定 EP001 区间），后续集不提前瞎编章节区间，等补拆原文后再延展。
+模型输出的地图区块先暂存到 `_work/episode-map.candidate.jsonl`，**门禁通过后才提交**
+覆盖正式的 `episode-map.jsonl`（未过门禁时保留旧地图，绝不让坏地图污染下游）。
+门禁既跑自己的确定性检查（集号唯一递增、12 键齐全、区间非空且已拆、在索引内且不重叠、
+不超过简报计划集数），也调官方 `check-map`（带 `--novel-index`）。
 
 为什么不直接写 `项目开发/episode-map.jsonl`：那是官方技能给多集完整剧本
 导入流程用的富格式状态账（已有项目里可能是 36 集嵌套对象格式），贸然覆盖会
@@ -238,6 +239,8 @@ def check_text(
                 problems.append(f"{raw_id}: 集号顺序倒退了（前面是 {prev_id}）")
             elif prev_num and num == prev_num:
                 problems.append(f"{raw_id}: 与 {prev_id} 集号重复")
+            elif prev_num and num > prev_num + 1:
+                problems.append(f"{raw_id}: 集号跳号（上一集是 {prev_id}，滚动地图需连续递增）")
             prev_num, prev_id = num, raw_id
 
         missing = [k for k in CORE_KEYS if k not in rec]
@@ -298,17 +301,14 @@ def check_text(
     if not records and not problems:
         problems.append("分集地图里没有任何记录")
 
-    if known is not None and prev_span is not None and prev_span[1] < max(known):
-        # 只拆/只规划了前一部分章节是常见情况：仅提示，不拦
-        warnings.append(
-            f"地图覆盖到 ch-{prev_span[1]}，原著索引共 {len(known)} 章（后续章节尚未纳入分集）"
-        )
+    # 注：滚动地图只覆盖部分章节 / 少于计划集数属于正常规划进度，不写 warnings（避免界面误报黄警）；
+    # 真正需要提醒的「区间跳章 / 第一集不从 ch-1 起」仍在上面以 warning 给出。
 
     if planned_count is not None and planned_count > 0 and records:
-        if len(records) != planned_count:
+        if len(records) > planned_count:
             problems.append(
-                f"分集地图有 {len(records)} 集，与计划集数 {planned_count} 不一致"
-                "（改过集数后需要重跑「故事开发」更新分集地图）"
+                f"分集地图有 {len(records)} 集，超过简报计划集数 {planned_count}"
+                "（滚动地图只规划前缀区间，总行数不能超过计划集数）"
             )
 
     problems = list(dict.fromkeys(problems))
@@ -394,24 +394,35 @@ def _official_check(proj, text: str) -> Optional[dict]:
 
 
 def gate_issues(proj) -> list:
-    """算「故事开发」门禁里分集地图相关的结构化问题单（lint.Issue 列表）。"""
+    """算「故事开发」门禁里分集地图相关的结构化问题单（lint.Issue 列表）。
+
+    若本次 `write_doc` 暂存了候选地图，校验的是**候选地图**而不是磁盘上的旧地图；
+    候选未过门禁就不会提交覆盖正式地图。
+    """
     from . import lint
 
     out: list = []
-    path = map_path(proj.path)
-    if not path.is_file() or not path.read_text(encoding="utf-8", errors="replace").strip():
-        out.append(lint.Issue(
-            id="GN-030", level="blocker", source="sidecar", doc="分集大纲.md",
-            stage="develop",
-            message="缺少分集地图：项目开发/source-analysis/episode-map.jsonl 还没生成",
-            fix="重跑「故事开发」；它会在分集大纲末尾附 <<<EPISODE_MAP_JSONL>>> 区块并写入地图",
-        ))
-        return out
-    text = path.read_text(encoding="utf-8", errors="replace")
-    own = check_text(text, load_novel_seqs(proj.path), _planned_count(proj))
-    official = _official_check(proj, text)
-    problems: List[str] = list(own["problems"])
-    warnings: List[str] = list(own["warnings"])
+    cand = candidate_path(proj.path)
+    if cand.is_file() and cand.read_text(encoding="utf-8", errors="replace").strip():
+        raw = cand.read_text(encoding="utf-8", errors="replace")
+        body, own_problems, warnings = _validate_candidate(proj, raw)
+        problems: List[str] = list(own_problems)
+        official = _official_check(proj, body) if body else None
+    else:
+        path = map_path(proj.path)
+        if not path.is_file() or not path.read_text(encoding="utf-8", errors="replace").strip():
+            out.append(lint.Issue(
+                id="GN-030", level="blocker", source="sidecar", doc="分集大纲.md",
+                stage="develop",
+                message="缺少分集地图：本次产出未附有效地图区块，且项目开发/source-analysis/episode-map.jsonl 尚未生成",
+                fix="重跑「故事开发」；它会在分集大纲末尾附 <<<EPISODE_MAP_JSONL>>> 区块，门禁通过后写入地图",
+            ))
+            return out
+        text = path.read_text(encoding="utf-8", errors="replace")
+        own = check_text(text, load_novel_seqs(proj.path), _planned_count(proj))
+        problems = list(own["problems"])
+        warnings = list(own["warnings"])
+        official = _official_check(proj, text)
     if official is not None:
         for p in official["problems"]:
             if p not in problems:
@@ -423,8 +434,7 @@ def gate_issues(proj) -> list:
         out.append(lint.Issue(
             id=f"GN-03{i % 10}", level="blocker", source="sidecar", doc="分集大纲.md",
             stage="develop", message=f"分集地图：{msg}",
-            fix="重跑「故事开发」更新 项目开发/source-analysis/episode-map.jsonl；"
-                "或直接在分集大纲末尾的 <<<EPISODE_MAP_JSONL>>> 区块里改对应行后重新保存",
+            fix="重跑「故事开发」输出合规的分集地图区块（门禁通过后系统才会提交覆盖正式地图）",
         ))
     for msg in warnings[:8]:
         out.append(lint.Issue(
@@ -564,43 +574,132 @@ def _set_record_span(rec: dict, lo: int, hi: int) -> None:
             rec.pop(k, None)
 
 
-def write_map(proj, text: str) -> dict:
-    """把模型拆出来的地图文本落到 `项目开发/source-analysis/episode-map.jsonl`。
+def candidate_path(proj_path: pathlib.Path) -> pathlib.Path:
+    return proj_path / SOURCE_DIR / "_work" / "episode-map.candidate.jsonl"
 
-    覆盖前把旧地图备份到 `_work/episode-map.prev-<时间>.jsonl`；已过门禁且区间非空的
-    锁定集区间会被保留（模型重跑不能悄悄改掉已产出大纲/剧本的集对应的章节）。
-    """
-    body = (text or "").strip()
+
+def stage_candidate_map(proj, map_text: Optional[str]) -> None:
+    """暂存本次模型产出的地图区块（门禁通过前绝不覆盖正式地图）。"""
+    cand = candidate_path(proj.path)
+    raw = (map_text or "").strip()
+    if raw:
+        cand.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(cand, raw + "\n")
+    elif cand.is_file():
+        try:
+            cand.unlink()
+        except OSError:
+            pass
+
+
+def clear_candidate_map(proj) -> None:
+    cand = candidate_path(proj.path)
+    try:
+        if cand.is_file():
+            cand.unlink()
+    except OSError:
+        pass
+
+
+def _merge_locked_records(proj, new_records: List[dict]) -> Tuple[List[dict], List[str]]:
+    """纯内存合并：保留已锁定集的区间（模型改动无效、漏写锁定集时补回）。"""
+    import copy
+
+    merged = [copy.deepcopy(r) for r in new_records]
     locked = locked_spans(proj)
     preserved: List[str] = []
-    if locked and body:
-        new_records, _ = _iter_records(body)
-        old_records, _ = _read_records(proj.path)
-        old_by_id = {str(r.get("episode_id") or ""): r for r in old_records}
-        if new_records:
-            changed = False
-            present_ids = set()
-            for r in new_records:
-                ep_id = str(r.get("episode_id") or "")
-                present_ids.add(ep_id)
-                sp = locked.get(ep_id)
-                if sp is not None and _span_of(r) != sp:
-                    _set_record_span(r, sp[0], sp[1])
-                    preserved.append(ep_id)
-                    changed = True
-            for ep_id, sp in locked.items():
-                if ep_id not in present_ids and ep_id in old_by_id:
-                    rec = dict(old_by_id[ep_id])
-                    _set_record_span(rec, sp[0], sp[1])
-                    new_records.append(rec)
-                    present_ids.add(ep_id)
-                    preserved.append(ep_id)
-                    changed = True
-            if changed:
-                new_records.sort(key=lambda r: str(r.get("episode_id") or ""))
-                body = "\n".join(
-                    json.dumps(r, ensure_ascii=False) for r in new_records
-                )
+    if not locked or not merged:
+        return merged, preserved
+    old_records, _ = _read_records(proj.path)
+    old_by_id = {str(r.get("episode_id") or ""): r for r in old_records}
+    changed = False
+    present_ids = set()
+    for r in merged:
+        ep_id = str(r.get("episode_id") or "")
+        present_ids.add(ep_id)
+        sp = locked.get(ep_id)
+        if sp is not None and _span_of(r) != sp:
+            _set_record_span(r, sp[0], sp[1])
+            preserved.append(ep_id)
+            changed = True
+    for ep_id, sp in locked.items():
+        if ep_id not in present_ids and ep_id in old_by_id:
+            rec = dict(old_by_id[ep_id])
+            _set_record_span(rec, sp[0], sp[1])
+            merged.append(rec)
+            present_ids.add(ep_id)
+            preserved.append(ep_id)
+            changed = True
+    if changed:
+        merged.sort(key=lambda r: str(r.get("episode_id") or ""))
+    return merged, list(dict.fromkeys(preserved))
+
+
+def _unextracted_span_problems(proj, records: List[dict]) -> List[str]:
+    """滚动窗口模型地图：非锁定的保留行区间只能包含已拆解的章节。"""
+    if load_novel_seqs(proj.path) is None:
+        return []
+    done = _done_seqs(proj)
+    locked = locked_spans(proj)
+    out: List[str] = []
+    for r in records:
+        ep_id = str(r.get("episode_id") or "")
+        sp = _span_of(r)
+        if sp is None:
+            continue
+        if ep_id in locked and locked[ep_id] == sp:
+            continue  # 原样保留的锁定区间交给既有单集门禁处理
+        missing = [n for n in range(sp[0], sp[1] + 1) if n not in done]
+        if missing:
+            shown = "、".join(f"ch-{n}" for n in missing[:10])
+            out.append(
+                f"{ep_id}: chapter_range 第 {sp[0]}–{sp[1]} 章里还有 {len(missing)} 章尚未拆解"
+                f"（{shown}{'…' if len(missing) > 10 else ''}）；滚动规划只能用已拆章节划定区间，"
+                "请补拆这些章节或先缩小本批区间"
+            )
+    return out
+
+
+def _validate_candidate(proj, raw_text: str) -> Tuple[str, List[str], List[str]]:
+    """校验并合并锁定区间，返回 (可落盘 JSONL 文本或空串, problems, warnings)。绝不写盘。"""
+    records, iter_problems = _iter_records(raw_text)
+    if iter_problems or not records:
+        return "", list(iter_problems) or ["分集地图里没有任何记录"], []
+    merged, _ = _merge_locked_records(proj, records)
+    body = "\n".join(json.dumps(r, ensure_ascii=False) for r in merged)
+    own = check_text(body, load_novel_seqs(proj.path), _planned_count(proj))
+    problems = list(dict.fromkeys(list(own["problems"]) + _unextracted_span_problems(proj, merged)))
+    return body, problems, own["warnings"]
+
+
+def commit_candidate_map(proj) -> dict:
+    """门禁通过后调用：把暂存的候选地图原子写入正式文件并清除暂存。"""
+    cand = candidate_path(proj.path)
+    if not cand.is_file():
+        return {"committed": False, "preserved": []}
+    raw = cand.read_text(encoding="utf-8", errors="replace")
+    if not raw.strip():
+        clear_candidate_map(proj)
+        return {"committed": False, "preserved": []}
+    body, problems, _ = _validate_candidate(proj, raw)
+    if problems or not body:
+        raise MapEditError(400, "候选分集地图未通过校验，已拒绝落盘：" + "；".join(problems[:5]))
+    new_records, _ = _iter_records(body)
+    _, preserved = _merge_locked_records(proj, new_records)
+    info = _save_body(proj, body)
+    clear_candidate_map(proj)
+    info["committed"] = True
+    info["preserved"] = preserved
+    return info
+
+
+def write_map(proj, text: str) -> dict:
+    """直接校验并提交地图文本（手动/外部调用兼容入口；流水线走暂存+门禁后提交）。"""
+    body, problems, _ = _validate_candidate(proj, (text or "").strip())
+    if problems or not body:
+        raise MapEditError(400, "分集地图未通过校验，未写入正式文件：" + "；".join(problems[:5]))
+    new_records, _ = _iter_records(body)
+    _, preserved = _merge_locked_records(proj, new_records)
     info = _save_body(proj, body)
     info["preserved"] = preserved
     return info
@@ -773,6 +872,7 @@ def status(proj, official: bool = False) -> dict:
         return {
             "present": False, "valid": False, "episode_count": 0,
             "episode_ids": [], "planned_count": planned, "matches_plan": False,
+            "full_plan_covered": False,
             "problems": [], "warnings": [], "covered": "",
             "updated_at": "", "path": MAP_REL,
             **base_extra,
@@ -874,7 +974,9 @@ def status(proj, official: bool = False) -> dict:
         "episode_count": res["episode_count"],
         "episode_ids": res["episode_ids"],
         "planned_count": planned,
-        "matches_plan": bool(valid and (not planned or res["episode_count"] == planned)),
+        # 滚动窗口：地图校验有效且行数不超过简报计划集数即为「与计划相容」（不再要求一次凑满全季）
+        "matches_plan": bool(valid and (not planned or res["episode_count"] <= planned)),
+        "full_plan_covered": bool(valid and (not planned or res["episode_count"] >= planned)),
         "problems": problems[:12],
         "warnings": warnings[:8],
         "covered": covered,
@@ -890,13 +992,14 @@ def status(proj, official: bool = False) -> dict:
 
 
 def ensure_episodes(proj) -> List[str]:
-    """分集地图通过后，按地图里的集号把缺失的分集骨架补齐（EP002…EP00N）。
+    """分集地图校验通过后，按地图里已规划的集号把缺失的分集骨架补齐（EP002…EP00N）。
 
+    滚动地图只规划了前 K 集时就只补到第 K 集，后续随地图延展再补建。
     只补不删：计划集数改小时，多出来的集目录保留原样（内容不静默丢失）。
     任何一步失败都不影响门禁通过本身——只是少建了骨架，可手动「+」新建。
     """
     st = status(proj)
-    if not st["present"] or not st["valid"] or not st["matches_plan"]:
+    if not st["present"] or not st["valid"]:
         return []
     created: List[str] = []
     have = set(proj.episodes())

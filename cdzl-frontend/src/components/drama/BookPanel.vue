@@ -51,19 +51,24 @@ const hasWarn = computed(() =>
   (props.mapInfo?.problems?.length || 0) > 0 || (props.mapInfo?.warnings?.length || 0) > 0,
 )
 const mapItems = computed(() => props.mapInfo?.items || [])
+const mapPartial = computed(() => {
+  const m = props.mapInfo
+  return Boolean(m?.present && m.valid && m.planned_count > 0 && m.episode_count < m.planned_count)
+})
 const mapSummary = computed(() => {
   const m = props.mapInfo
   if (!m?.present) return '分集地图未生成'
+  if (mapPartial.value) return `滚动地图已规划 ${m.episode_count}/${m.planned_count} 集（区间有效，随补拆延展）`
   if (m.matches_plan) return `地图 ${m.episode_count} 集（区间有效，与计划一致）`
   if (m.episode_count === m.planned_count) return `地图 ${m.episode_count} 集（区间未通过校验）`
-  return `地图 ${m.episode_count} 集（计划 ${m.planned_count} 集）`
+  return `地图 ${m.episode_count} 集（计划 ${m.planned_count} 集，区间未过校验）`
 })
 const mapTagText = computed(() => {
   const m = props.mapInfo
   if (!m?.present) return ''
-  if (m.matches_plan) return `${m.episode_count} 集 · 与计划一致`
-  if (m.episode_count === m.planned_count) return `${m.episode_count} 集 · 区间校验未过`
-  return `${m.episode_count} 集 · 与计划 ${m.planned_count} 集不一致`
+  if (mapPartial.value) return `已规划 ${m.episode_count}/${m.planned_count} 集 · 滚动有效`
+  if (m.matches_plan) return `${m.episode_count} 集 · 区间有效`
+  return `${m.episode_count} 集 · 区间校验未过`
 })
 /** 已拆全区间（可以写剧本）的集，按 EP 顺序列出 */
 const readyItems = computed(() =>
@@ -195,6 +200,7 @@ async function extractRange(it: EpisodeMapItem) {
           <span
             class="wb-book-muted"
             :class="{ warn: hasWarn || (mapInfo?.present && !mapInfo.matches_plan) }"
+            :title="mapPartial ? '滚动规划：当前只给已拆原文能支撑的集划定了区间；补拆更多章节后重跑「故事开发」即可向后延展' : undefined"
           >{{ mapSummary }}</span>
           <span v-if="mapInfo?.present && mapItems.length" class="wb-book-muted" :title="readyLabel">
             · 可写剧本 {{ readyItems.length }}/{{ mapItems.length }} 集
@@ -219,8 +225,8 @@ async function extractRange(it: EpisodeMapItem) {
 
     <template v-if="expanded">
       <div class="wb-book-hint">
-        链路：逐章拆解 → 全书汇总切「分集候选」→「故事开发」定分集地图（每集 chapter_range）→ 按本集区间喂提取写大纲和剧本。
-        单集只拆 1 章不会限制整本地图，但写哪一集剧本前必须把它区间内的章拆全。
+        链路：逐章拆解 →（可选：全书汇总切分集候选）→「故事开发」滚动定分集地图（拆到哪就先规划到哪，随补拆向后延展，已锁区间不动）→ 按本集区间喂提取写大纲和剧本。
+        写哪一集大纲/剧本前，它的 chapter_range 区间内的章必须先拆全。
       </div>
       <div class="wb-book-row2">
         <span

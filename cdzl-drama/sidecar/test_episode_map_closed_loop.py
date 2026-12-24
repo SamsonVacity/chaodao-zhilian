@@ -186,7 +186,7 @@ class MapLockAndStaleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             with bind_workspace(root, HEADER):
-                proj = _make_project(root, chapters=10)
+                proj = _make_project(root, chapters=10, extracts=6)
                 proj.ep_dir("EP001").mkdir(parents=True, exist_ok=True)
                 (proj.ep_dir("EP001") / "分集大纲.md").write_text("# 分集大纲\nEP001", encoding="utf-8")
                 (proj.ep_dir("EP001") / "剧本.md").write_text("# 剧本\nEP001 剧本", encoding="utf-8")
@@ -205,6 +205,10 @@ class MapLockAndStaleTest(unittest.TestCase):
                     BY_ID["develop"], "EP002",
                     f"{main}\n\n{episode_map.BEGIN}\n{new_block}\n{episode_map.END}\n",
                 )
+                # 暂存阶段正式地图尚未改动（仍是 1-3 / 4-6）
+                self.assertEqual(episode_map.episode_spans_map(proj.path)["EP002"], (4, 6))
+                g = proj.gate(BY_ID["develop"], "EP002")
+                self.assertTrue(g["ok"], g["reasons"])
                 spans = episode_map.episode_spans_map(proj.path)
                 self.assertEqual(spans["EP001"], (1, 3))
                 self.assertEqual(spans["EP002"], (4, 5))
