@@ -519,22 +519,37 @@ async function saveMapping() {
 </template>
 
 <style scoped>
-.sd-wrap { display: flex; flex-direction: column; gap: 14px; font-size: 12.5px; color: var(--wb-t1, #1f2328); }
+.sd-wrap {
+  /* 抽屉 teleport 到 body 后脱离工作台 .wb 作用域，--wb-* 会丢失；
+     这里在自带 .drama-root 的根节点上把 --wb-* 显式映射到 --dr-*，避免深字压深底 */
+  --wb-t1: var(--dr-text-1);
+  --wb-t2: var(--dr-text-2);
+  --wb-t3: var(--dr-text-3);
+  --wb-line: var(--dr-line);
+  --wb-line-2: var(--dr-line-2);
+  --wb-accent: var(--dr-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--dr-text-1);
+}
 .sd-sec { border: 1px solid var(--wb-line, #dcdfe6); border-radius: 10px; padding: 12px 14px; background: var(--dr-surface-2, transparent); }
 .sd-sec h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--wb-t1, #1f2328); }
 .sd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .sd-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .sd-grid2.sd-nums { align-items: end; }
 .sd-lb { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--wb-t2, #555); }
-.sd-sel { border: 1px solid var(--wb-line, #dcdfe6); border-radius: 6px; background: transparent; color: var(--wb-t1, #1f2328); padding: 5px 8px; font-size: 12px; }
+.sd-sel { border: 1px solid var(--wb-line, #dcdfe6); border-radius: 6px; background: var(--dr-surface, transparent); color: var(--wb-t1, #1f2328); padding: 5px 8px; font-size: 12px; }
+.sd-sel option { background: var(--dr-surface, #ffffff); color: var(--dr-text-1, #1f2937); }
 .sd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
 .sd-hint { font-size: 11.5px; color: var(--wb-t3, #888); line-height: 1.6; margin: 6px 0; }
 .sd-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .sd-chk { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; margin: 6px 0; line-height: 1.5; cursor: pointer; }
 .sd-rp-presets { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 .sd-rp-box { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
-.sd-err { color: #c42b1c; font-size: 12px; }
-.sd-warn { color: #b76e00; font-size: 12px; }
+.sd-err { color: var(--dr-bad-text, #c42b1c); font-size: 12px; }
+.sd-warn { color: var(--dr-warn-text, #b76e00); font-size: 12px; }
 .sd-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .sd-tbl th, .sd-tbl td { border-bottom: 1px solid var(--wb-line-2, #eee); text-align: left; padding: 4px 6px; }
 .sd-dim { color: var(--wb-t3, #888); }
