@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, review_loop, scan, skills, source_book, source_extract, source_import, translate, usage_stats
+from . import cloud_upgrade, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, scan, skills, source_book, source_extract, source_import, translate, usage_stats
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -468,6 +468,9 @@ class Handler(WorkspaceHTTPHandler):
                 # 各阶段 token/耗时分位数、截断率与门禁一次通过率
                 if seg[3] == "usage-stats" and len(seg) == 4:
                     return self._json(usage_stats.summary(proj))
+                # 只读问答抽屉：为什么锁着 / 喂了什么 / 改了影响谁 / 上版改了什么
+                if seg[3] == "qa" and len(seg) == 4:
+                    return self._json(qa.overview(proj, self._ep(q, proj), (q.get("stage") or [""])[0]))
                 if seg[3] == "pack" and len(seg) == 4:
                     return self._json(self._pack(proj, self._ep(q, proj)))
                 # 配乐提示词（MUSIC-* 文本条目与提示级 lint）
@@ -590,6 +593,9 @@ class Handler(WorkspaceHTTPHandler):
                     ep = self._ep(q, proj)
                     return self._json(images.start_batch(
                         proj, ep, body.get("keys"), body.get("count", 1),
+                        seed=body.get("seed"),
+                        style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
+                        ref_rel=str(body.get("ref_rel") or ""),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "batch-stop":
                     body = self._body()
@@ -605,6 +611,9 @@ class Handler(WorkspaceHTTPHandler):
                         proj, ep, str(body.get("stage") or "image-prompts"),
                         str(body.get("prompt") or ""), str(body.get("entry_id") or ""),
                         count=body.get("count", images.PER_BATCH),
+                        seed=body.get("seed"),
+                        style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
+                        ref_rel=str(body.get("ref_rel") or ""),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "confirm":
                     body = self._body()
@@ -705,16 +714,29 @@ class Handler(WorkspaceHTTPHandler):
             if seg == ["api", "llm", "config"]:
                 return self._json({"ok": True, "config": config.apply_runtime(self._body())})
 
-            # 阶段级模型/上限 + 图片模型设置（界面「模型与图片设置」保存）
+            # 阶段级模型/上限 + 图片模型 + 云端增强/备用渠道设置（界面「模型与图片设置」保存）
             if seg == ["api", "llm", "stages"]:
                 body = self._body()
-                return self._json({"ok": True, "config": config.set_stage_settings(
-                    models=body.get("stage_models"),
-                    max_tokens=body.get("stage_max_tokens"),
-                    image_model=body.get("image_model"),
-                    image_size=body.get("image_size"),
-                    image_base_url=body.get("image_base_url"),
-                )})
+                kw = {
+                    "models": body.get("stage_models"),
+                    "max_tokens": body.get("stage_max_tokens"),
+                    "image_model": body.get("image_model"),
+                    "image_size": body.get("image_size"),
+                    "image_base_url": body.get("image_base_url"),
+                    "cloud_allow": body.get("cloud_allow") if isinstance(body.get("cloud_allow"), bool) else None,
+                    "cloud_mode": body.get("cloud_mode") if isinstance(body.get("cloud_mode"), str) else None,
+                    "cloud_model": body.get("cloud_model") if isinstance(body.get("cloud_model"), str) else None,
+                    "cloud_base_url": body.get("cloud_base_url") if isinstance(body.get("cloud_base_url"), str) else None,
+                    "image_style_suffix": body.get("image_style_suffix") if isinstance(body.get("image_style_suffix"), str) else None,
+                    "llm_backup_base_url": body.get("llm_backup_base_url") if isinstance(body.get("llm_backup_base_url"), str) else None,
+                    "llm_backup_model": body.get("llm_backup_model") if isinstance(body.get("llm_backup_model"), str) else None,
+                    "llm_failover": body.get("llm_failover") if isinstance(body.get("llm_failover"), bool) else None,
+                    "cloud_api_key": body.get("cloud_api_key") if isinstance(body.get("cloud_api_key"), str) else None,
+                    "llm_backup_api_key": body.get("llm_backup_api_key") if isinstance(body.get("llm_backup_api_key"), str) else None,
+                }
+                if "image_seed" in body:
+                    kw["image_seed"] = body.get("image_seed")
+                return self._json({"ok": True, "config": config.set_stage_settings(**kw)})
 
             # 改项目元信息（剧名 / 简报）
             if seg[:2] == ["api", "projects"] and len(seg) == 3:
@@ -827,6 +849,8 @@ class Handler(WorkspaceHTTPHandler):
                 "count": len(_ev["stale"]),
                 "stale": _ev["stale"],
                 "upstream_stale": _ev["upstream_stale"],
+                "skill_stale": _ev.get("skill_stale") or [],
+                "image_changed": _ev.get("image_changed") or [],
                 "items": [
                     {"stage": sid, "name": _by_id.get(sid, sid),
                      "upstream_changed": bool(imp_details[sid]["upstream_changed"]),
@@ -874,6 +898,9 @@ class Handler(WorkspaceHTTPHandler):
                     "stale": bool((imp_details.get(s.id) or {}).get("stale")),
                     "upstream_stale": bool((imp_details.get(s.id) or {}).get("upstream_changed")),
                     "stale_reasons": (imp_details.get(s.id) or {}).get("reasons") or [],
+                    "skill_stale": bool((imp_details.get(s.id) or {}).get("skill_changed")),
+                    "skill_stale_reasons": (imp_details.get(s.id) or {}).get("skill_reasons") or [],
+                    "image_changed": bool((imp_details.get(s.id) or {}).get("image_changed")),
                 }
                 for s in STAGES
             ],
@@ -951,6 +978,8 @@ class Handler(WorkspaceHTTPHandler):
                 res = gate_fix.fix(
                     proj, stage, episode, str(body.get("instruction") or ""),
                     extra_blockers=eb if isinstance(eb, list) else None,
+                    use_cloud=bool(body.get("use_cloud")),
+                    upgrade_reason=str(body.get("upgrade_reason") or ""),
                 )
             except (gate_fix.GateFixError, llm.LLMError) as e:
                 return self._sse("error", {"message": str(e)})
@@ -1025,6 +1054,8 @@ class Handler(WorkspaceHTTPHandler):
                 overwrite=bool(body.get("overwrite")),
                 all_episodes=bool(body.get("all_episodes")),
                 stages=stage_list or None,
+                use_cloud=bool(body.get("use_cloud")),
+                upgrade_reason=str(body.get("upgrade_reason") or ""),
             )
             for event, payload in gen:
                 self._sse(event, payload)

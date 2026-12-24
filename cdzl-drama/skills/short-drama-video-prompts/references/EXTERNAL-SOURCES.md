@@ -8,3 +8,9 @@
 
 **为什么重写而非照搬**：该仓库 CHANGELOG 记载其吸收过外部技能但未在 LICENSE 披露上游来源，
 其 MIT 授权未必覆盖那些内容。详见《短剧工坊技能融合对照表.md》第5 节。
+
+## music-tags.md（配乐标签速查）
+
+| 来源 | 许可 | 用法 |
+|---|---|---|
+| [yzfly/awesome-music-prompts](https://github.com/yzfly/awesome-music-prompts) / [Vocaler-AI/music-skills](https://github.com/Vocaler-AI/music-skills) | **MIT** | 标签顺序与曲风术语体系参考后自行整理的中文对照词表，未照搬原文 |

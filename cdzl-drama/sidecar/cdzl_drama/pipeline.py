@@ -34,9 +34,10 @@ import json
 import pathlib
 import threading
 import time
+from dataclasses import replace
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
-from . import llm
+from . import cloud_upgrade, llm
 from .config import config
 from .project import (
     Project,
@@ -409,6 +410,86 @@ def _record(data: dict, ep: str, step: dict) -> None:
 # ---------- 主流程 ----------
 
 
+def _gen_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None) -> Iterator[Tuple[str, dict]]:
+    """单次模型流式生成（不落盘）。yield delta 事件，return 本次调用的完整结果字典。"""
+    chunks: List[str] = []
+    t0 = time.monotonic()
+    aborted = False
+    transport_err = ""
+    max_tok = int((override or {}).get("max_tokens") or config.max_tokens_for(stage_obj))
+    model_used = (override or {}).get("model") or config.model_for(stage_obj)
+    try:
+        stream_iter = (
+            llm.stream(messages, stage=stage_obj, tag=tag, override=override)
+            if override is not None
+            else llm.stream(messages, stage=stage_obj, tag=tag)
+        )
+        for delta in stream_iter:
+            if stop_ev.is_set():
+                aborted = True
+                break
+            chunks.append(delta)
+            yield ("delta", {"text": delta})
+    except llm.LLMError as e:
+        transport_err = str(e)
+    except Exception as e:  # noqa: BLE001
+        transport_err = f"生成中断：{e}"
+
+    duration = int((time.monotonic() - t0) * 1000)
+    fr = llm.finish_reason()
+    ch = llm.channel_info()
+    channel = ch.get("channel") or "primary"
+    if channel == "backup" and config.llm_backup_model:
+        model_used = config.llm_backup_model
+    text = "" if aborted else _clean("".join(chunks))
+    limit = max_tok
+    if transport_err:
+        err_msg = transport_err
+    elif fr == "length":
+        err_msg = f"「{stage_obj.name}」模型输出达到上限（{limit} tokens）被截断，文档未写入"
+    elif not text and not aborted:
+        err_msg = "模型返回空内容，检查模型是否支持长上下文 / 增大 max_tokens"
+    else:
+        err_msg = ""
+    return {
+        "ok": not aborted and not transport_err and bool(text) and fr != "length",
+        "text": text,
+        "chars": len(text),
+        "error": err_msg,
+        "aborted": aborted,
+        "transport": bool(transport_err),
+        "duration_ms": duration,
+        "usage": llm.usage(),
+        "finish_reason": fr,
+        "channel": channel,
+        "channel_reason": ch.get("fallback_reason") or "",
+        "model": model_used,
+        "max_tokens": limit,
+    }
+
+
+def _drive_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None, sink: Optional[dict] = None):
+    """把 `_gen_attempt` 的 delta 逐条 yield 给 SSE，最终结果写进 sink['result']。"""
+    gen = _gen_attempt(messages, stage_obj, tag, stop_ev, override)
+    while True:
+        try:
+            ev = next(gen)
+            yield ev
+        except StopIteration as stop:
+            if sink is not None:
+                sink["result"] = stop.value or {}
+            break
+
+
+def _post_process_text(stage: Stage, text: str, storyboard_text: str, proj: Project) -> str:
+    text, _cleaned = strip_copyable_intruders(text)
+    if stage.id == "storyboard":
+        text, _ = fix_durations(text, proj.target_seconds())
+    elif stage.id == "video-prompts" and storyboard_text:
+        text, _ = align_video_durations(text, storyboard_text)
+    return text
+
+
 def _run_episode(
     proj: Project,
     ep: str,
@@ -418,6 +499,8 @@ def _run_episode(
     include_optional: bool = False,
     overwrite: bool = False,
     stages: Optional[List[str]] = None,
+    use_cloud: bool = False,
+    upgrade_reason: str = "",
 ) -> Iterator[Tuple[str, dict]]:
     """跑单集流水线，逐事件 yield (event, payload)。事件名与前端约定：
 
@@ -605,97 +688,245 @@ def _run_episode(
                 "inject": inject,
             })
 
-            # ---- 生成 ----
+            # ---- 生成（含本地预自愈与云端质量升级；只影响当前这一步） ----
             proj.mark_running(stage, ep)
-            chunks: List[str] = []
-            t0 = time.monotonic()
-            aborted = False
-            try:
-                for delta in llm.stream(messages, stage=stage,
-                                        tag=llm.usage_tag(pid, stage, ep)):
-                    if stop_ev.is_set():
-                        aborted = True
-                        break
-                    chunks.append(delta)
-                    yield ("delta", {"text": delta})
-            except llm.LLMError as e:
-                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
-                                   "chars": len("".join(chunks)), "gate_ok": False,
-                                   "error": str(e), "at": _now(), "skill_digest": digest})
-                save_state(proj, data)
-                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": str(e)})
-                yield ("pipeline_done", _finish(proj, data, ep, "error", str(e)))
-                return
-            except Exception as e:  # noqa: BLE001
-                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
-                                   "chars": len("".join(chunks)), "gate_ok": False,
-                                   "error": f"生成中断：{e}", "at": _now(),
-                                   "skill_digest": digest})
-                save_state(proj, data)
-                yield ("step_error", {"stage": stage.id, "name": stage.name,
-                                      "message": f"生成中断：{e}"})
-                yield ("pipeline_done", _finish(proj, data, ep, "error", f"生成中断：{e}"))
-                return
+            tag = llm.usage_tag(pid, stage, ep)
+            used_cloud = False
+            active_reason = ""
+            rollback_vid: Optional[str] = None
+            offer: Optional[dict] = None
+            signal = ""
+            signal_detail = ""
+            local_boost_tried = False
 
-            duration = int((time.monotonic() - t0) * 1000)
-            u_snapshot = llm.usage()
-            fr_snapshot = llm.finish_reason()
+            if use_cloud:
+                if not config.cloud_allow:
+                    msg = "「允许云端增强」总开关未开启：请先在「模型与图片设置」里开启并确认费用提示，再重跑。"
+                    yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                    yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                    return
+                eff_stage = cloud_upgrade.cloud_stage(stage)
+                ov = cloud_upgrade.cloud_override(stage)
+                # 提示词是否夹带原著原文必须在真正请求前检查（消息在生成循环外一次性校验）
+                from . import cloud_upgrade as _cu
+                chk = _cu.privacy_check(proj, messages)
+                if not chk["ok"]:
+                    msg = chk["reason"]
+                    _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                       "chars": 0, "gate_ok": False, "error": msg, "at": _now(),
+                                       "used_cloud": False, "skill_digest": digest})
+                    save_state(proj, data)
+                    yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                    yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                    return
+                used_cloud = True
+                active_reason = upgrade_reason or cloud_upgrade.SIGNAL_MANUAL
+            else:
+                eff_stage = stage
+                ov = None
 
-            if aborted:
-                # 停止了就不落盘：半截文档比没有文档更危险（会被当成草稿继续往下走）
+            box: dict = {}
+            for _ev in _drive_attempt(messages, eff_stage, tag, stop_ev, ov, sink=box):
+                yield _ev
+            res = box.get("result") or {}
+            stream_text = res.get("text") or ""
+
+            # 中止：不落盘，与旧行为一致
+            if res.get("aborted"):
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "stopped",
-                                   "chars": len("".join(chunks)), "gate_ok": False,
-                                   "at": _now(), "duration_ms": duration,
-                                   "usage": u_snapshot, "finish_reason": fr_snapshot,
-                                   "skill_digest": digest})
+                                   "chars": res.get("chars", 0), "gate_ok": False,
+                                   "at": _now(), "duration_ms": res.get("duration_ms", 0),
+                                   "usage": res.get("usage") or {}, "finish_reason": res.get("finish_reason") or "",
+                                   "model_used": res.get("model"), "skill_digest": digest})
                 save_state(proj, data)
                 yield ("pipeline_done", _finish(proj, data, ep, "stopped",
                                                 f"「{stage.name}」生成中被停止，这一阶段没有落盘"))
                 return
 
-            text = _clean("".join(chunks))
-            if llm.finish_reason() == "length":
-                # 撞到 max_tokens 被截断：半截文档绝不落盘（保留原稿），明确报错
-                limit = config.max_tokens_for(stage)
-                msg = (
-                    f"「{stage.name}」模型输出达到上限（{limit} tokens）被截断，文档未写入；"
-                    "可重试，或调大该阶段的输出上限"
-                )
+            # 传输层错误：已在 llm 层做过备用渠道降级（若配置了备用渠道），这里如实报错
+            if res.get("transport"):
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
-                                   "chars": len(text), "gate_ok": False, "error": msg,
-                                   "at": _now(), "duration_ms": duration,
-                                   "usage": u_snapshot, "finish_reason": "length",
+                                   "chars": 0, "gate_ok": False, "error": res.get("error"),
+                                   "at": _now(), "duration_ms": res.get("duration_ms", 0),
+                                   "model_used": res.get("model"), "channel": res.get("channel"),
                                    "skill_digest": digest})
                 save_state(proj, data)
-                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
-                yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": res.get("error"),
+                                      "channel": res.get("channel")})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", res.get("error") or "模型接口失败"))
                 return
 
-            if not text:
+            def _run_cloud_once():
+                """在当前步骤内用云端强模型再跑一次（不落盘，返回 cres 字典）。"""
+                yield ("step_retry", {"stage": stage.id, "name": stage.name, "cloud": True,
+                                      "reason": f"正在用云端强模型「{cloud_upgrade.cloud_model()}」重跑本步…"})
+                cbox: dict = {}
+                for _ev in _drive_attempt(
+                    messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
+                    cloud_upgrade.cloud_override(stage), sink=cbox,
+                ):
+                    yield _ev
+                cres = (cbox.get("result") or {})
+                return cres
+
+            # 本地未要求云端时：先按硬信号做本地自愈（截断调大上限重试 1 次、空输出重试 1 次）
+            if not used_cloud and not res.get("ok"):
+                fr0 = res.get("finish_reason") or ""
+                if fr0 == "length":
+                    base_max = int(config.max_tokens_for(stage) or 0)
+                    cap = int(getattr(config, "llm_max_tokens_cap", 0) or 0) or 32768
+                    boost_max = min(int(base_max * 1.5), cap)
+                    if boost_max > base_max:
+                        local_boost_tried = True
+                        bst = replace(stage, max_tokens=boost_max)
+                        yield ("step_retry", {"stage": stage.id, "name": stage.name,
+                                              "reason": f"输出达到 {base_max} tokens 被截断，本地调大到 {boost_max} 重试一次…"})
+                        box = {}
+                        # 用 override 直接指定 max_tokens：否则运行时 llm_stage_max_tokens 会盖住 stage.max_tokens
+                        for _ev in _drive_attempt(messages, bst, tag, stop_ev, {"max_tokens": boost_max}, sink=box):
+                            yield _ev
+                        res = box.get("result") or {}
+                        stream_text = res.get("text") or ""
+                        if res.get("aborted"):
+                            yield ("pipeline_done", _finish(proj, data, ep, "stopped",
+                                                            f"「{stage.name}」重试中被停止，未落盘"))
+                            return
+                        if not res.get("transport") and res.get("finish_reason") == "length":
+                            signal = cloud_upgrade.SIGNAL_LENGTH
+                            signal_detail = f"上限已从 {base_max} 调大到 {boost_max} tokens 仍被截断"
+                    else:
+                        signal = cloud_upgrade.SIGNAL_LENGTH
+                        signal_detail = f"已达本地输出上限 {base_max} tokens 仍被截断（调大被上限封顶）"
+                elif not stream_text.strip():
+                    yield ("step_retry", {"stage": stage.id, "name": stage.name,
+                                          "reason": "模型返回空内容，本地原模型再试一次…"})
+                    box = {}
+                    for _ev in _drive_attempt(messages, stage, tag, stop_ev, None, sink=box):
+                        yield _ev
+                    res = box.get("result") or {}
+                    stream_text = res.get("text") or ""
+                    if res.get("aborted"):
+                        yield ("pipeline_done", _finish(proj, data, ep, "stopped",
+                                                        f"「{stage.name}」重试中被停止，未落盘"))
+                        return
+                    if not res.get("transport") and not stream_text.strip():
+                        signal = cloud_upgrade.SIGNAL_EMPTY_LINT
+                        signal_detail = "本地连续两次返回空内容"
+
+            if res.get("transport"):
                 _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
-                                   "chars": 0, "gate_ok": False, "error": "模型返回空内容",
+                                   "chars": 0, "gate_ok": False, "error": res.get("error"),
+                                   "at": _now(), "duration_ms": res.get("duration_ms", 0),
+                                   "model_used": res.get("model"), "channel": res.get("channel"),
+                                   "skill_digest": digest})
+                save_state(proj, data)
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": res.get("error")})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", res.get("error") or "模型接口失败"))
+                return
+
+            # 写盘前的失败（截断/空输出）：本地失败稿绝不落盘；先看是否可自动切云端，否则交 upgrade offer 给用户
+            pre_write_failed = bool(signal) and not used_cloud
+            if pre_write_failed:
+                offer = cloud_upgrade.make_offer(stage, signal, signal_detail, proj, messages)
+                if offer.get("can_auto") and offer.get("privacy_ok"):
+                    cbox2: dict = {}
+                    for _ev in _drive_attempt(
+                        messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
+                        cloud_upgrade.cloud_override(stage), sink=cbox2,
+                    ):
+                        yield _ev
+                    cres = cbox2.get("result") or {}
+                    ctext = cres.get("text") or ""
+                    if not cres.get("aborted") and ctext and cres.get("finish_reason") != "length":
+                        used_cloud = True
+                        active_reason = signal
+                        rollback_vid = cloud_upgrade.snapshot_before_id(proj, stage, ep)
+                        stream_text = ctext
+                        res = {**res, "duration_ms": cres.get("duration_ms"), "usage": cres.get("usage"),
+                               "finish_reason": cres.get("finish_reason"), "model": cres.get("model"),
+                               "channel": cres.get("channel") or "cloud", "error": ""}
+                    else:
+                        offer["cloud_failed"] = cres.get("error") or ("已中止" if cres.get("aborted") else "云端模型未返回完整正文")
+                if not used_cloud:
+                    msg = f"{signal_detail}，文档未写入、原稿保持不变"
+                    _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                       "chars": len(stream_text), "gate_ok": False, "error": msg,
+                                       "at": _now(), "duration_ms": int(res.get("duration_ms") or 0),
+                                       "usage": res.get("usage") or {}, "finish_reason": res.get("finish_reason") or "",
+                                       "model_used": res.get("model") or config.model_for(stage),
+                                       "channel": res.get("channel") or "primary", "skill_digest": digest})
+                    save_state(proj, data)
+                    done_err = _finish(proj, data, ep, "error", msg)
+                    done_err["upgrade"] = offer
+                    yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg, "upgrade": offer})
+                    yield ("pipeline_done", done_err)
+                    return
+
+            duration = int(res.get("duration_ms") or 0)
+            u_snapshot = res.get("usage") or {}
+            fr_snapshot = res.get("finish_reason") or ""
+            channel_used = res.get("channel") or "primary"
+            model_used = res.get("model") or (cloud_upgrade.cloud_model() if used_cloud else config.model_for(stage))
+            if not stream_text:
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": 0, "gate_ok": False,
+                                   "error": res.get("error") or "模型返回空内容",
                                    "at": _now(), "duration_ms": duration,
                                    "usage": u_snapshot, "finish_reason": fr_snapshot,
+                                   "model_used": model_used, "channel": channel_used,
                                    "skill_digest": digest})
                 save_state(proj, data)
-                msg = "模型返回空内容，检查模型是否支持长上下文 / 增大 max_tokens"
+                msg = res.get("error") or f"「{stage.name}」模型未返回正文，文档未写入"
                 yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
                 yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
                 return
 
-            # 可复制提示词小节内只允许 `>` 引用行：把模型顺手带进来的 `---`、
-            # 备注等非引用行清掉，避免合规提示词被官方 checker 判成「整块不算引用块」。
-            text, _cleaned = strip_copyable_intruders(text)
-            # 分镜时长是硬性档位（5/8/10/15/20/30）且合计要对齐单集目标：
-            # 模型常写 6s/9s 或只写 8 个 5s（43s 对 100s），这里确定性纠到合规。
-            if stage.id == "storyboard":
-                text, _ = fix_durations(text, proj.target_seconds())
-            elif stage.id == "video-prompts" and storyboard_text:
-                # 每条 MOTION 的时长必须与对应 SHOT 完全相等：以分镜为准对齐
-                text, _ = align_video_durations(text, storyboard_text)
+            text = _post_process_text(stage, stream_text, storyboard_text, proj)
+            if used_cloud and not rollback_vid:
+                rollback_vid = cloud_upgrade.snapshot_before_id(proj, stage, ep)
             proj.write_doc(stage, ep, text)
             gate = proj.gate(stage, ep)
             ok = bool(gate.get("ok"))
+
+            # 门禁后触发的升级信号：官方解析失败，或结构/lint 全崩；本地模式先看能否自动切云端
+            if not used_cloud and not ok:
+                if (gate.get("official") or {}).get("parse_failed"):
+                    signal = cloud_upgrade.SIGNAL_PARSE
+                    signal_detail = "官方检查脚本非零退出且未产出任何可识别的结构化错误（疑似解析失败）"
+                else:
+                    sb = [i for i in (gate.get("issues") or [])
+                          if isinstance(i, dict) and i.get("stage") == stage.id and i.get("level") == "blocker"]
+                    if len(sb) >= 2 and all(str(i.get("source") or "sidecar") != "official" for i in sb):
+                        signal = cloud_upgrade.SIGNAL_EMPTY_LINT
+                        signal_detail = "产出结构/规则检查多项失败（本地单次产出结构崩）"
+                if signal:
+                    offer = cloud_upgrade.make_offer(stage, signal, signal_detail, proj, messages)
+                    if offer.get("can_auto") and offer.get("privacy_ok"):
+                        # 自动升级：覆盖前显式快照本地稿，跑完仍过同一 proj.gate
+                        old_rb = rollback_vid or cloud_upgrade.snapshot_before_id(proj, stage, ep)
+                        cbox3: dict = {}
+                        for _ev in _drive_attempt(
+                            messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
+                            cloud_upgrade.cloud_override(stage), sink=cbox3,
+                        ):
+                            yield _ev
+                        cres = cbox3.get("result") or {}
+                        ctext = cres.get("text") or ""
+                        if not cres.get("aborted") and ctext and cres.get("finish_reason") != "length":
+                            used_cloud = True
+                            active_reason = signal
+                            rollback_vid = old_rb
+                            text = _post_process_text(stage, ctext, storyboard_text, proj)
+                            proj.write_doc(stage, ep, text)
+                            gate = proj.gate(stage, ep)
+                            ok = bool(gate.get("ok"))
+                            duration = int(cres.get("duration_ms") or 0)
+                            u_snapshot = cres.get("usage") or {}
+                            fr_snapshot = cres.get("finish_reason") or ""
+                            channel_used = cres.get("channel") or "cloud"
+                            model_used = cres.get("model") or cloud_upgrade.cloud_model()
+                        else:
+                            offer["cloud_failed"] = cres.get("error") or "云端模型未返回完整正文"
             if ok:
                 after_stage_pass(proj, stage, ep)
             reasons = gate.get("reasons") or []
@@ -706,7 +937,7 @@ def _run_episode(
                 if isinstance(i, dict) and i.get("stage") == stage.id
                 and i.get("level") == "blocker"
             ][:12]
-            _record(data, ep, {
+            step_rec = {
                 "stage": stage.id, "name": stage.name,
                 "status": "passed" if ok else "failed",
                 "chars": len(text), "gate_ok": ok, "gate_reasons": reasons[:6],
@@ -714,24 +945,40 @@ def _run_episode(
                 "at": _now(), "duration_ms": duration,
                 "usage": u_snapshot, "finish_reason": fr_snapshot,
                 "skill": stage.skill, "skill_digest": digest,
-            })
+                "model_used": model_used, "channel": channel_used,
+                "used_cloud": used_cloud,
+            }
+            if active_reason:
+                step_rec["upgrade_reason"] = active_reason
+            if rollback_vid and used_cloud:
+                step_rec["rollback_version_id"] = rollback_vid
+            _record(data, ep, step_rec)
             st_ep["current"] = stage.id
             save_state(proj, data)
             ran.append(stage.id)
 
-            yield ("step_done", {
+            done_payload = {
                 "ep": ep, "stage": stage.id, "name": stage.name, "chars": len(text),
                 "gate": {"ok": ok, "reasons": reasons[:6], "issues": stage_issues},
                 "duration_ms": duration, "skill_digest": digest, "usage": u_snapshot,
                 # 故事开发通过后可能按分集地图补建了 EP002…EP00N 骨架：把最新集列表带给前端
                 "episodes": proj.episodes(),
-            })
+                "model_used": model_used, "channel": channel_used,
+                "used_cloud": used_cloud, "upgrade_reason": active_reason,
+                "rollback_version_id": rollback_vid if used_cloud else None,
+            }
+            if offer and not ok and not used_cloud:
+                done_payload["upgrade"] = offer
+            yield ("step_done", done_payload)
 
             if not ok:
-                yield ("pipeline_done", _finish(
+                done_end = _finish(
                     proj, data, ep, "blocked",
                     f"「{stage.name}」没通过门禁：" + ("；".join(reasons[:2]) or "见明细"),
-                ))
+                )
+                if offer and not used_cloud:
+                    done_end["upgrade"] = offer
+                yield ("pipeline_done", done_end)
                 return
 
             if pending is not None:
@@ -780,6 +1027,8 @@ def run(
     overwrite: bool = False,
     all_episodes: bool = False,
     stages: Optional[List[str]] = None,
+    use_cloud: bool = False,
+    upgrade_reason: str = "",
 ) -> Iterator[Tuple[str, dict]]:
     """跑流水线。
 
@@ -798,6 +1047,7 @@ def run(
         yield from _run_episode(
             proj, ep, mode=mode, instruction=instruction, stage_id=stage_id,
             include_optional=include_optional, overwrite=overwrite, stages=stages,
+            use_cloud=use_cloud, upgrade_reason=upgrade_reason,
         )
         return
 

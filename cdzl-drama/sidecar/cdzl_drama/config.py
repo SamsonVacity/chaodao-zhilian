@@ -11,6 +11,18 @@ def _expand(value: str) -> str:
     return os.path.expanduser(os.path.expandvars(value))
 
 
+_UNSET = object()
+
+
+def _opt_int(value) -> "int | None":
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 # 模型配置项对应的环境变量名
 _LLM_ENV_NAMES = {
     "llm_base_url": "DRAMA_LLM_BASE_URL",
@@ -174,6 +186,25 @@ class Config:
         self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
         self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
         self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
+        self.image_seed = _opt_int(os.getenv("DRAMA_IMAGE_SEED", ""))
+        self.image_style_suffix = os.getenv("DRAMA_IMAGE_STYLE_SUFFIX", "").strip()
+
+        # ---------- 云端强模型质量升级（默认关闭，不自动切） ----------
+        # cloud_allow=False：即便本地反复失败，也只给升级建议、绝不发云端请求；
+        # cloud_mode='ask'（默认）：允许升级后也要用户在界面上确认才发；'auto'：4 个硬信号触发自动切。
+        self.cloud_allow = os.getenv("DRAMA_CLOUD_ALLOW", "0") == "1"
+        cm = (os.getenv("DRAMA_CLOUD_MODE", "ask") or "ask").strip().lower()
+        self.cloud_mode = cm if cm in ("ask", "auto") else "ask"
+        self.cloud_model = os.getenv("DRAMA_CLOUD_MODEL", "").strip()
+        # 缺省沿用文本网关（所有请求仍走网关单一出口），可单独指定其它 OpenAI 兼容地址
+        self.cloud_base_url = os.getenv("DRAMA_CLOUD_BASE_URL", "").strip()
+        self.cloud_api_key = os.getenv("DRAMA_CLOUD_API_KEY", "").strip()
+
+        # ---------- 传输层备用渠道（只在超时/连接失败/5xx 降级，内容质量问题不切） ----------
+        self.llm_backup_base_url = os.getenv("DRAMA_LLM_BACKUP_BASE_URL", "").strip()
+        self.llm_backup_api_key = os.getenv("DRAMA_LLM_BACKUP_API_KEY", "").strip()
+        self.llm_backup_model = os.getenv("DRAMA_LLM_BACKUP_MODEL", "").strip()
+        self.llm_failover = os.getenv("DRAMA_LLM_FAILOVER", "1") != "0"
 
         self._lock = threading.RLock()
         # 记录运行时覆盖前后的差异来源，便于 /api/health 展示
@@ -299,7 +330,45 @@ class Config:
                     setattr(self, key, val.strip())
             if isinstance(data.get("image_size"), str) and data["image_size"].strip():
                 self.image_size = data["image_size"].strip()
+            self._apply_cloud_extra(data)
             self.llm_source = "runtime"
+
+    def _apply_cloud_extra(self, payload: dict) -> None:
+        """云端增强 / 传输层备用渠道 / 图片增强的可选运行时字段（可空值清除覆盖）。"""
+        if isinstance(payload.get("cloud_allow"), bool):
+            self.cloud_allow = payload["cloud_allow"]
+        if isinstance(payload.get("cloud_mode"), str):
+            cm = payload["cloud_mode"].strip().lower()
+            if cm in ("ask", "auto"):
+                self.cloud_mode = cm
+        for key in ("cloud_model", "cloud_base_url", "llm_backup_base_url", "llm_backup_model"):
+            if isinstance(payload.get(key), str):
+                setattr(self, key, payload[key].strip())
+        for key in ("cloud_api_key", "llm_backup_api_key"):
+            val = payload.get(key)
+            if isinstance(val, str) and val.strip():
+                setattr(self, key, val.strip())
+        if isinstance(payload.get("llm_failover"), bool):
+            self.llm_failover = payload["llm_failover"]
+        if "image_seed" in payload and payload["image_seed"] is not _UNSET:
+            self.image_seed = _opt_int(payload["image_seed"])
+        if isinstance(payload.get("image_style_suffix"), str):
+            self.image_style_suffix = payload["image_style_suffix"].strip()
+
+    def _cloud_extra_snapshot(self) -> dict:
+        return {
+            "cloud_allow": self.cloud_allow,
+            "cloud_mode": self.cloud_mode,
+            "cloud_model": self.cloud_model,
+            "cloud_base_url": self.cloud_base_url,
+            "cloud_api_key": self.cloud_api_key,
+            "llm_backup_base_url": self.llm_backup_base_url,
+            "llm_backup_api_key": self.llm_backup_api_key,
+            "llm_backup_model": self.llm_backup_model,
+            "llm_failover": self.llm_failover,
+            "image_seed": self.image_seed,
+            "image_style_suffix": self.image_style_suffix,
+        }
 
     def apply_runtime(self, payload: dict) -> dict:
         """应用运行时配置并落盘。返回落盘后的配置摘要（不含密钥明文）。"""
@@ -330,6 +399,7 @@ class Config:
                 self.image_api_key = val_key.strip()
             if isinstance(payload.get("image_size"), str) and payload["image_size"].strip():
                 self.image_size = payload["image_size"].strip()
+            self._apply_cloud_extra(payload)
             self.llm_source = "runtime"
 
             if self.runtime_file:
@@ -356,6 +426,7 @@ class Config:
                             "image_base_url": self.image_base_url,
                             "image_api_key": self.image_api_key,
                             "image_size": self.image_size,
+                            **self._cloud_extra_snapshot(),
                             "updated_at": _now(),
                         },
                         ensure_ascii=False,
@@ -398,6 +469,18 @@ class Config:
             self.image_base_url = os.getenv("DRAMA_IMAGE_BASE_URL", "").strip()
             self.image_api_key = os.getenv("DRAMA_IMAGE_API_KEY", "").strip()
             self.image_size = os.getenv("DRAMA_IMAGE_SIZE", "1024x1024").strip() or "1024x1024"
+            self.image_seed = _opt_int(os.getenv("DRAMA_IMAGE_SEED", ""))
+            self.image_style_suffix = os.getenv("DRAMA_IMAGE_STYLE_SUFFIX", "").strip()
+            self.cloud_allow = os.getenv("DRAMA_CLOUD_ALLOW", "0") == "1"
+            cm = (os.getenv("DRAMA_CLOUD_MODE", "ask") or "ask").strip().lower()
+            self.cloud_mode = cm if cm in ("ask", "auto") else "ask"
+            self.cloud_model = os.getenv("DRAMA_CLOUD_MODEL", "").strip()
+            self.cloud_base_url = os.getenv("DRAMA_CLOUD_BASE_URL", "").strip()
+            self.cloud_api_key = os.getenv("DRAMA_CLOUD_API_KEY", "").strip()
+            self.llm_backup_base_url = os.getenv("DRAMA_LLM_BACKUP_BASE_URL", "").strip()
+            self.llm_backup_api_key = os.getenv("DRAMA_LLM_BACKUP_API_KEY", "").strip()
+            self.llm_backup_model = os.getenv("DRAMA_LLM_BACKUP_MODEL", "").strip()
+            self.llm_failover = os.getenv("DRAMA_LLM_FAILOVER", "1") != "0"
             if self.runtime_file and self.runtime_file.exists():
                 try:
                     self.runtime_file.unlink()
@@ -427,6 +510,17 @@ class Config:
         image_model=None,
         image_size=None,
         image_base_url=None,
+        cloud_allow=None,
+        cloud_mode=None,
+        cloud_model=None,
+        cloud_base_url=None,
+        image_seed=_UNSET,
+        image_style_suffix=None,
+        llm_backup_base_url=None,
+        llm_backup_model=None,
+        llm_failover=None,
+        cloud_api_key=None,
+        llm_backup_api_key=None,
     ) -> dict:
         """整表替换阶段级模型/上限（界面「模型与图片设置」保存用）。
 
@@ -453,14 +547,17 @@ class Config:
                         continue
                     if n > 0:
                         clean_tokens[k.strip()] = n
-        payload: dict = {
-            "llm_stage_models": clean_models,
-            "llm_stage_max_tokens": clean_tokens,
-        }
-        with self._lock:
-            # 先整表替换，再交给 apply_runtime 合并落盘（_apply_stage_overrides 只增改不删）
-            self.llm_stage_models = {}
-            self.llm_stage_max_tokens = {}
+        # 只有显式传入 dict 才整表替换（传空表 = 清覆盖）；传 None 表示本次不动这一项，
+        # 防止只改 cloud_allow 这类部分保存把用户已配的阶段模型覆盖冲掉。
+        payload: dict = {}
+        if isinstance(models, dict):
+            payload["llm_stage_models"] = clean_models
+            with self._lock:
+                self.llm_stage_models = {}
+        if isinstance(max_tokens, dict):
+            payload["llm_stage_max_tokens"] = clean_tokens
+            with self._lock:
+                self.llm_stage_max_tokens = {}
         if isinstance(image_model, str):
             payload["image_model"] = image_model.strip()
         if isinstance(image_size, str) and image_size.strip():
@@ -469,6 +566,29 @@ class Config:
                 payload["image_size"] = sz
         if isinstance(image_base_url, str):
             payload["image_base_url"] = image_base_url.strip()
+        if isinstance(cloud_allow, bool):
+            payload["cloud_allow"] = cloud_allow
+        if isinstance(cloud_mode, str):
+            payload["cloud_mode"] = cloud_mode
+        if isinstance(cloud_model, str):
+            payload["cloud_model"] = cloud_model.strip()
+        if isinstance(cloud_base_url, str):
+            payload["cloud_base_url"] = cloud_base_url.strip()
+        if image_seed is not _UNSET:
+            payload["image_seed"] = image_seed
+        if isinstance(image_style_suffix, str):
+            payload["image_style_suffix"] = image_style_suffix.strip()
+        if isinstance(llm_backup_base_url, str):
+            payload["llm_backup_base_url"] = llm_backup_base_url.strip()
+        if isinstance(llm_backup_model, str):
+            payload["llm_backup_model"] = llm_backup_model.strip()
+        if isinstance(llm_failover, bool):
+            payload["llm_failover"] = llm_failover
+        # 密钥留空 = 不修改原密钥（_apply_cloud_extra 只收非空字符串）
+        if isinstance(cloud_api_key, str) and cloud_api_key.strip():
+            payload["cloud_api_key"] = cloud_api_key.strip()
+        if isinstance(llm_backup_api_key, str) and llm_backup_api_key.strip():
+            payload["llm_backup_api_key"] = llm_backup_api_key.strip()
         return self.apply_runtime(payload)
 
     def ensure(self) -> None:
@@ -509,6 +629,20 @@ class Config:
             "image_key_set": bool(self.image_api_key or self.llm_api_key),
             "image_configured": self.image_configured,
             "image_env_model": os.getenv("DRAMA_IMAGE_MODEL", "").strip(),
+            "image_seed": self.image_seed,
+            "image_style_suffix": self.image_style_suffix,
+            # 云端增强与备用渠道（不回显密钥明文）
+            "cloud_allow": self.cloud_allow,
+            "cloud_mode": self.cloud_mode,
+            "cloud_model": self.cloud_model,
+            "cloud_model_effective": self.cloud_model or self.llm_model,
+            "cloud_base_url": self.cloud_base_url or self.llm_base_url,
+            "cloud_base_url_override": self.cloud_base_url,
+            "cloud_key_set": bool(self.cloud_api_key or self.llm_api_key),
+            "llm_backup_base_url": self.llm_backup_base_url,
+            "llm_backup_model": self.llm_backup_model,
+            "llm_backup_key_set": bool(self.llm_backup_api_key or self.llm_api_key),
+            "llm_failover": self.llm_failover,
             "runtime_file": str(self.runtime_file) if self.runtime_file else None,
             "gate_command": self.gate_command or None,
         }

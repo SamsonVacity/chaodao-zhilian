@@ -22,6 +22,7 @@ import threading
 import urllib.error
 import urllib.request
 import zipfile
+from typing import List, Optional
 
 from . import llm
 from .config import config
@@ -249,6 +250,7 @@ def _record_binding(proj: Project, ep: str, key: str, rec: dict) -> dict:
         "rel": rec.get("rel") or "",
         "prompt": rec.get("prompt") or "",
         "gen_id": rec.get("gen_id") or "",
+        "seed": rec.get("seed"),
         "updated_at": _now(),
     }
     items[f"{ep}|{k}"] = b
@@ -456,25 +458,9 @@ def _extract_image(data: dict) -> bytes:
     raise ImageError("图片接口返回的条目里既没有 b64_json 也没有 url", 502)
 
 
-def _call_one(prompt: str, tag: str = "") -> bytes:
-    """发一次图片生成请求，返回图片字节。n=1；一批 3 张由调用方并发发 3 次。"""
-    base = config.effective_image_base()
-    key = config.effective_image_key()
-    if not base:
-        raise ImageError("未配置图片接口地址（模型网关地址为空）", 400)
-    url = base if base.endswith("/images/generations") else base + "/images/generations"
-    payload = {"model": config.image_model, "prompt": prompt, "n": 1}
-    if config.image_size:
-        payload["size"] = config.image_size
-    headers = {"Content-Type": "application/json"}
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    if tag:
-        headers["X-CDZL-Tag"] = tag
-    req = urllib.request.Request(
-        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers
-    )
+def _post_image(url: str, data: bytes, headers: dict) -> bytes:
     try:
+        req = urllib.request.Request(url, data=data, headers=headers)
         with urllib.request.urlopen(req, timeout=240) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as e:
@@ -492,9 +478,88 @@ def _call_one(prompt: str, tag: str = "") -> bytes:
         raise ImageError("图片接口返回空响应", 502)
     try:
         data = json.loads(raw.decode("utf-8"))
+        return _extract_image(data)
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise ImageError(f"图片接口返回的不是 JSON：{raw[:120]!r}", 502) from None
-    return _extract_image(data)
+
+
+def _call_one(prompt: str, tag: str = "") -> bytes:
+    """发一次纯文生图请求（保持原签名：测试与外部替换点都认 (prompt, tag)）。"""
+    base = config.effective_image_base()
+    key = config.effective_image_key()
+    if not base:
+        raise ImageError("未配置图片接口地址（模型网关地址为空）", 400)
+    url = base if base.endswith("/images/generations") else base + "/images/generations"
+    payload = {"model": config.image_model, "prompt": prompt, "n": 1}
+    if config.image_size:
+        payload["size"] = config.image_size
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    if tag:
+        headers["X-CDZL-Tag"] = tag
+    return _post_image(url, json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers)
+
+
+def _call_one_ex(
+    prompt: str,
+    tag: str = "",
+    seed: Optional[int] = None,
+    ref_bytes: Optional[bytes] = None,
+    ref_name: str = "ref.png",
+) -> bytes:
+    """带 seed 或参考底图的一次出图：无参考图走 /images/generations，有参考图走 /images/edits。"""
+    base = config.effective_image_base()
+    key = config.effective_image_key()
+    if not base:
+        raise ImageError("未配置图片接口地址（模型网关地址为空）", 400)
+    headers: dict = {}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    if tag:
+        headers["X-CDZL-Tag"] = tag
+
+    if ref_bytes:
+        boundary = "----CdzlDramaBoundary" + secrets.token_hex(8)
+        parts: List[bytes] = []
+
+        def field(name: str, val: str):
+            parts.append(
+                (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").encode("utf-8")
+            )
+
+        field("model", config.image_model)
+        field("prompt", prompt)
+        if config.image_size:
+            field("size", config.image_size)
+        if seed is not None:
+            field("seed", str(seed))
+        safe_fn = _sanitize_name(pathlib.Path(ref_name).stem, "ref") + (pathlib.Path(ref_name).suffix or ".png")
+        parts.append(
+            (
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{safe_fn}\"\r\n"
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).encode("utf-8") + ref_bytes + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        url = base if base.endswith("/images/edits") else base + "/images/edits"
+        try:
+            return _post_image(url, body, headers)
+        except ImageError as e:
+            if "404" in str(e) or "405" in str(e) or "not found" in str(e).lower():
+                raise ImageError("当前图片渠道不支持 /images/edits 参考图改图，请换支持改图的模型或去掉参考底图", 502) from None
+            raise
+
+    payload = {"model": config.image_model, "prompt": prompt, "n": 1}
+    if config.image_size:
+        payload["size"] = config.image_size
+    if seed is not None:
+        payload["seed"] = seed
+    headers["Content-Type"] = "application/json"
+    url = base if base.endswith("/images/generations") else base + "/images/generations"
+    return _post_image(url, json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers)
 
 
 def _require_ready() -> None:
@@ -513,8 +578,40 @@ def _require_ready() -> None:
 # ---------- 生成 / 确认保存 / 图库 ----------
 
 
+def _resolve_seed(seed) -> Optional[int]:
+    if seed is None or seed == "":
+        s = getattr(config, "image_seed", None)
+        return int(s) if isinstance(s, int) and not isinstance(s, bool) else None
+    try:
+        return int(seed)
+    except (TypeError, ValueError):
+        raise ImageError("seed 必须是整数", 400)
+
+
+def bound_image_digest(proj: Project, ep: str, stage_id: str) -> dict:
+    """本阶段已绑定首帧/参考图的指纹表（`rel:大小:mtime_ns`），供 impact 复核用（不做大文件哈希）。"""
+    bmap = _bindings_map(proj, ep)
+    out: dict = {}
+    for b in (bmap or {}).values():
+        if not isinstance(b, dict):
+            continue
+        base = str(b.get("base_id") or "")
+        part = str(b.get("part") or "first")
+        if not base.startswith("SHOT-") or part == "tail":
+            continue
+        rel = str(b.get("rel") or "")
+        f = proj.path / rel
+        try:
+            st = f.stat()
+            out[base] = f"{rel}:{st.st_size}:{st.st_mtime_ns}"
+        except OSError:
+            out[base] = rel
+    return out
+
+
 def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
-             count: int = PER_BATCH) -> dict:
+             count: int = PER_BATCH, seed=None, style_suffix: Optional[str] = None,
+             ref_rel: str = "") -> dict:
     """一次生成 count 张候选图（默认 PER_BATCH=3），结果放 `.cdzl-images/candidates/<gen_id>/`。
 
     多张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
@@ -534,6 +631,24 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         raise ImageError("提示词太长（超过 8000 字）", 400)
     _require_ready()
 
+    base_seed = _resolve_seed(seed)
+    raw_suffix = getattr(config, "image_style_suffix", "") if style_suffix is None else style_suffix
+    suffix = raw_suffix.strip() if isinstance(raw_suffix, str) else ""
+    full_prompt = f"{prompt}, {suffix}" if suffix else prompt
+    ref_rel = (ref_rel or "").strip()
+    ref_bytes: Optional[bytes] = None
+    ref_name = ""
+    if ref_rel:
+        pool = list_saved(proj, ep)["images"]
+        rec_ref = next((r for r in pool if r.get("rel") == ref_rel), None)
+        if not rec_ref:
+            raise ImageError("参考底图不在本集图库里（请先确认保存或放进 制作成果/images）", 404)
+        rp = proj.path / ref_rel
+        if not rp.is_file():
+            raise ImageError("参考底图文件不存在", 404)
+        ref_bytes = rp.read_bytes()
+        ref_name = rp.name
+
     gen_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     cdir = proj.path / CAND_ROOT / gen_id
     if cdir.resolve() != cdir:
@@ -547,22 +662,31 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         n_cand = PER_BATCH
     items = []
     errors = []
+    call_one_ex = bind_job(_call_one_ex)
+
+    def _submit_one(p: concurrent.futures.ThreadPoolExecutor, idx: int, prompt_text: str):
+        cand_seed = (base_seed + idx) if base_seed is not None else None
+        if ref_bytes is not None or cand_seed is not None:
+            return p.submit(call_one_ex, prompt_text, tag, cand_seed, ref_bytes, ref_name)
+        return p.submit(call_one, prompt_text, tag)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(n_cand, PER_BATCH)) as pool:
-        futs = {pool.submit(call_one, prompt, tag): i for i in range(n_cand)}
+        futs = {_submit_one(pool, i, full_prompt): i for i in range(n_cand)}
         for fut in concurrent.futures.as_completed(futs):
             idx = futs[fut]
+            cand_seed = (base_seed + idx) if base_seed is not None else None
             try:
                 raw = fut.result()
                 ext = _ext_of(raw)
                 fname = f"{idx}{ext}"
                 (cdir / fname).write_bytes(raw)
                 items.append({
-                    "index": idx, "ok": True,
+                    "index": idx, "ok": True, "seed": cand_seed,
                     "rel": f"{CAND_ROOT}/{gen_id}/{fname}", "error": None,
                 })
             except Exception as e:  # noqa: BLE001
                 msg = str(e) if isinstance(e, ImageError) else f"{type(e).__name__}: {e}"
-                items.append({"index": idx, "ok": False, "rel": None, "error": msg})
+                items.append({"index": idx, "ok": False, "seed": cand_seed, "rel": None, "error": msg})
                 errors.append(msg)
     items.sort(key=lambda x: x["index"])
 
@@ -571,7 +695,11 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "stage": stage_id,
         "ep": ep,
         "entry_id": entry_id or "",
-        "prompt": prompt,
+        "prompt": full_prompt,
+        "raw_prompt": prompt,
+        "seed": base_seed,
+        "style_suffix": suffix,
+        "ref_rel": ref_rel,
         "model": config.image_model,
         "size": config.image_size,
         "created_at": _now(),
@@ -586,7 +714,9 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "stage": stage_id,
         "ep": ep,
         "entry_id": meta["entry_id"],
-        "prompt": prompt,
+        "prompt": full_prompt,
+        "seed": base_seed,
+        "ref_rel": ref_rel,
         "model": meta["model"],
         "created_at": meta["created_at"],
         "candidates": items,
@@ -640,6 +770,7 @@ def confirm(
         "prompt": (prompt or meta.get("prompt") or "").strip(),
         "gen_id": gen_id,
         "index": index,
+        "seed": item.get("seed", meta.get("seed")),
         "saved_at": _now(),
         "size": dst.stat().st_size,
     }
@@ -712,7 +843,8 @@ def all_image_items(proj: Project, ep: str) -> dict:
     return out
 
 
-def start_batch(proj: Project, ep: str, keys=None, count: int = 1) -> dict:
+def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
+                style_suffix: Optional[str] = None, ref_rel: str = "") -> dict:
     """启动后台批量出图。keys 为空时默认取所有尚未绑定图片的条目（先出 count 张候选）。"""
     from .workspace_scope import bind_job
 
@@ -761,7 +893,7 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1) -> dict:
         _latest_batch[pid] = bid
 
     def _run():
-        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap)
+        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap, seed, style_suffix, ref_rel)
 
     # 捕获当前认证 workspace，后台线程内也能通过 project_dir / bind_job 的作用域校验
     scoped = bind_job(_run)
@@ -770,7 +902,8 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1) -> dict:
     return _public_batch(state)
 
 
-def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: int, amap: dict) -> None:
+def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: int, amap: dict,
+                  seed=None, style_suffix: Optional[str] = None, ref_rel: str = "") -> None:
     state = _batches.get(bid)
     if state is None:
         return
@@ -784,7 +917,8 @@ def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: in
         state["current_label"] = it.get("label") or k
         try:
             r = generate(proj, ep, it.get("stage_id") or "image-prompts",
-                         it.get("prompt") or "", entry_id=it.get("id") or "", count=n_cand)
+                         it.get("prompt") or "", entry_id=it.get("id") or "", count=n_cand,
+                         seed=seed, style_suffix=style_suffix, ref_rel=ref_rel)
             state["results"].append({
                 "key": k, "ok": True, "entry_id": it.get("id") or "",
                 "label": it.get("label") or k,

@@ -104,6 +104,9 @@ import {
   type DramaUsageStats,
   type DramaImageDelivery,
   type DramaImageBatchResult,
+  getDramaQa,
+  type DramaQaOverview,
+  type DramaUpgradeOffer,
 } from '@/api/drama'
 import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
@@ -644,6 +647,12 @@ watch(stageId, () => {
   }
   loadDoc()
   void loadInject()
+  if (qaOpen.value) void loadQa()
+})
+watch(ep, () => { if (qaOpen.value) void loadQa() })
+watch([pid, ep], () => {
+  pipeUpgrade.value = null
+  cloudLastResult.value = null
 })
 
 let pipePollTimer: number | null = null
@@ -663,6 +672,7 @@ onMounted(() => {
   void loadMemory()
   void loadReview()
   if (tab.value === 'source') void syncBookStatus()
+  void loadQa()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
@@ -744,6 +754,50 @@ type PipeBlock = {
 const pipeBlock = ref<PipeBlock | null>(null)
 const fixBusy = ref(false)
 let pipeAbort: AbortController | null = null
+
+/** 云端强模型升级建议：询问模式下只有用户点确认才会真发云端请求 */
+type CloudOfferCard = DramaUpgradeOffer & {
+  stage: string
+  ep?: string
+  stageName?: string
+  kind?: 'run' | 'fix'
+}
+const pipeUpgrade = ref<CloudOfferCard | null>(null)
+const cloudActionBusy = ref(false)
+/** 最近一次云端产出（用于「一键回退本地版本」与切换来源展示） */
+const cloudLastResult = ref<{
+  stage: string
+  stageName: string
+  ep: string
+  model: string
+  rollbackId: string
+} | null>(null)
+const cloudRollbackBusy = ref(false)
+
+/** 只读问答抽屉（纯读本地状态 / 提示词构成 / 依赖图 / 快照，不调模型） */
+const qaOpen = ref(true)
+const qaTab = ref<'locked' | 'fed' | 'impact' | 'last_diff'>('locked')
+const qaData = ref<DramaQaOverview | null>(null)
+const qaLoading = ref(false)
+
+const loadQa = async () => {
+  if (!pid.value || !qaOpen.value) return
+  qaLoading.value = true
+  try {
+    qaData.value = await getDramaQa(pid.value, ep.value || undefined, stageId.value || undefined)
+  } catch {
+    // 只读辅助卡：拉不到时保留上一次结果，不弹错误打断创作
+  } finally {
+    qaLoading.value = false
+  }
+}
+
+watch(qaOpen, (v) => { if (v) void loadQa() })
+
+const selectQaTab = (t: 'locked' | 'fed' | 'impact' | 'last_diff') => {
+  qaTab.value = t
+  void loadQa()
+}
 
 /** 当前正在直播的阶段（只有用户正看着「正在生成的那一步」时才用流式正文替换文档区） */
 const liveStage = computed(() => (pipeCur.value && pipeCur.value.stage === stageId.value ? pipeCur.value : null))
@@ -1120,6 +1174,8 @@ function stageTitle(s: DramaStageState): string {
   const llm = stageLlmOf(s.id)
   const parts = [s.hint || '']
   if (s.stale_reasons?.length) parts.push('需重跑：' + s.stale_reasons.join('；'))
+  if (s.skill_stale) parts.push('技能已换版（只提醒）：' + (s.skill_stale_reasons || []).join('；'))
+  if (s.image_changed) parts.push('已绑定参考图有变更（只提醒，建议复核）')
   if (llm && llm.model) parts.push(`模型 ${llm.model} · 上限 ${llm.max_tokens} tokens`)
   return parts.filter(Boolean).join('\n')
 }
@@ -1428,10 +1484,184 @@ const loadPipeline = async () => {
 const handleDone = (d: any) => {
   const kind =
     d.status === 'done' ? 'ok' : d.status === 'error' ? 'bad' : d.status === 'blocked' ? 'warn' : 'info'
-  pipeNotice.value = { kind, text: d.reason || STATUS_TEXT[d.status] || '' }
+  const extra = pipeUpgrade.value || d.upgrade
+  pipeNotice.value = {
+    kind: extra && d.status !== 'done' ? 'warn' : kind,
+    text: (d.reason || STATUS_TEXT[d.status] || '') + (extra && d.status !== 'done' ? '（已生成云端强模型升级建议，见上方确认卡片）' : ''),
+  }
   // 卡门禁的细节（原因 / 问题单）在 step_done 里已记进 pipeBlock；
   // 只有非 blocked 的收尾才清掉它（done / stopped / error）。
   if (d.status !== 'blocked') pipeBlock.value = null
+}
+
+const rememberCloudOffer = (offer: DramaUpgradeOffer, fallback: { stage: string; ep?: string; name?: string; kind: 'run' | 'fix' }) => {
+  if (!offer) return
+  pipeUpgrade.value = {
+    ...offer,
+    stage: (offer as any).stage || fallback.stage,
+    ep: fallback.ep ?? (ep.value || ''),
+    stageName: fallback.name || offer.signal_label,
+    kind: fallback.kind,
+  }
+}
+
+/** 开启「允许云端增强」前的费用确认；确认后只改 cloud_allow，不动阶段模型覆盖 */
+const ensureCloudAllowed = async (): Promise<boolean> => {
+  if (llmCfg.value?.cloud_allow) return true
+  const ok = window.confirm(
+    '「允许云端增强」总开关目前是关闭的。\n\n开启后，云端强模型调用按实际 token 计费（费用以模型网关渠道单价为准）。安全边界：只重跑当前这一步；原著原文连续段落会被服务端拦截不出本机；云端产出仍过同一套门禁；覆盖前自动存快照可一键回退。\n\n确认开启并重跑这一步？',
+  )
+  if (!ok) return false
+  const r = await saveDramaLlmStages({ cloud_allow: true })
+  if (r?.config) llmCfg.value = r.config
+  if (!r?.config?.cloud_allow) {
+    msg.error('云端增强开关未能开启，请稍后在「模型与图片设置」里检查')
+    return false
+  }
+  return true
+}
+
+/** 用户在确认卡片上点「确认切云端强模型」：只重跑当前这一步（或修当前这一步） */
+const confirmCloudUpgrade = async () => {
+  const u = pipeUpgrade.value
+  if (!u || cloudActionBusy.value || pipeBusy.value || fixBusy.value) return
+  if (!u.privacy_ok) {
+    msg.error(u.privacy_reason || '提示词里检出原著原文段落，按「原著原文不出本机」规则不能发云端')
+    return
+  }
+  if (u.ep && ep.value && u.ep !== ep.value) {
+    msg.warning(`这条建议属于分集 ${u.ep}，请先切回该分集再确认`)
+    return
+  }
+  cloudActionBusy.value = true
+  try {
+    if (!(await ensureCloudAllowed())) return
+    const target: PipeBlock | null =
+      u.kind === 'fix'
+        ? (pipeBlock.value && pipeBlock.value.stage === u.stage
+            ? pipeBlock.value
+            : {
+                stage: u.stage,
+                name: u.stageName || u.stage,
+                ep: u.ep || ep.value || '',
+                reasons: [],
+                issues: [],
+              })
+        : null
+    pipeUpgrade.value = null
+    if (u.kind === 'fix' && target) {
+      await runGateFix({ use_cloud: true, upgrade_reason: u.signal }, target)
+    } else {
+      await runPipeline({
+        mode: 'step',
+        stages: [u.stage],
+        use_cloud: true,
+        upgrade_reason: u.signal,
+      })
+    }
+  } catch (e: any) {
+    msg.error('开启云端增强失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    cloudActionBusy.value = false
+  }
+}
+
+/** 文档头的「云端重跑本步」：先生成一张确认卡（带预计 token），再点确认才发请求 */
+const askManualCloudRerun = () => {
+  const s = curStage.value
+  if (!s || pipeBusy.value || !ep.value) return
+  const model = llmCfg.value?.cloud_model_effective || llmCfg.value?.cloud_model || llmCfg.value?.llm_model || ''
+  pipeUpgrade.value = {
+    signal: 'manual',
+    signal_label: '手动指定云端强模型',
+    reason: `手动选择用云端强模型重跑「${s.name}」（只重跑当前这一步，不连带重跑全链）`,
+    model,
+    local_model: llmCfg.value?.llm_model || '',
+    max_tokens: 0,
+    est_input_tokens: Math.max(500, Math.round(((inject.value?.prompt_chars || docText.value.length + 6000) || 12000) / 1.6)),
+    est_output_tokens: 8192,
+    allow_enabled: !!llmCfg.value?.cloud_allow,
+    mode: llmCfg.value?.cloud_mode || 'ask',
+    can_auto: false,
+    privacy_ok: true,
+    cost_note: '云端按实际 token 计费，单价以模型网关渠道为准；只重跑当前这一步，仍须过同一套门禁，覆盖前自动存快照。',
+    stage: s.id,
+    ep: ep.value,
+    stageName: s.name,
+    kind: 'run',
+  }
+}
+
+/** 门禁卡点卡的「用云端强模型修」：同样先出确认卡，不直接扣费 */
+const askCloudGateFix = () => {
+  const b = pipeBlock.value
+  if (!b || pipeBusy.value || fixBusy.value) return
+  pipeUpgrade.value = {
+    signal: 'manual',
+    signal_label: '手动指定云端强模型修复',
+    reason: `选择用云端强模型按当前问题单修复「${b.name}」（只修当前这一步，最多 2 轮）`,
+    model: llmCfg.value?.cloud_model_effective || llmCfg.value?.cloud_model || llmCfg.value?.llm_model || '',
+    local_model: llmCfg.value?.llm_model || '',
+    max_tokens: 0,
+    est_input_tokens: Math.max(800, Math.round(((docText.value.length || 6000) + 4000) / 1.6)),
+    est_output_tokens: 16384,
+    allow_enabled: !!llmCfg.value?.cloud_allow,
+    mode: llmCfg.value?.cloud_mode || 'ask',
+    can_auto: false,
+    privacy_ok: true,
+    cost_note: '云端按实际 token 计费；最多修 2 轮，仍过同一套门禁；覆盖前自动存快照，支持一键回退本地版本。',
+    stage: b.stage,
+    ep: b.ep || ep.value || '',
+    stageName: b.name,
+    kind: 'fix',
+  }
+}
+
+/** 技能换版提醒后的手动本地重跑（不自动触发，需用户确认） */
+const rerunCurrentLocal = () => {
+  const s = curStage.value
+  if (!s || pipeBusy.value) return
+  if (!window.confirm(`用当前本地模型重跑「${s.name}」？覆盖前会自动存历史快照，本步门禁仍会重新检查。`)) return
+  void runPipeline({ mode: 'step', stages: [s.id] })
+}
+
+/** 一键回退到云端覆盖前的本地版本（当前稿会先自动另存一份快照） */
+const rollbackCloudVersion = async () => {
+  const r = cloudLastResult.value
+  if (!r || !r.rollbackId || cloudRollbackBusy.value || !pid.value) return
+  if (!window.confirm(`把「${r.stageName}」回退到云端覆盖前的本地版本？当前云端稿会先另存为历史快照，以后还能找回。`)) return
+  cloudRollbackBusy.value = true
+  try {
+    await restoreDramaDocVersion(pid.value, r.stage, r.rollbackId, r.ep || undefined)
+    const g: any = await gateDramaStage(pid.value, r.stage, r.ep || undefined)
+    cloudLastResult.value = null
+    if (stageId.value === r.stage) {
+      await loadDoc()
+      gateResult.value = g ? toGateView(g, r.stage) : null
+    }
+    await loadProject()
+    msg.success('已回退到云端覆盖前的本地版本，并重算了本步门禁')
+  } catch (e: any) {
+    msg.error('回退失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    cloudRollbackBusy.value = false
+  }
+}
+
+/** 只读问答里的动作跳转 / 重跑下游 */
+const qaRunAction = (act?: { label: string; kind: string; stage?: string; tab?: string }) => {
+  if (!act) return
+  if (act.kind === 'goto_stage' && act.stage) onStageClick(act.stage)
+  else if (act.kind === 'goto_tab') setTab((act.tab === 'source' ? 'source' : 'pipeline') as Tab)
+  else if (act.kind === 'run' && act.stage) void runPipeline({ mode: 'step', stage: act.stage })
+}
+
+const qaRerunDownstream = () => {
+  const ids = qaData.value?.last_diff?.need_rerun_downstream || []
+  if (!ids.length || pipeBusy.value) return
+  const names = qaData.value?.last_diff?.need_rerun_names || ids
+  if (!window.confirm(`按依赖顺序重跑 ${ids.length} 个已通过的下游阶段？\n${names.join('、')}\n\n每步覆盖前都会自动存历史快照。`)) return
+  void runPipeline({ mode: 'auto', stages: [...ids] })
 }
 
 /** 自己改完 / 重新检查：只重算卡住这一步的门禁，过了就接着把本集跑完 */
@@ -1461,12 +1691,20 @@ const recheckBlockedGate = async (b: PipeBlock) => {
   }
 }
 
-/** 让 AI 按门禁问题单修这一步（单轮）：修完重跑门禁，通过就继续把本集跑完 */
-const fixBlockedStage = async () => {
-  const b = pipeBlock.value
+/** 让 AI 按门禁问题单修这一步：修完重跑门禁，通过就继续把本集跑完；可指定直接用云端强模型 */
+const runGateFix = async (
+  cloudOpts?: { use_cloud?: boolean; upgrade_reason?: string },
+  targetBlock?: PipeBlock,
+) => {
+  const b = targetBlock || pipeBlock.value
   if (!b || fixBusy.value || pipeBusy.value || !pid.value) return
+  const isCloud = !!cloudOpts?.use_cloud
   fixBusy.value = true
-  pipeNotice.value = { kind: 'info', text: `AI 正在按门禁问题单修复「${b.name}」…` }
+  if (isCloud) pipeUpgrade.value = null
+  pipeNotice.value = {
+    kind: 'info',
+    text: isCloud ? `云端强模型正在按门禁问题单修复「${b.name}」…` : `AI 正在按门禁问题单修复「${b.name}」…`,
+  }
   try {
     let r: DramaGateFixResult | null = null
     let streamErr = ''
@@ -1479,6 +1717,9 @@ const fixBlockedStage = async () => {
         if (e.event === 'fix_done') r = e.data as DramaGateFixResult
         else if (e.event === 'error') streamErr = String((e.data as any)?.message || 'AI 修复失败')
       },
+      undefined,
+      undefined,
+      isCloud ? { use_cloud: true, upgrade_reason: cloudOpts?.upgrade_reason || '' } : undefined,
     )
     if (!r) throw new Error(streamErr || 'AI 修复没有返回结果')
     // 闭包里的赋值 TS 控制流分析不一定认（会收窄成 null → never），显式断言
@@ -1490,10 +1731,30 @@ const fixBlockedStage = async () => {
       b.stage,
     )
     if (stageId.value === b.stage) gateResult.value = gv
+    if (res.used_cloud) {
+      cloudLastResult.value = {
+        stage: b.stage,
+        stageName: res.name || b.name,
+        ep: b.ep || ep.value || '',
+        model: res.model_used || '',
+        rollbackId: res.rollback_version_id || '',
+      }
+    }
+    if (res.upgrade) {
+      rememberCloudOffer(res.upgrade, {
+        stage: b.stage,
+        ep: b.ep || ep.value || '',
+        name: res.name || b.name,
+        kind: 'fix',
+      })
+    }
     if (res.ok) {
       const name = res.name || b.name
       pipeBlock.value = null
-      pipeNotice.value = { kind: 'ok', text: `AI 已修复「${name}」并通过门禁，继续跑本集流水线…` }
+      pipeNotice.value = {
+        kind: 'ok',
+        text: `${res.used_cloud ? `云端强模型「${res.model_used || ''}」` : 'AI'}已修复「${name}」并通过门禁${res.used_cloud && res.rollback_version_id ? '（可点下方横幅一键回退本地版本）' : ''}，继续跑本集流水线…`,
+      }
       void runPipeline({ mode: 'auto' })
     } else {
       const blockers = gv.blockers.length
@@ -1504,19 +1765,25 @@ const fixBlockedStage = async () => {
         reasons: (res.reasons && res.reasons.length ? res.reasons : gv.errors) || [],
         issues: blockers,
       }
-      pipeNotice.value = {
-        kind: 'warn',
-        text: `AI 已改了一版，但「${b.name}」门禁还没过（剩 ${pipeBlock.value.reasons.length || blockers.length} 个必须改）：可以自己改，或再点一次让 AI 接着修`,
-      }
+      pipeNotice.value = res.upgrade
+        ? {
+            kind: 'warn',
+            text: `「${b.name}」门禁仍未过：本地多轮修复没达到标准。可确认下方的云端强模型升级建议，也可以自己改`,
+          }
+        : {
+            kind: 'warn',
+            text: `${isCloud ? '云端强模型' : 'AI'}已改了一版，但「${b.name}」门禁还没过（剩 ${pipeBlock.value.reasons.length || blockers.length} 个必须改）：可以自己改，或再点一次让 AI 接着修`,
+          }
     }
   } catch (e: any) {
     const m = e?.response?.data?.message || e?.message || 'AI 修复失败'
-    pipeNotice.value = { kind: 'bad', text: 'AI 修复失败：' + m }
-    msg.error('AI 修复失败：' + m)
+    pipeNotice.value = { kind: 'bad', text: (isCloud ? '云端修复失败：' : 'AI 修复失败：') + m }
+    msg.error((isCloud ? '云端修复失败：' : 'AI 修复失败：') + m)
   } finally {
     fixBusy.value = false
   }
 }
+const fixBlockedStage = () => runGateFix()
 
 const runPipeline = async (opts: RunPipelineOptions) => {
   if (pipeBusy.value || !pid.value) return
@@ -1531,6 +1798,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   pipeCur.value = null
   pipeNotice.value = null
   pipeBlock.value = null
+  pipeUpgrade.value = null
   pipeAbort = new AbortController()
   // 额外指令与「包含可选阶段」是编排条上的状态，按钮回调只传模式/阶段名，
   // 在这里统一合并进去 —— 以前漏了这一步，输入框填了等于没填。
@@ -1604,14 +1872,56 @@ const runPipeline = async (opts: RunPipelineOptions) => {
             issues: Array.isArray(d.gate.issues) ? d.gate.issues : (gv?.blockers || []),
           }
         }
+        if (d.used_cloud) {
+          cloudLastResult.value = {
+            stage: d.stage,
+            stageName: d.name || d.stage,
+            ep: d.ep || ep.value || '',
+            model: d.model_used || '',
+            rollbackId: d.rollback_version_id || '',
+          }
+          pipeNotice.value = {
+            kind: d.gate?.ok ? 'ok' : 'warn',
+            text: `「${d.name || d.stage}」已由云端强模型「${d.model_used || ''}」重跑${d.gate?.ok ? '并通过同一套门禁' : '，门禁未过'}${d.rollback_version_id ? '（下方可一键回退本地版本）' : ''}`,
+          }
+        } else if (d.channel === 'backup') {
+          pipeNotice.value = {
+            kind: d.gate?.ok ? 'warn' : 'bad',
+            text: `「${d.name || d.stage}」主渠道传输故障，本步已走备用渠道${d.model_used ? `（${d.model_used}）` : ''}生成`,
+          }
+        }
+        if (d.upgrade) {
+          rememberCloudOffer(d.upgrade, {
+            stage: d.stage,
+            ep: d.ep || ep.value || '',
+            name: d.name || d.stage,
+            kind: 'run',
+          })
+        }
       } else if (e.event === 'step_error') {
+        if (d.upgrade) {
+          rememberCloudOffer(d.upgrade, {
+            stage: d.stage || stageId.value,
+            ep: d.ep || ep.value || '',
+            name: d.name || d.stage || stageId.value,
+            kind: 'run',
+          })
+        }
         pipeNotice.value = {
-          kind: 'bad',
-          text: `${d.name || d.stage || ''}：${d.message || '失败'}`,
+          kind: d.upgrade ? 'warn' : 'bad',
+          text: `${d.name || d.stage || ''}：${d.message || '失败'}${d.upgrade ? '（下方可确认是否切云端强模型只重跑本步）' : ''}`,
         }
         pipeCur.value = null
       } else if (e.event === 'pipeline_done') {
         pipeCur.value = null
+        if (d.upgrade && !pipeUpgrade.value) {
+          rememberCloudOffer(d.upgrade, {
+            stage: d.stage || stageId.value,
+            ep: d.ep || ep.value || '',
+            name: d.name || d.stage || stageId.value,
+            kind: 'run',
+          })
+        }
         handleDone(d)
       } else if (e.event === 'error') {
         pipeNotice.value = { kind: 'bad', text: d.message || '流水线失败' }
@@ -1820,6 +2130,17 @@ const cfgRows = ref<CfgRow[]>([])
 const cfgImageModel = ref('')
 const cfgImageSize = ref('1024x1024')
 const cfgImageBaseUrl = ref('')
+const cfgImageSeed = ref('')
+const cfgImageStyleSuffix = ref('')
+const cfgCloudAllow = ref(false)
+const cfgCloudMode = ref<'ask' | 'auto'>('ask')
+const cfgCloudModel = ref('')
+const cfgCloudBaseUrl = ref('')
+const cfgCloudApiKey = ref('')
+const cfgFailover = ref(true)
+const cfgBackupBaseUrl = ref('')
+const cfgBackupModel = ref('')
+const cfgBackupApiKey = ref('')
 const imgProbeBusy = ref(false)
 const imgProbeRes = ref<DramaImageProbeResult | null>(null)
 const imgTestBusy = ref(false)
@@ -1838,6 +2159,17 @@ const openModelSettings = () => {
   cfgImageModel.value = llmCfg.value?.image_model || ''
   cfgImageSize.value = llmCfg.value?.image_size || '1024x1024'
   cfgImageBaseUrl.value = llmCfg.value?.image_base_url_override ?? ''
+  cfgImageSeed.value = llmCfg.value?.image_seed !== null && llmCfg.value?.image_seed !== undefined ? String(llmCfg.value.image_seed) : ''
+  cfgImageStyleSuffix.value = llmCfg.value?.image_style_suffix || ''
+  cfgCloudAllow.value = !!llmCfg.value?.cloud_allow
+  cfgCloudMode.value = llmCfg.value?.cloud_mode === 'auto' ? 'auto' : 'ask'
+  cfgCloudModel.value = llmCfg.value?.cloud_model || ''
+  cfgCloudBaseUrl.value = llmCfg.value?.cloud_base_url_override ?? ''
+  cfgCloudApiKey.value = ''
+  cfgFailover.value = llmCfg.value?.llm_failover !== false
+  cfgBackupBaseUrl.value = llmCfg.value?.llm_backup_base_url || ''
+  cfgBackupModel.value = llmCfg.value?.llm_backup_model || ''
+  cfgBackupApiKey.value = ''
   imgProbeRes.value = null
   imgTestRes.value = null
   cfgOpen.value = true
@@ -1845,6 +2177,21 @@ const openModelSettings = () => {
 
 const saveModelSettings = async (opts?: { keepOpen?: boolean; silent?: boolean }) => {
   if (cfgSaving.value) return false
+  const seedText = cfgImageSeed.value.trim()
+  if (seedText && (!/^\d+$/.test(seedText) || !Number.isSafeInteger(Number(seedText)))) {
+    msg.warning('默认 Seed 要是非负整数，留空表示不固定')
+    return false
+  }
+  // 总开关默认关：从关拨到开必须先弹费用与安全边界提示
+  if (cfgCloudAllow.value && !llmCfg.value?.cloud_allow) {
+    const tip =
+      '开启「允许云端增强」后，触发质量升级或手动选择时会调用云端强模型，按实际 token 计费。\n\n' +
+      (cfgCloudMode.value === 'auto'
+        ? '当前选的是「自动切换」：满足 4 个硬信号且未夹带原著原文时，不再逐次询问就会发云端请求，请确认预算可控。\n\n'
+        : '当前选的是「询问后再切」：每次切云端前都会弹卡片写明原因与预计 tokens，等你确认才发。\n\n') +
+      '原著原文不出本机（服务端强制扫描）；云端产出与本地过同一套门禁；覆盖前自动存快照可回退。\n\n确定开启？'
+    if (!window.confirm(tip)) return false
+  }
   cfgSaving.value = true
   try {
     const stage_models: Record<string, string> = {}
@@ -1861,6 +2208,17 @@ const saveModelSettings = async (opts?: { keepOpen?: boolean; silent?: boolean }
       image_model: cfgImageModel.value.trim(),
       image_size: cfgImageSize.value.trim() || '1024x1024',
       image_base_url: cfgImageBaseUrl.value.trim(),
+      image_seed: seedText ? Number(seedText) : null,
+      image_style_suffix: cfgImageStyleSuffix.value,
+      cloud_allow: cfgCloudAllow.value,
+      cloud_mode: cfgCloudMode.value,
+      cloud_model: cfgCloudModel.value.trim(),
+      cloud_base_url: cfgCloudBaseUrl.value.trim(),
+      llm_failover: cfgFailover.value,
+      llm_backup_base_url: cfgBackupBaseUrl.value.trim(),
+      llm_backup_model: cfgBackupModel.value.trim(),
+      ...(cfgCloudApiKey.value.trim() ? { cloud_api_key: cfgCloudApiKey.value.trim() } : {}),
+      ...(cfgBackupApiKey.value.trim() ? { llm_backup_api_key: cfgBackupApiKey.value.trim() } : {}),
     })
     if (r?.config) llmCfg.value = r.config as DramaLlmConfig
     if (!opts?.keepOpen) cfgOpen.value = false
@@ -1923,6 +2281,13 @@ const imgSaved = ref<Record<string, boolean>>({})
 const imgGallery = ref<DramaSavedImage[]>([])
 const imgGalleryLoading = ref(false)
 const imgPreview = ref<DramaSavedImage | null>(null)
+/** 单条出图增强：固定 seed（空=不固定）与参考底图锁角色（走 /images/edits） */
+const imgSeed = ref('')
+const imgRefRel = ref('')
+const curEntryBoundRel = computed(() => {
+  const e = imgEntries.value.find((x) => x.key === imgEntryKey.value)
+  return e?.bound?.rel || ''
+})
 
 const imgUrl = (rel?: string | null) => (rel ? dramaFileUrl(pid.value, rel) : '')
 
@@ -1986,6 +2351,11 @@ const doGenerateImages = async () => {
     msg.warning('先选一条提示词，或直接填写提示词')
     return
   }
+  const seedText = imgSeed.value.trim()
+  if (seedText && (!/^\d+$/.test(seedText) || !Number.isSafeInteger(Number(seedText)))) {
+    msg.warning('Seed 要是非负整数，留空表示不固定')
+    return
+  }
   imgBusy.value = true
   imgSel.value = null
   imgSaved.value = {}
@@ -1994,6 +2364,8 @@ const doGenerateImages = async () => {
       stage: curStage.value.id,
       prompt,
       entry_id: imgEntryKey.value || '',
+      ...(seedText ? { seed: Number(seedText) } : {}),
+      ...(imgRefRel.value ? { ref_rel: imgRefRel.value } : {}),
     })
     imgGen.value = r
     const okCount = (r.candidates || []).filter((c) => c.ok).length
@@ -3557,6 +3929,16 @@ watch(pipeRunning, (now, before) => {
                   </n-button>
                   <n-button
                     size="small"
+                    type="warning"
+                    ghost
+                    title="先出确认卡（写明原因与预计 token），确认后才发云端请求"
+                    :disabled="fixBusy || pipeBusy"
+                    @click="askCloudGateFix"
+                  >
+                    云端强模型修
+                  </n-button>
+                  <n-button
+                    size="small"
                     :disabled="fixBusy || pipeBusy"
                     @click="editing = true"
                   >
@@ -3580,6 +3962,85 @@ watch(pipeRunning, (now, before) => {
                   {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
                 </span>
                 <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
+              </div>
+
+              <!-- 第二批：云端强模型升级确认卡（默认询问后再切，确认才发请求） -->
+              <div v-if="pipeUpgrade" class="wb-cloud-card">
+                <div class="wb-cloud-hd">
+                  <b>{{ pipeUpgrade.kind === 'fix' ? '云端强模型修复建议' : '云端强模型升级建议' }}</b>
+                  <span class="wb-cloud-tag">{{ pipeUpgrade.signal_label }}</span>
+                  <button type="button" class="wb-cloud-x" title="暂不切换" @click="pipeUpgrade = null">×</button>
+                </div>
+                <p class="wb-cloud-reason">{{ pipeUpgrade.reason }}</p>
+                <p v-if="pipeUpgrade.cloud_error || pipeUpgrade.cloud_failed" class="wb-cloud-err">
+                  上次云端尝试未成功：{{ pipeUpgrade.cloud_error || pipeUpgrade.cloud_failed }}
+                </p>
+                <div class="wb-cloud-meta">
+                  <span>当前模型：{{ pipeUpgrade.local_model || '默认' }}</span>
+                  <span>→ 云端模型：<b>{{ pipeUpgrade.model || '未配置' }}</b></span>
+                  <span>预计输入 ≈ {{ fmtLen(pipeUpgrade.est_input_tokens) }} tok</span>
+                  <span>预计输出 ≤ {{ fmtLen(pipeUpgrade.est_output_tokens) }} tok</span>
+                  <span v-if="pipeUpgrade.max_tokens">上限 {{ pipeUpgrade.max_tokens }} tok</span>
+                </div>
+                <p class="wb-cloud-cost">
+                  {{ pipeUpgrade.cost_note || '云端按实际 token 计费；只重跑当前这一步，仍须过同一套门禁。' }}
+                  <em v-if="pipeUpgrade.allow_enabled">
+                    {{ pipeUpgrade.mode === 'auto' ? '（当前已设「自动切换」，本次手动触发同样只跑当前步）' : '（已开启云端增强；确认后仅重跑当前这一步）' }}
+                  </em>
+                  <em v-else>（总开关尚未开启：点确认会先弹费用提示，开启后只跑这一步）</em>
+                </p>
+                <div v-if="!pipeUpgrade.privacy_ok" class="wb-cloud-privacy">
+                  已按「原著原文不出本机」拦截：{{ pipeUpgrade.privacy_reason }}
+                  <code v-if="pipeUpgrade.privacy_snippet">「{{ pipeUpgrade.privacy_snippet }}」</code>
+                  <span>请改用本地模型并精简指令中的原文引用，云端不会收到这段内容。</span>
+                </div>
+                <div class="wb-cloud-act">
+                  <n-button
+                    size="small"
+                    type="warning"
+                    :loading="cloudActionBusy"
+                    :disabled="!pipeUpgrade.privacy_ok || pipeBusy || fixBusy"
+                    @click="confirmCloudUpgrade"
+                  >
+                    {{ pipeUpgrade.allow_enabled ? (pipeUpgrade.kind === 'fix' ? '确认用云端修复本步' : '确认切云端强模型重跑本步') : '开启云端增强并只跑本步' }}
+                  </n-button>
+                  <n-button size="small" quaternary :disabled="cloudActionBusy" @click="pipeUpgrade = null">暂不切换</n-button>
+                </div>
+              </div>
+
+              <!-- 第二批：云端产出回退横幅（回退到云端覆盖前的本地版本快照） -->
+              <div v-if="cloudLastResult" class="wb-cloud-bar">
+                <span>
+                  最近云端产出：「{{ cloudLastResult.stageName }}」· {{ cloudLastResult.model || '云端强模型' }}（与本地同一套门禁）
+                </span>
+                <n-button
+                  v-if="cloudLastResult.rollbackId"
+                  size="tiny"
+                  type="warning"
+                  secondary
+                  :loading="cloudRollbackBusy"
+                  @click="rollbackCloudVersion"
+                >
+                  一键回退本地版本
+                </n-button>
+                <button type="button" class="wb-cloud-x" title="收起提示" @click="cloudLastResult = null">×</button>
+              </div>
+
+              <!-- 第二批：技能换版 / 参考图变更只读提醒（不进自动重跑） -->
+              <div v-if="curStage && (curStage.skill_stale || curStage.image_changed)" class="wb-remind-bar">
+                <div v-if="curStage.skill_stale" class="wb-remind-row">
+                  <span class="wb-remind-tag">技能已换版</span>
+                  <span class="wb-remind-txt">
+                    本步技能包在上次通过后更新过（{{ (curStage.skill_stale_reasons || []).join('；') || 'SKILL 指纹变化' }}）。只提醒，不自动标脏、不自动重跑。
+                  </span>
+                  <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage.can_run" @click="rerunCurrentLocal">
+                    本地重跑本步
+                  </n-button>
+                </div>
+                <div v-if="curStage.image_changed" class="wb-remind-row">
+                  <span class="wb-remind-tag">参考图已变更</span>
+                  <span class="wb-remind-txt">本步绑定的参考底图/首帧在通过后改过，建议核对角色一致性后再决定是否重跑（不会自动触发重跑）。</span>
+                </div>
               </div>
 
               <!-- 文档区：生成时整块换成流式正文，跑完落盘再显示文件内容 -->
@@ -3617,6 +4078,16 @@ watch(pipeRunning, (now, before) => {
                       @click="runGate"
                     >
                       只跑门禁
+                    </n-button>
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      type="warning"
+                      :disabled="pipeBusy || !curStage?.can_run"
+                      title="用云端强模型只重跑当前这一步（先出确认卡，确认后才发请求）"
+                      @click="askManualCloudRerun"
+                    >
+                      云端重跑本步
                     </n-button>
                     <template v-if="!liveStage && !pipeBusy">
                       <n-button v-if="!editing" size="tiny" quaternary :disabled="!docText" @click="editing = true">
@@ -3905,6 +4376,31 @@ watch(pipeRunning, (now, before) => {
                     spellcheck="false"
                     placeholder="选中条目会自动填入提示词，也可以直接改…"
                   />
+                  <div class="wb-img-enh">
+                    <label>
+                      Seed
+                      <input v-model="imgSeed" class="wb-proj wb-img-seed" placeholder="留空随机" />
+                    </label>
+                    <label class="wb-img-reflab">
+                      参考底图锁角色
+                      <select v-model="imgRefRel" class="wb-proj">
+                        <option value="">不垫图（文生图）</option>
+                        <option v-for="im in imgGallery" :key="im.rel" :value="im.rel">
+                          {{ im.entry_id || im.rel.split('/').pop() }}{{ im.saved_at ? ' · ' + im.saved_at.slice(5, 16) : '' }}
+                        </option>
+                      </select>
+                    </label>
+                    <button
+                      v-if="curEntryBoundRel && imgRefRel !== curEntryBoundRel"
+                      type="button"
+                      class="wb-btn"
+                      title="把本条已绑定的参考图作为底图走改图接口"
+                      @click="imgRefRel = curEntryBoundRel"
+                    >
+                      用已绑底图
+                    </button>
+                    <span v-if="imgRefRel" class="wb-img-tip">垫图改图（需渠道支持 /images/edits）</span>
+                  </div>
                   <div class="wb-img-act">
                     <n-button
                       size="small"
@@ -4078,6 +4574,136 @@ watch(pipeRunning, (now, before) => {
                   </div>
                   <span v-else class="wb-kv-s wb-switch-lock">仅管理员可切换</span>
                 </div>
+              </div>
+
+              <!-- 第二批：只读问答抽屉（纯读本地状态与快照，不调模型） -->
+              <div class="wb-card wb-qa-card">
+                <div class="wb-card-hd">
+                  <b>只读问答 · 本步透视</b>
+                  <span class="wb-qa-hd-btns">
+                    <n-button size="tiny" quaternary text :loading="qaLoading" @click="loadQa">刷新</n-button>
+                    <n-button size="tiny" quaternary text @click="qaOpen = !qaOpen">{{ qaOpen ? '收起' : '展开' }}</n-button>
+                  </span>
+                </div>
+                <template v-if="qaOpen">
+                  <div class="wb-qa-tabs">
+                    <button
+                      type="button"
+                      :class="{ on: qaTab === 'locked' }"
+                      @click="selectQaTab('locked')"
+                    >为什么锁着</button>
+                    <button
+                      type="button"
+                      :class="{ on: qaTab === 'fed' }"
+                      @click="selectQaTab('fed')"
+                    >这一步喂了什么</button>
+                    <button
+                      type="button"
+                      :class="{ on: qaTab === 'impact' }"
+                      @click="selectQaTab('impact')"
+                    >改了会影响谁</button>
+                    <button
+                      type="button"
+                      :class="{ on: qaTab === 'last_diff' }"
+                      @click="selectQaTab('last_diff')"
+                    >上版改了什么</button>
+                  </div>
+                  <p v-if="!qaData && qaLoading" class="wb-card-note">读取中…</p>
+                  <p v-else-if="!qaData" class="wb-card-note">暂时没有读到数据，点「刷新」重试。</p>
+
+                  <!-- 1. 为什么锁着 -->
+                  <div v-else-if="qaTab === 'locked'" class="wb-qa-body">
+                    <p class="wb-qa-sum">{{ qaData.locked.summary }}</p>
+                    <ul v-if="qaData.locked.missing_deps.length" class="wb-qa-list">
+                      <li v-for="d in qaData.locked.missing_deps" :key="d.id">
+                        <span>{{ d.name }}</span>
+                        <em>{{ STATUS_META[d.status]?.label || d.status }}</em>
+                      </li>
+                    </ul>
+                    <div v-if="qaData.locked.action" class="wb-qa-act">
+                      <n-button size="tiny" type="primary" secondary @click="qaRunAction(qaData.locked.action)">
+                        {{ qaData.locked.action.label }} →
+                      </n-button>
+                    </div>
+                    <details v-if="qaData.locked.other_locked.length" class="wb-qa-more">
+                      <summary>本集其它未解锁阶段（{{ qaData.locked.other_locked.length }}）</summary>
+                      <ul class="wb-qa-list">
+                        <li v-for="o in qaData.locked.other_locked.slice(0, 8)" :key="o.id">
+                          <span>{{ o.name }}：{{ o.reason }}</span>
+                        </li>
+                      </ul>
+                    </details>
+                  </div>
+
+                  <!-- 2. 这一步喂了什么 -->
+                  <div v-else-if="qaTab === 'fed'" class="wb-qa-body">
+                    <p class="wb-qa-sum">{{ qaData.fed.summary }}</p>
+                    <div class="wb-qa-kv">
+                      <span>模型：{{ qaData.fed.model }}（上限 {{ qaData.fed.max_tokens }}）</span>
+                      <span>主技能：{{ qaData.fed.skill }}（{{ qaData.fed.skill_chars }} 字 · {{ qaData.fed.skill_digest.slice(0, 10) }}）</span>
+                      <span v-if="qaData.fed.extra_skills.length">附加技能：{{ qaData.fed.extra_skills.join('、') }}</span>
+                      <span>上游文档 {{ qaData.fed.upstream_docs.length }} 份 / 注入 {{ qaData.fed.upstream_chars }} 字（预算 {{ qaData.fed.upstream_budget }} 字）</span>
+                    </div>
+                    <ul v-if="qaData.fed.upstream_docs.length" class="wb-qa-list">
+                      <li v-for="d in qaData.fed.upstream_docs" :key="d.id">
+                        <span>{{ d.name }}（{{ d.doc }}）</span><em>{{ d.chars }} 字</em>
+                      </li>
+                    </ul>
+                    <details class="wb-qa-more" open>
+                      <summary>参考文件 refs：{{ qaData.fed.refs.length }} 份 / {{ qaData.fed.refs_chars }} 字（预算 {{ qaData.fed.refs_budget }} 字）</summary>
+                      <ul class="wb-qa-list">
+                        <li v-for="r in qaData.fed.refs" :key="r.name">
+                          <span>{{ r.name }}</span><em>{{ r.chars }} 字</em>
+                        </li>
+                      </ul>
+                      <p v-if="qaData.fed.refs_dropped.length" class="wb-qa-warn">
+                        超预算未注入：{{ qaData.fed.refs_dropped.join('、') }}
+                      </p>
+                    </details>
+                    <p class="wb-card-note">整份提示词约 {{ qaData.fed.prompt_chars }} 字（含记忆 {{ qaData.fed.memory_chars }} 字）。</p>
+                  </div>
+
+                  <!-- 3. 改了会影响谁 -->
+                  <div v-else-if="qaTab === 'impact'" class="wb-qa-body">
+                    <p class="wb-qa-sum">{{ qaData.impact.summary }}</p>
+                    <p v-if="qaData.impact.note" class="wb-card-note">{{ qaData.impact.note }}</p>
+                    <div class="wb-qa-chips">
+                      <span
+                        v-for="d in qaData.impact.downstream"
+                        :key="d.id"
+                        class="wb-qa-chip"
+                        :class="{ pass: d.passed, stale: d.stale }"
+                        :title="`状态：${STATUS_META[d.status]?.label || d.status}`"
+                      >{{ d.name }}{{ d.stale ? '（需重跑）' : d.passed ? '（已过）' : '' }}</span>
+                      <span v-if="!qaData.impact.downstream.length" class="wb-card-note">没有下游依赖本步。</span>
+                    </div>
+                    <p v-if="qaData.impact.current_stale_names.length" class="wb-card-note">
+                      本集当前已标「需重跑」：{{ qaData.impact.current_stale_names.join('、') }}
+                    </p>
+                  </div>
+
+                  <!-- 4. 上版改了什么、要不要重跑下游 -->
+                  <div v-else class="wb-qa-body">
+                    <p class="wb-qa-sum">{{ qaData.last_diff.summary }}</p>
+                    <template v-if="qaData.last_diff.available && qaData.last_diff.changed">
+                      <div class="wb-qa-diff">
+                        <div
+                          v-for="(s, i) in (qaData.last_diff.samples || [])"
+                          :key="i"
+                          class="wb-qa-dline"
+                          :class="s.kind"
+                        >
+                          {{ s.kind === 'add' ? '+ ' : '- ' }}{{ s.text || ' ' }}
+                        </div>
+                      </div>
+                      <div v-if="qaData.last_diff.need_rerun_downstream.length" class="wb-qa-act">
+                        <n-button size="tiny" type="warning" secondary :disabled="pipeBusy" @click="qaRerunDownstream">
+                          确认后重跑受影响下游（{{ qaData.last_diff.need_rerun_downstream.length }}）
+                        </n-button>
+                      </div>
+                    </template>
+                  </div>
+                </template>
               </div>
 
               <!-- 批次 1：按阶段统计的分位数与稳定性（sidecar 本地步骤记录，不依赖网关记账权限） -->
@@ -4790,6 +5416,76 @@ watch(pipeRunning, (now, before) => {
           <p class="wb-cfg-note">
             图片生成走模型网关 /v1/images/generations，默认沿用当前 LLM 的地址与令牌；令牌需有权访问该图片模型
             （也可用环境变量 DRAMA_IMAGE_BASE_URL / DRAMA_IMAGE_API_KEY 单独指定）。
+          </p>
+          <div class="wb-cfg-row2 wb-cfg-subrow">
+            <label>
+              默认 Seed（留空随机）
+              <n-input v-model:value="cfgImageSeed" size="small" placeholder="例如 20261206；多候选按 +1 递增" />
+            </label>
+            <label>
+              默认风格后缀（拼到每条出图提示词末尾）
+              <n-input v-model:value="cfgImageStyleSuffix" size="small" placeholder="留空不追加，如 cinematic lighting, film grain" />
+            </label>
+          </div>
+        </div>
+
+        <div class="wb-cfg-img wb-cfg-sec">
+          <b>云端强模型质量升级（只重跑当前这一步）</b>
+          <label class="wb-cfg-chk">
+            <input v-model="cfgCloudAllow" type="checkbox" />
+            允许云端增强（总开关默认关；从关拨到开保存时会弹费用提示）
+          </label>
+          <div class="wb-cfg-row2">
+            <label>
+              切换模式
+              <select v-model="cfgCloudMode" class="wb-proj">
+                <option value="ask">询问后再切（默认）：弹卡片写原因与预计 token，确认才发</option>
+                <option value="auto">自动切换：硬触发且未夹带原著原文时自动重跑本步</option>
+              </select>
+            </label>
+            <label>
+              云端强模型名（留空跟随当前模型）
+              <n-input v-model:value="cfgCloudModel" size="small" :placeholder="llmCfg?.llm_model || '模型名'" />
+            </label>
+          </div>
+          <div class="wb-cfg-row2 wb-cfg-subrow">
+            <label>
+              云端接口地址（留空用当前 LLM 网关）
+              <n-input v-model:value="cfgCloudBaseUrl" size="small" :placeholder="llmCfg?.llm_base_url || 'https://…/v1'" />
+            </label>
+            <label>
+              云端密钥（留空不改{{ llmCfg?.cloud_key_set ? '，当前已可用' : '' }}）
+              <n-input v-model:value="cfgCloudApiKey" type="password" show-password-on="click" size="small" placeholder="留空沿用原密钥 / 主网关令牌" />
+            </label>
+          </div>
+          <p class="wb-cfg-note">
+            4 个硬触发信号：① 调大上限后仍截断；② 2 轮定向修复仍不过门禁；③ 连续空输出或结构检查崩；④ 官方 checker 解析失败。
+            原著原文连续段落服务端强制拦截不出本机；云端产出与本地过同一套门禁；覆盖前自动快照，可一键回退本地版本。
+          </p>
+        </div>
+
+        <div class="wb-cfg-img wb-cfg-sec">
+          <b>网关传输层故障备用渠道</b>
+          <label class="wb-cfg-chk">
+            <input v-model="cfgFailover" type="checkbox" />
+            主渠道超时 / 连接失败 / 5xx 时自动切备用渠道（4xx 内容或鉴权问题不乱切）
+          </label>
+          <div class="wb-cfg-row2">
+            <label>
+              备用渠道接口地址（留空不启用降级）
+              <n-input v-model:value="cfgBackupBaseUrl" size="small" placeholder="https://backup…/v1" />
+            </label>
+            <label>
+              备用模型名（留空沿用原模型名）
+              <n-input v-model:value="cfgBackupModel" size="small" placeholder="备用渠道上的模型名" />
+            </label>
+          </div>
+          <label class="wb-cfg-base">
+            备用渠道密钥（留空不改{{ llmCfg?.llm_backup_key_set ? '，当前已可用' : '' }}）
+            <n-input v-model:value="cfgBackupApiKey" type="password" show-password-on="click" size="small" placeholder="留空沿用原密钥 / 主网关令牌" />
+          </label>
+          <p class="wb-cfg-note">
+            切到备用渠道生成的步骤会在提示里标注「本步走了备用渠道」，模型与 token 照常记录；云端单次重跑失败不会悄悄落回本地或备用渠道。
           </p>
         </div>
         </div>
@@ -6640,4 +7336,62 @@ watch(pipeRunning, (now, before) => {
 .wb-idel-cands { display: flex; gap: 10px; flex-wrap: wrap; }
 .wb-idel-cand { display: flex; flex-direction: column; gap: 4px; width: 160px; }
 .wb-idel-cand img { width: 160px; height: 160px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(128,128,128,.2); }
+
+/* 第二批：云端质量升级确认卡 / 回退横幅 / 换版提醒 */
+.wb-cloud-card { margin: 8px 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--dr-warn-bd, rgba(230,160,32,.45)); background: var(--dr-warn-bg, rgba(230,160,32,.08)); font-size: 12.5px; color: var(--wb-t1); }
+.wb-cloud-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-cloud-hd b { font-size: 13.5px; }
+.wb-cloud-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--dr-warn-bd, rgba(230,160,32,.4)); color: var(--wb-warn); }
+.wb-cloud-x { margin-left: auto; border: none; background: transparent; color: var(--wb-t3); font-size: 16px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+.wb-cloud-reason { margin: 8px 0 4px; line-height: 1.6; font-weight: 500; }
+.wb-cloud-err { margin: 4px 0; font-size: 12px; color: var(--wb-bad, #d03050); }
+.wb-cloud-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; font-size: 12px; color: var(--wb-t2); }
+.wb-cloud-cost { margin: 6px 0; font-size: 11.5px; color: var(--wb-t3); line-height: 1.6; }
+.wb-cloud-cost em { font-style: normal; color: var(--wb-t2); }
+.wb-cloud-privacy { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(208,48,80,.08); border: 1px solid rgba(208,48,80,.3); color: var(--wb-t1); font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.wb-cloud-privacy code { font-size: 11px; color: var(--wb-t2); word-break: break-all; }
+.wb-cloud-act { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.wb-cloud-bar { margin: 6px 0; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--wb-line); background: rgba(128,128,128,.06); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--wb-t2); }
+.wb-cloud-bar .wb-cloud-x { margin-left: 0; }
+.wb-remind-bar { margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.wb-remind-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--wb-line); font-size: 12px; color: var(--wb-t2); }
+.wb-remind-tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: rgba(32,128,240,.12); color: var(--wb-accent); flex: none; }
+.wb-remind-txt { flex: 1; min-width: 200px; line-height: 1.5; }
+
+/* 第二批：只读问答卡 */
+.wb-qa-hd-btns { display: flex; align-items: center; gap: 4px; }
+.wb-qa-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; margin: 8px 0 10px; }
+.wb-qa-tabs button { border: 1px solid var(--wb-line); background: transparent; color: var(--wb-t2); border-radius: 6px; padding: 5px 6px; font-size: 11.5px; cursor: pointer; }
+.wb-qa-tabs button.on { border-color: var(--wb-accent); color: var(--wb-accent); background: rgba(32,128,240,.08); }
+.wb-qa-body { font-size: 11.5px; color: var(--wb-t2); }
+.wb-qa-sum { margin: 0 0 8px; line-height: 1.65; color: var(--wb-t1); }
+.wb-qa-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.wb-qa-list li { display: flex; justify-content: space-between; gap: 8px; line-height: 1.45; }
+.wb-qa-list li span { word-break: break-all; }
+.wb-qa-list li em { font-style: normal; color: var(--wb-t3); flex: none; }
+.wb-qa-kv { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--wb-t3); margin-bottom: 6px; word-break: break-all; }
+.wb-qa-more { margin-top: 6px; font-size: 11.5px; }
+.wb-qa-more summary { cursor: pointer; color: var(--wb-t2); }
+.wb-qa-warn { font-size: 11px; color: var(--wb-warn); margin: 4px 0; }
+.wb-qa-act { margin-top: 8px; }
+.wb-qa-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.wb-qa-chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--wb-line); color: var(--wb-t3); }
+.wb-qa-chip.pass { color: var(--wb-ok); border-color: var(--wb-ok); }
+.wb-qa-chip.stale { color: var(--wb-warn); border-color: var(--wb-warn); }
+.wb-qa-diff { max-height: 180px; overflow: auto; border-radius: 6px; background: rgba(128,128,128,.06); padding: 6px 8px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.5; }
+.wb-qa-dline { white-space: pre-wrap; word-break: break-all; }
+.wb-qa-dline.add { color: var(--wb-ok); }
+.wb-qa-dline.del { color: var(--wb-bad, #d03050); }
+
+/* 第二批：单条出图 seed / 垫图 & 模型设置新区块 */
+.wb-img-enh { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; font-size: 11px; color: var(--wb-t2); }
+.wb-img-enh label { display: flex; flex-direction: column; gap: 3px; }
+.wb-img-seed { width: 110px; }
+.wb-img-reflab { flex: 1; min-width: 180px; }
+.wb-img-reflab select { width: 100%; max-width: 320px; }
+.wb-cfg-subrow { margin-top: 8px; }
+.wb-cfg-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--wb-line); }
+.wb-cfg-sec .wb-proj { width: 100%; }
+.wb-cfg-chk { display: flex; align-items: center; gap: 6px; margin: 8px 0 10px; font-size: 12px; color: var(--wb-t1); cursor: pointer; }
+.wb-cfg-chk input { accent-color: var(--wb-accent); }
 </style>

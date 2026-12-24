@@ -659,6 +659,9 @@ export class DramaController {
           image_model: body?.image_model,
           image_size: body?.image_size,
           image_base_url: body?.image_base_url,
+          cloud_allow: body?.cloud_allow,
+          cloud_mode: body?.cloud_mode,
+          cloud_model: body?.cloud_model,
         },
       })
       .catch(() => {});
@@ -1063,6 +1066,21 @@ export class DramaController {
     );
   }
 
+  @Get('projects/:id/qa')
+  @SkipThrottle()
+  @ApiOperation({ summary: '只读问答抽屉（为什么锁着/喂了什么/影响谁/上版改了什么），不调模型' })
+  qa(
+    @Param('id') id: string,
+    @Query('ep') ep?: string,
+    @Query('stage') stage?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/qa?ep=${encodeURIComponent(ep || '')}` +
+        `&stage=${encodeURIComponent(stage || '')}`,
+      { timeoutMs: 20000 },
+    );
+  }
+
   @Get('projects/:id/images/delivery')
   @SkipThrottle()
   @ApiOperation({ summary: '本集图片绑定覆盖率、缺图清单与交付汇总' })
@@ -1176,7 +1194,7 @@ export class DramaController {
     @Res() res: Response,
     @Param('id') id: string,
     @Param('stage') stage: string,
-    @Body() body?: { instruction?: string; extra_blockers?: any[] },
+    @Body() body?: { instruction?: string; extra_blockers?: any[]; use_cloud?: boolean; upgrade_reason?: string },
     @Query('ep') ep?: string,
   ): Promise<void> {
     // 修复要模型按问题单重写整份文档再重跑官方门禁（可能几分钟）：
@@ -1185,6 +1203,10 @@ export class DramaController {
     const payload: Record<string, any> = { instruction: body?.instruction || '' };
     if (Array.isArray(body?.extra_blockers) && body!.extra_blockers!.length) {
       payload.extra_blockers = body!.extra_blockers;
+    }
+    if (body?.use_cloud === true) payload.use_cloud = true;
+    if (typeof body?.upgrade_reason === 'string' && body.upgrade_reason) {
+      payload.upgrade_reason = body.upgrade_reason;
     }
     await this.svc.streamSse(
       res,
@@ -1279,6 +1301,8 @@ export class DramaController {
         include_optional: dto?.include_optional === true,
         overwrite: dto?.overwrite === true,
         all_episodes: dto?.all_episodes === true,
+        use_cloud: dto?.use_cloud === true,
+        upgrade_reason: dto?.upgrade_reason || '',
       },
       dto?.all_episodes === true ? 6 * 3600 * 1000 : 3600000,
     );

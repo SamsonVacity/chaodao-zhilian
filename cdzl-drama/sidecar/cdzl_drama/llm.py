@@ -1,17 +1,39 @@
 """LLM 驱动：OpenAI 兼容 /chat/completions + Anthropic Messages API，流式。零依赖（urllib）。"""
 
+import http.client
 import json
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Iterator, List
+from typing import Iterator, List, Optional
 
 from .config import config
 
 
 class LLMError(RuntimeError):
     pass
+
+
+class _TransportError(LLMError):
+    """连接建立阶段的失败：retryable=True 表示超时/连接失败/5xx，可切备用渠道。"""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+# 最近一次调用的渠道情况（线程局部）：primary 主渠道 / backup 备用渠道 / cloud 云端增强。
+_channel_state = threading.local()
+
+
+def channel_info() -> dict:
+    c = getattr(_channel_state, "value", None)
+    return dict(c) if isinstance(c, dict) else {"channel": "primary", "fallback_reason": ""}
+
+
+def _set_channel(channel: str, reason: str = "") -> None:
+    _channel_state.value = {"channel": channel, "fallback_reason": reason or ""}
 
 
 # 最近一次流式响应的结束原因（OpenAI finish_reason / Anthropic stop_reason）。
@@ -59,8 +81,8 @@ def _record_usage(u: dict) -> None:
         _usage_state.value = cur
 
 
-def _is_anthropic() -> bool:
-    return (config.llm_provider or "").lower() == "anthropic"
+def _is_anthropic(provider: str = "") -> bool:
+    return ((provider or config.llm_provider or "").lower()) == "anthropic"
 
 
 def _anthropic_messages(messages: List[dict]) -> List[dict]:
@@ -87,14 +109,36 @@ def usage_tag(project: str, stage, episode: str = "") -> str:
     return ":".join(parts)[:120]
 
 
-def _post(messages: List[dict], stream: bool, stage=None, tag: str = "", with_usage_opt: bool = False):
-    if not config.llm_configured:
-        raise LLMError("未接入模型：请先配置模型接口（base_url 与 model）")
-    # 每个阶段可以用不同的模型和输出上限：剧本要长，提示词要省。
-    # stage 传 Stage 对象或阶段 id 都行，不传就走全局默认。
-    model = config.model_for(stage)
-    max_tokens = config.max_tokens_for(stage)
-    if _is_anthropic():
+def _can_failover(err: Exception, override: Optional[dict]) -> bool:
+    """只在「主渠道、非云端 override、开了降级开关、配置了备用地址、且是超时/连接失败/5xx」时降级。
+
+    内容问题（400 参数错 / 401 密钥错 / 403 无权 / 404 模型不存在 / 422 格式）绝不自动换渠道：
+    换了渠道同样会失败，反而掩盖真实报错。备用渠道请求本身也不再递归降级。
+    """
+    if override is not None:
+        return False
+    if not getattr(config, "llm_failover", True):
+        return False
+    backup = (getattr(config, "llm_backup_base_url", "") or "").strip()
+    if not backup or backup == (config.llm_base_url or "").strip():
+        return False
+    if isinstance(err, _TransportError) and err.retryable:
+        return True
+    return False
+
+
+def _post_once(
+    base_url: str,
+    api_key: str,
+    model: str,
+    max_tokens: int,
+    provider: str,
+    messages: List[dict],
+    stream: bool,
+    with_usage_opt: bool,
+    tag: str,
+):
+    if _is_anthropic(provider):
         payload = {
             "model": model,
             "messages": _anthropic_messages(messages),
@@ -104,10 +148,10 @@ def _post(messages: List[dict], stream: bool, stage=None, tag: str = "", with_us
         }
         headers = {
             "Content-Type": "application/json",
-            "x-api-key": config.llm_api_key or "",
+            "x-api-key": api_key or "",
             "anthropic-version": "2023-06-01",
         }
-        url = config.llm_base_url.rstrip("/") + "/messages"
+        url = base_url.rstrip("/") + "/messages"
     else:
         payload = {
             "model": model,
@@ -121,36 +165,75 @@ def _post(messages: List[dict], stream: bool, stage=None, tag: str = "", with_us
         if stream and with_usage_opt:
             # 让 OpenAI 兼容网关在流末尾回传 token usage（不认该参数的 400 由 stream() 降级重发）
             payload["stream_options"] = {"include_usage": True}
-        # 思考强度：配置了才带（空 = 交给上游默认）。网关按原样透传给上游；
-        # 思考型模型若一直用默认 high，会把 max_tokens 全耗在 reasoning 上。
         if getattr(config, "llm_reasoning_effort", ""):
             payload["reasoning_effort"] = config.llm_reasoning_effort
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {config.llm_api_key or 'none'}",
+            "Authorization": f"Bearer {api_key or 'none'}",
         }
-        url = config.llm_base_url.rstrip("/") + "/chat/completions"
+        url = base_url.rstrip("/") + "/chat/completions"
 
-    # 记账标签：模型网关读到后记进用量日志，按项目/阶段归账
     if tag:
         headers["X-CDZL-Tag"] = tag
-
     req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
+        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
     )
     try:
         return urllib.request.urlopen(req, timeout=config.llm_timeout)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")[:500]
-        raise LLMError(f"模型接口 {e.code}：{body}") from e
-    except urllib.error.URLError as e:
-        raise LLMError(
-            f"连不上模型接口 {config.llm_base_url}（{e.reason}）。"
-            f"检查 DRAMA_LLM_BASE_URL 与模型服务是否启动。"
+        raise _TransportError(
+            f"模型接口 {e.code}：{body}", retryable=(500 <= int(e.code) < 600)
         ) from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+        reason = getattr(e, "reason", None) or str(e)
+        raise _TransportError(
+            f"连不上模型接口 {base_url}（{reason}）。检查模型服务是否启动或网络超时。",
+            retryable=True,
+        ) from e
+
+
+def _post(
+    messages: List[dict],
+    stream: bool,
+    stage=None,
+    tag: str = "",
+    with_usage_opt: bool = False,
+    override: Optional[dict] = None,
+):
+    ov = override or {}
+    base = (ov.get("base_url") or config.llm_base_url or "").strip()
+    model = (ov.get("model") or config.model_for(stage) or "").strip()
+    if not base or not model:
+        raise LLMError("未接入模型：请先配置模型接口（base_url 与 model）")
+    max_tokens = int(ov.get("max_tokens") or config.max_tokens_for(stage))
+    key = ov.get("api_key") if "api_key" in ov else config.llm_api_key
+    provider = ov.get("provider") or config.llm_provider
+
+    try:
+        resp = _post_once(
+            base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag
+        )
+        if ov.get("channel_label"):
+            _set_channel(str(ov["channel_label"]), "")
+        else:
+            _set_channel("primary", "")
+        return resp
+    except LLMError as e:
+        if not _can_failover(e, override):
+            raise
+        b_base = config.llm_backup_base_url.strip()
+        b_key = config.llm_backup_api_key or config.llm_api_key
+        b_model = config.llm_backup_model or model
+        try:
+            resp = _post_once(
+                b_base, b_key or "", b_model, max_tokens, config.llm_provider,
+                messages, stream, with_usage_opt, tag,
+            )
+            _set_channel("backup", str(e)[:200])
+            return resp
+        except LLMError as be:
+            raise LLMError(f"主渠道失败（{e}）；备用渠道也失败（{be}）") from be
 
 
 def _iter_sse(resp) -> Iterator[str]:
@@ -233,23 +316,41 @@ def _iter_sse(resp) -> Iterator[str]:
         yield "".join(pending_reasoning)
 
 
-def stream(messages: List[dict], stage=None, tag: str = "") -> Iterator[str]:
-    """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。"""
+def stream(
+    messages: List[dict],
+    stage=None,
+    tag: str = "",
+    override: Optional[dict] = None,
+) -> Iterator[str]:
+    """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。
+
+    override 可单次覆盖 model / max_tokens / base_url / api_key（如云端强模型重跑当前步），
+    不改全局 config；override 模式下不自动切备用渠道，避免云端请求悄悄落回本地。
+    """
     _set_finish_reason("")
     _usage_state.value = {}
+    _set_channel("primary", "")
     try:
-        resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True)
+        if override is not None:
+            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True, override=override)
+        else:
+            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True)
     except LLMError as e:
         msg = str(e)
         # 部分本地推理服务 / 老网关严格校验字段，不认 stream_options 会报 400：去掉后重发一次
         if any(k in msg.lower() for k in ("stream_options", "include_usage", "extra_forbidden", "unexpected keyword")):
-            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False)
+            if override is not None:
+                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False, override=override)
+            else:
+                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False)
         else:
             raise
     yield from _iter_sse(resp)
 
 
-def complete(messages: List[dict], stage=None, tag: str = "") -> str:
+def complete(messages: List[dict], stage=None, tag: str = "", override: Optional[dict] = None) -> str:
+    if override is not None:
+        return "".join(stream(messages, stage=stage, tag=tag, override=override))
     return "".join(stream(messages, stage=stage, tag=tag))
 
 

@@ -13,7 +13,7 @@
 from dataclasses import replace
 from typing import List, Optional
 
-from . import llm, pipeline
+from . import cloud_upgrade, llm, pipeline
 from .config import config
 from .project import (
     Project,
@@ -167,24 +167,36 @@ def build_fix_messages(
     ]
 
 
-def _ask(messages: List[dict], stage: Stage, tag: str, before_chars: int) -> str:
-    """调模型重写全文：输出预算按文本长度给足，撞上限被截断则不返回半截稿。"""
-    budget = min(
-        _FIX_MAX_OUTPUT,
-        max(config.max_tokens_for(stage), int(before_chars) + 2048),
+def _ask(messages: List[dict], stage: Stage, tag: str, before_chars: int,
+         cloud: bool = False) -> str:
+    """调模型重写全文：输出预算按文本长度给足，撞上限被截断则不返回半截稿。
+
+    cloud=True 时用云端强模型 override（单次生效，不改全局阶段模型配置）。
+    """
+    cap = 32768 if cloud else _FIX_MAX_OUTPUT
+    budget = min(cap, max(config.max_tokens_for(stage), int(before_chars) + 2048))
+    eff_stage = replace(cloud_upgrade.cloud_stage(stage), max_tokens=budget) if cloud else replace(stage, max_tokens=budget)
+    override = cloud_upgrade.cloud_override(stage) if cloud else None
+    if override is not None:
+        override = {**override, "max_tokens": budget}
+    raw = (
+        llm.complete(messages, stage=eff_stage, tag=tag, override=override)
+        if override is not None
+        else llm.complete(messages, stage=eff_stage, tag=tag)
     )
-    text = pipeline._clean(llm.complete(
-        messages, stage=replace(stage, max_tokens=budget), tag=tag,
-    ))
+    text = pipeline._clean(raw)
     if llm.finish_reason() == "length":
         raise llm.LLMError(
-            f"AI 输出达到上限（{budget} tokens）被截断，文档未写入、原稿保持不变；请重试一次"
+            f"{'云端模型' if cloud else 'AI'}输出达到上限（{budget} tokens）被截断，文档未写入、原稿保持不变；可重试或升级处理"
         )
     return text
 
 
-def _result(stage: Stage, episode: str, gate: dict, text: str, cleaned: int, ok: bool) -> dict:
-    return {
+def _result(stage: Stage, episode: str, gate: dict, text: str, cleaned: int, ok: bool,
+            used_cloud: bool = False, upgrade_reason: str = "",
+            rollback_version_id: Optional[str] = None, upgrade: Optional[dict] = None,
+            model_used: Optional[str] = None) -> dict:
+    out = {
         "ok": ok,
         "already": False,
         "fixed": ok,
@@ -200,23 +212,42 @@ def _result(stage: Stage, episode: str, gate: dict, text: str, cleaned: int, ok:
         "missing": gate.get("missing") or [],
         "official": gate.get("official"),
         "cleaned": cleaned,
+        "used_cloud": bool(used_cloud),
+        "model_used": model_used or (cloud_upgrade.cloud_model() if used_cloud else config.model_for(stage)),
         "at": pipeline._now(),
     }
+    if upgrade_reason:
+        out["upgrade_reason"] = upgrade_reason
+    if rollback_version_id:
+        out["rollback_version_id"] = rollback_version_id
+    if upgrade is not None:
+        out["upgrade"] = upgrade
+    return out
+
+
+def _cloud_guard(proj: Project, messages: List[dict]) -> None:
+    if not config.cloud_allow:
+        raise GateFixError("「允许云端增强」总开关未开启：请先在「模型与图片设置」里开启并确认费用提示。")
+    chk = cloud_upgrade.privacy_check(proj, messages)
+    if not chk["ok"]:
+        raise GateFixError(chk["reason"])
 
 
 def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
-        extra_blockers: Optional[List[dict]] = None) -> dict:
+        extra_blockers: Optional[List[dict]] = None,
+        use_cloud: bool = False, upgrade_reason: str = "") -> dict:
     """让模型按问题单修（最多两轮）；覆盖前自动快照，改完立刻重跑门禁。
 
     extra_blockers：外部补充的修改要求（如审查报告 REV-* 问题单）。
     传入后即便原文本身已过门禁也会按这些要求改写，且改写结果仍须过本阶段门禁。
+    use_cloud=True：直接用云端强模型修（要求 cloud_allow 已开启、通过原文检查）。
+    本地两轮不过且开了 cloud_allow + cloud_mode=auto 时，自动再跑最多两轮云端修复；
+    cloud_mode=ask（默认）时只在结果里带 `upgrade` 建议，由用户确认后再发请求。
     """
     before_raw = proj.read_doc(stage, episode)
     before = "" if is_skeleton_text(before_raw) else before_raw
     storyboard_text = ""
     if stage.id == "video-prompts":
-        # 分镜里的「待补参考图」不改掉，视频提示词每条 MOTION 都会被官方 checker
-        # 判「仍有待补参考图」；自动流水线没有实图可等，纯待补声明转成文生视频。
         sb_stage = BY_ID.get("storyboard")
         if sb_stage is not None:
             sb = proj.read_doc(sb_stage, episode)
@@ -228,7 +259,7 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
     force_by_review = bool(extra_blockers)
     extra_list = [b for b in (extra_blockers or []) if isinstance(b, dict)]
     gate = proj.gate(stage, episode)
-    if gate.get("ok") and before and not force_by_review:
+    if gate.get("ok") and before and not force_by_review and not use_cloud:
         return {
             "ok": True, "already": True, "fixed": False,
             "stage": stage.id, "name": stage.name, "doc": stage.doc, "ep": episode,
@@ -240,14 +271,12 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
             "warnings": gate.get("warnings") or [],
             "blocked_by": gate.get("blocked_by") or [],
             "missing": gate.get("missing") or [],
-            "cleaned": 0,
+            "cleaned": 0, "used_cloud": False, "model_used": config.model_for(stage),
         }
 
     cleaned = 0
     target = proj.target_seconds()
-    if before:
-        # 先做确定性修复：可复制提示词小节内的非 `>` 行（官方必然判不过）、
-        # 分镜时长档位与合计目标；修完若门禁直接通过就不必再调模型。
+    if before and not use_cloud:
         before, removed, adjusted = _autofix(before, stage, target, storyboard_text)
         cleaned += removed
         if removed or adjusted:
@@ -260,32 +289,83 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
     skill = load_skill_for(stage)
     pid = proj.meta.get("id", "")
     tag = llm.usage_tag(pid, stage, episode)
+    used_cloud = False
+    used_reason = ""
+    rollback_vid: Optional[str] = None
+    last_messages: List[dict] = []
+
+    def _run_rounds(is_cloud: bool, rounds: int, cur_text: str, cur_gate: dict) -> tuple:
+        nonlocal cleaned, rollback_vid, used_cloud, used_reason
+        nonlocal gate, last_messages
+        rounds_left = rounds
+        cur = cur_text
+        cur_g = cur_gate
+        if not cur and is_cloud:
+            if not proj.can_run(stage, episode):
+                raise GateFixError(proj.block_reason(stage, episode) or f"「{stage.name}」还没解锁")
+            messages, _inj = build_prompt(stage, skill, proj, episode, instruction)
+            last_messages = messages
+            if is_cloud:
+                _cloud_guard(proj, messages)
+                rollback_vid = rollback_vid or cloud_upgrade.snapshot_before_id(proj, stage, episode)
+            cur = _ask(messages, stage, tag, 0, cloud=True)
+            cur, removed, _a = _autofix(cur, stage, target, storyboard_text)
+            cleaned += removed
+            if not cur:
+                raise llm.LLMError("云端模型返回空内容，未写入文档")
+            proj.write_doc(stage, episode, cur)
+            gate = proj.gate(stage, episode)
+            cur_g = gate
+            if cur_g.get("ok"):
+                used_cloud = True
+                used_reason = upgrade_reason or cloud_upgrade.SIGNAL_MANUAL
+                return True, cur
+        while rounds_left > 0:
+            rounds_left -= 1
+            blockers = list(extra_list) + _blockers(cur_g, stage)
+            messages = build_fix_messages(stage, skill, proj, episode, cur, blockers, instruction)
+            last_messages = messages
+            if is_cloud:
+                _cloud_guard(proj, messages)
+                rollback_vid = rollback_vid or cloud_upgrade.snapshot_before_id(proj, stage, episode)
+            text = (
+                _ask(messages, stage, tag, len(cur), cloud=True)
+                if is_cloud
+                else _ask(messages, stage, tag, len(cur))
+            )
+            text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
+            cleaned += removed
+            if not text:
+                raise llm.LLMError(f"{'云端' if is_cloud else ''}模型返回空内容：可以调大 max_tokens 或重试")
+            proj.write_doc(stage, episode, text)
+            gate = proj.gate(stage, episode)
+            cur_g = gate
+            if cur_g.get("ok"):
+                if is_cloud:
+                    used_cloud = True
+                    used_reason = upgrade_reason or cloud_upgrade.SIGNAL_GATE_ROUNDS
+                return True, text
+            cur = text
+        return False, cur
+
+    if use_cloud:
+        ok_c, before = _run_rounds(True, _FIX_ROUNDS, before, gate)
+        if ok_c:
+            pipeline.after_stage_pass(proj, stage, episode)
+        return _result(
+            stage, episode, gate, before, cleaned, ok=ok_c,
+            used_cloud=True, upgrade_reason=used_reason or upgrade_reason or cloud_upgrade.SIGNAL_MANUAL,
+            rollback_version_id=rollback_vid,
+            model_used=cloud_upgrade.cloud_model(),
+        )
 
     if not before:
-        # 文档还是空的：没东西可修，直接按本阶段技能生成一版
         if not proj.can_run(stage, episode):
-            reason = proj.block_reason(stage, episode) or (
-                f"「{stage.name}」还没解锁：需要先通过上游阶段"
-            )
+            reason = proj.block_reason(stage, episode) or f"「{stage.name}」还没解锁：需要先通过上游阶段"
             raise GateFixError(reason)
         messages, _inject = build_prompt(stage, skill, proj, episode, instruction)
+        last_messages = messages
         text = _ask(messages, stage, tag, 0)
-        text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
-        cleaned += removed
-        if not text:
-            raise llm.LLMError("模型返回空内容：可以调大本阶段的 max_tokens，或重试一次")
-        proj.write_doc(stage, episode, text)
-        gate = proj.gate(stage, episode)
-        if gate.get("ok"):
-            pipeline.after_stage_pass(proj, stage, episode)
-            return _result(stage, episode, gate, text, cleaned, ok=True)
-        before = text  # 生成版没过门禁：接着走修复轮次
-
-    for _round in range(_FIX_ROUNDS):
-        blockers = list(extra_list) + _blockers(gate, stage)
-        messages = build_fix_messages(stage, skill, proj, episode, before, blockers, instruction)
-        text = _ask(messages, stage, tag, len(before))
-        # 模型仍可能把小节内的分隔线/档位外时长写回来：写回前同样修掉，再让真实门禁判定
         text, removed, _adjusted = _autofix(text, stage, target, storyboard_text)
         cleaned += removed
         if not text:
@@ -297,4 +377,24 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
             return _result(stage, episode, gate, text, cleaned, ok=True)
         before = text
 
-    return _result(stage, episode, gate, before, cleaned, ok=False)
+    ok_l, before = _run_rounds(False, _FIX_ROUNDS, before, gate)
+    if ok_l:
+        pipeline.after_stage_pass(proj, stage, episode)
+        return _result(stage, episode, gate, before, cleaned, ok=True)
+
+    detail = "；".join((gate.get("reasons") or [])[:2]) or f"2 轮定向修复未过门禁"
+    offer = cloud_upgrade.make_offer(stage, cloud_upgrade.SIGNAL_GATE_ROUNDS, detail, proj, last_messages)
+    if offer.get("can_auto"):
+        try:
+            ok_c, after_text = _run_rounds(True, _FIX_ROUNDS, before, gate)
+            before = after_text or before
+            if ok_c:
+                pipeline.after_stage_pass(proj, stage, episode)
+            return _result(
+                stage, episode, gate, before, cleaned, ok=ok_c, used_cloud=True,
+                upgrade_reason=upgrade_reason or cloud_upgrade.SIGNAL_GATE_ROUNDS,
+                rollback_version_id=rollback_vid, model_used=cloud_upgrade.cloud_model(),
+            )
+        except llm.LLMError as e:
+            offer["cloud_error"] = str(e)
+    return _result(stage, episode, gate, before, cleaned, ok=False, upgrade=offer)

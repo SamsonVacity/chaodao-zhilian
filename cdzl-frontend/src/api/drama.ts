@@ -728,6 +728,11 @@ export interface DramaStageState {
   /** 是否属于上游改动导致的需重跑（可被一键重跑自动刷新，人工改稿不算） */
   upstream_stale?: boolean
   stale_reasons?: string[]
+  /** 技能已换版（只提醒，不自动进重跑计划） */
+  skill_stale?: boolean
+  skill_stale_reasons?: string[]
+  /** 已绑定的参考图/首帧已变更，建议复核相关提示词 */
+  image_changed?: boolean
 }
 
 export interface DramaProjectSummary {
@@ -918,6 +923,27 @@ export const deleteDramaStageDoc = (id: string, stage: string, ep?: string) =>
 export const gateDramaStage = (id: string, stage: string, ep?: string) =>
   http.post<any>(`/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}`, {}, { params: { ep }, timeout: 60000 }).then((r) => unwrap<any>(r.data))
 
+/** 云端质量升级建议（4 硬信号触发时由 sidecar 返回；前端确认后才发请求） */
+export interface DramaUpgradeOffer {
+  signal: string
+  signal_label: string
+  reason: string
+  model: string
+  local_model?: string
+  max_tokens: number
+  est_input_tokens: number
+  est_output_tokens: number
+  allow_enabled: boolean
+  mode: 'ask' | 'auto' | string
+  can_auto: boolean
+  privacy_ok: boolean
+  privacy_reason?: string
+  privacy_snippet?: string
+  cost_note?: string
+  cloud_failed?: string
+  cloud_error?: string
+}
+
 export interface DramaGateFixResult {
   ok: boolean
   stage: string
@@ -933,6 +959,11 @@ export interface DramaGateFixResult {
   blocked_by?: string[]
   missing?: string[]
   at?: string
+  used_cloud?: boolean
+  model_used?: string
+  upgrade_reason?: string
+  rollback_version_id?: string | null
+  upgrade?: DramaUpgradeOffer | null
 }
 
 /**
@@ -948,12 +979,14 @@ export const fixDramaGate = (
   onEvent: (e: DramaSseEvent) => void,
   signal?: AbortSignal,
   extraBlockers?: Record<string, any>[],
+  cloudOpts?: { use_cloud?: boolean; upgrade_reason?: string },
 ): Promise<void> =>
   ssePost(
     `${apiBase()}/drama/projects/${encodeURIComponent(id)}/gate/${encodeURIComponent(stage)}/fix?ep=${encodeURIComponent(ep)}`,
     {
       instruction: instruction || '',
       ...(extraBlockers && extraBlockers.length ? { extra_blockers: extraBlockers } : {}),
+      ...(cloudOpts?.use_cloud ? { use_cloud: true, upgrade_reason: cloudOpts.upgrade_reason || '' } : {}),
     },
     onEvent,
     signal,
@@ -1254,6 +1287,19 @@ export interface DramaLlmConfig {
   image_base_url_override?: string
   image_configured?: boolean
   image_key_set?: boolean
+  image_seed?: number | null
+  image_style_suffix?: string
+  cloud_allow?: boolean
+  cloud_mode?: 'ask' | 'auto' | string
+  cloud_model?: string
+  cloud_model_effective?: string
+  cloud_base_url?: string
+  cloud_base_url_override?: string
+  cloud_key_set?: boolean
+  llm_backup_base_url?: string
+  llm_backup_model?: string
+  llm_backup_key_set?: boolean
+  llm_failover?: boolean
   runtime_file?: string | null
 }
 
@@ -1282,6 +1328,9 @@ export interface RunPipelineOptions {
   overwrite?: boolean
   /** 整季连跑：按集顺序对每一集跑 auto 全流程（卡住即停） */
   all_episodes?: boolean
+  /** 用云端强模型重跑（只重跑当前步，需允许云端增强已开启） */
+  use_cloud?: boolean
+  upgrade_reason?: string
 }
 
 /**
@@ -1323,6 +1372,17 @@ export interface DramaLlmStagesPayload {
   image_model?: string
   image_size?: string
   image_base_url?: string
+  image_seed?: number | null
+  image_style_suffix?: string
+  cloud_allow?: boolean
+  cloud_mode?: string
+  cloud_model?: string
+  cloud_base_url?: string
+  llm_backup_base_url?: string
+  llm_backup_model?: string
+  llm_failover?: boolean
+  cloud_api_key?: string
+  llm_backup_api_key?: string
 }
 
 export interface DramaImageProbeResult {
@@ -1445,7 +1505,7 @@ export interface DramaImageGenResult {
 export const generateDramaImages = (
   id: string,
   ep: string,
-  body: { stage: string; prompt: string; entry_id?: string },
+  body: { stage: string; prompt: string; entry_id?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string },
 ) =>
   http
     .post<DramaImageGenResult>(
@@ -1716,12 +1776,53 @@ export const getDramaImageDelivery = (id: string, ep?: string) =>
     })
     .then((r) => unwrap<DramaImageDelivery>(r.data))
 
-export const startDramaImageBatch = (id: string, ep: string, keys?: string[], count = 1) =>
+export const startDramaImageBatch = (id: string, ep: string, keys?: string[], count = 1,
+  extra?: { seed?: number | null; style_suffix?: string; ref_rel?: string }) =>
   http
     .post<DramaImageBatchStatus>(`/drama/projects/${encodeURIComponent(id)}/images/batch`, {
-      keys: keys || [], count,
+      keys: keys || [], count, ...(extra || {}),
     }, { params: { ep }, timeout: 30000 })
     .then((r) => unwrap<DramaImageBatchStatus>(r.data))
+
+// ---------- 只读问答抽屉（sidecar 纯读现有数据，不调模型） ----------
+
+export interface DramaQaOverview {
+  ep: string
+  stage: string
+  locked: {
+    question: string; can_run: boolean; summary: string; block_reason?: string
+    missing_deps: { id: string; name: string; doc?: string; status: string }[]
+    other_locked: { id: string; name: string; reason: string }[]
+    action?: { label: string; kind: string; stage?: string; tab?: string }
+  }
+  fed: {
+    question: string; stage_name: string; summary: string; model: string; max_tokens: number
+    skill: string; skill_digest: string; skill_chars: number; extra_skills: string[]
+    refs: { name: string; chars: number }[]; refs_dropped: string[]; refs_budget: number; refs_chars: number
+    upstream_docs: { id: string; name: string; doc: string; chars: number }[]; upstream_budget: number
+    upstream_chars: number; prompt_chars: number; memory_chars: number
+  }
+  impact: {
+    question: string; stage_name: string; summary: string
+    downstream: { id: string; name: string; status: string; passed: boolean; stale: boolean }[]
+    downstream_passed_ids: string[]; downstream_passed_names: string[]
+    current_stale_ids: string[]; current_stale_names: string[]; note?: string
+  }
+  last_diff: {
+    question: string; stage_name: string; summary: string; available: boolean; changed?: boolean
+    version_id?: string; version_at?: string; added_lines?: number; deleted_lines?: number
+    char_delta?: number; old_chars?: number; new_chars?: number
+    samples?: { kind: 'add' | 'del'; text: string }[]
+    need_rerun_downstream: string[]; need_rerun_names: string[]
+  }
+}
+
+export const getDramaQa = (id: string, ep?: string, stage?: string) =>
+  http
+    .get<DramaQaOverview>(`/drama/projects/${encodeURIComponent(id)}/qa`, {
+      params: { ep, stage }, timeout: 20000,
+    })
+    .then((r) => unwrap<DramaQaOverview>(r.data))
 
 export const getDramaImageBatchStatus = (id: string, batchId?: string) =>
   http

@@ -169,4 +169,15 @@ export class RunPipelineDto {
   @IsOptional()
   @IsBoolean()
   all_episodes?: boolean;
+
+  @ApiPropertyOptional({ description: '本次是否用云端强模型重跑（只重跑当前步，仍需过同一门禁；须已开启允许云端增强）' })
+  @IsOptional()
+  @IsBoolean()
+  use_cloud?: boolean;
+
+  @ApiPropertyOptional({ description: '质量升级触发原因标识（如 length_boosted / gate_fix_failed），仅作记账与展示' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  upgrade_reason?: string;
 }

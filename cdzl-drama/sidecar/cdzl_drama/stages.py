@@ -207,9 +207,10 @@ STAGES: List[Stage] = [
         # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级甚至更大
         # （线上实测 2.4 万字），与分镜同样留足预算，避免写到最后一个镜头被截断。
         max_tokens=24576,
-        # format-spec.md 给出 MOTION 必填字段（分镜编号/时长/生成方式/可复制提示词）的精确写法
-        refs=["format-spec.md", "feed-gate.md"],
-        refs_budget=14000,
+        # format-spec.md 给出 MOTION 必填字段（分镜编号/时长/生成方式/可复制提示词）的精确写法；
+        # music-tags.md 给 MUSIC-* 英文标签词表（三者合计约 1.55 万字，预算 18000 保证不挤掉）
+        refs=["format-spec.md", "feed-gate.md", "music-tags.md"],
+        refs_budget=18000,
         extra_skills=[],
     ),
     Stage(

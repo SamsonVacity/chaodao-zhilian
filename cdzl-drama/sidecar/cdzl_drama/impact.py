@@ -17,6 +17,7 @@ import hashlib
 import time
 from typing import Dict, List, Optional
 
+from . import skills
 from .stages import BY_ID, STAGES
 
 __all__ = ["sha_text", "evaluate", "summary"]
@@ -85,6 +86,27 @@ def evaluate(proj, episode: str) -> dict:
     details: Dict[str, dict] = {}
     stale_ids: List[str] = []
     up_ids: List[str] = []
+    skill_stale_ids: List[str] = []
+    image_changed_ids: List[str] = []
+    skill_digest_cache: Dict[str, str] = {}
+    image_baseline_now: Optional[dict] = None
+
+    def current_skill_digest(sid: str) -> str:
+        if sid not in skill_digest_cache:
+            try:
+                sk = skills.load(BY_ID[sid].skill)
+                skill_digest_cache[sid] = sk.digest() if sk is not None else ""
+            except Exception:  # noqa: BLE001
+                skill_digest_cache[sid] = ""
+        return skill_digest_cache[sid]
+
+    def current_images_digest(sid: str) -> dict:
+        nonlocal image_baseline_now
+        try:
+            from . import images as _images
+            return _images.bound_image_digest(proj, episode, sid) or {}
+        except Exception:  # noqa: BLE001
+            return {}
 
     for s in STAGES:
         rec = recs.get(s.id) or {}
@@ -125,12 +147,36 @@ def evaluate(proj, episode: str) -> dict:
             reasons.append("本阶段文档在通过后被修改过（手动改稿可点「只跑门禁」确认新版）")
 
         is_stale = bool(changed_deps or own_modified)
+        # 技能换版：只在「通过时记了 skill_digest」的前提下比较，老记录不追溯标脏。
+        # 单独标记，不进 stale / upstream_stale，避免换次技能全文档标脏自动重跑。
+        old_sd = str(rec.get("skill_digest") or "")
+        new_sd = current_skill_digest(s.id) if old_sd else ""
+        skill_changed = bool(old_sd and new_sd and old_sd != new_sd)
+        skill_reasons: List[str] = []
+        if skill_changed:
+            skill_reasons.append(f"技能已换版（{old_sd} → {new_sd}），本阶段仍是按旧版技能产出的，建议重跑")
+            skill_stale_ids.append(s.id)
+
+        # 参考图/首帧绑定变更：只提示复核图片相关引用，不强制重跑文本阶段
+        image_changed = False
+        if s.id in ("storyboard", "video-prompts") and isinstance(rec.get("image_baseline"), dict):
+            base_imgs = rec.get("image_baseline") or {}
+            now_imgs = current_images_digest(s.id)
+            if base_imgs != now_imgs:
+                image_changed = True
+                image_changed_ids.append(s.id)
+
         details[s.id] = {
             "stale": is_stale,
             "upstream_changed": bool(changed_deps),
             "own_modified": own_modified,
             "changed_deps": changed_deps,
             "reasons": reasons,
+            "skill_changed": skill_changed,
+            "skill_digest_old": old_sd,
+            "skill_digest_new": new_sd,
+            "skill_reasons": skill_reasons,
+            "image_changed": image_changed,
         }
         if is_stale:
             stale_ids.append(s.id)
@@ -141,6 +187,8 @@ def evaluate(proj, episode: str) -> dict:
         "stale": stale_ids,
         "upstream_stale": up_ids,
         "own_modified": [sid for sid, d in details.items() if d["own_modified"]],
+        "skill_stale": skill_stale_ids,
+        "image_changed": image_changed_ids,
         "details": details,
     }
 
@@ -165,4 +213,14 @@ def summary(proj, episode: str) -> dict:
         "stale": ev["stale"],
         "upstream_stale": ev["upstream_stale"],
         "items": items,
+        "skill_stale": ev.get("skill_stale") or [],
+        "image_changed": ev.get("image_changed") or [],
+        "skill_items": [
+            {
+                "stage": sid,
+                "name": by_id[sid].name if sid in by_id else sid,
+                "reasons": (ev["details"].get(sid) or {}).get("skill_reasons") or [],
+            }
+            for sid in (ev.get("skill_stale") or [])
+        ],
     }

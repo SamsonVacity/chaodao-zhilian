@@ -87,6 +87,23 @@ _SKELETON_FIELD = re.compile(r"^[-*+]\s*[^：:]{1,24}[：:]\s*$")
 _SKELETON_BULLET = re.compile(r"^[-*+]\s*$")
 
 
+def official_parse_failed(available: bool, official: dict, parsed) -> bool:
+    """官方 checker 非零退出却没有产出任何可解析的 ERROR/WARN 条目（或输出 Traceback/JSON 解析错）。
+
+    这类失败说明文档结构崩到让官方解析器本身读不动，属于「4 个硬触发信号」之一。
+    """
+    if not available or not official:
+        return False
+    out = str(official.get("out") or "")
+    if "Traceback (most recent call last)" in out or "json.decoder.JSONDecodeError" in out:
+        return True
+    code = int(official.get("code") or 0)
+    if code == 0:
+        return False
+    issues = getattr(parsed, "issues", None) or []
+    return not issues and not (official.get("errors") or [])
+
+
 def is_skeleton_text(text: str) -> bool:
     """文档是不是「还没写」的骨架/空壳。
 
@@ -1145,6 +1162,20 @@ class Project:
                 ep[stage.id]["own_hash"] = _impact.sha_text(self.read_doc(stage, episode))
             except Exception:  # noqa: BLE001
                 pass
+            # 记录本次通过所用的技能版本指纹：之后 SKILL.md 换版只标「技能已换版」提醒，
+            # 不自动塞进重跑计划（误报面大）。
+            try:
+                skill = load_skill_for(stage)
+                ep[stage.id]["skill_digest"] = skill.digest() if skill is not None else ""
+            except Exception:  # noqa: BLE001
+                pass
+            # 记录通过时的参考图绑定基线：之后换绑首帧/参考图，提示「图片已变更需复核」
+            if stage.id in ("storyboard", "video-prompts"):
+                try:
+                    from . import images as _images
+                    ep[stage.id]["image_baseline"] = _images.bound_image_digest(self, episode, stage.id)
+                except Exception:  # noqa: BLE001
+                    pass
         self.save()
         if ok and stage.id == "develop":
             # 分集地图通过后按地图里的集号补建缺失的分集骨架（EP002…EP00N）；
@@ -1164,7 +1195,8 @@ class Project:
             "official": {"available": available,
                          "code": official["code"],
                          "errors": len(official["errors"]),
-                         "partial": official.get("partial", True)},
+                         "partial": official.get("partial", True),
+                         "parse_failed": official_parse_failed(available, official, parsed)},
         }
 
     def _structural_checks(self, stage: Stage, episode: str) -> List[lint.Issue]:
