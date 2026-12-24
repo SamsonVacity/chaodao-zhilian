@@ -101,6 +101,10 @@ class LabelBeatsPipelineTest(unittest.TestCase):
                 self.assertGreater(total, 1, "前提：至少两个节拍")
 
                 original = proj_mod.llm.complete
+                # 必须连 config 一起还原：只还原 llm.complete 会让 base_url/model
+                # 留在"已配置"状态，污染同进程里后面的测试（实测 test_batch3 单跑
+                # 通过、全量跑失败，就是这个原因）。
+                saved_cfg = (proj_mod.config.llm_base_url, proj_mod.config.llm_model)
                 proj_mod.llm.complete = fake_complete
                 try:
                     if not proj_mod.config.llm_configured:
@@ -110,6 +114,8 @@ class LabelBeatsPipelineTest(unittest.TestCase):
                     ok = p.label_beats("EP001")
                 finally:
                     proj_mod.llm.complete = original
+                    (proj_mod.config.llm_base_url,
+                     proj_mod.config.llm_model) = saved_cfg
 
                 self.assertTrue(calls, "应该真的调用了 complete")
                 import json as _json
