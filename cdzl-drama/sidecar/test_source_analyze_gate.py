@@ -70,8 +70,13 @@ class AnalyzeRequiredTest(unittest.TestCase):
                 proj = make_project(root)
                 self.assertFalse(proj.source_extract_started())
                 self.assertNotIn("analyze", pipeline.plan(proj, "EP001"))
-                self.assertIn("analyze", pipeline.plan(proj, "EP001", include_optional=True))
+                # 没导入原著时原著分析不可跑，include_optional=True 也不该排进计划（纯原创可勾选其它可选阶段）
+                self.assertNotIn("analyze", pipeline.plan(proj, "EP001", include_optional=True))
+                self.assertIn("breakdown", pipeline.plan(proj, "EP001", include_optional=True))
+                self.assertFalse(proj.can_run(BY_ID["analyze"], "EP001"))
+                self.assertIsNotNone(proj.block_reason(BY_ID["analyze"], "EP001"))
                 self.assertNotEqual(proj.states("EP001").get("develop"), "locked")
+                self.assertTrue(proj.can_run(BY_ID["develop"], "EP001"))
 
     def test_source_without_extract_is_not_required(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1021,6 +1021,31 @@ const onStageClick = (id: string) => {
   }
 }
 
+/** 左栏分集二级下拉菜单：挂在当前选中的那一集下面（「本集操作」「本集阶段」各自可再折叠） */
+const epMenuOpen = ref(true)
+const actionMenuOpen = ref(true)
+const isEpMenuOpen = (e: string) => e === ep.value && epMenuOpen.value
+
+function onEpisodeMenuClick(e: string) {
+  if (e === ep.value) {
+    epMenuOpen.value = !epMenuOpen.value
+    return
+  }
+  epMenuOpen.value = true
+  openEpisode(e)
+}
+
+/** 点二级菜单里的阶段：若不在流水线页或点的是别的集，先切到该集流水线再选中阶段 */
+function selectEpisodeStage(e: string, id: string) {
+  if (e !== ep.value || screen.value !== 'pipeline' || tab.value !== 'pipeline') {
+    epMenuOpen.value = true
+    openEpisode(e)
+  }
+  onStageClick(id)
+}
+
+watch(ep, () => { epMenuOpen.value = true })
+
 const followLiveStage = () => {
   if (!pipeCur.value) return
   pipePinnedStage.value = ''
@@ -3963,84 +3988,101 @@ watch(pipeRunning, (now, before) => {
           <span>分集</span>
           <button class="wb-add" title="新建分集" @click="openEpModal">+</button>
         </div>
-        <button
-          v-for="e in proj?.episodes || []"
-          :key="e"
-          class="wb-ep"
-          :class="{ on: e === ep }"
-          @click="openEpisode(e)"
-        >
-          {{ e }}
-        </button>
-        <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
-
-        <!-- 集级批量操作：一键跑本集属于「这一集」，不属于下面某一个阶段；
-             放在分集列表下面，和阶段里的「跑这一步」分开，切阶段时按钮不会跟着换位置 -->
-        <template v-if="screen === 'pipeline' && tab === 'pipeline'">
-          <div class="wb-batch">
-            <div class="wb-batch-hd">本集操作</div>
-            <n-button
-              size="small"
-              type="primary"
-              secondary
-              block
-              :loading="pipeBusy"
-              :disabled="pipeBusy || pipeRunning || !llmConfigured"
-              :title="llmConfigured ? '按依赖顺序把本集必需阶段一路跑完：已通过的自动跳过，卡在门禁即停' : '未接入模型'"
-              @click="startPipelineWithPreflight({ mode: 'auto' })"
+        <div v-for="e in proj?.episodes || []" :key="e" class="wb-ep-node">
+          <div class="wb-ep-item" :class="{ on: e === ep, open: isEpMenuOpen(e) }">
+            <button
+              type="button"
+              class="wb-ep-toggle"
+              :aria-expanded="isEpMenuOpen(e)"
+              :title="isEpMenuOpen(e) ? '收起本集下拉菜单' : '展开本集下拉菜单（本集操作 / 本集阶段）'"
+              @click="onEpisodeMenuClick(e)"
             >
-              一键跑本集
-            </n-button>
-            <n-button
-              size="tiny"
-              secondary
-              block
-              title="勾选任意分集排队跑，单集失败自动跳过并汇总"
-              @click="batchOpen = true"
-            >
-              多集批量排队
-            </n-button>
-            <n-button
-              size="tiny"
-              quaternary
-              block
-              :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
-              :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
-              @click="runSeries"
-            >
-              整季连跑
-            </n-button>
-            <n-button
-              size="tiny"
-              quaternary
-              block
-              :loading="pfBusy"
-              :disabled="pipeBusy || pipeRunning || !llmConfigured"
-              title="开跑前检查模型连通、前置依赖与输出上限，并预估步数和耗时（不调正文模型）"
-              @click="startPipelineWithPreflight({ mode: 'auto' }, true)"
-            >
-              开跑体检
-            </n-button>
-            <label
-              class="wb-batch-opt"
-              title="一键跑本集时连可选的「对标拆解」一起跑；有原著拆解的项目会自动先跑「原著分析」"
-            >
-              <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
-              含对标拆解
-            </label>
+              <span class="wb-ep-arrow" :class="{ open: isEpMenuOpen(e) }" aria-hidden="true">▸</span>
+              <span class="wb-ep-id">{{ e }}</span>
+              <span v-if="e === ep" class="wb-ep-now">当前</span>
+            </button>
           </div>
-        </template>
 
-        <!-- 本集阶段：竖排走完八步（StageRail 子组件） -->
-        <StageRail
-          v-if="screen === 'pipeline' && tab === 'pipeline' && stages.length"
-          :stages="stages"
-          :selected-id="stageId"
-          :status-meta="STATUS_META"
-          :title-of="stageTitle"
-          :blockers-of="stageBlockers"
-          @select="onStageClick"
-        />
+          <!-- 二级下拉：直接挂在该集下面，「本集操作」「本集阶段」两组各自可再折叠 -->
+          <div v-if="isEpMenuOpen(e)" class="wb-ep-sub">
+            <div class="wb-batch wb-sub-block">
+              <button
+                type="button"
+                class="wb-batch-hd wb-sub-hd"
+                :aria-expanded="actionMenuOpen"
+                @click="actionMenuOpen = !actionMenuOpen"
+              >
+                <span class="wb-sub-hd-l">
+                  <span class="wb-ep-arrow" :class="{ open: actionMenuOpen }" aria-hidden="true">▸</span>
+                  <span>本集操作</span>
+                </span>
+              </button>
+              <div v-show="actionMenuOpen" class="wb-sub-body">
+                <n-button
+                  size="small"
+                  type="primary"
+                  secondary
+                  block
+                  :loading="pipeBusy"
+                  :disabled="pipeBusy || pipeRunning || !llmConfigured"
+                  :title="llmConfigured ? '按依赖顺序把本集必需阶段一路跑完：已通过的自动跳过，卡在门禁即停' : '未接入模型'"
+                  @click="startPipelineWithPreflight({ mode: 'auto' })"
+                >
+                  一键跑本集
+                </n-button>
+                <n-button
+                  size="tiny"
+                  secondary
+                  block
+                  title="勾选任意分集排队跑，单集失败自动跳过并汇总"
+                  @click="batchOpen = true"
+                >
+                  多集批量排队
+                </n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  block
+                  :disabled="pipeBusy || pipeRunning || !llmConfigured || (proj?.episodes?.length || 0) < 2"
+                  :title="(proj?.episodes?.length || 0) < 2 ? '只有 1 集，用「一键跑本集」即可' : '整季连跑：按集顺序自动跑完全部分集的必需阶段，某集卡住即停；已通过的自动跳过（可断点续跑）'"
+                  @click="runSeries"
+                >
+                  整季连跑
+                </n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  block
+                  :loading="pfBusy"
+                  :disabled="pipeBusy || pipeRunning || !llmConfigured"
+                  title="开跑前检查模型连通、前置依赖与输出上限，并预估步数和耗时（不调正文模型）"
+                  @click="startPipelineWithPreflight({ mode: 'auto' }, true)"
+                >
+                  开跑体检
+                </n-button>
+                <label
+                  class="wb-batch-opt"
+                  title="一键跑本集时连可选的「对标拆解」一起跑；有原著拆解的项目会自动先跑「原著分析」"
+                >
+                  <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
+                  含对标拆解
+                </label>
+              </div>
+            </div>
+
+            <StageRail
+              v-if="stages.length"
+              :stages="stages"
+              :selected-id="stageId"
+              :status-meta="STATUS_META"
+              :title-of="stageTitle"
+              :blockers-of="stageBlockers"
+              collapsible
+              @select="(id: string) => selectEpisodeStage(e, id)"
+            />
+          </div>
+        </div>
+        <div v-if="!proj?.episodes?.length" class="wb-rail-empty">还没有分集</div>
 
         <div class="wb-rail-ft">
           <button class="wb-link" @click="router.push('/drama')">← 返回工坊</button>
@@ -6023,6 +6065,80 @@ watch(pipeRunning, (now, before) => {
   color: var(--wb-t1);
   font-weight: 600;
 }
+/* 分集下拉树：一级为集行，二级为本集操作 / 本集阶段 */
+.wb-ep-node { margin-bottom: 3px; }
+.wb-ep-item {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: background 0.14s, border-color 0.14s;
+}
+.wb-ep-item:hover { border-color: var(--dr-line-hover); }
+.wb-ep-item.on {
+  background: var(--dr-surface);
+  box-shadow: inset 2px 0 0 var(--wb-accent);
+}
+.wb-ep-item.open { border-color: var(--wb-line); }
+.wb-ep-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--wb-t1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  padding: 7px 9px;
+  cursor: pointer;
+  text-align: left;
+}
+.wb-ep-item.on .wb-ep-toggle { font-weight: 600; }
+.wb-ep-id { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-ep-arrow {
+  flex: none;
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--wb-t3);
+  transition: transform 0.14s;
+}
+.wb-ep-arrow.open { transform: rotate(90deg); color: var(--wb-accent); }
+.wb-ep-now {
+  flex: none;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--wb-accent);
+  background: var(--dr-sel-ring);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.wb-ep-sub {
+  margin: 3px 0 4px 9px;
+  padding: 2px 0 4px 6px;
+  border-left: 1px solid var(--wb-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wb-sub-block { margin: 0 0 2px; padding: 0 0 4px; border-top: none; border-bottom: none; gap: 4px; }
+.wb-sub-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 6px 6px 8px;
+  text-align: left;
+}
+.wb-sub-hd:hover { background: var(--wb-line-2); color: var(--wb-t2); }
+.wb-sub-hd-l { display: inline-flex; align-items: center; gap: 5px; }
+.wb-sub-body { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 4px; }
 .wb-rail-empty { font-size: 12px; color: var(--wb-t3); padding: 10px 6px; }
 .wb-rail-ft {
   margin-top: auto;

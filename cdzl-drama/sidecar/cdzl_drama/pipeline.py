@@ -254,10 +254,19 @@ def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
     passed = proj.passed(ep)
     up_stale = _impact_upstream_stale(proj, ep)
     analyze_required = _analyze_required(proj)
+    # 「原著分析」只读逐章提取：没导入原著时即便 include_optional=True（如勾了含可选阶段）
+    # 也不排进计划，否则 preflight 会拿 analyze 的 block_reason 拦住只想跑对标拆解的项目。
+    has_source = False
+    if include_optional:
+        try:
+            has_source = proj.source_summary() is not None
+        except Exception:  # noqa: BLE001
+            has_source = False
     return [
         s.id for s in STAGES
         if (s.id not in passed or s.id in up_stale) and (
-            include_optional or not s.optional
+            (include_optional and (s.id != "analyze" or has_source))
+            or not s.optional
             or (s.id == "analyze" and analyze_required)
         )
     ]

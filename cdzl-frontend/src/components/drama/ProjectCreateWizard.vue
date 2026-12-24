@@ -230,8 +230,19 @@ async function loadPpList() {
   }
 }
 
-async function importPp() {
-  if (!ppSelected.value || impBusy.value) return
+const importedPpId = ref('')
+
+/** 当前下拉里选中的 PlotPilot 小说是否已经真正落盘到本项目（仅在下拉里选了不算导入） */
+const ppImported = computed(() => {
+  const id = ppSelected.value
+  if (!id || sourceInfo.value?.state !== 'ready') return false
+  const origin = sourceInfo.value?.origin
+  if (origin?.kind === 'plotpilot' && origin?.novel_id) return origin.novel_id === id
+  return importedPpId.value === id
+})
+
+async function importPp(silent = false): Promise<boolean> {
+  if (!ppSelected.value || impBusy.value) return false
   impBusy.value = true
   impProgress.value = '正在从 PlotPilot 拉取章节并建索引（大书可能要 1–2 分钟）…'
   try {
@@ -244,15 +255,24 @@ async function importPp() {
         await importPlotPilotNovel(pid, ppSelected.value, true)
       } else throw e
     }
+    importedPpId.value = ppSelected.value
     impProgress.value = 'PlotPilot 原著已导入'
-    msg.success('已导入 PlotPilot 原著')
+    if (!silent) msg.success('已导入 PlotPilot 原著')
     await refreshSourceState()
+    return true
   } catch (e: any) {
-    impProgress.value = ''
-    msg.error('导入失败：' + (e?.response?.data?.message || e?.message || e))
+    const reason = e?.response?.data?.message || e?.message || String(e)
+    impProgress.value = '导入失败：' + reason
+    msg.error('导入失败：' + reason)
+    return false
   } finally {
     impBusy.value = false
   }
+}
+
+function onPpChange() {
+  // 与「选择文件即上传」一致：下拉里选中一本就直接导入，不再要求额外点一次「导入」按钮
+  if (ppSelected.value && !ppImported.value) void importPp(true)
 }
 
 const suggestRange = computed(() => {
@@ -392,6 +412,17 @@ async function nextStep() {
     msg.warning('可以选一个题材模板，或填个剧名 / 一句话故事（也可以直接跳过）')
     return
   }
+  if (step.value === 2) {
+    if (impBusy.value) {
+      msg.warning('原著正在导入中，请等导入完成再下一步')
+      return
+    }
+    // 兜底：用户选了下拉的书但还没成功导入就点「下一步」时，先替他把书导进来；失败留在本步
+    if (sourceMode.value === 'plotpilot' && ppSelected.value && !ppImported.value) {
+      const ok = await importPp(true)
+      if (!ok) return
+    }
+  }
   if (step.value === 1 && createdId.value) await syncMeta()
   step.value += 1
   if (step.value === 3 && !textProbe.value) void runModelProbe()
@@ -405,6 +436,10 @@ async function finish() {
   if (finishBusy.value) return
   finishBusy.value = true
   try {
+    if (sourceMode.value === 'plotpilot' && ppSelected.value && !ppImported.value && !impBusy.value) {
+      const ok = await importPp(true)
+      if (!ok) return
+    }
     const pid = await ensureProject()
     await syncMeta()
     if (rpApply.value && !rpApplied.value && rpSmall.value && rpStrong.value) {
@@ -447,6 +482,9 @@ function resetState() {
   activeTemplate.value = ''
   createdId.value = ''
   sourceMode.value = 'none'
+  ppSelected.value = ''
+  importedPpId.value = ''
+  impProgress.value = ''
   sourceInfo.value = null
   estimateInfo.value = null
   projDetail.value = null
@@ -542,12 +580,16 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
 
       <div v-if="sourceMode === 'plotpilot'" class="wz-subbox">
         <div class="wz-pp-row">
-          <el-select v-model="ppSelected" placeholder="选择 PlotPilot 里的书" style="flex: 1" :loading="ppLoading">
+          <el-select v-model="ppSelected" placeholder="选择 PlotPilot 里的书（选中即自动导入）" style="flex: 1" :loading="ppLoading" @change="onPpChange">
             <el-option v-for="n in ppList" :key="n.id" :label="`${n.title}（${n.chapter_count} 章 · ${n.total_word_count} 字）`" :value="n.id" />
           </el-select>
-          <el-button size="small" :loading="impBusy" :disabled="!ppSelected" @click="importPp">导入</el-button>
+          <el-button size="small" :type="ppImported ? 'default' : 'primary'" :loading="impBusy" :disabled="!ppSelected" @click="importPp(false)">
+            {{ ppImported ? '重新同步' : '导入' }}
+          </el-button>
         </div>
-        <p v-if="impProgress" class="wz-sub">{{ impProgress }}</p>
+        <p v-if="impProgress" class="wz-sub" :style="impProgress.startsWith('导入失败') ? 'color: var(--dr-bad-text)' : ''">{{ impProgress }}</p>
+        <p v-else-if="!ppSelected" class="wz-sub">选中一本后自动导入到本项目；若没点导入直接点「下一步」，也会自动帮你导入。</p>
+        <p v-else-if="ppImported && sourceInfo" class="wz-sub" style="color: var(--dr-ok-text)">✓ 已导入本项目，可直接下一步或先拆一批章节。</p>
       </div>
 
       <div v-if="sourceInfo && sourceInfo.state === 'ready'" class="wz-srcsum">
@@ -618,7 +660,7 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
       <ul class="wz-sum">
         <li><b>剧名</b>：{{ form.title || defaultTitle() }}</li>
         <li><b>规格</b>：{{ form.episode_count }} 集 × {{ form.target_seconds }} 秒 · {{ ratioLabel }}</li>
-        <li><b>原著</b>：{{ sourceInfo?.state === 'ready' ? `已导入 ${sourceInfo.chapter_count} 章（已拆 ${sourceInfo.done} 章）` : '未导入（纯原创）' }}</li>
+        <li><b>原著</b>：{{ sourceInfo?.state === 'ready' ? `已导入《${sourceInfo.source_name}》共 ${sourceInfo.chapter_count} 章（已拆 ${sourceInfo.done} 章）` : (sourceMode !== 'none' && (ppSelected || sourceMode === 'file') ? '未成功导入（可上一步到第 3 步重试，或改选暂不导入）' : '未导入（纯原创）') }}</li>
         <li><b>故事逻辑</b>：{{ form.logline || '（未填，故事开发阶段由模型起草）' }}</li>
       </ul>
       <el-checkbox v-model="prebuildEpisodes" :label="`预建分集骨架（最多先建 ${Math.min(form.episode_count || 12, 30)} 集，后续故事开发门禁通过也会自动补齐）`" />
@@ -630,7 +672,7 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
         <el-button size="small" text :disabled="finishBusy" @click="onDialogClose">取消{{ createdId ? '（已建项目保留在列表）' : '' }}</el-button>
         <span style="flex: 1" />
         <el-button v-if="step > 0" size="small" :disabled="finishBusy" @click="prevStep">上一步</el-button>
-        <el-button v-if="step < 4" size="small" type="primary" :loading="createBusy || syncBusy" @click="nextStep">
+        <el-button v-if="step < 4" size="small" type="primary" :loading="createBusy || syncBusy || (step === 2 && impBusy)" @click="nextStep">
           {{ step === 0 ? '下一步' : step === 2 ? (sourceMode === 'none' ? '跳过原著，下一步' : '下一步') : '下一步' }}
         </el-button>
         <el-button v-else size="small" type="primary" :loading="finishBusy" @click="finish">创建完成，进入开工台开跑 →</el-button>
