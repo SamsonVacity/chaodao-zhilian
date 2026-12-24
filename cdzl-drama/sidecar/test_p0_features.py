@@ -323,5 +323,71 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual(r3["steps"], 1)
 
 
+class AuditFixesTest(unittest.TestCase):
+    def test_pack_separates_music_from_videos(self):
+        from cdzl_drama.server import Handler
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with bind_workspace(Path(tmp), HEADER):
+                proj = make_project(Path(tmp))
+                ep = "EP001"
+                proj.write_doc(
+                    BY_ID["video-prompts"], ep,
+                    "## MOTION-EP001-01 · 镜头1\n- 分镜：SHOT-EP001-01\n- 时长：3\n"
+                    "### 可复制提示词\n> a man walks\n\n"
+                    "## MUSIC-EP001-01 · 片头主题\n- 区间：SHOT-EP001-01\n- 剧情作用：主题曲\n"
+                    "### 可复制提示词\n> cinematic orchestral, 90 bpm, instrumental\n\n"
+                    "## MUSIC-EP001-02 · 转场过渡\n- 区间：SHOT-EP001-02\n- 剧情作用：过渡音乐\n"
+                    "### 可复制提示词\n> soft piano transition, no vocals\n",
+                )
+                h = Handler.__new__(Handler)
+                pack = h._pack(proj, ep)
+                self.assertEqual(pack["counts"]["videos"], 1)
+                self.assertEqual(pack["counts"]["music"], 2)
+                self.assertEqual([v["id"] for v in pack["videos"]], ["MOTION-EP001-01"])
+                self.assertEqual(len(pack["music"]), 2)
+                for m in pack["music"]:
+                    self.assertNotIn("orphan", m)
+                    self.assertNotIn("first_frame", m)
+
+    def test_preflight_series_counts_later_episodes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with bind_workspace(Path(tmp), HEADER):
+                proj = make_project(Path(tmp))
+                proj.meta["episodes"]["EP002"] = {}
+                proj.save()
+                proj.ep_dir("EP002").mkdir(parents=True, exist_ok=True)
+
+                def fake_plan(p, ep, include_optional=False):
+                    return [] if ep == "EP001" else ["develop", "write"]
+
+                with patch("cdzl_drama.pipeline.plan", side_effect=fake_plan), \
+                     patch.object(type(config), "llm_configured", new_callable=PropertyMock, return_value=True), \
+                     patch.object(config, "max_tokens_for", return_value=65536):
+                    r = preflight.check(
+                        proj, "EP001", {"all_episodes": True, "mode": "auto"},
+                        probe_fn=lambda: {"ok": True, "models": [config.llm_model]},
+                    )
+                self.assertEqual(r["steps"], 2)
+                self.assertTrue(r["ok"])
+                self.assertEqual(len(r["planned_names"]), 2)
+                self.assertIn(BY_ID["develop"].name, r["planned_names"])
+                self.assertIn(BY_ID["write"].name, r["planned_names"])
+
+    def test_image_base_url_can_be_cleared(self):
+        orig = config.image_base_url
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(config, "runtime_file", Path(tmp) / "runtime.json"):
+                try:
+                    config.set_stage_settings(image_base_url="http://img.local/v1")
+                    self.assertEqual(config.image_base_url, "http://img.local/v1")
+                    config.set_stage_settings(image_base_url="")
+                    self.assertEqual(config.image_base_url, "")
+                    self.assertEqual(config.describe()["image_base_url_override"], "")
+                    self.assertEqual(config.describe()["image_base_url"], config.llm_base_url)
+                finally:
+                    config.image_base_url = orig
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -222,33 +222,54 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
             "message": f"网关返回的可用模型列表里没有：{desc}。若开跑报 403/404，请到模型网关给当前令牌授权这些模型。",
         })
 
-    # 3. 整季连跑：估算剩余集数
-    factor = 1
+    # 3. 整季连跑：按每一集各自的真实计划累加步数与开销（当前集全通过但后面集没跑时也能估准）
+    unit_map = {r["stage"]: r for r in est_rows}
+    plan_by_ep: List[List[str]] = [planned]
     if all_episodes:
         from . import pipeline
 
-        rem = 0
-        for e in eps:
-            if pipeline.plan(proj, e):
-                rem += 1
-        factor = max(rem, 1)
-        if not planned:
-            notices.append("各集必需阶段都已通过，本次整季连跑不会推进新步骤。")
+        plan_by_ep = [pipeline.plan(proj, e, include_optional=bool(body.get("include_optional"))) for e in eps]
+        extra_ids: List[str] = []
+        for p_e in plan_by_ep:
+            for sid_e in p_e:
+                if sid_e not in unit_map and sid_e in BY_ID and sid_e not in extra_ids:
+                    extra_ids.append(sid_e)
+        for sid_e in extra_ids:
+            s_e = BY_ID[sid_e]
+            out_e = _DEFAULT_OUT.get(sid_e, 4500)
+            row = {
+                "stage": sid_e, "name": s_e.name,
+                "max_tokens": config.max_tokens_for(s_e),
+                "est_output": out_e, "hist_peak": 0,
+                "est_ms": int(max(20000, min(900000, out_e / 25.0 * 1000))),
+                "est_input": int((s_e.min_chars + 6000) * 0.6),
+            }
+            unit_map[sid_e] = row
+            est_rows.append(row)
+        order = {s.id: i for i, s in enumerate(STAGES)}
+        est_rows.sort(key=lambda r: order.get(r["stage"], 99))
 
-    if not planned:
-        notices.append("当前没有需要自动推进的阶段（必需阶段已通过或都锁在上游）。")
-    elif ("image-prompts" in planned or "storyboard" in planned) and not config.image_configured:
+    total_steps = sum(len(p_e) for p_e in plan_by_ep)
+    planned_union = list({sid for p_e in plan_by_ep for sid in p_e})
+
+    if total_steps == 0:
+        notices.append(
+            "各集必需阶段都已通过，本次整季连跑不会推进新步骤。"
+            if all_episodes else
+            "当前没有需要自动推进的阶段（必需阶段已通过或都锁在上游）。"
+        )
+    elif (set(planned_union) & {"image-prompts", "storyboard"}) and not config.image_configured:
         notices.append("本次只生成提示词文本，不会出图；之后想配参考图时再到「模型与图片设置」填图片模型即可。")
 
-    est_out_sum = sum(r["est_output"] for r in est_rows) * factor
-    est_in_sum = sum(r["est_input"] for r in est_rows) * factor
-    est_ms_sum = sum(r["est_ms"] for r in est_rows) * factor
+    est_out_sum = sum(unit_map[sid]["est_output"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
+    est_in_sum = sum(unit_map[sid]["est_input"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
+    est_ms_sum = sum(unit_map[sid]["est_ms"] for p_e in plan_by_ep for sid in p_e if sid in unit_map)
     low_ms = int(est_ms_sum * 0.8)
     high_ms = int(est_ms_sum * 1.4)
     minutes_low = max(1, round(low_ms / 60000))
     minutes_high = max(minutes_low, round(high_ms / 60000))
 
-    steps = len(planned) * factor
+    steps = total_steps
     summary_text = (
         f"预计 {steps} 步 · 约 {round(est_out_sum / 1000, 1)}k 输出 tokens · "
         f"约 {minutes_low}–{minutes_high} 分钟（按历史/经验估算）"
@@ -265,7 +286,7 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
     return {
         "ok": not uniq_blockers and steps > 0,
         "steps": steps,
-        "stages": [r["stage"] for r in est_rows] * factor,
+        "stages": [r["stage"] for r in est_rows],
         "planned_names": list(dict.fromkeys([r["name"] for r in est_rows])),
         "blockers": uniq_blockers,
         "warnings": warnings,

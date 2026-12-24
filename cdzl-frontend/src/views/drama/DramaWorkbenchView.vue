@@ -1820,7 +1820,7 @@ const openModelSettings = () => {
   }))
   cfgImageModel.value = llmCfg.value?.image_model || ''
   cfgImageSize.value = llmCfg.value?.image_size || '1024x1024'
-  cfgImageBaseUrl.value = llmCfg.value?.image_base_url || ''
+  cfgImageBaseUrl.value = llmCfg.value?.image_base_url_override ?? ''
   imgProbeRes.value = null
   imgTestRes.value = null
   cfgOpen.value = true
@@ -2062,14 +2062,28 @@ const confirmOwnModifiedGate = async () => {
   const items = ownModifiedItems.value
   if (!items.length || pipeBusy.value) return
   try {
-    let ok = 0
+    const failed: { stage: string; name: string; r: any }[] = []
     for (const it of items) {
       const g: any = await gateDramaStage(pid.value, it.stage, ep.value || undefined)
-      if (g?.ok) ok++
+      if (!g?.ok) failed.push({ stage: it.stage, name: it.name || stages.value.find((s) => s.id === it.stage)?.name || it.stage, r: g })
     }
-    msg.success(`已重查门禁，${ok}/${items.length} 个手改阶段已确认新版`)
+    const okCount = items.length - failed.length
     await loadProject()
     await loadDoc()
+    if (!failed.length) {
+      msg.success(`已重查门禁，${okCount} 个手改阶段全部通过并确认新版`)
+    } else {
+      msg.warning(`${okCount}/${items.length} 个手改阶段通过；「${failed.map((f) => f.name).join('、')}」未过门禁，已打开原因`)
+      onStageClick(failed[0].stage)
+      gateResult.value = toGateView(failed[0].r, failed[0].stage)
+      pipeBlock.value = {
+        stage: failed[0].stage,
+        name: failed[0].name,
+        ep: ep.value || '',
+        reasons: gateResult.value.errors || [],
+        issues: gateResult.value.blockers,
+      }
+    }
   } catch (e: any) {
     msg.error('门禁检查失败：' + (e?.response?.data?.message || e?.message || e))
   }

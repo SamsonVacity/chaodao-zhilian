@@ -1026,11 +1026,18 @@ class Handler(WorkspaceHTTPHandler):
             proj.read_doc(BY_ID["storyboard"], episode),
             proj.read_doc(BY_ID["assets"], episode),
         )
-        # MUSIC-* 是配乐提示词文本（不是视频条目）：单独归组一份，去掉 orphan 标记
-        pack["music"] = [v for v in pack.get("videos") or [] if str(v.get("id", "")).startswith("MUSIC-")]
-        for v in pack.get("videos") or []:
+        # MUSIC-* 是配乐提示词文本（不是视频条目）：从 videos 与 counts.videos 中拆出，
+        # 单独归到 music（清掉视频专用的 orphan / first_frame 字段）
+        all_v = pack.get("videos") or []
+        pack["music"] = []
+        for v in all_v:
             if str(v.get("id", "")).startswith("MUSIC-"):
-                v.pop("orphan", None)
+                for k in ("orphan", "first_frame", "shot_name"):
+                    v.pop(k, None)
+                pack["music"].append(v)
+        pack["videos"] = [v for v in all_v if not str(v.get("id", "")).startswith("MUSIC-")]
+        pack["counts"]["videos"] = len(pack["videos"])
+        pack["counts"]["music"] = len(pack["music"])
         # 把已确认/人工绑定的图片带进提示词包（仅文本与图片，不含视频）
         bmap = images.bindings_map(proj, episode)
         by_base = {}

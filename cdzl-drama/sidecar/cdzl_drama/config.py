@@ -322,10 +322,12 @@ class Config:
             # 图片生成配置：不在授权下发的字段里，但允许阶段配置接口一并写入
             if isinstance(payload.get("image_model"), str):
                 self.image_model = payload["image_model"].strip()
-            for key in ("image_base_url", "image_api_key"):
-                val = payload.get(key)
-                if isinstance(val, str) and val.strip():
-                    setattr(self, key, val.strip())
+            # 图片接口地址允许传空串清除覆盖（回到跟随文本模型网关）
+            if isinstance(payload.get("image_base_url"), str):
+                self.image_base_url = payload["image_base_url"].strip()
+            val_key = payload.get("image_api_key")
+            if isinstance(val_key, str) and val_key.strip():
+                self.image_api_key = val_key.strip()
             if isinstance(payload.get("image_size"), str) and payload["image_size"].strip():
                 self.image_size = payload["image_size"].strip()
             self.llm_source = "runtime"
@@ -465,7 +467,7 @@ class Config:
             sz = image_size.strip().lower()
             if re.match(r"^\d{2,4}x\d{2,4}$", sz):
                 payload["image_size"] = sz
-        if isinstance(image_base_url, str) and image_base_url.strip():
+        if isinstance(image_base_url, str):
             payload["image_base_url"] = image_base_url.strip()
         return self.apply_runtime(payload)
 
@@ -503,6 +505,7 @@ class Config:
             "image_model": self.image_model,
             "image_size": self.image_size,
             "image_base_url": self.image_base_url or self.llm_base_url,
+            "image_base_url_override": self.image_base_url,
             "image_key_set": bool(self.image_api_key or self.llm_api_key),
             "image_configured": self.image_configured,
             "image_env_model": os.getenv("DRAMA_IMAGE_MODEL", "").strip(),

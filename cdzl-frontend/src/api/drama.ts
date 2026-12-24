@@ -1246,6 +1246,8 @@ export interface DramaLlmConfig {
   image_model?: string
   image_size?: string
   image_base_url?: string
+  /** 单独设置的图片接口地址覆盖；空串表示跟随文本模型网关 */
+  image_base_url_override?: string
   image_configured?: boolean
   image_key_set?: boolean
   runtime_file?: string | null
