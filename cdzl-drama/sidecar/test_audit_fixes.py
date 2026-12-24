@@ -71,6 +71,73 @@ class BlockedByDedupeTest(unittest.TestCase):
                 self.assertIn("blocked_by", g)
 
 
+class LabelBeatsPipelineTest(unittest.TestCase):
+    """label_beats 全链路：切节拍 → 模型补标签 → 写回 JSON。
+
+    用桩替掉 llm.complete（约束：不调用真实模型），但**除了 LLM 调用之外
+    全部走真代码**——解析、待填识别、写回、幂等都验到。
+    """
+
+    def test_label_beats_fills_intent_and_emotion(self):
+        from cdzl_drama import project as proj_mod
+
+        script = ("# EP001\n\n## EP001-SC001 内 · 教室 · 日\n\n"
+                  "林昭盯着墙上的水渍。\n\n林昭：……今天几号？\n\n"
+                  "同桌把笔记推过来。\n\n[转场] 走廊\n\n林昭：谢了。\n")
+        calls = []
+
+        def fake_complete(messages, stage=None, tag=""):
+            calls.append(tag or "")
+            # 只给第一个节拍回标签，验证"只填缺的、不覆盖已有的"
+            return '{"B01": {"intent": "林昭盯着水渍迟迟不开口", "emotion": "麻木 → 松动"}}'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with bind_workspace(Path(tmp), _owner()):
+                p = Project.create("标签链路", brief={"aspect_ratio": "9:16", "target_seconds": 90})
+                p.write_doc(BY_ID["write"], "EP001", script)
+                beats = p.split_beats("EP001")
+                self.assertTrue(beats and beats.get("scenes"), "前提：切分要产出节拍")
+                total = beats["totals"]["beats"]
+                self.assertGreater(total, 1, "前提：至少两个节拍")
+
+                original = proj_mod.llm.complete
+                proj_mod.llm.complete = fake_complete
+                try:
+                    if not proj_mod.config.llm_configured:
+                        # 守卫会直接返回 False——先把它置为"已配置"，否则走不到 LLM
+                        proj_mod.config.llm_base_url = "http://127.0.0.1:9/v1"
+                        proj_mod.config.llm_model = "stub-model"
+                    ok = p.label_beats("EP001")
+                finally:
+                    proj_mod.llm.complete = original
+
+                self.assertTrue(calls, "应该真的调用了 complete")
+                import json as _json
+                doc = _json.loads((p.ep_dir("EP001") / "节拍.json").read_text(encoding="utf-8"))
+                b01 = doc["scenes"][0]["beats"][0]
+                self.assertEqual(b01["intent"], "林昭盯着水渍迟迟不开口", "B01 应被填上")
+                self.assertEqual(b01["emotion"], "麻木 → 松动")
+                others = [b for s in doc["scenes"] for b in s["beats"]][1:]
+                self.assertTrue(all(not b.get("intent") for b in others),
+                                "模型没给的节拍不能被瞎填")
+                self.assertTrue(ok)
+
+                # 幂等：再跑一次，已有标签的不该被覆盖
+                def overwrite(messages, stage=None, tag=""):
+                    return '{"B01": {"intent": "被覆盖了", "emotion": "被覆盖了"}}'
+                proj_mod.llm.complete = overwrite
+                try:
+                    if not proj_mod.config.llm_configured:
+                        pass
+                    p.label_beats("EP001")
+                finally:
+                    proj_mod.llm.complete = original
+                doc2 = _json.loads((p.ep_dir("EP001") / "节拍.json").read_text(encoding="utf-8"))
+                b01b = doc2["scenes"][0]["beats"][0]
+                self.assertEqual(b01b["intent"], "林昭盯着水渍迟迟不开口",
+                                 "已填的标签不能被覆盖")
+
+
 class WorkspaceRootVisibleTest(unittest.TestCase):
     """P0-4：workspace 根与 data_root 是两个根，404 时必须能一眼看出。"""
 
