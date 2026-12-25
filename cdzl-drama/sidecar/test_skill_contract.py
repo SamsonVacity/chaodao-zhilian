@@ -102,12 +102,13 @@ class SkillContractTest(unittest.TestCase):
         """
         wired = {extra for stage in STAGES for extra in stage.extra_skills}
         for name in ("short-drama-manga-style", "short-drama-asset-reference",
-                     "short-drama-shot-people", "short-drama-qa-rubric",
-                     "short-drama-combat"):
+                     "short-drama-qa-rubric", "short-drama-combat"):
             with self.subTest(skill=name):
                 self.assertIn(name, wired,
                               f"{name} 没有被任何阶段注入，等于没接进流水线")
                 self.skill_dir(name)
+        # short-drama-shot-people 主张「九列改十列大表格」，与分镜机读格式冲突，有意只保留技能目录、不自动注入 storyboard
+        self.skill_dir("short-drama-shot-people")
 
     def test_entry_prefix_is_declared_in_the_skill(self):
         for stage in STAGES:
