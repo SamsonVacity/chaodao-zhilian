@@ -308,8 +308,10 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
         from . import pipeline
 
         analyze_required = pipeline._analyze_required(proj)
+        breakdown_required = pipeline._breakdown_required(proj)
     except Exception:  # noqa: BLE001
         analyze_required = False
+        breakdown_required = False
 
     sim_passed = set(proj.passed(ep))
     dur_hist = _duration_history(proj)
@@ -360,6 +362,8 @@ def check(proj, ep: str, body: Optional[dict] = None, probe_fn=None) -> dict:
         ]
         if sid == "develop" and analyze_required and "analyze" not in sim_passed and "analyze" not in missing_deps:
             missing_deps.append(BY_ID["analyze"].name)
+        if sid == "develop" and breakdown_required and "breakdown" not in sim_passed and "对标拆解" not in missing_deps:
+            missing_deps.append(BY_ID["breakdown"].name)
         if missing_deps:
             warnings.append({
                 "code": "upstream_missing", "stage": sid,

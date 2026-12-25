@@ -14,6 +14,7 @@ import shutil
 import threading
 import time
 import traceback
+from typing import Optional
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -305,6 +306,28 @@ class Handler(WorkspaceHTTPHandler):
             return eps[0]
         raise FileNotFoundError("项目里还没有分集，先新建一集")
 
+    @staticmethod
+    def _stage_block_text(proj: Project, stage, episode: str) -> Optional[str]:
+        """给前端按钮/提示面板看的不可跑原因：block_reason 之外，补上「需先通过 X」的具体前置名。"""
+        br = proj.block_reason(stage, episode)
+        if br:
+            return br
+        if stage.id in proj.passed(episode) or proj.can_run(stage, episode):
+            return None
+        analyze_required = pipeline._analyze_required(proj)
+        breakdown_required = pipeline._breakdown_required(proj)
+        need = [
+            BY_ID[d].name for d in stage.deps
+            if d not in proj.passed(episode) and (
+                not BY_ID[d].optional
+                or (d == "analyze" and analyze_required)
+                or (d == "breakdown" and breakdown_required)
+            )
+        ]
+        if need:
+            return f"{stage.name} 需要先通过：{'、'.join(need)}"
+        return None
+
     # ---------- 路由 ----------
 
     def do_GET(self):
@@ -336,8 +359,9 @@ class Handler(WorkspaceHTTPHandler):
                 # LLM 运行时配置（供超导智联授权下发查询用），不回显密钥明文
                 return self._json(config.describe())
             if path == "/api/llm/probe":
-                # 连通性探活：能通就说明地址与密钥对得上
-                return self._json(llm.probe())
+                # 真实探活：对目标模型发最小推理请求（可用 ?model= 指定阶段模型）
+                m_param = (q.get("model") or [""])[0].strip() or None
+                return self._json(llm.probe(m_param))
             if path == "/api/llm/image-probe":
                 # 图片渠道自检（查 /models，不出图、不扣费）
                 return self._json(images.probe())
@@ -947,8 +971,8 @@ class Handler(WorkspaceHTTPHandler):
                     "optional": s.optional, "hint": s.hint,
                     "status": states.get(s.id),
                     "can_run": proj.can_run(s, episode),
-                    # 依赖之外拦截的原因（例如原著分析要求先拆解），给前端解释按钮为什么点不了
-                    "block_reason": proj.block_reason(s, episode),
+                    # 不可跑原因（含「需先通过：对标拆解/原著分析」），给前端按钮 tooltip 与提示面板直接展示
+                    "block_reason": self._stage_block_text(proj, s, episode),
                     "chars": proj.doc_chars(s, episode),
                     "gate": proj.meta.get("episodes", {}).get(episode, {}).get(s.id, {}).get("gate"),
                     "stale": bool((imp_details.get(s.id) or {}).get("stale")),
@@ -971,14 +995,17 @@ class Handler(WorkspaceHTTPHandler):
         if not stage:
             return self._err(404, "阶段不存在")
         if not proj.can_run(stage, episode):
-            reason = proj.block_reason(stage, episode)
+            reason = self._stage_block_text(proj, stage, episode)
             if reason:
                 return self._err(409, reason)
             analyze_required = pipeline._analyze_required(proj)
+            breakdown_required = pipeline._breakdown_required(proj)
             need = [
                 BY_ID[d].name for d in stage.deps
                 if d not in proj.passed(episode) and (
-                    not BY_ID[d].optional or (d == "analyze" and analyze_required)
+                    not BY_ID[d].optional
+                    or (d == "analyze" and analyze_required)
+                    or (d == "breakdown" and breakdown_required)
                 )
             ]
             return self._err(409, (

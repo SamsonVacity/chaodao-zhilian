@@ -255,6 +255,7 @@ export class ProxyService {
     const startTime = Date.now();
     const triedChannels = new Set<number>();
     let lastError: Error | null = null;
+    let lastChannel: Channel | null = null;
 
     // 多层重试（含策略降级）
     // 降级链：auto → least-busy → weighted-random
@@ -358,6 +359,7 @@ export class ProxyService {
         return;
       } catch (error: any) {
         lastError = error;
+        lastChannel = channel;
         this.metricsService.decrementConcurrency(channel.id);
         this.logger.warn(
           `Channel #${channel.id} ${channel.name} failed: ${error.message}, attempt ${attempt + 1}/${MAX_RETRIES}`,
@@ -414,12 +416,63 @@ export class ProxyService {
     if (isStream && (res.writableEnded || res.destroyed)) {
       return;
     }
-    const detail = (lastError?.message || '').slice(0, 300);
     throw new ServiceUnavailableException(
-      detail
-        ? `模型 ${logModel} 调用失败：${detail}`
-        : `模型 ${logModel} 服务暂时不可用，请稍后重试`,
+      this.describeModelFailure(logModel, lastError, lastChannel),
     );
+  }
+
+  /**
+   * 把底层网络错误（undici 的 fetch failed / EHOSTUNREACH 等）翻译成人能看懂、知道怎么处理的提示。
+   * 非网络类错误（上游返回的 4xx/5xx 正文）保留原始 detail，方便定位参数或额度问题。
+   */
+  private describeModelFailure(logModel: string, lastError: any, channel: Channel | null): string {
+    const rawMsg = lastError?.message || '';
+    const cause = lastError?.cause || {};
+    const netCode: string = cause.code || lastError?.code || '';
+
+    // 非网络层抛错（如 HTTP 400/401/500 上游正文）照旧透传，不吞掉具体原因
+    const isNetworkErr =
+      rawMsg === 'fetch failed' ||
+      !!netCode ||
+      /connect timeout|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|ETIMEDOUT/i.test(rawMsg);
+
+    if (!isNetworkErr) {
+      const detail = rawMsg.slice(0, 300);
+      return detail
+        ? `模型 ${logModel} 调用失败：${detail}`
+        : `模型 ${logModel} 服务暂时不可用，请稍后重试`;
+    }
+
+    const chName = channel?.name || '上游';
+    let addr = '';
+    try {
+      const u = new URL(channel?.baseUrl || '');
+      addr = u.port ? `${u.hostname}:${u.port}` : u.hostname;
+    } catch {
+      addr = (channel?.baseUrl || '').slice(0, 60);
+    }
+    const where = addr ? `渠道「${chName}」（${addr}）` : `渠道「${chName}」`;
+    const tail = '请确认该渠道服务已启动且网络可达，或切换其他可用模型。';
+
+    switch (netCode) {
+      case 'EHOSTUNREACH':
+      case 'ENETUNREACH':
+        return `${where}网络不可达：目标主机可能未开机或未接入局域网（${netCode}）。${tail}`;
+      case 'ECONNREFUSED':
+        return `${where}拒绝连接：目标机器在线但推理端口未开放，服务可能未启动或端口填错（ECONNREFUSED）。${tail}`;
+      case 'ENOTFOUND':
+      case 'EAI_AGAIN':
+        return `${where}域名解析失败（${netCode}），请检查渠道接口地址是否正确。`;
+      case 'UND_ERR_CONNECT_TIMEOUT':
+      case 'UND_ERR_HEADERS_TIMEOUT':
+      case 'ETIMEDOUT':
+        return `${where}连接超时：目标长时间无响应（可能机器未开机、模型正在冷加载或负载过高）。${tail}`;
+      default:
+        if (lastError?.name === 'TimeoutError' || lastError?.name === 'AbortError' || /timeout/i.test(rawMsg)) {
+          return `${where}请求超时：上游长时间未返回结果（可能模型正在加载或负载过高）。${tail}`;
+        }
+        return `${where}网络连接失败${netCode ? `（${netCode}）` : ''}：无法与上游服务建立通信。${tail}`;
+    }
   }
 
   private async handleAudioProxy(

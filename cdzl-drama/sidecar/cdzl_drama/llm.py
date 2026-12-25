@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -136,6 +137,29 @@ def _is_reasoning_param_error(err: Exception) -> bool:
     return any(k in norm for k in ("invalid", "shouldbe", "unsupported", "notsupport", "400"))
 
 
+def _extract_error_message(raw: str) -> str:
+    """错误响应若是 JSON（如网关返回的 {message, error, statusCode}），只取可读的 message，避免甩原始 JSON 给用户。"""
+    s = (raw or "").strip()
+    if not s:
+        return "未返回错误详情"
+    try:
+        obj = json.loads(s)
+    except Exception:
+        return s
+    if isinstance(obj, dict):
+        msg = obj.get("message")
+        if isinstance(msg, str) and msg.strip():
+            return msg.strip()
+        if isinstance(msg, list) and msg:
+            return "；".join(str(x) for x in msg)
+        err = obj.get("error")
+        if isinstance(err, dict) and isinstance(err.get("message"), str) and err["message"].strip():
+            return err["message"].strip()
+        if isinstance(err, str) and err.strip() and err not in ("Service Unavailable", "Internal Server Error"):
+            return err.strip()
+    return s
+
+
 def _post_once(
     base_url: str,
     api_key: str,
@@ -192,7 +216,8 @@ def _post_once(
     try:
         return urllib.request.urlopen(req, timeout=config.llm_timeout)
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")[:500]
+        raw = e.read().decode("utf-8", "replace")
+        body = _extract_error_message(raw)[:500]
         raise _TransportError(
             f"模型接口 {e.code}：{body}", retryable=(500 <= int(e.code) < 600)
         ) from e
@@ -415,12 +440,18 @@ def complete(messages: List[dict], stage=None, tag: str = "", override: Optional
     return "".join(stream(messages, stage=stage, tag=tag))
 
 
-def probe() -> dict:
-    """探活：/models 能通就说明地址和密钥对得上。"""
+def probe(model: Optional[str] = None) -> dict:
+    """真实探活：/models 只证明网关活着；必须对目标模型真发一次最小推理请求才算可用。
+
+    model 留空时探测全局 config.llm_model；前端可传入当前面板显示的阶段模型。
+    """
     if not config.llm_configured:
         return {"ok": False, "error": "未接入模型", "configured": False}
+    target = (model or config.llm_model or "").strip()
+    t0 = time.time()
+
     if _is_anthropic():
-        # Anthropic 没有模型列表接口，用一次最小请求代替（代价 1 token）
+        # Anthropic 没有模型列表接口，用一次最小请求验证
         url = config.llm_base_url.rstrip("/") + "/messages"
         headers = {
             "Content-Type": "application/json",
@@ -428,28 +459,98 @@ def probe() -> dict:
             "anthropic-version": "2023-06-01",
         }
         payload = {
-            "model": config.llm_model,
+            "model": target,
             "messages": [{"role": "user", "content": "ping"}],
-            "max_tokens": 1,
+            "max_tokens": 8,
         }
         req = urllib.request.Request(
             url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                resp.read(256)
-            return {"ok": True, "models": [config.llm_model], "configured": True}
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                resp.read(1024)
+            return {
+                "ok": True, "models": [target], "checked_model": target,
+                "latency_ms": int((time.time() - t0) * 1000), "configured": True,
+            }
+        except urllib.error.HTTPError as e:
+            msg = _extract_error_message(e.read().decode("utf-8", "replace"))
+            return {"ok": False, "checked_model": target, "error": f"模型 {target} 实测失败：{msg}"[:300]}
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": str(e)[:200]}
+            return {"ok": False, "checked_model": target, "error": f"模型 {target} 探测异常：{str(e)[:200]}"}
 
-    req = urllib.request.Request(
-        config.llm_base_url.rstrip("/") + "/models",
-        headers={"Authorization": f"Bearer {config.llm_api_key or 'none'}"},
-    )
+    base = config.llm_base_url.rstrip("/")
+    auth = {"Authorization": f"Bearer {config.llm_api_key or 'none'}"}
+    names: List[str] = []
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        req = urllib.request.Request(base + "/models", headers=auth)
+        with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
-        names = [m.get("id") for m in data.get("data", [])][:20]
-        return {"ok": True, "models": names, "configured": True}
+        names = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
+    except urllib.error.HTTPError as e:
+        msg = _extract_error_message(e.read().decode("utf-8", "replace"))
+        return {"ok": False, "error": f"网关 /models 拒绝访问（HTTP {e.code}）：{msg}"[:300], "configured": True}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": f"连不上模型网关 {base}：{str(e)[:160]}", "configured": True}
+
+    if names and target and target not in names:
+        preview = "、".join(names[:5]) + (" 等" if len(names) > 5 else "")
+        return {
+            "ok": False,
+            "models": names[:50],
+            "checked_model": target,
+            "configured": True,
+            "error": f"当前密钥无权使用模型 {target}（网关可用 {len(names)} 个：{preview}）。请切换模型或给令牌授权。",
+        }
+
+    # 真发一次最小对话请求验证模型链路（本地冷启动可能需几十秒，给 60s 上限）
+    payload = {
+        "model": target,
+        "messages": [{"role": "user", "content": "只回复两个字：正常"}],
+        "max_tokens": 64,
+        "stream": False,
+    }
+    eff = getattr(config, "llm_reasoning_effort", "") or ""
+    if eff:
+        payload["reasoning_effort"] = eff
+
+    for attempt in range(2):
+        req = urllib.request.Request(
+            base + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={**auth, "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=50) as resp:
+                body = json.loads(resp.read().decode("utf-8", "replace"))
+            if not isinstance(body, dict) or not body.get("choices"):
+                raise ValueError("返回里没有 choices 内容")
+            return {
+                "ok": True,
+                "models": names[:50] or [target],
+                "checked_model": target,
+                "latency_ms": int((time.time() - t0) * 1000),
+                "configured": True,
+            }
+        except urllib.error.HTTPError as e:
+            msg = _extract_error_message(e.read().decode("utf-8", "replace"))
+            if attempt == 0 and "reasoning_effort" in payload and _is_reasoning_param_error(RuntimeError(msg)):
+                payload.pop("reasoning_effort", None)
+                continue
+            return {
+                "ok": False,
+                "models": names[:50],
+                "checked_model": target,
+                "configured": True,
+                "error": (f"模型 {target} 实测未通过：{msg}" if not msg.startswith(("渠道", "模型")) else msg)[:320],
+            }
+        except Exception as e:  # noqa: BLE001
+            return {
+                "ok": False,
+                "models": names[:50],
+                "checked_model": target,
+                "configured": True,
+                "error": f"模型 {target} 探测超时或未响应（50s）：{str(e)[:160]}。本地模型可能在冷加载，可稍后再点探活。",
+            }
+    return {"ok": False, "error": "探活失败", "configured": True}

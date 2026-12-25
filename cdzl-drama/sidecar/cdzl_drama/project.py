@@ -786,6 +786,7 @@ class Project:
             self.passed(episode),
             self.docs_present(episode),
             analyze_required=self.source_extract_started(),
+            breakdown_required=self.has_benchmark_material(),
         )
         # 影响传播：已通过但输入哈希变了（或本稿被改过）→ 标 stale（需重跑）。
         # `passed()` 不变，下游 `can_run` 的依赖检查不会被硬锁。
@@ -813,6 +814,9 @@ class Project:
         if stage.id == "develop" and "analyze" not in passed and self.source_extract_started():
             # 有原著拆解时，原著分析是开发的前置（拆解的唯一消费者就是它）
             return False
+        if stage.id == "develop" and "breakdown" not in passed and self.has_benchmark_material():
+            # 有对标素材时，对标拆解是故事开发的前置；没有素材则不卡开发
+            return False
         return deps_satisfied(stage, passed)
 
     def source_extract_started(self) -> bool:
@@ -836,6 +840,73 @@ class Project:
             return False
         except OSError:
             return False
+
+    # 对标素材目录（官方技能约定 输入/对标/<REF-ID>/，另兼容项目根下的 对标/）。
+    # 注意：小说原文常放在顶层 输入/*.txt，所以绝不能把顶层「输入/」当成对标目录！
+    BENCHMARK_DIRS = (("输入", "对标"), ("对标",))
+    BENCHMARK_EXTS = {".md", ".txt", ".srt", ".vtt"}
+
+    def benchmark_files(self) -> List[pathlib.Path]:
+        """项目内真实存在的对标文本/字幕素材（.md/.txt/.srt/.vtt，非空且非隐藏文件）。"""
+        out: List[pathlib.Path] = []
+        seen = set()
+        try:
+            for parts in self.BENCHMARK_DIRS:
+                root = self.path.joinpath(*parts)
+                if not root.is_dir():
+                    continue
+                for p in sorted(root.rglob("*")):
+                    if not p.is_file() or p.suffix.lower() not in self.BENCHMARK_EXTS:
+                        continue
+                    rel_parts = p.relative_to(self.path).parts
+                    if any(part.startswith(".") or part.startswith("_") for part in rel_parts):
+                        continue
+                    rp = p.resolve()
+                    if rp in seen or p.stat().st_size == 0:
+                        continue
+                    seen.add(rp)
+                    out.append(p)
+        except OSError:
+            return []
+        return out[:60]
+
+    def has_benchmark_material(self) -> bool:
+        """是否有可用的对标素材（只看轻量目录与文件大小，不读正文，供 can_run/plan 高频调用）。"""
+        for p in self.benchmark_files():
+            try:
+                if p.stat().st_size >= 20:
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def benchmark_context(self) -> Tuple[str, dict]:
+        """把对标素材正文拼成提示词注入块，预算按 config.context_budget 分配。"""
+        files = self.benchmark_files()
+        budget = int(getattr(config, "context_budget", 60000) or 60000)
+        blocks: List[str] = []
+        used = 0
+        included = 0
+        for p in files:
+            if used >= budget:
+                break
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if not text:
+                continue
+            remain = budget - used
+            rel = p.relative_to(self.path).as_posix()
+            if len(text) > remain:
+                half = max(1000, (remain - 120) // 2)
+                text = text[:half] + "\n…（素材过长，中略）…\n" + text[-half:]
+            block = f"### 对标素材：{rel}\n{text}"
+            blocks.append(block)
+            used += len(text)
+            included += 1
+        stats = {"benchmark_files": included, "benchmark_chars": used}
+        return "\n\n".join(blocks), stats
 
     def source_summary(self) -> Optional[dict]:
         """项目里原著的拆解汇总（没导入可用的原著返回 None）。
@@ -2051,6 +2122,22 @@ def build_prompt(
         from . import music_prompts as _music
         music_note = _music.prompt_note(episode)
 
+    bench_ctx, bench_stats, bench_note = "", {}, ""
+    if stage.id == "breakdown":
+        bench_ctx, bench_stats = project.benchmark_context()
+        if bench_ctx:
+            bench_note = (
+                "上面「对标素材」区块是从项目对标目录读取的真实字幕/文本素材。"
+                "请基于这些素材实测拆解；未从视频画面直接测量的指标（如镜头时长精确值），"
+                "素材里没给就明确标为估算或待确认，不得编造与素材矛盾的数字。"
+            )
+        else:
+            bench_note = (
+                "项目「输入/对标/」或「对标/」目录下没有可注入的对标文本/字幕素材。"
+                "只能依据本次任务里用户明确提供的对标信息作答；若用户也没提供，"
+                "请写明需要补充哪些对标素材并给出拆解框架，严禁编造具体剧集的集长、镜长、对白密度等数据。"
+            )
+
     parts = [
         "## 项目简报",
         project.brief_text(episode),
@@ -2060,6 +2147,7 @@ def build_prompt(
         ep_extract,
         book_ctx,
         extract,
+        bench_ctx,
         map_ctx,
         "",
         "## 本次任务",
@@ -2070,6 +2158,7 @@ def build_prompt(
         stage.hint and f"要点：{stage.hint}",
         *hard_stage_rules(stage.id, project.target_seconds()),
         instruction.strip() or "按技能说明完成本阶段。",
+        bench_note,
         map_note,
         music_note,
         "",
@@ -2095,6 +2184,7 @@ def build_prompt(
         **extract_stats,
         **book_stats,
         **ep_extract_stats,
+        **bench_stats,
         **map_stats,
         **({"map_required": True} if map_need else {}),
         "prompt_chars": len(system) + len(user),

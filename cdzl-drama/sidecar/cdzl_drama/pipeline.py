@@ -236,6 +236,18 @@ def _analyze_required(proj: Project) -> bool:
         return False
 
 
+def _breakdown_required(proj: Project) -> bool:
+    """项目放入了对标素材（输入/对标/ 或 对标/ 下有字幕/文本）时，「对标拆解」不再算可选。
+
+    与原著分析同构：素材放着不拆，故事开发就看不到对标节奏；没有素材时不触发，
+    纯原创项目照旧跳过，不会因为「可选依赖未通过」被卡住。
+    """
+    try:
+        return bool(proj.has_benchmark_material())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _impact_upstream_stale(proj: Project, ep: str) -> Set[str]:
     """上游内容在通过后发生变化的已通过阶段（自动流水线应刷新它们）。"""
     try:
@@ -254,10 +266,12 @@ def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
     passed = proj.passed(ep)
     up_stale = _impact_upstream_stale(proj, ep)
     analyze_required = _analyze_required(proj)
+    breakdown_required = _breakdown_required(proj)
     # 「原著分析」只读逐章提取：没导入原著时即便 include_optional=True（如勾了含可选阶段）
     # 也不排进计划，否则 preflight 会拿 analyze 的 block_reason 拦住只想跑对标拆解的项目。
+    # 「对标拆解」有对标素材时默认排入；用户显式 include_optional=True 时也允许排入（无素材靠额外指令并禁止编造）。
     has_source = False
-    if include_optional:
+    if include_optional and not analyze_required:
         try:
             has_source = proj.source_summary() is not None
         except Exception:  # noqa: BLE001
@@ -265,9 +279,9 @@ def plan(proj: Project, ep: str, include_optional: bool = False) -> List[str]:
     return [
         s.id for s in STAGES
         if (s.id not in passed or s.id in up_stale) and (
-            (include_optional and (s.id != "analyze" or has_source))
+            (s.id == "analyze" and (analyze_required or (include_optional and has_source)))
+            or (s.id == "breakdown" and (breakdown_required or include_optional))
             or not s.optional
-            or (s.id == "analyze" and analyze_required)
         )
     ]
 
@@ -281,10 +295,14 @@ def _pick(proj: Project, ep: str, include_optional: bool) -> Optional[Stage]:
     passed = proj.passed(ep)
     up_stale = _impact_upstream_stale(proj, ep)
     analyze_required = _analyze_required(proj)
+    breakdown_required = _breakdown_required(proj)
     for s in STAGES:
         if s.id in passed and s.id not in up_stale:
             continue
-        if s.optional and not include_optional and not (s.id == "analyze" and analyze_required):
+        if s.optional and not include_optional and not (
+            (s.id == "analyze" and analyze_required)
+            or (s.id == "breakdown" and breakdown_required)
+        ):
             continue
         if proj.can_run(s, ep):
             return s
@@ -599,11 +617,20 @@ def _run_episode(
     if only is None and pending is None and not include_optional:
         passed = proj.passed(ep)
         analyze_required = _analyze_required(proj)
+        breakdown_required = _breakdown_required(proj)
         for s in STAGES:
-            if s.optional and s.id not in passed and not (s.id == "analyze" and analyze_required):
+            if s.optional and s.id not in passed and not (
+                (s.id == "analyze" and analyze_required)
+                or (s.id == "breakdown" and breakdown_required)
+            ):
+                reason = (
+                    "未检测到对标素材（可将字幕/文本放入项目「输入/对标/」或「对标/」目录），自动跳过对标拆解"
+                    if s.id == "breakdown"
+                    else "可选阶段（有素材才做），自动流程跳过"
+                )
                 yield ("step_skip", {
                     "stage": s.id, "name": s.name,
-                    "reason": "可选阶段（有素材才做），自动流程跳过",
+                    "reason": reason,
                 })
 
     ran: List[str] = []
@@ -658,10 +685,13 @@ def _run_episode(
                     msg = reason
                 else:
                     analyze_required = _analyze_required(proj)
+                    breakdown_required = _breakdown_required(proj)
                     need = [
                         BY_ID[d].name for d in stage.deps
                         if d not in proj.passed(ep) and (
-                            not BY_ID[d].optional or (d == "analyze" and analyze_required)
+                            not BY_ID[d].optional
+                            or (d == "analyze" and analyze_required)
+                            or (d == "breakdown" and breakdown_required)
                         )
                     ]
                     msg = (

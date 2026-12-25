@@ -1419,7 +1419,14 @@ function stageTitle(s: DramaStageState): string {
 const llmCfg = ref<DramaLlmConfig | null>(null)
 const probeBusy = ref(false)
 /** 探活结果带时间：按「端点 + 模型」记在本地，下次进来先显示上一次的结果，不重复探 */
-type ProbeRecord = { ok: boolean; models?: string[]; error?: string; at?: number }
+type ProbeRecord = {
+  ok: boolean
+  models?: string[]
+  error?: string
+  checked_model?: string
+  latency_ms?: number
+  at?: number
+}
 const probeResult = ref<ProbeRecord | null>(null)
 
 const fmtProbeAt = (at?: number) => {
@@ -1429,8 +1436,13 @@ const fmtProbeAt = (at?: number) => {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+/** 面板「模型」一栏实际显示的模型（优先阶段模型），探活必须探的就是它 */
+const probeTargetModel = computed(
+  () => stageLlm.value?.model || llmCfg.value?.llm_model || pipe.value?.llm.model || '',
+)
+
 const probeStoreKey = () =>
-  `drama-probe:${llmCfg.value?.llm_base_url || ''}|${llmCfg.value?.llm_model || ''}`
+  `drama-probe:${llmCfg.value?.llm_base_url || ''}|${probeTargetModel.value}`
 
 /** 端点只显示「协议 + 主机 + 端口」，路径太长会把右侧栏撑破 */
 const endpointShort = computed(() => {
@@ -1472,8 +1484,10 @@ const loadLlmConfig = async () => {
 const runProbe = async () => {
   if (probeBusy.value || !llmConfigured.value) return
   probeBusy.value = true
+  const storeKey = probeStoreKey()
+  const target = probeTargetModel.value || undefined
   try {
-    const r = await probeDramaLlm()
+    const r = await probeDramaLlm(target)
     probeResult.value = { ...r, at: Date.now() }
   } catch (e: any) {
     probeResult.value = {
@@ -1484,12 +1498,34 @@ const runProbe = async () => {
   } finally {
     probeBusy.value = false
     try {
-      localStorage.setItem(probeStoreKey(), JSON.stringify(probeResult.value))
+      localStorage.setItem(storeKey, JSON.stringify(probeResult.value))
     } catch {
       // 本地存储不可用只是不缓存结果，不影响显示
     }
   }
 }
+
+// 切换阶段导致面板上的模型变化时，切换成该模型自己的探活记录（没有缓存则自动探一次）
+watch(probeStoreKey, (key, oldKey) => {
+  if (!key || key === oldKey) return
+  if (!llmConfigured.value) {
+    probeResult.value = null
+    return
+  }
+  let saved: ProbeRecord | null = null
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw && typeof JSON.parse(raw)?.at === 'number') saved = JSON.parse(raw)
+  } catch {
+    saved = null
+  }
+  if (saved) {
+    probeResult.value = saved
+  } else {
+    probeResult.value = null
+    void runProbe()
+  }
+})
 
 // ---------- 直接切换令牌（管理员，不用离开工坊） ----------
 // 授权接口在模型服务里本来就有（/models/grants/*），这里直接调用，
@@ -4062,7 +4098,7 @@ watch(pipeRunning, (now, before) => {
                 </n-button>
                 <label
                   class="wb-batch-opt"
-                  title="一键跑本集时连可选的「对标拆解」一起跑；有原著拆解的项目会自动先跑「原著分析」"
+                  title="项目「输入/对标/」或「对标/」目录里有字幕/文本素材时会自动先跑对标拆解（无需勾选）；勾选则强制把对标拆解也排入本次运行"
                 >
                   <input v-model="includeOptional" type="checkbox" :disabled="pipeBusy || pipeRunning" />
                   含对标拆解
@@ -4890,7 +4926,7 @@ watch(pipeRunning, (now, before) => {
                     class="wb-card-tag"
                     :class="{ ok: llmConfigured && probeResult?.ok, bad: llmConfigured && probeResult && !probeResult.ok }"
                   >
-                    {{ !llmConfigured ? '未接入模型' : probeResult ? (probeResult.ok ? '连通' : '不通') : '未探活' }}
+                    {{ !llmConfigured ? '未接入模型' : probeResult ? (probeResult.ok ? '模型可用' : '不可用') : '未探活' }}
                   </span>
                 </div>
                 <template v-if="llmConfigured">
@@ -4928,9 +4964,14 @@ watch(pipeRunning, (now, before) => {
                     </dd>
                   </dl>
                   <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
-                  <p v-else-if="probeResult?.models?.length" class="wb-probe-ok">
-                    可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
-                  </p>
+                  <template v-else-if="probeResult">
+                    <p class="wb-probe-ok">
+                      当前模型实测通过{{ probeResult.latency_ms ? `（${probeResult.latency_ms}ms）` : '' }}
+                    </p>
+                    <p v-if="probeResult.models?.length" class="wb-probe-ok">
+                      可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
+                    </p>
+                  </template>
                   <p v-if="probeResult?.at" class="wb-probe-at">探活于 {{ fmtProbeAt(probeResult.at) }}</p>
                 </template>
                 <div v-else class="wb-card-empty">未接入模型</div>

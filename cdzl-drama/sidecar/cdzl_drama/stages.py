@@ -77,10 +77,14 @@ STAGES: List[Stage] = [
         name="对标拆解",
         skill="short-drama-breakdown",
         doc="对标拆解.md",
+        # 书级共享：对标剧的节奏测量是整部剧参照，所有集共用一份（与官方技能
+        # 「项目开发/对标拆解.md」位置一致）；旧集目录里的同名文件 read_doc 会回退读取。
+        book_rel="项目开发/对标拆解.md",
         deps=[],
         optional=True,
         min_chars=400,
-        hint="有对标爆款剧时拆它的集长、镜长、开场与集尾，反推提示词。",
+        hint="有对标爆款素材（字幕/文本放入项目「输入/对标/」或「对标/」目录）时自动先拆，"
+             "分析其集长、镜长、开场与集尾节奏；无对标素材时自动跳过。",
         max_tokens=12288,
     ),
     Stage(
@@ -279,11 +283,18 @@ def deps_satisfied(stage: Stage, passed: set) -> bool:
     return all(d in passed for d in stage.deps if not BY_ID[d].optional)
 
 
-def stage_states(passed: set, docs: dict, analyze_required: bool = False) -> dict:
+def stage_states(
+    passed: set,
+    docs: dict,
+    analyze_required: bool = False,
+    breakdown_required: bool = False,
+) -> dict:
     """给前端算每个阶段该显示什么状态。
 
     analyze_required：项目导入过原著且已拆≥1 章时为 True。这时「原著分析」
     是故事开发的前置（拆解产物只有它会读），不能再按可选依赖放行。
+    breakdown_required：项目里存在对标素材时为 True。这时「对标拆解」同样是
+    故事开发的前置；无对标素材时仍按可选阶段跳过，不卡纯原创项目。
     """
     out = {}
     for s in STAGES:
@@ -291,6 +302,8 @@ def stage_states(passed: set, docs: dict, analyze_required: bool = False) -> dic
             status = "passed"
         elif not deps_satisfied(s, passed) or (
             analyze_required and s.id == "develop" and "analyze" not in passed
+        ) or (
+            breakdown_required and s.id == "develop" and "breakdown" not in passed
         ):
             # 依赖没满足就是锁死，哪怕脚手架已经预建了骨架文档。
             # 顺序判断必须优先于"文件是否存在"：否则第 3 步锁着、第 4 步却显示草稿，

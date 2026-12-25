@@ -696,10 +696,13 @@ export class DramaController {
   @Get('llm/probe')
   @WorkshopMinimum(PermissionLevel.WRITE)
   @SkipThrottle()
-  @ApiOperation({ summary: '模型连通性探活：地址和密钥对不对得上' })
-  llmProbe(): Promise<any> {
-    // 探活要真发一次最小请求（Anthropic 那路会花 1 个 token），超时给宽一点
-    return this.json('/api/llm/probe', { timeoutMs: 30000 });
+  @ApiOperation({ summary: '模型真实探活：对目标模型发最小推理请求验证可用' })
+  llmProbe(@Query('model') model?: string): Promise<any> {
+    // 真发一次最小推理请求：本地模型冷启动可能需数十秒，超时给到 60s
+    return this.json('/api/llm/probe', {
+      timeoutMs: 60000,
+      query: model ? { model } : {},
+    });
   }
 
   @Get('llm/image-probe')

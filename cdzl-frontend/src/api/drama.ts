@@ -1440,10 +1440,15 @@ export const getDramaLlmConfig = () =>
     .then((r) => unwrap<DramaLlmConfig>(r.data))
 
 /** 探活：地址与密钥对不对得上（会真发一次最小请求） */
-export const probeDramaLlm = () =>
+export const probeDramaLlm = (model?: string) =>
   http
-    .get<{ ok: boolean; models?: string[]; error?: string }>('/drama/llm/probe', { timeout: 30000 })
-    .then((r) => unwrap<{ ok: boolean; models?: string[]; error?: string }>(r.data))
+    .get<{ ok: boolean; models?: string[]; error?: string; checked_model?: string; latency_ms?: number }>(
+      '/drama/llm/probe',
+      { params: model ? { model } : {}, timeout: 65000 },
+    )
+    .then((r) =>
+      unwrap<{ ok: boolean; models?: string[]; error?: string; checked_model?: string; latency_ms?: number }>(r.data),
+    )
 
 export interface RunPipelineOptions {
   /** step = 逐步确认（默认），auto = 一键跑本集 */
