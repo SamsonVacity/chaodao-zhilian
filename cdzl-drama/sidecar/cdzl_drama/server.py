@@ -652,7 +652,7 @@ class Handler(WorkspaceHTTPHandler):
                         return self._err(404, "阶段不存在")
                     ep = self._ep(q, proj)
                     return self._json(proj.restore_version(stage, ep, seg[6]))
-                # ---------- 阶段配图：生成 3 张候选 / 批量后台出图 / 确认保存 / 打包 ----------
+                # ---------- 阶段配图：生成 1–3 张候选 / 批量后台出图 / 确认保存 / 打包 ----------
                 if action == "images" and len(seg) == 5 and seg[4] == "batch":
                     body = self._body()
                     ep = self._ep(q, proj)
@@ -661,6 +661,8 @@ class Handler(WorkspaceHTTPHandler):
                         seed=body.get("seed"),
                         style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
                         ref_rel=str(body.get("ref_rel") or ""),
+                        ref_rels=body.get("ref_rels"),
+                        ref_roles=body.get("ref_roles"),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "batch-stop":
                     body = self._body()
@@ -681,6 +683,8 @@ class Handler(WorkspaceHTTPHandler):
                         seed=body.get("seed"),
                         style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
                         ref_rel=str(body.get("ref_rel") or ""),
+                        ref_rels=body.get("ref_rels"),
+                        ref_roles=body.get("ref_roles"),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "confirm":
                     body = self._body()
@@ -965,6 +969,7 @@ class Handler(WorkspaceHTTPHandler):
             "id": proj.meta["id"],
             "title": proj.meta["title"],
             "brief": proj.meta.get("brief", {}),
+            "target_video_model": proj.target_video_model(),
             "source": src_scan,
             "source_estimate": _scan.estimate_source_range(
                 proj.path, proj.meta.get("brief"), src=src_one

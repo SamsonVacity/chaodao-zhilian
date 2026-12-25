@@ -2629,7 +2629,30 @@ const imgGalleryLoading = ref(false)
 const imgPreview = ref<DramaSavedImage | null>(null)
 /** 单条出图增强：固定 seed（空=不固定）与参考底图锁角色（走 /images/edits） */
 const imgSeed = ref('')
-const imgRefRel = ref('')
+const IMG_REF_ROLES = ['底图', '首帧', '角色', '场景', '道具'] as const
+const imgRefItems = ref<{ rel: string; role: string }[]>([])
+const imgRefAddSel = ref('')
+const imgCount = ref(3)
+
+const addImgRef = (rel: string, role?: string) => {
+  const r = (rel || '').trim()
+  if (!r) return
+  if (imgRefItems.value.some((x) => x.rel === r)) {
+    msg.warning('这张参考图已经在列表里了')
+    return
+  }
+  if (imgRefItems.value.length >= 4) {
+    msg.warning('参考底图最多 4 张')
+    return
+  }
+  const defaultRole = role || (imgRefItems.value.length === 0 ? '底图' : '角色')
+  imgRefItems.value.push({ rel: r, role: defaultRole })
+}
+
+const onImgRefAddChange = () => {
+  if (imgRefAddSel.value) addImgRef(imgRefAddSel.value)
+  imgRefAddSel.value = ''
+}
 const curEntryBoundRel = computed(() => {
   const e = imgEntries.value.find((x) => x.key === imgEntryKey.value)
   return e?.bound?.rel || ''
@@ -2710,8 +2733,14 @@ const doGenerateImages = async () => {
       stage: curStage.value.id,
       prompt,
       entry_id: imgEntryKey.value || '',
+      count: Math.max(1, Math.min(3, imgCount.value || 1)),
       ...(seedText ? { seed: Number(seedText) } : {}),
-      ...(imgRefRel.value ? { ref_rel: imgRefRel.value } : {}),
+      ...(imgRefItems.value.length
+        ? {
+            ref_rels: imgRefItems.value.map((x) => x.rel),
+            ref_roles: imgRefItems.value.map((x) => x.role),
+          }
+        : {}),
     })
     imgGen.value = r
     const cands = r.candidates || []
@@ -2719,7 +2748,9 @@ const doGenerateImages = async () => {
     const failCount = cands.length - okCount
     const first = cands.find((c) => c.ok)
     if (first) imgSel.value = first.index
-    if (failCount > 0 && okCount > 0) {
+    if (r.ref_fallback) {
+      msg.warning(r.ref_note || '当前图片渠道不支持多张参考图同时输入，已自动改用第 1 张参考底图生成')
+    } else if (failCount > 0 && okCount > 0) {
       msg.warning(`已出图 ${okCount}/${cands.length} 张（其余 ${failCount} 张因上游限流等原因未出图），可点选可用图保存或直接重新生成`)
     } else {
       msg.success(`已生成 ${okCount} 张候选，点选一张后确认保存，或重新生成`)
@@ -3267,6 +3298,47 @@ const doDelete = async () => {
     msg.error('删除失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {
     delBusy.value = false
+  }
+}
+
+// ---------- 目标视频模型（写入 brief.target_video_model 并同步 short-drama.json，供 video-prompts 选模型卡） ----------
+const TVM_OPTIONS = [
+  { value: 'generic', label: '通用档（未指定模型）' },
+  { value: 'minimax-h3', label: 'MiniMax H3（音画同出 / Ref2VA）' },
+  { value: 'seedance-2.0', label: 'Seedance 2.0' },
+  { value: 'seedance-2.5', label: 'Seedance 2.5' },
+  { value: 'wan-3.0', label: 'Wan 3.0' },
+  { value: 'kling-4.0', label: 'Kling 4.0' },
+  { value: 'magi-2', label: 'MAGI-2' },
+]
+const tvmBusy = ref(false)
+const curTargetVideoModel = computed(() => proj.value?.target_video_model || proj.value?.brief?.target_video_model || 'generic')
+
+const onTvmChange = async (ev: Event) => {
+  const value = String((ev.target as HTMLSelectElement)?.value || 'generic')
+  if (!proj.value || value === curTargetVideoModel.value) return
+  if (pipeBusy.value) {
+    msg.warning('本集正在生成中，等这一步跑完再切换目标视频模型')
+    return
+  }
+  tvmBusy.value = true
+  try {
+    await updateDramaProject(pid.value, { brief: { target_video_model: value } })
+    if (proj.value) {
+      proj.value.brief = { ...(proj.value.brief || {}), target_video_model: value }
+      proj.value.target_video_model = value
+    }
+    msg.success(
+      value === 'minimax-h3'
+        ? '已锁定 MiniMax H3：下次生成/重跑「视频提示词」将按 H3 模型卡输出（六段/三段、<d> 中文台词、英文动作描写、4–15s 区间提醒）'
+        : value === 'generic'
+          ? '已切回通用档，下次重跑视频提示词生效'
+          : `已锁定目标模型 ${value}，下次生成/重跑视频提示词将按对应模型卡书写`,
+    )
+  } catch (e: any) {
+    msg.error('切换目标视频模型失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    tvmBusy.value = false
   }
 }
 
@@ -4572,6 +4644,12 @@ watch(pipeRunning, (now, before) => {
                     <n-button size="tiny" quaternary :disabled="pipeBusy" @click="editing = false">取消</n-button>
                     <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
                   </template>
+                  <label v-if="curStage?.id === 'video-prompts'" style="display:inline-flex;align-items:center;gap:4px;margin-right:4px" title="写入项目配置 short-drama.json：生成/重跑视频提示词时自动注入对应模型卡的专属格式与时长约束">
+                    <span style="font-size:12px;color:var(--wb-t2)">目标模型</span>
+                    <select :value="curTargetVideoModel" class="wb-proj" style="width:auto;font-size:12px;padding:2px 6px" :disabled="pipeBusy || tvmBusy" @change="onTvmChange">
+                      <option v-for="o in TVM_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+                    </select>
+                  </label>
                   <n-button v-if="curStage?.id === 'video-prompts'" size="tiny" quaternary type="primary" title="配乐已改为全剧统一方案（《配乐方案.md》），点这里去「音乐」页查看 / 生成 / 复制 / 导出" @click="setTab('music')">全剧音乐 {{ musicStatus?.count || 0 }} 首 →</n-button>
                   <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage?.can_run" title="只重算门禁，不调模型" @click="runGate">只跑门禁</n-button>
                   <n-button v-if="docText" size="tiny" quaternary title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版" @click="openHistory">历史</n-button>
@@ -4705,6 +4783,10 @@ watch(pipeRunning, (now, before) => {
               </DocPane>
 
               <!-- ---------- 全剧配乐速览：只在 视频提示词 阶段附带展示，全剧共用一份 ---------- -->
+              <div v-if="curStage?.id === 'video-prompts' && curTargetVideoModel === 'minimax-h3'" class="wb-h3-banner">
+                <b>MiniMax H3 模式已开启</b>：重跑「视频提示词」时自动按官方 H3 模型卡书写（全参考 Ref2VA 六段 / 首帧三段、固定说话人编号 + <code>&lt;d&gt;</code> 中文台词、英文动作描写、<code>lips remain closed</code> 防串口型，参考图 ≤9 张、单段 4–15s）。
+                注意：超 15s 的分镜会在门禁里给出 H3 拆镜提醒；首帧硬锁与多参考图模式互斥规则见模型卡。切换后需点「重跑本步 / 云端重跑」才会改写已有《视频提示词.md》。
+              </div>
               <section v-if="curStage?.id === 'video-prompts'" class="wb-img wb-music">
                 <div class="wb-img-hd">
                   <b>全剧配乐速览（全剧共用）</b>
@@ -4778,7 +4860,7 @@ watch(pipeRunning, (now, before) => {
               <section v-if="isImageStage" class="wb-img">
                 <div class="wb-img-hd">
                   <b>阶段配图</b>
-                  <span class="wb-img-tip">生成 3 张候选对比 → 满意点选后「确认保存」；不合适点「重新生成」</span>
+                  <span class="wb-img-tip">可选 1 / 2 / 3 张候选对比 → 满意点选后「确认保存」；不合适点「重新生成」</span>
                   <span class="wb-img-model" :class="{ ok: !!llmCfg?.image_configured }">
                     {{ llmCfg?.image_model ? `图片模型 ${llmCfg.image_model}` : '未配置图片模型' }}
                   </span>
@@ -4848,26 +4930,53 @@ watch(pipeRunning, (now, before) => {
                       <input v-model="imgSeed" class="wb-proj wb-img-seed" placeholder="留空随机" />
                     </label>
                     <label class="wb-img-reflab">
-                      参考底图锁角色
-                      <select v-model="imgRefRel" class="wb-proj">
-                        <option value="">不垫图（文生图）</option>
-                        <option v-for="im in imgGallery" :key="im.rel" :value="im.rel">
-                          {{ im.entry_id || im.rel.split('/').pop() }}{{ im.saved_at ? ' · ' + im.saved_at.slice(5, 16) : '' }}
+                      添加参考图（可多选，最多 4 张）
+                      <select v-model="imgRefAddSel" class="wb-proj" :disabled="imgBusy" @change="onImgRefAddChange">
+                        <option value="">不垫图（文生图）／从图库选择添加…</option>
+                        <option
+                          v-for="im in imgGallery.filter((g) => !imgRefItems.some((x) => x.rel === g.rel))"
+                          :key="im.rel"
+                          :value="im.rel"
+                        >
+                          {{ im.entry_id || im.rel.split('/').pop() }}{{ im.ep ? ' · ' + im.ep : '' }}{{ im.saved_at ? ' · ' + im.saved_at.slice(5, 16) : '' }}
                         </option>
                       </select>
                     </label>
                     <button
-                      v-if="curEntryBoundRel && imgRefRel !== curEntryBoundRel"
+                      v-if="curEntryBoundRel && !imgRefItems.some((x) => x.rel === curEntryBoundRel) && imgRefItems.length < 4"
                       type="button"
                       class="wb-btn"
-                      title="把本条已绑定的参考图作为底图走改图接口"
-                      @click="imgRefRel = curEntryBoundRel"
+                      title="把本条已绑定的参考图加入参考图列表"
+                      @click="addImgRef(curEntryBoundRel, '首帧')"
                     >
-                      用已绑底图
+                      + 本条已绑图
                     </button>
-                    <span v-if="imgRefRel" class="wb-img-tip">垫图改图（需渠道支持 /images/edits）</span>
+                  </div>
+                  <div v-if="imgRefItems.length" class="wb-img-refs">
+                    <div v-for="(x, i) in imgRefItems" :key="x.rel" class="wb-img-ref-chip">
+                      <img :src="imgUrl(x.rel)" :alt="`参考图 ${i + 1}`" />
+                      <div class="wb-img-ref-meta">
+                        <b>图{{ i + 1 }}</b>
+                        <select v-model="x.role" class="wb-proj" :disabled="imgBusy" title="告诉模型这张图负责锁什么">
+                          <option v-for="r in IMG_REF_ROLES" :key="r" :value="r">{{ r }}</option>
+                        </select>
+                        <span class="wb-img-tip">{{ x.rel.split('/').pop() }}</span>
+                      </div>
+                      <button type="button" class="wb-btn wb-img-ref-del" :disabled="imgBusy" title="移除这张参考图" @click="imgRefItems.splice(i, 1)">×</button>
+                    </div>
+                    <span class="wb-img-tip">
+                      走 /images/edits 垫图改图：图1 默认底图，其余可标角色/场景/道具一起锁；若上游模型不支持多图，会自动退回第 1 张底图并提示。
+                    </span>
                   </div>
                   <div class="wb-img-act">
+                    <label class="wb-img-tip" style="display:inline-flex;align-items:center;gap:6px">
+                      出图张数
+                      <select v-model.number="imgCount" class="wb-proj" :disabled="imgBusy" style="width:auto">
+                        <option :value="1">1 张（快/省）</option>
+                        <option :value="2">2 张</option>
+                        <option :value="3">3 张候选</option>
+                      </select>
+                    </label>
                     <n-button
                       size="small"
                       type="primary"
@@ -4875,14 +4984,14 @@ watch(pipeRunning, (now, before) => {
                       :disabled="imgBusy"
                       @click="doGenerateImages"
                     >
-                      {{ imgGen ? (imgBusy ? '重新生成中…' : '重新生成 3 张') : (imgBusy ? '生成中…' : '生成 3 张对比') }}
+                      {{ imgGen ? (imgBusy ? '重新生成中…' : `重新生成 ${imgCount} 张`) : (imgBusy ? '生成中…' : `生成 ${imgCount} 张${imgCount > 1 ? '对比' : ''}`) }}
                     </n-button>
-                    <span v-if="imgBusy" class="wb-img-tip">正在出图（3 张并发），可能几十秒到几分钟…</span>
+                    <span v-if="imgBusy" class="wb-img-tip">正在出图（{{ imgCount }} 张，最多 2 路并发），可能几十秒到几分钟…</span>
                     <span v-else-if="imgGen" class="wb-img-tip">
                       共 {{ imgGen.candidates.filter((c) => c.ok).length }} 张可用 · 点选一张后点它右下角的「确认保存」
                     </span>
                   </div>
-                  <div v-if="imgGen" class="wb-img-cands">
+                  <div v-if="imgGen" class="wb-img-cands" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, imgGen.candidates.length))}, minmax(0, 1fr))` }">
                     <div
                       v-for="c in imgGen.candidates"
                       :key="c.index"
@@ -5567,6 +5676,7 @@ watch(pipeRunning, (now, before) => {
                       每条出
                       <select v-model.number="imgBatchCount" :disabled="imgBatchRunning">
                         <option :value="1">1 张（省钱）</option>
+                        <option :value="2">2 张候选</option>
                         <option :value="3">3 张候选</option>
                       </select>
                     </label>
@@ -7495,6 +7605,7 @@ watch(pipeRunning, (now, before) => {
 }
 .wb-img-prompt:focus { border-color: var(--dr-sel-bd); }
 .wb-img-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb-h3-banner { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--wb-line); border-left: 3px solid #4f8ef7; border-radius: 8px; background: var(--dr-surface-2); color: var(--wb-t2); font-size: 12px; line-height: 1.6; }
 .wb-img-cands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .wb-img-cand {
   border: 1px solid var(--wb-line);
@@ -7809,7 +7920,13 @@ watch(pipeRunning, (now, before) => {
 .wb-img-enh label { display: flex; flex-direction: column; gap: 3px; }
 .wb-img-seed { width: 110px; }
 .wb-img-reflab { flex: 1; min-width: 180px; }
-.wb-img-reflab select { width: 100%; max-width: 320px; }
+.wb-img-reflab select { width: 100%; max-width: 360px; }
+.wb-img-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.wb-img-ref-chip { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--wb-line); border-radius: 8px; background: var(--dr-surface-2); }
+.wb-img-ref-chip img { width: 40px; height: 40px; object-fit: cover; border-radius: 5px; }
+.wb-img-ref-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--wb-t2); }
+.wb-img-ref-meta select { padding: 1px 4px; font-size: 11px; }
+.wb-img-ref-del { padding: 2px 7px; line-height: 1; }
 .wb-cfg-subrow { margin-top: 8px; }
 .wb-cfg-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--wb-line); }
 .wb-cfg-sec .wb-proj { width: 100%; }

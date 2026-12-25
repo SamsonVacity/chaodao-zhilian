@@ -41,6 +41,35 @@ const contractDetail = ref<Record<string, DramaContractReport>>({})
 const contractLoading = ref<Record<string, boolean>>({})
 const costOpen = ref(false)
 
+// 发布前人工合规自检（记忆在本浏览器按项目保存，软件不代替实际发布平台审核）
+const COMPLIANCE_ITEMS = [
+  { key: 'ai_label', title: '已做 AI 生成显式标识', desc: '成片画面已按《人工智能生成合成内容标识办法》加显著提示，发布文案/平台勾选也如实声明 AI 生成。' },
+  { key: 'portrait_voice', title: '无未授权真人脸 / 真人声音', desc: '角色形象与配音音色均非未获授权的真人肖像、声音复刻；剧本与改编素材版权链清晰。' },
+  { key: 'model_license', title: '已核对所用模型的商用许可证', desc: '若使用 MiniMax H3 等开放权重模型：确认符合社区许可证（如年营收门槛、署名要求）或已另取商业授权；云模型按服务条款使用。' },
+  { key: 'lyrics_music', title: '台词、音乐与素材无侵权', desc: '全剧配乐与插曲提示词未指定模仿具体受保护歌曲旋律；台词、图片与参考素材来源合规。' },
+] as const
+const complianceChecks = ref<Record<string, boolean>>({})
+
+function loadCompliance() {
+  try {
+    const raw = localStorage.getItem(`drama-compliance-${props.pid}`)
+    complianceChecks.value = raw ? JSON.parse(raw) : {}
+  } catch {
+    complianceChecks.value = {}
+  }
+}
+function toggleCompliance(key: string, ev: Event) {
+  const checked = !!(ev.target as HTMLInputElement)?.checked
+  const next = { ...complianceChecks.value, [key]: checked }
+  complianceChecks.value = next
+  try {
+    localStorage.setItem(`drama-compliance-${props.pid}`, JSON.stringify(next))
+  } catch { /* 隐私模式下忽略持久化失败 */ }
+}
+const complianceDone = computed(() => COMPLIANCE_ITEMS.filter((x) => complianceChecks.value[x.key]).length)
+onMounted(loadCompliance)
+watch(() => props.pid, loadCompliance)
+
 async function loadReport() {
   if (!props.pid || busy.value) return
   busy.value = true
@@ -283,7 +312,30 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
       </div>
     </section>
 
-    <!-- 4. 成本质量周报：默认收起，展开才加载 -->
+    <!-- 4. 发布合规人工自检 -->
+    <section class="dl-card">
+      <div class="dl-card-hd">
+        <b>发布前合规自检（人工核对）</b>
+        <span>
+          已完成 {{ complianceDone }}/{{ COMPLIANCE_ITEMS.length }} 项
+          <template v-if="complianceDone === COMPLIANCE_ITEMS.length"> · 可安心导出发布</template>
+        </span>
+      </div>
+      <p class="dl-cp-note">
+        门禁与契约检查只保证剧本文档格式与一致性，代替不了法规与版权核查。发布到国内平台或接商单前，请逐条对照实际成片勾选（勾选记录按项目保存在本浏览器）。
+      </p>
+      <div class="dl-cp-list">
+        <label v-for="item in COMPLIANCE_ITEMS" :key="item.key" class="dl-cp-item" :class="{ done: complianceChecks[item.key] }">
+          <input type="checkbox" :checked="!!complianceChecks[item.key]" @change="toggleCompliance(item.key, $event)" />
+          <div>
+            <b>{{ item.title }}</b>
+            <p>{{ item.desc }}</p>
+          </div>
+        </label>
+      </div>
+    </section>
+
+    <!-- 5. 成本质量周报：默认收起，展开才加载 -->
     <section class="dl-card dl-cost-card">
       <button type="button" class="dl-cost-hd" @click="costOpen = !costOpen">
         <span class="dl-cost-title"><b>成本与质量周报</b><span class="dl-cost-sub">一次通过率、人工干预、截断率、token 与云端费用趋势</span></span>
@@ -382,6 +434,13 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
 .dl-ct-line code { font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--wb-line-2); color: var(--wb-t2); }
 .dl-ct-fix { font-size: 11px; color: var(--wb-t3); margin-top: 3px; line-height: 1.5; }
 
+.dl-cp-note { margin: 0 0 10px; font-size: 12px; color: var(--wb-t3); line-height: 1.6; }
+.dl-cp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+.dl-cp-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--wb-line-2); border-radius: 8px; background: var(--dr-surface-2); cursor: pointer; }
+.dl-cp-item.done { border-color: var(--dr-sel-bd); background: var(--dr-surface); }
+.dl-cp-item input { margin-top: 3px; flex: none; }
+.dl-cp-item b { font-size: 12.5px; color: var(--wb-t1); font-weight: 600; }
+.dl-cp-item p { margin: 4px 0 0; font-size: 11.5px; color: var(--wb-t3); line-height: 1.55; }
 .dl-cost-card { padding: 0; overflow: hidden; }
 .dl-cost-hd {
   width: 100%; border: none; background: transparent; color: inherit; cursor: pointer;

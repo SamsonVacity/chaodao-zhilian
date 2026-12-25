@@ -826,6 +826,7 @@ export interface DramaProjectDetail {
   id: string
   title: string
   brief: DramaBrief
+  target_video_model?: string
   created?: string
   updated?: string
   episode: string
@@ -1650,14 +1651,17 @@ export interface DramaImageGenResult {
   prompt: string
   model?: string
   created_at?: string
+  ref_rels?: string[]
+  ref_fallback?: boolean
+  ref_note?: string
   candidates: DramaImageCandidate[]
 }
 
-/** 生成 3 张候选（一次请求里并发发 3 次 n=1；耗时可能到几分钟） */
+/** 生成 1–3 张候选（每张独立发 n=1 请求；耗时可能到几分钟），支持 1–4 张参考底图 ref_rels */
 export const generateDramaImages = (
   id: string,
   ep: string,
-  body: { stage: string; prompt: string; entry_id?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string },
+  body: { stage: string; prompt: string; entry_id?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string; ref_rels?: string[]; ref_roles?: string[] },
 ) =>
   http
     .post<DramaImageGenResult>(

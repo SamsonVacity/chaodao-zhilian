@@ -71,6 +71,23 @@ class ImageErrorTextAndRetryTest(unittest.TestCase):
             # 第一张重试了 1 次成功（共 2 次），第二张一次成功 → 合计 3 次调用
             self.assertEqual(calls["n"], 3)
 
+    def test_count_is_clamped_to_one_two_three(self):
+        with tempfile.TemporaryDirectory() as tmp, bind_workspace(Path(tmp), HEADER) as ws:
+            proj = Project(ws.projects / "p", {"id": "p"})
+            proj.path.mkdir(parents=True, exist_ok=True)
+            with patch.object(config, "image_model", "img-m"), \
+                 patch.object(config, "image_size", "1024x1024"), \
+                 patch.object(config, "effective_image_base", return_value="http://gw/v1"), \
+                 patch.object(config, "effective_image_key", return_value="k"), \
+                 patch.object(images, "START_STAGGER_SEC", 0), \
+                 patch.object(images, "_ensure_ep", return_value="EP001"), \
+                 patch.object(images, "_call_one", return_value=PNG) as m:
+                for given, want in ((1, 1), (2, 2), (3, 3), (5, 3), (0, 3)):
+                    m.reset_mock()
+                    g = images.generate(proj, "EP001", "image-prompts", "a portrait", "IMG-01", count=given)
+                    self.assertEqual(len(g["candidates"]), want, f"count={given}")
+                    self.assertEqual(m.call_count, want)
+
     def test_non_retryable_400_fails_fast_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp, bind_workspace(Path(tmp), HEADER) as ws:
             proj = Project(ws.projects / "p", {"id": "p"})

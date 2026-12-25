@@ -40,6 +40,7 @@ SAVED_INDEX = ".cdzl-images/saved.json"
 BINDINGS_INDEX = ".cdzl-images/bindings.json"
 SAVED_DIR = "制作成果/images"
 PER_BATCH = 3
+MAX_REF_IMAGES = 4
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 _ENTRY_HEAD = re.compile(r"^##\s+((?:IMG|SHOT)-[A-Za-z0-9-]+)\s*(?:[·•]\s*)?(.*?)\s*$")
@@ -52,6 +53,10 @@ class ImageError(RuntimeError):
     def __init__(self, message: str, code: int = 502):
         super().__init__(message)
         self.code = code
+
+
+class MultiRefUnsupportedError(ImageError):
+    """上游拒绝多参考图输入（400/422），调用方可降级为单底图重试。"""
 
 
 def _now() -> str:
@@ -545,8 +550,13 @@ def _call_one_ex(
     seed: Optional[int] = None,
     ref_bytes: Optional[bytes] = None,
     ref_name: str = "ref.png",
+    ref_list: Optional[list] = None,
 ) -> bytes:
-    """带 seed 或参考底图的一次出图：无参考图走 /images/generations，有参考图走 /images/edits。"""
+    """带 seed 或参考图的一次出图：无参考图走 /images/generations，有参考图走 /images/edits。
+
+    单参考图沿用 `name="image"` 字段；多参考图（ref_list 长度 > 1）依次尝试 `image`、`image[]`
+    两种多文件字段格式，若均被上游以 400/422 拒绝则抛 MultiRefUnsupportedError 供上层降级。
+    """
     base = config.effective_image_base()
     key = config.effective_image_key()
     if not base:
@@ -557,36 +567,66 @@ def _call_one_ex(
     if tag:
         headers["X-CDZL-Tag"] = tag
 
-    if ref_bytes:
-        boundary = "----CdzlDramaBoundary" + secrets.token_hex(8)
-        parts: List[bytes] = []
+    refs: List = []
+    if ref_list:
+        refs = [(rb, rn or "ref.png") for rb, rn in ref_list if rb]
+    elif ref_bytes:
+        refs = [(ref_bytes, ref_name or "ref.png")]
 
-        def field(name: str, val: str):
-            parts.append(
-                (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").encode("utf-8")
-            )
-
-        field("model", config.image_model)
-        field("prompt", prompt)
-        if config.image_size:
-            field("size", config.image_size)
-        if seed is not None:
-            field("seed", str(seed))
-        safe_fn = _sanitize_name(pathlib.Path(ref_name).stem, "ref") + (pathlib.Path(ref_name).suffix or ".png")
-        parts.append(
-            (
-                f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{safe_fn}\"\r\n"
-                "Content-Type: application/octet-stream\r\n\r\n"
-            ).encode("utf-8") + ref_bytes + b"\r\n"
-        )
-        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-        body = b"".join(parts)
-        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    if refs:
         url = base if base.endswith("/images/edits") else base + "/images/edits"
+
+        def _post_edits(refs_in: list, field_name: str) -> bytes:
+            boundary = "----CdzlDramaBoundary" + secrets.token_hex(8)
+            parts: List[bytes] = []
+
+            def field(name: str, val: str):
+                parts.append(
+                    (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").encode("utf-8")
+                )
+
+            field("model", config.image_model)
+            field("prompt", prompt)
+            if config.image_size:
+                field("size", config.image_size)
+            if seed is not None:
+                field("seed", str(seed))
+            for i, (rb, rn) in enumerate(refs_in):
+                p = pathlib.Path(rn)
+                suffix = p.suffix if p.suffix.lower() in IMG_EXTS else ".png"
+                stem = _sanitize_name(p.stem, "ref")
+                fname = f"{stem}{suffix}" if len(refs_in) == 1 else f"{i + 1}_{stem}{suffix}"
+                parts.append(
+                    (
+                        f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field_name}\"; filename=\"{fname}\"\r\n"
+                        "Content-Type: application/octet-stream\r\n\r\n"
+                    ).encode("utf-8") + rb + b"\r\n"
+                )
+            parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+            hdrs = dict(headers)
+            hdrs["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+            return _post_image(url, b"".join(parts), hdrs)
+
         try:
-            return _post_image(url, body, headers)
+            if len(refs) == 1:
+                return _post_edits(refs, "image")
+            try:
+                return _post_edits(refs, "image")
+            except ImageError as e1:
+                if e1.code not in (400, 422):
+                    raise
+                try:
+                    return _post_edits(refs, "image[]")
+                except ImageError as e2:
+                    if e2.code in (400, 422):
+                        raise MultiRefUnsupportedError(
+                            f"上游不支持多参考图输入（{e2}）", e2.code,
+                        ) from None
+                    raise
+        except MultiRefUnsupportedError:
+            raise
         except ImageError as e:
-            if "404" in str(e) or "405" in str(e) or "not found" in str(e).lower():
+            if e.code in (404, 405) or "not found" in str(e).lower():
                 raise ImageError("当前图片渠道不支持 /images/edits 参考图改图，请换支持改图的模型或去掉参考底图", 502) from None
             raise
 
@@ -647,13 +687,73 @@ def bound_image_digest(proj: Project, ep: str, stage_id: str) -> dict:
     return out
 
 
+_REF_ROLE_TEXT = {
+    "底图": "主画面底图（构图与起手画面基准）",
+    "首帧": "首帧画面基准（构图与开场站位）",
+    "角色": "角色外观锚点（严格保持此人物脸型、发型与服装）",
+    "场景": "场景空间锚点（保持场景布局、陈设与光影一致）",
+    "道具": "道具外观锚点（保持道具形状与材质一致）",
+}
+
+
+def _multi_ref_anchor(roles: list, n: int) -> str:
+    defaults = ["底图"] + ["角色"] * (n - 1)
+    parts = []
+    for i in range(n):
+        r = roles[i] if i < len(roles) else defaults[i]
+        parts.append(f"图{i + 1}作为{_REF_ROLE_TEXT.get(r, '参考图（保持该图关键视觉特征）')}")
+    return (
+        "多图参考分工（按参考图上传顺序）：" + "；".join(parts)
+        + "。融合各参考图信息成一张完整画面，不要串换角色长相，不要把多张参考图的背景简单拼贴。"
+    )
+
+
+def _resolve_ref_items(proj: Project, ep: str, ref_rel: str, ref_rels: Optional[list],
+                       ref_roles: Optional[list]) -> tuple:
+    raw_list: List[str] = []
+    if isinstance(ref_rels, list):
+        for r in ref_rels:
+            s = str(r or "").strip()
+            if s and s not in raw_list:
+                raw_list.append(s)
+    single = (ref_rel or "").strip()
+    if single and single not in raw_list:
+        raw_list.append(single)
+    if len(raw_list) > MAX_REF_IMAGES:
+        raise ImageError(f"参考底图最多 {MAX_REF_IMAGES} 张（收到 {len(raw_list)} 张）", 400)
+    pool_all = list_saved(proj, "")["images"]
+    pool_ep = list_saved(proj, ep)["images"]
+    allowed = {r.get("rel") for r in pool_all if r.get("rel")}
+    allowed_ep = {r.get("rel") for r in pool_ep if r.get("rel")}
+    root = proj.path.resolve()
+    ref_items: List = []
+    clean_rels: List[str] = []
+    clean_roles: List[str] = []
+    for idx, rel in enumerate(raw_list):
+        # 单底图（旧参数 ref_rel）要求在本集图库；显式 ref_rels 列表允许跨集引用已确认设定图
+        if rel not in allowed or (not isinstance(ref_rels, list) and rel not in allowed_ep):
+            raise ImageError(f"参考底图不在图库里（请先确认保存或放进 制作成果/images）：{rel}", 404)
+        rp = (proj.path / rel).resolve()
+        if not rp.is_relative_to(root) or not rp.is_file():
+            raise ImageError("参考底图文件不存在", 404)
+        ref_items.append((rp.read_bytes(), rp.name))
+        clean_rels.append(rel)
+        if isinstance(ref_roles, list) and idx < len(ref_roles):
+            clean_roles.append(str(ref_roles[idx] or "").strip()[:8])
+        else:
+            clean_roles.append("")
+    return ref_items, clean_rels, clean_roles
+
+
 def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
              count: int = PER_BATCH, seed=None, style_suffix: Optional[str] = None,
-             ref_rel: str = "") -> dict:
-    """一次生成 count 张候选图（默认 PER_BATCH=3），结果放 `.cdzl-images/candidates/<gen_id>/`。
+             ref_rel: str = "", ref_rels: Optional[list] = None,
+             ref_roles: Optional[list] = None) -> dict:
+    """一次生成 count 张候选图（可选 1–3 张），结果放 `.cdzl-images/candidates/<gen_id>/`。
 
-    多张各发一次 n=1 请求并发跑：有的网关不认 n>1，单个失败也不至于整批归零；
-    全部失败才抛错（带接口原始原因）。count 限制 1–4 张。
+    多张各发一次 n=1 请求并发跑（最多 2 路并发，起跑错峰）；支持 1–4 张参考底图（ref_rels），
+    上游不支持多参考图时自动降级为第 1 张底图重试并在 ref_fallback/ref_note 中说明。
+    全部失败才抛错（带接口原始原因）。count 限制 1–3 张。
     """
     from .project import project_dir
     from .workspace_scope import bind_job
@@ -673,19 +773,9 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     raw_suffix = getattr(config, "image_style_suffix", "") if style_suffix is None else style_suffix
     suffix = raw_suffix.strip() if isinstance(raw_suffix, str) else ""
     full_prompt = f"{prompt}, {suffix}" if suffix else prompt
-    ref_rel = (ref_rel or "").strip()
-    ref_bytes: Optional[bytes] = None
-    ref_name = ""
-    if ref_rel:
-        pool = list_saved(proj, ep)["images"]
-        rec_ref = next((r for r in pool if r.get("rel") == ref_rel), None)
-        if not rec_ref:
-            raise ImageError("参考底图不在本集图库里（请先确认保存或放进 制作成果/images）", 404)
-        rp = proj.path / ref_rel
-        if not rp.is_file():
-            raise ImageError("参考底图文件不存在", 404)
-        ref_bytes = rp.read_bytes()
-        ref_name = rp.name
+    ref_items, clean_rels, clean_roles = _resolve_ref_items(proj, ep, ref_rel, ref_rels, ref_roles)
+    if len(ref_items) > 1:
+        full_prompt = f"{_multi_ref_anchor(clean_roles, len(ref_items))}\n{full_prompt}"
 
     gen_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     cdir = proj.path / CAND_ROOT / gen_id
@@ -695,14 +785,14 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     tag = llm.usage_tag(proj.meta.get("id", ""), stage_id, ep)
 
     try:
-        n_cand = max(1, min(4, int(count or PER_BATCH)))
+        n_cand = max(1, min(3, int(count or PER_BATCH)))
     except (TypeError, ValueError):
         n_cand = PER_BATCH
     items = []
     errors = []
     call_one_ex = bind_job(_call_one_ex)
 
-    def _work_one(idx: int, prompt_text: str) -> bytes:
+    def _work_one(idx: int, prompt_text: str) -> tuple:
         # 起跑错峰，避开同一秒 RPS 窗口；限流/网络类失败按 RETRY_SLEEPS 退避重试
         stagger = min(idx, 3) * START_STAGGER_SEC
         if stagger > 0:
@@ -710,9 +800,20 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         cand_seed = (base_seed + idx) if base_seed is not None else None
         for attempt in range(len(RETRY_SLEEPS) + 1):
             try:
-                if ref_bytes is not None or cand_seed is not None:
-                    return call_one_ex(prompt_text, tag, cand_seed, ref_bytes, ref_name)
-                return call_one(prompt_text, tag)
+                if not ref_items and cand_seed is None:
+                    return call_one(prompt_text, tag), False
+                if len(ref_items) == 1:
+                    rb, rn = ref_items[0]
+                    return call_one_ex(prompt_text, tag, cand_seed, rb, rn), False
+                if ref_items:
+                    rb0, rn0 = ref_items[0]
+                    try:
+                        out = call_one_ex(prompt_text, tag, cand_seed, rb0, rn0, ref_list=ref_items)
+                        return out, False
+                    except MultiRefUnsupportedError:
+                        # 上游只收单底图：退回第 1 张参考底图，保证出图可用且明确标记降级
+                        return call_one_ex(prompt_text, tag, cand_seed, rb0, rn0), True
+                return call_one_ex(prompt_text, tag, cand_seed, None, ""), False
             except Exception as e:  # noqa: BLE001
                 if attempt >= len(RETRY_SLEEPS) or not _is_retryable_image_error(e):
                     raise
@@ -728,19 +829,28 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
             idx = futs[fut]
             cand_seed = (base_seed + idx) if base_seed is not None else None
             try:
-                raw = fut.result()
+                raw, fallback_used = fut.result()
                 ext = _ext_of(raw)
                 fname = f"{idx}{ext}"
                 (cdir / fname).write_bytes(raw)
                 items.append({
                     "index": idx, "ok": True, "seed": cand_seed,
                     "rel": f"{CAND_ROOT}/{gen_id}/{fname}", "error": None,
+                    "ref_fallback": bool(fallback_used),
                 })
             except Exception as e:  # noqa: BLE001
                 msg = str(e) if isinstance(e, ImageError) else f"{type(e).__name__}: {e}"
-                items.append({"index": idx, "ok": False, "seed": cand_seed, "rel": None, "error": msg})
+                items.append({"index": idx, "ok": False, "seed": cand_seed, "rel": None, "error": msg,
+                              "ref_fallback": False})
                 errors.append(msg)
     items.sort(key=lambda x: x["index"])
+    any_fallback = any(i.get("ref_fallback") for i in items if i.get("ok"))
+    ref_note = (
+        f"当前图片渠道不支持 {len(ref_items)} 张参考图同时输入，本次已自动改用第 1 张底图（{clean_rels[0]}）生成；"
+        "如需多图同时锁角色与场景，请换支持多参考改图的模型。"
+        if any_fallback and clean_rels else ""
+    )
+    primary_ref = clean_rels[0] if clean_rels else ""
 
     meta = {
         "gen_id": gen_id,
@@ -751,7 +861,10 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "raw_prompt": prompt,
         "seed": base_seed,
         "style_suffix": suffix,
-        "ref_rel": ref_rel,
+        "ref_rel": primary_ref,
+        "ref_rels": clean_rels,
+        "ref_roles": clean_roles,
+        "ref_fallback": any_fallback,
         "model": config.image_model,
         "size": config.image_size,
         "created_at": _now(),
@@ -768,7 +881,10 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "entry_id": meta["entry_id"],
         "prompt": full_prompt,
         "seed": base_seed,
-        "ref_rel": ref_rel,
+        "ref_rel": primary_ref,
+        "ref_rels": clean_rels,
+        "ref_fallback": any_fallback,
+        "ref_note": ref_note,
         "model": meta["model"],
         "created_at": meta["created_at"],
         "candidates": items,
@@ -896,7 +1012,8 @@ def all_image_items(proj: Project, ep: str) -> dict:
 
 
 def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
-                style_suffix: Optional[str] = None, ref_rel: str = "") -> dict:
+                style_suffix: Optional[str] = None, ref_rel: str = "",
+                ref_rels: Optional[list] = None, ref_roles: Optional[list] = None) -> dict:
     """启动后台批量出图。keys 为空时默认取所有尚未绑定图片的条目（先出 count 张候选）。"""
     from .workspace_scope import bind_job
 
@@ -905,7 +1022,7 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
     pid = proj.meta.get("id", "")
     amap = all_image_items(proj, ep)
     try:
-        n_cand = max(1, min(4, int(count or 1)))
+        n_cand = max(1, min(3, int(count or 1)))
     except (TypeError, ValueError):
         n_cand = 1
 
@@ -945,7 +1062,7 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
         _latest_batch[pid] = bid
 
     def _run():
-        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap, seed, style_suffix, ref_rel)
+        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap, seed, style_suffix, ref_rel, ref_rels, ref_roles)
 
     # 捕获当前认证 workspace，后台线程内也能通过 project_dir / bind_job 的作用域校验
     scoped = bind_job(_run)
@@ -955,7 +1072,8 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
 
 
 def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: int, amap: dict,
-                  seed=None, style_suffix: Optional[str] = None, ref_rel: str = "") -> None:
+                  seed=None, style_suffix: Optional[str] = None, ref_rel: str = "",
+                  ref_rels: Optional[list] = None, ref_roles: Optional[list] = None) -> None:
     state = _batches.get(bid)
     if state is None:
         return
@@ -970,7 +1088,7 @@ def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: in
         try:
             r = generate(proj, ep, it.get("stage_id") or "image-prompts",
                          it.get("prompt") or "", entry_id=it.get("id") or "", count=n_cand,
-                         seed=seed, style_suffix=style_suffix, ref_rel=ref_rel)
+                         seed=seed, style_suffix=style_suffix, ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles)
             state["results"].append({
                 "key": k, "ok": True, "entry_id": it.get("id") or "",
                 "label": it.get("label") or k,

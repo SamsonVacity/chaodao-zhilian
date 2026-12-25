@@ -41,6 +41,9 @@ HISTORY_KEEP = 30
 HIST_ID = re.compile(r"^\d{8}-\d{6}-\d{3}(?:-\d+)?$")
 META_FILE = ".cdzl-drama.json"
 META_STEM = "short-drama"
+VIDEO_TARGET_MODELS = (
+    "generic", "minimax-h3", "seedance-2.0", "seedance-2.5", "wan-3.0", "kling-4.0", "magi-2",
+)
 # 官方输出两种前缀：`分镜.md: ...` 与 `MOTION-EP001-001: ...`
 ERROR_LINE = re.compile(
     r"^(ERROR|WARNING)\s*[:：]\s*(?:([^\s:：]+?\.md|[A-Z][A-Z0-9]+-[A-Z0-9-]+)\s*[:：]\s*)?(.*)$"
@@ -648,6 +651,14 @@ class Project:
             for k, v in incoming.items():
                 if v is None:
                     continue
+                if k == "target_video_model":
+                    vm = str(v or "generic").strip() or "generic"
+                    if vm not in VIDEO_TARGET_MODELS:
+                        raise DramaToolError(
+                            f"不支持的目标视频模型：{vm}（可选：{'、'.join(VIDEO_TARGET_MODELS)}）"
+                        )
+                    brief["target_video_model"] = vm
+                    continue
                 brief[str(k)] = str(v)
             applied["brief"] = brief
             if brief.get("aspect_ratio") and brief.get("aspect_ratio") != previous.get("aspect_ratio"):
@@ -655,9 +666,19 @@ class Project:
                 # 只改 .cdzl-drama.json 的 brief 会让两处长期不一致（同步结果只回给调用方，不写进 meta）。
                 if self._sync_manifest_aspect_ratio(brief["aspect_ratio"]):
                     applied["manifest_aspect_ratio"] = brief["aspect_ratio"]
+            if "target_video_model" in brief and (
+                brief.get("target_video_model") != previous.get("target_video_model")
+                or incoming.get("target_video_model") is not None
+            ):
+                vm_target = str(brief.get("target_video_model") or "generic")
+                if self._sync_manifest_video_model(vm_target):
+                    applied["manifest_video_model"] = vm_target
         if not applied:
             return {}
-        self.meta.update({k: v for k, v in applied.items() if k != "manifest_aspect_ratio"})
+        self.meta.update({
+            k: v for k, v in applied.items()
+            if k not in ("manifest_aspect_ratio", "manifest_video_model")
+        })
         self.save()
         return applied
 
@@ -700,6 +721,80 @@ class Project:
         except OSError:
             return False
         return True
+
+    def _sync_manifest_video_model(self, target: str) -> bool:
+        """把目标视频模型同步进 short-drama.json 的 production_profile.choices（官方模型卡读取处）。
+
+        status 必须置为 accepted，prompt_language('video') 与官方 checker 才会读取
+        choices.video_prompt_language；切回 generic 时清理 H3 专属残留字段。
+        """
+        p = self.path / f"{META_STEM}.json"
+        if not p.is_file():
+            return False
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
+        brief = self.meta.get("brief") if isinstance(self.meta.get("brief"), dict) else {}
+        general_lang = (fmt.get("prompt_language") or brief.get("prompt_language") or "en")
+        general_lang = str(general_lang).strip() or "en"
+
+        auth = data.get("creator_authority")
+        if not isinstance(auth, dict):
+            auth = {}
+            data["creator_authority"] = auth
+        prof = auth.get("production_profile")
+        if not isinstance(prof, dict):
+            prof = {}
+            auth["production_profile"] = prof
+        prof["status"] = "accepted"
+        choices = dict(prof.get("choices")) if isinstance(prof.get("choices"), dict) else {}
+
+        if target == "generic":
+            choices["target_video_model"] = "generic"
+            choices["video_prompt_dialect"] = "generic"
+            choices["video_prompt_language"] = general_lang
+            for k in ("native_duration_seconds", "audio_generation", "supported_generation_modes"):
+                choices.pop(k, None)
+        elif target == "minimax-h3":
+            choices.update({
+                "target_video_model": "minimax-h3",
+                "video_prompt_dialect": "minimax-h3",
+                "video_prompt_language": "en",
+                "native_duration_seconds": {"min": 4, "max": 15},
+                "supported_generation_modes": ["text", "first_frame", "first_last_frame", "reference"],
+                "audio_generation": "same_pass",
+            })
+        else:
+            choices["target_video_model"] = target
+            choices["video_prompt_dialect"] = target
+            choices["video_prompt_language"] = general_lang
+            for k in ("native_duration_seconds", "audio_generation", "supported_generation_modes"):
+                choices.pop(k, None)
+        prof["choices"] = choices
+        try:
+            p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            return False
+        return True
+
+    def target_video_model(self) -> str:
+        """当前项目目标视频模型（generic / minimax-h3 / ...），供 build_prompt 与 gate 使用。"""
+        manifest = self._manifest()
+        auth = manifest.get("creator_authority")
+        prof = auth.get("production_profile") if isinstance(auth, dict) else None
+        choices = prof.get("choices") if isinstance(prof, dict) else None
+        vm = choices.get("target_video_model") if isinstance(choices, dict) else None
+        if isinstance(vm, str) and vm.strip() in VIDEO_TARGET_MODELS:
+            return vm.strip()
+        brief = self.meta.get("brief") if isinstance(self.meta.get("brief"), dict) else {}
+        bvm = brief.get("target_video_model")
+        if isinstance(bvm, str) and bvm.strip() in VIDEO_TARGET_MODELS:
+            return bvm.strip()
+        return "generic"
 
     def _to_trash(self, path: pathlib.Path, tag: str) -> pathlib.Path:
         """把一个路径移进回收目录，返回它的新位置。"""
@@ -1414,6 +1509,28 @@ class Project:
                 own.issues.extend(_music.check(self.read_doc(stage, episode), book=True))
             except Exception as _exc:  # noqa: BLE001
                 _warn_once("music_prompts书级检查", _exc)
+        if stage.id in ("storyboard", "video-prompts") and self.target_video_model() == "minimax-h3":
+            # H3 单次生成区间 4–15s：超过 15s 的 SHOT 给温和提示（warning，不拦门禁）
+            try:
+                from . import lint as _lint
+                sb_text = self.read_doc(BY_ID["storyboard"], episode)
+                if stage.id == "video-prompts":
+                    sb_text += "\n" + self.read_doc(stage, episode)
+                seen_long = set()
+                for eid, body in _lint._split_entries(sb_text):
+                    if not eid.startswith("SHOT-") or eid in seen_long:
+                        continue
+                    secs = _lint._entry_seconds(body)
+                    if secs is not None and secs > 15:
+                        seen_long.add(eid)
+                        own.issues.append(_lint.Issue(
+                            id="H3-001", level="warning", source="sidecar", doc="分镜.md", ref=eid,
+                            message=f"目标视频模型已选 MiniMax H3（单次上限 15s），但 {eid} 时长为 {secs:g}s",
+                            fix="送生 H3 前建议把该镜拆成 ≤15s 的镜头，或用多次续接/拆段生成后剪辑拼接",
+                            stage=stage.id,
+                        ))
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("H3时长检查", _exc)
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:
             key = (i.id, i.doc, i.ref, i.message)
@@ -1952,15 +2069,56 @@ def build_prompt(
     # 三个提示词阶段：把项目配置的「提示词正文语种」明确写给模型。
     # 不写这句，模型会跟着参考文档里的英文示例一路写英文（项目配置 zh-CN 也被无视）。
     prompt_lang = ""
+    tvm = project.target_video_model() if stage.id == "video-prompts" else "generic"
+    model_card_text = ""
+    model_card_name = ""
+    if stage.id == "video-prompts" and tvm != "generic":
+        card_path = None
+        sk_path = getattr(skill, "path", None)
+        if sk_path is not None:
+            cand = sk_path / "references" / f"{tvm}.md"
+            if cand.is_file():
+                card_path = cand
+        if card_path is None:
+            # FakeSkill / 外部技能对象没有 path 时走技能目录读取
+            try:
+                cand = skills.load(stage.skill).path / "references" / f"{tvm}.md"
+                if cand.is_file():
+                    card_path = cand
+            except Exception:  # noqa: BLE001
+                card_path = None
+        if card_path is not None:
+            try:
+                model_card_text = card_path.read_text(encoding="utf-8", errors="replace")
+                model_card_name = card_path.name
+            except OSError:
+                model_card_text = ""
+    if model_card_text:
+        system += (
+            f"\n\n## 本剧指定目标视频模型：{tvm}（最高优先级）\n"
+            f"本剧已锁定目标视频模型为 `{tvm}`。所有 MOTION / GROUP 条目的可复制提示词正文必须严格按下面这张模型卡的"
+            "分段结构、素材标签、台词标记与参数上限书写；当模型卡与通用写法示例冲突时以本模型卡为准"
+            "（但 `- 分镜编号`、`- 时长`、`生成方式` 等机读字段格式仍须符合 format-spec 门禁要求）。\n\n"
+            f"{model_card_text}"
+        )
     if stage.id in ("image-prompts", "storyboard", "video-prompts"):
         prompt_lang = project.prompt_language("video" if stage.id == "video-prompts" else "image")
-        lang_name = "简体中文" if prompt_lang.lower().startswith("zh") else prompt_lang
+        pl = prompt_lang.lower()
+        lang_name = "英文（English）" if pl.startswith("en") else ("简体中文" if pl.startswith("zh") else prompt_lang)
         lang_note = (
             f"提示词语言（prompt_language）：{prompt_lang} —— 本阶段 `### 可复制提示词`"
             f"（分镜为 `### 首帧提示词` / `### 尾帧提示词`）正文必须用{lang_name}书写；"
             "对白、画内文字与参考槽位/编号按规范保留原样。"
             "不要因为参考文件里的英文示例就改写成英文，也不要在同一份文档里混用两种语种。"
         )
+        if stage.id == "video-prompts" and tvm == "minimax-h3":
+            lang_note += (
+                "【MiniMax H3 专项】画面、动作、运镜、环境声描写用英文；角色台词逐字保留中文并放进 "
+                "<d>[Chinese] 台词原文</d>（标签内只放语言标记与台词），前方在标签外写明说话人（含视觉设定提示词名称与固定编号 S1/S2）"
+                "与语气语速；同框无台词正脸角色写 lips remain closed；non_diegetic_music 无配乐时写 N/A。"
+                "单次生成区间 4–15s、reference_image 最多 9 张：`- 时长：` 字段仍须等于 SHOT 时长（门禁硬校验），"
+                "若上游 SHOT 超过 15s（20/30s 档），在正文末尾注明「该镜超过 H3 单段上限，送生前需按 ≤15s 拆镜或多段续接」。"
+            )
     else:
         lang_note = ""
     # 原著分析读逐章提取（不是上游文档）：单独一块，统计也分开记
@@ -2195,6 +2353,7 @@ def build_prompt(
         "memory_chars": len(mem),
         "stage_refs": list(stage.refs),
         **({"prompt_language": prompt_lang} if prompt_lang else {}),
+        **({"target_video_model": tvm, "model_card": model_card_name} if stage.id == "video-prompts" else {}),
         **extract_stats,
         **book_stats,
         **ep_extract_stats,
