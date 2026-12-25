@@ -858,15 +858,27 @@ export interface DramaMusicEntry {
   title: string
   label: string
   kind: string
+  kind_bucket?: string
+  usage?: string
   range: string
   role: string
   mood: string
   forbid: string
   prompt: string
   shots: string[]
+  from_legacy?: boolean
+  source_ep?: string
 }
 
 export interface DramaMusicStatus {
+  scope?: string
+  doc_rel?: string
+  stage?: string
+  exists?: boolean
+  chars?: number
+  overview?: string
+  from_legacy?: boolean
+  legacy_count?: number
   ep: string
   count: number
   by_kind: Record<string, number>
@@ -2109,6 +2121,7 @@ export interface DramaDeliveryEp {
   first_frame_coverage: number
   music_count: number
   music_missing_kinds: string[]
+  music_scope?: string
   contract_blockers: number
   contract_warnings: number
   exported: boolean
@@ -2130,6 +2143,8 @@ export interface DramaDeliveryReport {
     first_frame_bound: number
     first_frame_coverage: number
     music_incomplete_episodes: number
+    project_music_count?: number
+    project_music_ready?: boolean
     contract_blockers: number
     contract_warnings: number
   }

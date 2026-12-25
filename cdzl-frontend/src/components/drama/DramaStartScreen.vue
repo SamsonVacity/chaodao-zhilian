@@ -61,7 +61,7 @@ const stateLabel = (st?: string) =>
   ({ passed: '通过', stale: '需重跑', draft: '草稿', locked: '锁住', ready: '可跑', running: '运行中' } as Record<string, string>)[st || ''] || st || '未动'
 
 const gaps = computed<DramaDeliveryEp[]>(() =>
-  (data.value?.episodes || []).filter((e) => !e.all_required_passed || e.unbound_count > 0 || e.music_missing_kinds.length || e.contract_blockers > 0),
+  (data.value?.episodes || []).filter((e) => !e.all_required_passed || e.unbound_count > 0 || e.contract_blockers > 0),
 )
 
 function nextLabel(e: DramaDeliveryEp) {
@@ -109,7 +109,7 @@ function cellCls(st?: string) {
         <!-- 分母为0 时不报百分比：一张图都没有时显示100% 是假阳性，会让人以为绑定已就绪 -->
         <div class="st-stat"><span>首帧绑定覆盖率</span><b>{{ data.totals.saved_images ? Math.round((data.totals.first_frame_coverage || 0) * 100) + '%' : '—' }}</b></div>
         <div class="st-stat"><span>未绑定条目</span><b>{{ data.totals.unbound_items }}</b></div>
-        <div class="st-stat"><span>MUSIC 缺类集数</span><b>{{ data.totals.music_incomplete_episodes }}</b></div>
+        <div class="st-stat"><span>全剧配乐方案</span><b>{{ data.totals.project_music_ready ? `${data.totals.project_music_count} 首全剧共用` : '未建立（可选）' }}</b></div>
         <div class="st-stat"><span>契约必须改（B）</span><b>{{ data.totals.contract_blockers }}</b></div>
       </div>
 
@@ -125,7 +125,7 @@ function cellCls(st?: string) {
                 <th>分集</th>
                 <th v-for="s in requiredStages" :key="s.id" :title="s.name">{{ s.name.slice(0, 2) }}</th>
                 <th>未绑图</th>
-                <th>MUSIC 缺类</th>
+                <th title="全剧统一配乐，所有分集共用一份">全剧配乐</th>
                 <th>契约 B/W</th>
                 <th>下一步</th>
               </tr>
@@ -140,7 +140,7 @@ function cellCls(st?: string) {
                   <span class="st-cell" :class="cellCls(e.stage_states[s.id])" :title="`${e.ep} · ${s.name}：${stateLabel(e.stage_states[s.id])}`">{{ e.stage_states[s.id] === 'passed' ? '✓' : '' }}</span>
                 </td>
                 <td :title="e.unbound_keys.slice(0, 10).join('、')">{{ e.unbound_count || '—' }}</td>
-                <td class="st-dim">{{ e.music_missing_kinds.length ? e.music_missing_kinds.join('、') : '齐' }}</td>
+                <td class="st-dim">{{ data.totals.project_music_ready ? '共用' : '—' }}</td>
                 <td :class="{ 'st-bad-txt': e.contract_blockers > 0 }">{{ e.contract_blockers }}/{{ e.contract_warnings }}</td>
                 <td>
                   <n-button
@@ -159,14 +159,13 @@ function cellCls(st?: string) {
 
       <div class="st-block">
         <div class="st-b-hd"><b>全季缺漏一览</b><span>{{ gaps.length }} 集还有缺漏项</span></div>
-        <div v-if="!gaps.length" class="st-ok-box">全季必需阶段、图片绑定与配乐类别都已齐，去交付台一键打包吧。</div>
+        <div v-if="!gaps.length" class="st-ok-box">全季必需阶段与图片绑定都已齐，去交付台一键打包吧。</div>
         <ul v-else class="st-gaps">
           <li v-for="e in gaps" :key="e.ep">
             <b>{{ e.ep }}</b>
             <span v-if="!e.all_required_passed">必需阶段仅过 {{ e.required_passed }}/{{ e.required_total }}</span>
             <span v-if="e.unbound_count">· {{ e.unbound_count }} 个图项未绑定</span>
             <span v-if="e.shot_first_total > 0 && e.first_frame_coverage < 1">· 首帧 {{ e.shot_first_bound }}/{{ e.shot_first_total }}</span>
-            <span v-if="e.music_missing_kinds.length">· MUSIC 缺：{{ e.music_missing_kinds.join('、') }}</span>
             <span v-if="e.contract_blockers">· 契约 {{ e.contract_blockers }} 个必须改</span>
             <n-button size="tiny" quaternary type="primary" @click="emit('open-episode', e.ep, e.next_stage?.id)">去处理 ›</n-button>
           </li>

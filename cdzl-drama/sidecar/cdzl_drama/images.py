@@ -19,6 +19,7 @@ import re
 import secrets
 import shutil
 import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -404,14 +405,51 @@ def _error_text(raw: bytes) -> str:
     except (json.JSONDecodeError, ValueError):
         return text[:300]
     if isinstance(data, dict):
+        # NestJS 错误体形如 {"message": "具体原因", "error": "Service Unavailable", "statusCode": 503}：
+        # 必须先取 message，取 error 字符串只会拿到通用状态短语，把上游真实原因（如 429 rps exhausted）吞掉。
+        msg = data.get("message")
+        msg_s = ("；".join(str(x) for x in msg) if isinstance(msg, list) else str(msg or "")).strip()
         err = data.get("error")
+        err_detail = ""
         if isinstance(err, dict) and err.get("message"):
-            return str(err["message"])[:300]
-        if isinstance(err, str) and err.strip():
-            return err.strip()[:300]
-        if data.get("message"):
-            return str(data["message"])[:300]
+            err_detail = str(err["message"]).strip()
+        elif isinstance(err, str) and err.strip():
+            err_detail = err.strip()
+        if msg_s and err_detail:
+            return (msg_s if err_detail in msg_s else f"{msg_s}（{err_detail}）")[:300]
+        if msg_s:
+            return msg_s[:300]
+        if err_detail:
+            return err_detail[:300]
     return text[:300]
+
+
+# 免费/共享图片上游常见 RPS、TPM 限流，单张失败退避重试间隔（秒）；测试可 patch 成 0 加速
+RETRY_SLEEPS = (4.0, 8.0)
+# 多候选起跑错开间隔（秒）：避免 3 张同一毫秒并发把低 RPS 免费池直接打满
+START_STAGGER_SEC = 1.2
+
+
+def _is_retryable_image_error(exc: Exception) -> bool:
+    """判断图片失败是否值得退避重试（限流/网关暂不可用/网络超时），参数或鉴权错误不重试。"""
+    msg = str(exc or "")
+    if any(w in msg for w in ("不能为空", "未配置图片接口", "无权访问", "非法路径", "不支持 /images/edits")):
+        return False
+    code = getattr(exc, "code", None)
+    if code == 429:
+        return True
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    low = msg.lower()
+    if any(w in low for w in ("rps", "tpm", "429", "rate limit", "too many requests", "exhausted", "限流")):
+        return True
+    if code in (502, 503, 504):
+        return True
+    if "下载候选图失败" in msg or "图片接口请求失败" in msg:
+        return True
+    if "timed out" in low or "timeout" in low or "fetch failed" in low:
+        return True
+    return False
 
 
 def _ext_of(raw: bytes) -> str:
@@ -469,7 +507,7 @@ def _post_image(url: str, data: bytes, headers: dict) -> bytes:
             msg = f"当前令牌无权访问图片模型「{config.image_model}」：{msg}（请到模型管理给令牌授权该模型）"
         elif e.code == 404 or "no available channel" in msg.lower():
             msg = f"网关上没有可用的图片模型渠道（{msg}）"
-        raise ImageError(f"图片接口返回 {e.code}：{msg}", 502) from None
+        raise ImageError(f"图片接口返回 {e.code}：{msg}", e.code) from None
     except ImageError:
         raise
     except Exception as e:  # noqa: BLE001
@@ -664,13 +702,27 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     errors = []
     call_one_ex = bind_job(_call_one_ex)
 
-    def _submit_one(p: concurrent.futures.ThreadPoolExecutor, idx: int, prompt_text: str):
+    def _work_one(idx: int, prompt_text: str) -> bytes:
+        # 起跑错峰，避开同一秒 RPS 窗口；限流/网络类失败按 RETRY_SLEEPS 退避重试
+        stagger = min(idx, 3) * START_STAGGER_SEC
+        if stagger > 0:
+            time.sleep(stagger)
         cand_seed = (base_seed + idx) if base_seed is not None else None
-        if ref_bytes is not None or cand_seed is not None:
-            return p.submit(call_one_ex, prompt_text, tag, cand_seed, ref_bytes, ref_name)
-        return p.submit(call_one, prompt_text, tag)
+        for attempt in range(len(RETRY_SLEEPS) + 1):
+            try:
+                if ref_bytes is not None or cand_seed is not None:
+                    return call_one_ex(prompt_text, tag, cand_seed, ref_bytes, ref_name)
+                return call_one(prompt_text, tag)
+            except Exception as e:  # noqa: BLE001
+                if attempt >= len(RETRY_SLEEPS) or not _is_retryable_image_error(e):
+                    raise
+                time.sleep(RETRY_SLEEPS[attempt])
+        raise ImageError("图片生成失败", 502)  # pragma: no cover
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(n_cand, PER_BATCH)) as pool:
+    def _submit_one(p: concurrent.futures.ThreadPoolExecutor, idx: int, prompt_text: str):
+        return p.submit(_work_one, idx, prompt_text)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(n_cand, 2)) as pool:
         futs = {_submit_one(pool, i, full_prompt): i for i in range(n_cand)}
         for fut in concurrent.futures.as_completed(futs):
             idx = futs[fut]

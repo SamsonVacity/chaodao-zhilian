@@ -1397,8 +1397,8 @@ class Project:
                     stage="develop", message=f"分集地图校验出错：{e}",
                     fix="检查 项目开发/source-analysis/episode-map.jsonl 是否可读",
                 ))
-        if stage.id == "video-prompts":
-            # 配乐提示词 MUSIC-* 文本：自有确定性检查，只给 warning，不拦门禁。
+        if stage.id == "video-prompts" and "## MUSIC-" in self.read_doc(stage, episode):
+            # 新版《视频提示词.md》不附 MUSIC-*；只有旧稿里还留着 MUSIC-* 时才做兼容格式提示（warning）。
             try:
                 from . import music_prompts as _music
                 own.issues.extend(_music.check(
@@ -1407,6 +1407,13 @@ class Project:
                 ))
             except Exception as _exc:  # noqa: BLE001
                 _warn_once("music_prompts检查", _exc)
+        if stage.id == "music":
+            # 全剧配乐（项目级《配乐方案.md》）：五类曲库 lint 提示（warning，不拦通过）
+            try:
+                from . import music_prompts as _music
+                own.issues.extend(_music.check(self.read_doc(stage, episode), book=True))
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("music_prompts书级检查", _exc)
         seen = {(i.id, i.doc, i.ref, i.message) for i in mine_issues}
         for i in own.issues:
             key = (i.id, i.doc, i.ref, i.message)
@@ -1737,6 +1744,7 @@ ID_RULES = {
     "develop": "分集地图按集列清阶段性结果与下集钩子。",
     "analyze": "给出改编价值判定与分集候选。",
     "breakdown": "按集长、镜长、对白密度、开场与集尾拆解对标剧。",
+    "music": "先写 `## 音乐总纲`，再按 `## MUSIC-01 · <名称>` 顺次写全剧曲库条目（编号不带集号，覆盖主题曲/角色主题/情绪配乐/插曲/转场音乐）",
     "director": "至少写 `## 导演定调`（风格选择、七项视听决策、母题意象）与 `## 节奏规划`（分场情节/情感节奏与转折），再给 `## 剧本微调建议` 与 `## 分镜策略`；不要逐一写分镜表正文。",
     "review": "文首写 `- 范围：`、`- 结论：APPROVE|APPROVE_WITH_NOTES|PROVISIONAL|REVISE`、`- 复核方式：独立审稿 或 自检`；每条问题单 `## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>`，逐行写 `- 位置：` `- 证据：` `- 影响：` `- 修改要求：` `- 规则：`；只指出问题，不直接改写原稿。",
 }
@@ -1938,7 +1946,8 @@ def build_prompt(
             refs_chars += len(text)
             refs_injected += 1
 
-    upstream = project.context_for(stage, episode)
+    # 全剧配乐（music）不注入单集 context_for（避免把本集 节拍.json 当成全剧配乐依据），改由专属 music_ctx 注入。
+    upstream = "" if stage.id == "music" else project.context_for(stage, episode)
     mem = project.memory_text()
     # 三个提示词阶段：把项目配置的「提示词正文语种」明确写给模型。
     # 不写这句，模型会跟着参考文档里的英文示例一路写英文（项目配置 zh-CN 也被无视）。
@@ -2117,10 +2126,14 @@ def build_prompt(
             ] if x)
 
     music_note = ""
+    music_ctx = ""
     if stage.id == "video-prompts":
-        # 剧情配乐提示词（MUSIC-* 文本条目，四类），附在 MOTION 之后的文档末尾
         from . import music_prompts as _music
-        music_note = _music.prompt_note(episode)
+        music_note = _music.vp_no_music_note()
+    elif stage.id == "music":
+        from . import music_prompts as _music
+        music_note = _music.book_prompt_note()
+        music_ctx = _music.context_for(project, episode)
 
     bench_ctx, bench_stats, bench_note = "", {}, ""
     if stage.id == "breakdown":
@@ -2148,6 +2161,7 @@ def build_prompt(
         book_ctx,
         extract,
         bench_ctx,
+        music_ctx,
         map_ctx,
         "",
         "## 本次任务",

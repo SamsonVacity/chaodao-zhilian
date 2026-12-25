@@ -180,11 +180,17 @@ class MusicPromptsTest(unittest.TestCase):
             self.assertEqual(music_err_lines, [], f"官方 checker 对 MUSIC 报错：{music_err_lines}\n{combined}")
 
     def test_prompt_note_included_in_video_stage_prompt(self):
+        # 新契约：配乐是全剧资产，video-prompts 提示词明确禁止附 MUSIC-*；
+        # 全剧 music 阶段则注入专属 book_prompt_note 与剧情上下文。
         with tempfile.TemporaryDirectory() as tmp, bind_workspace(Path(tmp), HEADER):
             proj = make_project(Path(tmp))
-            note = music_prompts.prompt_note("EP001")
-            self.assertIn("MUSIC-EP001-01", note)
-            self.assertIn("instrumental", note)
+            vp_note = music_prompts.vp_no_music_note()
+            self.assertIn("MUSIC-", vp_note)
+            self.assertIn("不要", vp_note)
+            book_note = music_prompts.book_prompt_note()
+            self.assertIn("MUSIC-01", book_note)
+            self.assertIn("instrumental", book_note)
+            self.assertIn("音乐总纲", book_note)
             # build_prompt 需要技能对象，用轻量桩代替
             class FakeSkill:
                 def body(self):
@@ -202,23 +208,38 @@ class MusicPromptsTest(unittest.TestCase):
             with bind_workspace(Path(tmp), HEADER):
                 msgs, _ = build_prompt(BY_ID["video-prompts"], FakeSkill(), proj, "EP001", "")
             text = "\n".join(str(m.get("content") or "") for m in msgs)
-            self.assertIn("配乐提示词条目", text)
+            self.assertIn("配乐不在本文件编写", text)
+            self.assertNotIn("MUSIC-EP001-01", text)
+
+            with bind_workspace(Path(tmp), HEADER):
+                msgs_b, _ = build_prompt(BY_ID["music"], FakeSkill(), proj, "EP001", "")
+            text_b = "\n".join(str(m.get("content") or "") for m in msgs_b)
+            self.assertIn("全剧配乐方案", text_b)
+            self.assertIn("项目开发/配乐方案.md", text_b)
 
     def test_gate_merges_music_warnings_without_blocking(self):
+        # 新契约：纯 MOTION（不含 MUSIC-）的《视频提示词.md》不再产生配乐缺失噪音警告；
+        # 但旧稿若仍内嵌了 MUSIC-*，其格式 warning 仍会合并进 warnings 且不拦通过。
         with tempfile.TemporaryDirectory() as tmp, bind_workspace(Path(tmp), HEADER):
             proj = make_project(Path(tmp))
             ep = "EP001"
-            proj.write_doc(BY_ID["video-prompts"], ep, "# 视频提示词\n" + "MOTION 正文内容。\n" * 60)
+            vp = BY_ID["video-prompts"]
             patches = fake_checks_ok()
             for p in patches:
                 p.start()
             try:
-                g = proj.gate(BY_ID["video-prompts"], ep)
+                proj.write_doc(vp, ep, "# 视频提示词\n" + "## MOTION-EP001-01 · 镜头1\nMOTION 正文内容。\n" * 40)
+                g_clean = proj.gate(vp, ep)
+                self.assertTrue(g_clean["ok"], g_clean)
+                self.assertFalse(any("配乐" in w or "MUSIC" in w for w in g_clean["warnings"]), g_clean["warnings"])
+
+                proj.write_doc(vp, ep, "# 视频提示词\n" + "MOTION 正文内容。\n" * 60 + "\n" + MUSIC_SAMPLE)
+                g_legacy = proj.gate(vp, ep)
             finally:
                 for p in reversed(patches):
                     p.stop()
-            self.assertTrue(g["ok"], g)  # MUSIC 缺失只警告
-            self.assertTrue(any("配乐" in w or "MUSIC" in w for w in g["warnings"]), g["warnings"])
+            self.assertTrue(g_legacy["ok"], g_legacy)  # MUSIC 格式问题只警告不拦截
+            self.assertTrue(any("配乐" in w or "MUSIC" in w for w in g_legacy["warnings"]), g_legacy["warnings"])
 
 
 class ImageBindingAndProbeTest(unittest.TestCase):

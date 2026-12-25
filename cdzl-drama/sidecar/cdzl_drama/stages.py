@@ -207,14 +207,14 @@ STAGES: List[Stage] = [
         entry_prefix="MOTION-",
         hint="逐镜写成视频模型能吃的提示词，含运镜、动作推进与参考图绑定；"
              "`- 时长：` 必须与对应 SHOT 的时长完全相等且在档位内；"
-             "末尾另附 MUSIC-* 配乐提示词（主题曲/插曲/过渡音乐/背景音乐，纯文本）。",
+             "只写 MOTION / GROUP 视频条目，不要附 MUSIC-* 配乐条目（全剧配乐统一在项目级《配乐方案.md》）。",
         # 与分镜一一对应（每个 SHOT 一条 MOTION + 长提示词），体量与分镜同量级甚至更大
         # （线上实测 2.4 万字），与分镜同样留足预算，避免写到最后一个镜头被截断。
         max_tokens=24576,
         # format-spec.md 给出 MOTION 必填字段（分镜编号/时长/生成方式/可复制提示词）的精确写法；
-        # music-tags.md 给 MUSIC-* 英文标签词表（三者合计约 1.55 万字，预算 18000 保证不挤掉）
-        refs=["format-spec.md", "feed-gate.md", "music-tags.md"],
-        refs_budget=18000,
+        # 配乐标签词表 music-tags.md 归书级「全剧配乐」（music）阶段专用，不再挤占视频提示词预算。
+        refs=["format-spec.md", "feed-gate.md"],
+        refs_budget=16000,
         extra_skills=[],
     ),
     Stage(
@@ -231,6 +231,29 @@ STAGES: List[Stage] = [
         max_tokens=12288,
         refs=["merged-review-checklist.md", "continuity-ledger.md"],
         extra_skills=["short-drama-qa-rubric"],
+    ),
+    # 全剧配乐：贯穿整部剧的声音资产，不是某一集的东西。
+    # 书级共享落在 项目开发/配乐方案.md；optional=True 且不在 pipeline.plan 白名单内，
+    # 自动跑本集/整季不会把它排进去，只由用户在「全剧音乐」页主动生成或点名运行。
+    Stage(
+        id="music",
+        name="全剧配乐",
+        skill="short-drama-music",
+        doc="配乐方案.md",
+        book_rel="项目开发/配乐方案.md",
+        deps=[],
+        optional=True,
+        min_chars=400,
+        required_sections=["音乐总纲"],
+        min_entries=4,
+        entry_prefix="MUSIC-",
+        entry_hint="每个全剧曲库条目以 `## MUSIC-01 · <曲名>` 开头（编号不带集号），至少 4 首",
+        hint="为整部剧设计统一的音乐总纲与曲库（主题曲/角色主题/情绪配乐/插曲/转场音乐），"
+             "所有分集共用这一份；只产出英文配乐提示词文本，不写 MOTION 条目。",
+        max_tokens=16384,
+        refs=["music-tags.md"],
+        refs_budget=12000,
+        extra_skills=[],
     ),
 ]
 

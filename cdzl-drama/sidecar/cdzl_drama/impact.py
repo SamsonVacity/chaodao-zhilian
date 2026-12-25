@@ -157,7 +157,7 @@ def evaluate(proj, episode: str) -> dict:
 
         map_changed = False
         map_reasons: List[str] = []
-        if s.id != "analyze":
+        if s.id not in ("analyze", "music"):
             if rec.get("map_span_stale"):
                 map_changed = True
                 map_reasons.append(str(rec.get("map_stale_reason") or "分集地图区间已调整，当前稿按旧区间生成"))

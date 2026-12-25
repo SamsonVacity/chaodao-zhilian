@@ -68,8 +68,14 @@ export class LogsService {
     if (query.query) {
       qb.andWhere('(log.model LIKE :q OR log.tokenName LIKE :q OR log.tag LIKE :q OR log.errorMessage LIKE :q)', { q: `%${query.query}%` });
     }
+    // endDate 为 YYYY-MM-DD 纯日期时补到当天 23:59:59.999，避免只查到当天 00:00:00 整而漏掉全天日志
+    const endBoundary = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T23:59:59.999`) : new Date(s);
     if (query.startDate && query.endDate) {
-      qb.andWhere('log.createdAt BETWEEN :start AND :end', { start: new Date(query.startDate), end: new Date(query.endDate) });
+      qb.andWhere('log.createdAt BETWEEN :start AND :end', { start: new Date(query.startDate), end: endBoundary(query.endDate) });
+    } else if (query.startDate) {
+      qb.andWhere('log.createdAt >= :start', { start: new Date(query.startDate) });
+    } else if (query.endDate) {
+      qb.andWhere('log.createdAt <= :end', { end: endBoundary(query.endDate) });
     }
 
     qb.orderBy('log.id', 'DESC').skip((page - 1) * pageSize).take(pageSize);

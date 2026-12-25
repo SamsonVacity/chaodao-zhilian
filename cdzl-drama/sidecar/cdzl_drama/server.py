@@ -1207,16 +1207,44 @@ class Handler(WorkspaceHTTPHandler):
             proj.read_doc(BY_ID["storyboard"], episode),
             proj.read_doc(BY_ID["assets"], episode),
         )
-        # MUSIC-* 是配乐提示词文本（不是视频条目）：从 videos 与 counts.videos 中拆出，
-        # 单独归到 music（清掉视频专用的 orphan / first_frame 字段）
+        # 配乐是贯穿全剧的全局资产：导出包 music 统一携带项目级《配乐方案.md》的全剧曲库。
+        # 全剧方案尚未建立时，回退使用旧版《视频提示词.md》里内嵌的 MUSIC-* 条目（兼容老项目导出）。
         all_v = pack.get("videos") or []
-        pack["music"] = []
+        legacy_v = []
         for v in all_v:
             if str(v.get("id", "")).startswith("MUSIC-"):
                 for k in ("orphan", "first_frame", "shot_name"):
                     v.pop(k, None)
-                pack["music"].append(v)
+                legacy_v.append(v)
         pack["videos"] = [v for v in all_v if not str(v.get("id", "")).startswith("MUSIC-")]
+
+        book_ms = music_prompts.status(proj, episode)
+        if book_ms.get("exists") and book_ms.get("entries"):
+            pack["music"] = [{
+                "id": e["id"], "name": e["title"], "title": e["title"], "kind": "music",
+                "music_kind": e["kind"], "usage": e["usage"], "range": e["usage"],
+                "role": e["role"], "mood": e["mood"], "forbid": e["forbid"],
+                "prompt": e["prompt"],
+                "fields": {
+                    "类型": e["kind"], "使用时机": e["usage"], "剧情作用": e["role"],
+                    "情绪与乐器": e["mood"], "禁用": e["forbid"],
+                },
+                "refs": [], "shots": e.get("shots") or [],
+                "scope": "project", "doc_rel": music_prompts.DOC_REL,
+            } for e in book_ms["entries"]]
+            pack["music_source"] = "book"
+        else:
+            parsed_by_id = {m["id"]: m for m in music_prompts.parse(
+                proj.read_doc(BY_ID["video-prompts"], episode))}
+            for v in legacy_v:
+                m = parsed_by_id.get(v.get("id")) or {}
+                v["music_kind"] = m.get("kind") or ""
+                v["usage"] = m.get("usage") or ""
+                v["role"] = m.get("role") or ""
+                v["mood"] = m.get("mood") or ""
+                v["forbid"] = m.get("forbid") or ""
+            pack["music"] = legacy_v
+            pack["music_source"] = "episode_legacy" if legacy_v else "none"
         pack["counts"]["videos"] = len(pack["videos"])
         pack["counts"]["music"] = len(pack["music"])
         # 把已确认/人工绑定的图片带进提示词包（仅文本与图片，不含视频）

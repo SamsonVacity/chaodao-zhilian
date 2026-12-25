@@ -29,6 +29,7 @@ interface ProxyRequest {
 }
 
 const MAX_RETRIES = 3;
+const IMAGE_MAX_ATTEMPTS = 4;
 // 本地推理长文（分集大纲 + 全批分集地图、剧本等）单次流式生成经常超过 5 分钟。
 // 旧值写死 300000ms 会把正常吐字的流硬掐断，客户端收到无结束标记的 EOF。
 const STREAM_TIMEOUT_MS = Math.max(60000, Number(process.env.MODEL_STREAM_TIMEOUT_MS) || 20 * 60 * 1000);
@@ -256,11 +257,13 @@ export class ProxyService {
     const triedChannels = new Set<number>();
     let lastError: Error | null = null;
     let lastChannel: Channel | null = null;
+    let lastStatusCode = 500;
 
     // 多层重试（含策略降级）
     // 降级链：auto → least-busy → weighted-random
-    // 图片生成不重试：一次请求可能已经生成了图，换渠道重试会重复生成并重复计费
-    const maxAttempts = type === 'image' ? 1 : MAX_RETRIES;
+    // 图片非 429 的 4xx（参数/密钥错误）仍立即放弃；429 限流（未扣费）允许换渠道或退避后重试，
+    // 避免免费池 RPS 稍一并发就被直接包成 503 丢回给用户。
+    const maxAttempts = type === 'image' ? IMAGE_MAX_ATTEMPTS : MAX_RETRIES;
     let strategyOverride: RoutingStrategy | null = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // 策略降级：首次用原策略，第1次失败降级到 least-busy，第2次失败降级到 weighted-random
@@ -306,8 +309,16 @@ export class ProxyService {
         }
       }
 
-      if (!channel) break;
-      if (triedChannels.has(channel.id)) continue;
+      if (!channel) {
+        // 候选渠道都因 429 被试过时，清空已试集合允许换权重再试一轮（受 maxAttempts 上限约束）
+        if (lastStatusCode === 429 && attempt + 1 < maxAttempts) {
+          triedChannels.clear();
+          continue;
+        }
+        break;
+      }
+      // 注意：单渠道或候选耗尽时路由可能再次返回同一个已试渠道，不能 continue 空转烧掉重试次数；
+      // 退避已在 429 / 失败分支完成，这里正常发起请求。
       triedChannels.add(channel.id);
 
       const resolvedModel = this.applyModelMapping(channel, selectedModel);
@@ -361,11 +372,11 @@ export class ProxyService {
         lastError = error;
         lastChannel = channel;
         this.metricsService.decrementConcurrency(channel.id);
-        this.logger.warn(
-          `Channel #${channel.id} ${channel.name} failed: ${error.message}, attempt ${attempt + 1}/${MAX_RETRIES}`,
-        );
-
         const statusCode = error.statusCode || 500;
+        lastStatusCode = statusCode;
+        this.logger.warn(
+          `Channel #${channel.id} ${channel.name} failed: ${error.message}, attempt ${attempt + 1}/${maxAttempts}`,
+        );
         // 记录滑动窗口指标（失败）
         this.metricsService.recordOutcome(channel.id, false);
         if (this.monitorService.shouldDisableChannel(statusCode, error.message)) {
@@ -375,7 +386,28 @@ export class ProxyService {
           });
         }
 
-        // 【不重试的错误】4xx 是请求本身的问题（密钥错、模型名错、余额不足、
+        // 【429 限流单独处理】429 不是参数错：是上游 RPS/TPM 窗口满了，请求并未生成计费。
+        // 优先换其它渠道；只有单渠道或重选渠道时先退避（尊重 Retry-After），等窗口恢复再重试。
+        if (statusCode === 429) {
+          if (attempt + 1 >= maxAttempts) break;
+          if (!isStream && (res.writableEnded || res.destroyed)) break;
+          if (isStream && (res.headersSent || res.writableEnded || res.destroyed)) {
+            if (!res.writableEnded && !res.destroyed) res.end();
+            break;
+          }
+          const retryAfterSec = Number((error as any).retryAfter) || 0;
+          const baseMs = type === 'image' ? 4000 : 2000;
+          const waitMs = retryAfterSec > 0
+            ? Math.min(retryAfterSec * 1000, 30000)
+            : Math.min(baseMs * Math.pow(2, Math.max(0, attempt)), 15000);
+          this.logger.warn(
+            `Channel #${channel.id} 上游限流 429，退避 ${(waitMs / 1000).toFixed(1)}s 后重试（剩余尝试 ${maxAttempts - attempt - 1} 次）`,
+          );
+          await this.sleep(waitMs);
+          continue;
+        }
+
+        // 【不重试的错误】除 429 外的 4xx 是请求本身的问题（密钥错、模型名错、余额不足、
         // 参数非法），换个渠道重试也是一样的错，还白等 3 轮。
         // 只有 5xx 与网络错误才值得重试。
         if (statusCode >= 400 && statusCode < 500) {
@@ -405,20 +437,25 @@ export class ProxyService {
     }
 
     const latency = Date.now() - startTime;
-    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag, body, false, metering);
+    await this.recordLog(token, logModel, type, null, latency, false, lastError?.message, tag, body, false, metering, lastStatusCode);
     this.webhooksService.trigger(WebhookEvent.REQUEST_FAILED, {
       model: logModel, error: lastError?.message,
     });
-    // 【错误透传】上游的真实原因必须带给调用方。
-    // 只说「服务暂时不可用」的话，用户对接外部 API 时无从下手 ——
-    // 到底是密钥错、模型名错、余额不足还是网络不通，必须看得见。
+    // 【错误透传】上游的真实原因与真实状态码必须带给调用方。
+    // 上游 429 就回 429（调用方据此做限流退避），401/403 就回 401/403，不再一律包成 503 掩盖原因。
     // 但不能把上游密钥之类的敏感信息原样带出去，所以做长度截断。
     if (isStream && (res.writableEnded || res.destroyed)) {
       return;
     }
-    throw new ServiceUnavailableException(
+    const errStatus = lastStatusCode >= 400 && lastStatusCode <= 599 ? lastStatusCode : HttpStatus.SERVICE_UNAVAILABLE;
+    throw new HttpException(
       this.describeModelFailure(logModel, lastError, lastChannel),
+      errStatus,
     );
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**
@@ -579,7 +616,8 @@ export class ProxyService {
 
     if (!resp.ok) {
       const errText = await resp.text();
-      throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status });
+      const retryAfter = Number(resp.headers.get('retry-after')) || 0;
+      throw Object.assign(new Error(`HTTP ${resp.status}: ${errText}`), { statusCode: resp.status, retryAfter });
     }
 
     const parsed = await resp.json();
@@ -1044,6 +1082,7 @@ export class ProxyService {
     requestBody?: any,
     estimated = false,
     context = usageContext(tag),
+    statusCode?: number,
   ) {
     try {
       const promptTokens = result?.usage?.prompt_tokens || 0;
@@ -1101,7 +1140,7 @@ export class ProxyService {
         imageCount,
         cost: Math.round(cost * 10000) / 10000,
         latencyMs,
-        statusCode: success ? 200 : 500,
+        statusCode: statusCode || (success ? 200 : 500),
         success,
         errorMessage,
         ...(tag ? { tag } : {}),

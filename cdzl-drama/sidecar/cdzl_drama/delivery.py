@@ -23,8 +23,14 @@ def report(proj) -> dict:
     items = []
     tot_unbound_all = 0
     tot_first_total = tot_first_bound = 0
-    music_incomplete_eps = 0
     c_blk_total = c_wrn_total = 0
+    # 配乐是项目级全剧资产（项目开发/配乐方案.md），所有集共用一份，不再按集统计缺类
+    try:
+        book_ms = music_prompts.status(proj)
+    except Exception:  # noqa: BLE001
+        book_ms = {"exists": False, "count": 0, "entries": [], "legacy_count": 0}
+    book_music_ready = bool(book_ms.get("exists") and book_ms.get("count"))
+    book_music_count = int(book_ms.get("count") or 0) if book_music_ready else 0
 
     for ep in eps:
         passed = set(proj.passed(ep))
@@ -54,10 +60,9 @@ def report(proj) -> dict:
         except Exception:  # noqa: BLE001
             d = {"img": {"total": 0, "bound": 0, "unbound": 0}, "shot_first": {"total": 0, "bound": 0, "unbound": 0, "unbound_keys": []},
                  "shot_tail": {"total": 0, "bound": 0, "unbound": 0}, "unbound_keys": [], "saved_count": 0}
-        try:
-            ms = music_prompts.status(proj, ep)
-        except Exception:  # noqa: BLE001
-            ms = {"count": 0, "missing_kinds": []}
+        # 全剧未建方案时，该集若还有旧版内嵌 MUSIC 则展示其数量；不再产生按集「缺类」项
+        legacy_n = sum(1 for e in (book_ms.get("entries") or []) if e.get("source_ep") == ep)
+        ep_music_count = book_music_count if book_music_ready else legacy_n
         try:
             cc = contract.check(proj, ep)
         except Exception:  # noqa: BLE001
@@ -75,13 +80,6 @@ def report(proj) -> dict:
         tot_unbound_all += unbound_all
         tot_first_total += sf_total
         tot_first_bound += sf_bound
-        missing_kinds = list(ms.get("missing_kinds") or [])
-        # 没跑到视频提示词阶段，就不存在"该有配乐"这回事——0/10 阶段的项目
-        # 首屏就报「MUSIC 缺: 主题曲、插曲、过渡音乐、背景音乐」是过早噪音
-        # （摸排 P2-13）。只对已过该阶段的集计数；用 passed() 而不是 states()，
-        # 后者每个阶段都会跑 block_reason（含文件 IO），逐集调用太贵。
-        if missing_kinds and "video-prompts" in proj.passed(ep):
-            music_incomplete_eps += 1
         c_blk = len(cc.get("blockers") or [])
         c_wrn = len(cc.get("warnings") or [])
         c_blk_total += c_blk
@@ -111,8 +109,9 @@ def report(proj) -> dict:
             "shot_first_total": sf_total, "shot_first_bound": sf_bound, "shot_first_unbound": sf_unb,
             "unbound_first_keys": list(sf.get("unbound_keys") or [])[:50] if sf.get("unbound_keys") else list(cc.get("unbound_first_frames") or [])[:50],
             "first_frame_coverage": round(sf_bound / sf_total, 4) if sf_total else 1.0,
-            "music_count": ms.get("count", 0),
-            "music_missing_kinds": missing_kinds,
+            "music_count": ep_music_count,
+            "music_missing_kinds": [],
+            "music_scope": "project" if book_music_ready else "legacy",
             "contract_blockers": c_blk, "contract_warnings": c_wrn,
             "contract_blocker_items": (cc.get("blockers") or [])[:5],
             "exported": exp_file.is_file(),
@@ -135,7 +134,9 @@ def report(proj) -> dict:
             "first_frame_total": tot_first_total,
             "first_frame_bound": tot_first_bound,
             "first_frame_coverage": round(tot_first_bound / tot_first_total, 4) if tot_first_total else 1.0,
-            "music_incomplete_episodes": music_incomplete_eps,
+            "music_incomplete_episodes": 0,
+            "project_music_count": book_music_count,
+            "project_music_ready": book_music_ready,
             "contract_blockers": c_blk_total,
             "contract_warnings": c_wrn_total,
         },

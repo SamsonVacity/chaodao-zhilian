@@ -197,7 +197,7 @@ type Screen = 'start' | 'pipeline' | 'delivery'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'pipeline', label: '流水线', hint: '选集 · 阶段 · 文档 · 编排' },
-  { id: 'music', label: '音乐', hint: '本集配乐提示词（MUSIC-* 纯文本：主题曲/插曲/过渡音乐/背景音乐），复制或导出给外部配乐模型' },
+  { id: 'music', label: '音乐', hint: '全剧统一配乐方案（贯穿整部剧的曲库，所有分集共用一份《配乐方案.md》，不随分集切换）' },
   { id: 'matrix', label: '总览', hint: '本集与全部集的阶段矩阵、卡在哪' },
   { id: 'source', label: '原著', hint: '原著的章节目录和每章拆解结果' },
   { id: 'memory', label: '记忆', hint: '7 份连载记忆 + 一致性检查' },
@@ -689,6 +689,8 @@ watch([pid, ep], () => {
 })
 
 const stages = computed<DramaStageState[]>(() => proj.value?.stages || [])
+// 全剧配乐（music）是书级共享文档，只由顶部「音乐」页签管理；不进分集创作轨道，也不参与单集进度/下一步计算
+const trackStages = computed<DramaStageState[]>(() => stages.value.filter((s) => s.id !== 'music'))
 const curStage = computed<DramaStageState | null>(
   () => stages.value.find((s) => s.id === stageId.value) || null,
 )
@@ -1376,10 +1378,10 @@ const llmConfigured = computed(() => {
 })
 
 /** 右栏「项目速览」/「记忆与审查」卡片数据 */
-const passedCount = computed(() => stages.value.filter((x) => x.status === 'passed' || x.status === 'stale').length)
-const totalChars = computed(() => stages.value.reduce((n, x) => n + (x.chars || 0), 0))
+const passedCount = computed(() => trackStages.value.filter((x) => x.status === 'passed' || x.status === 'stale').length)
+const totalChars = computed(() => trackStages.value.reduce((n, x) => n + (x.chars || 0), 0))
 const progressPct = computed(() =>
-  stages.value.length ? Math.round((passedCount.value / stages.value.length) * 100) : 0,
+  trackStages.value.length ? Math.round((passedCount.value / trackStages.value.length) * 100) : 0,
 )
 
 
@@ -2113,7 +2115,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   // 在这里统一合并进去 —— 以前漏了这一步，输入框填了等于没填。
   const payload: RunPipelineOptions = { ...opts }
   const extra = instruction.value.trim()
-  if (extra) payload.instruction = extra
+  if (extra) payload.instruction = [payload.instruction, extra].filter(Boolean).join('\n')
   if (includeOptional.value) payload.include_optional = true
   try {
     await runDramaPipeline(pid.value, ep.value || '', payload, (e) => {
@@ -2712,10 +2714,16 @@ const doGenerateImages = async () => {
       ...(imgRefRel.value ? { ref_rel: imgRefRel.value } : {}),
     })
     imgGen.value = r
-    const okCount = (r.candidates || []).filter((c) => c.ok).length
-    const first = (r.candidates || []).find((c) => c.ok)
+    const cands = r.candidates || []
+    const okCount = cands.filter((c) => c.ok).length
+    const failCount = cands.length - okCount
+    const first = cands.find((c) => c.ok)
     if (first) imgSel.value = first.index
-    msg.success(`已生成 ${okCount} 张候选，点选一张后确认保存，或重新生成`)
+    if (failCount > 0 && okCount > 0) {
+      msg.warning(`已出图 ${okCount}/${cands.length} 张（其余 ${failCount} 张因上游限流等原因未出图），可点选可用图保存或直接重新生成`)
+    } else {
+      msg.success(`已生成 ${okCount} 张候选，点选一张后确认保存，或重新生成`)
+    }
   } catch (e: any) {
     msg.error('生成失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {
@@ -2781,7 +2789,8 @@ const PLAIN_STAGE: Record<string, string> = {
   'image-prompts': '给人物、场景、道具写好出图提示词（可直接出参考图）。',
   director: '定这一集的镜头风格、色调与表演分寸。',
   storyboard: '把剧本拆成一个个镜头（SHOT-*），并写好首帧/尾帧出图提示词。',
-  'video-prompts': '给每个镜头写运镜与动作提示词，并在文末附上四类配乐提示词文本。',
+  'video-prompts': '给每个镜头写运镜与动作提示词（配乐统一在「全剧音乐」页维护，不在这里重复写）。',
+  music: '为整部剧统一设计音乐总纲与曲库，所有分集共用一份。',
   review: '按审查清单挑一遍剧本与提示词的问题，给出修改建议。',
 }
 
@@ -2886,7 +2895,7 @@ const nextAction = computed<NextAction>(() => {
       primary: openModelSettings,
     }
   }
-  const blockedWithReason = stages.value.find((s) => s.block_reason)
+  const blockedWithReason = trackStages.value.find((s) => s.block_reason)
   if (blockedWithReason?.block_reason && (!curStage.value || curStage.value.id === blockedWithReason.id || !curStage.value.can_run)) {
     return {
       kind: 'blocked',
@@ -2912,9 +2921,9 @@ const nextAction = computed<NextAction>(() => {
     }
   }
   const nextStage =
-    stages.value.find((s) => s.can_run && s.status === 'ready') ||
-    stages.value.find((s) => s.can_run && s.status === 'draft') ||
-    stages.value.find((s) => s.can_run && s.status !== 'passed' && s.status !== 'stale' && !s.optional)
+    trackStages.value.find((s) => s.can_run && s.status === 'ready') ||
+    trackStages.value.find((s) => s.can_run && s.status === 'draft') ||
+    trackStages.value.find((s) => s.can_run && s.status !== 'passed' && s.status !== 'stale' && !s.optional)
   if (nextStage) {
     return {
       kind: 'step',
@@ -2942,7 +2951,7 @@ const nextAction = computed<NextAction>(() => {
   return {
     kind: 'done',
     title: '本集必需文本与提示词已全部就绪',
-    desc: '可以导出提示词包（含 MOTION 与 MUSIC 配乐提示词文本，以及已确认绑定的图片文件）。',
+    desc: '可以导出提示词包（含 MOTION 提示词与全剧共用《配乐方案》曲库文本，以及已确认绑定的图片文件）。',
     primaryLabel: exporting.value ? '导出中…' : '导出文本与图片包',
     primary: doExport,
     primaryDisabled: exporting.value,
@@ -3035,9 +3044,10 @@ const applyTokenSuggestions = async () => {
 
 const musicFilter = ref('')
 const musicStatus = computed(() => proj.value?.music || null)
+const musicKindOf = (e: DramaMusicEntry) => e.kind_bucket || e.kind
 const musicEntries = computed(() => {
   const list = musicStatus.value?.entries || []
-  return musicFilter.value ? list.filter((e) => e.kind === musicFilter.value) : list
+  return musicFilter.value ? list.filter((e) => musicKindOf(e) === musicFilter.value) : list
 })
 const musicWarnById = computed(() => {
   const m: Record<string, string[]> = {}
@@ -3060,7 +3070,8 @@ const copyMusicPrompt = (e: DramaMusicEntry) => copyText(e.prompt, `「${e.title
 const musicMarkdown = (e: DramaMusicEntry) =>
   [
     `## ${e.id} · ${e.title || e.kind || '配乐'}`,
-    `- 区间：${e.range || '—'}`,
+    `- 类型：${musicKindOf(e)}`,
+    `- 使用时机：${e.usage || e.range || '—'}`,
     `- 剧情作用：${e.role || '—'}`,
     `- 情绪与乐器：${e.mood || '—'}`,
     `- 禁用：${e.forbid || '—'}`,
@@ -3070,33 +3081,37 @@ const musicMarkdown = (e: DramaMusicEntry) =>
 
 const copyMusicBlock = (e: DramaMusicEntry) => copyText(musicMarkdown(e), `整条 ${e.id}`)
 
-// 独立「音乐」页签辅助：配乐条目随 video-prompts 阶段生成，生成与补齐复用同一跑批通道
-const musicVpStage = computed(() => stages.value.find((s) => s.id === 'video-prompts') || null)
-const musicRunBlockReason = computed(() => {
-  const vp = musicVpStage.value
-  if (!llmConfigured.value) return '未接入模型'
-  if (!vp) return '当前项目没有「视频提示词」阶段'
-  if (!vp.can_run) return vp.block_reason || '上游阶段还没通过，暂不能跑视频提示词'
-  return ''
-})
-const gotoVideoPrompts = () => {
-  if (musicVpStage.value) stageId.value = 'video-prompts'
+// 全剧音乐（项目级《配乐方案.md》）：独立书级阶段 music，不随分集变化、不写《视频提示词.md》
+const gotoMusicBookDoc = () => {
+  onStageClick('music')
   setTab('pipeline')
+  void loadDoc()
 }
-const selectMusicEp = (e: string) => {
-  if (e && e !== ep.value) ep.value = e
-}
-const runMusicRefill = async () => {
+
+const runMusicBook = async (opts: { useCloud: boolean; instruction: string }) => {
   if (pipeBusy.value || pipeRunning.value) return
-  if (musicRunBlockReason.value) {
-    msg.warning(musicRunBlockReason.value)
+  if (!llmConfigured.value) {
+    msg.warning('请先在模型设置里接入文本模型')
     return
   }
-  if (!window.confirm(
-    `将重跑 ${ep.value} 的「视频提示词」以生成/补齐四类配乐提示词（主题曲 / 插曲 / 过渡音乐 / 背景音乐）。\n\n` +
-    '会重新生成《视频提示词.md》（MOTION 内容也可能随之重写），覆盖前自动保存历史快照，可在「历史」中对比或回退。确认继续？',
-  )) return
-  await runPipeline({ mode: 'step', stage: 'video-prompts' })
+  if (opts.useCloud && !(await ensureCloudAllowed())) return
+  if (musicStatus.value?.exists) {
+    if (!window.confirm(
+      '重新生成将覆盖全剧共用的《配乐方案.md》（旧版会自动保存历史快照，可在「文档与历史」里回退），不会改动任何一集的《视频提示词.md》。确认继续？',
+    )) return
+  }
+  const prevStage = stageId.value
+  await runPipeline({
+    mode: 'step',
+    stages: ['music'],
+    use_cloud: opts.useCloud,
+    ...(opts.instruction ? { instruction: opts.instruction } : {}),
+  })
+  // 生成中 runPipeline 会把 stageId 切到 music；若用户仍停留在「音乐」页，恢复原来的阶段选中态
+  if (tab.value === 'music' && stageId.value === 'music' && prevStage && prevStage !== 'music') {
+    stageId.value = prevStage
+  }
+  await loadProject()
 }
 
 // ---------- 图片绑定回填 ----------
@@ -4118,8 +4133,8 @@ watch(pipeRunning, (now, before) => {
             </div>
 
             <StageRail
-              v-if="stages.length"
-              :stages="stages"
+              v-if="trackStages.length"
+              :stages="trackStages"
               :selected-id="stageId"
               :status-meta="STATUS_META"
               :title-of="stageTitle"
@@ -4557,7 +4572,7 @@ watch(pipeRunning, (now, before) => {
                     <n-button size="tiny" quaternary :disabled="pipeBusy" @click="editing = false">取消</n-button>
                     <n-button size="tiny" type="primary" :loading="saving" @click="save">保存</n-button>
                   </template>
-                  <n-button v-if="curStage?.id === 'video-prompts'" size="tiny" quaternary type="primary" title="配乐提示词随视频提示词产出在文末，点这里去「音乐」页集中查看 / 复制 / 导出" @click="setTab('music')">配乐 {{ musicStatus?.count || 0 }} 条 →</n-button>
+                  <n-button v-if="curStage?.id === 'video-prompts'" size="tiny" quaternary type="primary" title="配乐已改为全剧统一方案（《配乐方案.md》），点这里去「音乐」页查看 / 生成 / 复制 / 导出" @click="setTab('music')">全剧音乐 {{ musicStatus?.count || 0 }} 首 →</n-button>
                   <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage?.can_run" title="只重算门禁，不调模型" @click="runGate">只跑门禁</n-button>
                   <n-button v-if="docText" size="tiny" quaternary title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版" @click="openHistory">历史</n-button>
                   <n-button size="tiny" quaternary type="warning" :disabled="pipeBusy || !curStage?.can_run" title="用云端强模型只重跑当前这一步（先出确认卡）" @click="askManualCloudRerun">云端重跑</n-button>
@@ -4689,13 +4704,13 @@ watch(pipeRunning, (now, before) => {
                 </div>
               </DocPane>
 
-              <!-- ---------- 配乐提示词（纯文本）：只在 视频提示词 阶段出现，只复制文本不出音频 ---------- -->
+              <!-- ---------- 全剧配乐速览：只在 视频提示词 阶段附带展示，全剧共用一份 ---------- -->
               <section v-if="curStage?.id === 'video-prompts'" class="wb-img wb-music">
                 <div class="wb-img-hd">
-                  <b>剧情配乐提示词</b>
-                  <span class="wb-img-tip">纯文本 · 主题曲 / 插曲 / 过渡音乐 / 背景音乐，复制给配乐模型用（工坊不生成音频）</span>
-                  <span v-if="musicStatus" class="wb-img-model" :class="{ ok: musicStatus.count > 0 }">
-                    {{ musicStatus.count }} 条
+                  <b>全剧配乐速览（全剧共用）</b>
+                  <span class="wb-img-tip">配乐统一在《配乐方案.md》维护，不再随每集视频提示词重复生成；复制给 Suno/Udio 用</span>
+                  <span v-if="musicStatus" class="wb-img-model" :class="{ ok: musicStatus.count > 0 && musicStatus.exists }">
+                    {{ musicStatus.exists ? `${musicStatus.count} 首已就绪` : '未建全剧方案' }}
                   </span>
                 </div>
                 <template v-if="musicStatus && musicStatus.count > 0">
@@ -4711,28 +4726,25 @@ watch(pipeRunning, (now, before) => {
                       :key="k"
                       type="button"
                       class="wb-music-chip"
-                      :class="{ on: musicFilter === k, miss: !musicStatus.by_kind[k] }"
-                      :title="musicStatus.by_kind[k] ? `${k}：${musicStatus.by_kind[k]} 条` : `还缺「${k}」，重跑视频提示词可补齐`"
+                      :class="{ on: musicFilter === k }"
+                      :title="`${k}：${musicStatus.by_kind[k] || 0} 首`"
                       @click="musicFilter = musicFilter === k ? '' : k"
                     >
                       {{ k }} {{ musicStatus.by_kind[k] || 0 }}
                     </button>
                     <button
-                      v-if="musicStatus.missing_kinds.length"
                       type="button"
                       class="wb-btn wb-music-refill"
-                      :disabled="pipeBusy || !curStage?.can_run"
-                      title="重跑视频提示词会自动按四类补齐 MUSIC-*（旧稿自动存历史版本）"
-                      @click="runPipeline({ mode: 'step', stage: 'video-prompts' })"
+                      @click="setTab('music')"
                     >
-                      重跑补齐缺类
+                      去「音乐」页生成 / 管理 →
                     </button>
                   </div>
                   <div class="wb-music-list">
-                    <div v-for="m in musicEntries" :key="m.id" class="wb-music-item">
+                    <div v-for="m in musicEntries.slice(0, 8)" :key="m.id + (m.source_ep || '')" class="wb-music-item">
                       <div class="wb-music-hd">
                         <b>{{ m.label }}</b>
-                        <span class="wb-music-kind">{{ m.kind }}</span>
+                        <span class="wb-music-kind">{{ musicKindOf(m) }}</span>
                         <div class="wb-music-btns">
                           <button class="wb-btn" type="button" @click="copyMusicBlock(m)">复制整条</button>
                           <button class="wb-btn primary" type="button" :disabled="!m.prompt" @click="copyMusicPrompt(m)">
@@ -4741,7 +4753,7 @@ watch(pipeRunning, (now, before) => {
                         </div>
                       </div>
                       <div class="wb-music-meta">
-                        <span v-if="m.range">区间：{{ m.range }}</span>
+                        <span v-if="m.usage || m.range">时机：{{ m.usage || m.range }}</span>
                         <span v-if="m.mood">情绪/乐器：{{ m.mood }}</span>
                         <span v-if="m.forbid">禁用：{{ m.forbid }}</span>
                       </div>
@@ -4751,14 +4763,14 @@ watch(pipeRunning, (now, before) => {
                       </div>
                     </div>
                   </div>
+                  <div v-if="musicEntries.length > 8" class="wb-img-tip" style="margin-top:6px">
+                    共 {{ musicEntries.length }} 首，去「音乐」页查看全部 →
+                  </div>
                   <div v-if="!musicEntries.length" class="wb-img-empty">当前筛选类型下还没有条目。</div>
                 </template>
                 <div v-else class="wb-img-empty">
-                  还没有配乐提示词（MUSIC-*）。点「跑这一步」或重跑「视频提示词」，会在《视频提示词.md》末尾生成四类配乐提示词文本；
-                  也可以手动按 `## MUSIC-EP001-01 · 名称` 格式添加。
-                </div>
-                <div v-if="musicStatus?.missing_kinds?.length && musicStatus.count > 0" class="wb-music-foot-warn">
-                  未覆盖类型：{{ musicStatus.missing_kinds.join('、') }}（若本片确不需要某类，可在文档里注明「本片不需要…」）
+                  还没有全剧配乐方案。点这里去「音乐」页一键为整部剧生成统一的《配乐方案.md》（所有集共用，不再随视频提示词重写）：
+                  <button type="button" class="wb-btn primary" style="margin-left:8px" @click="setTab('music')">打开全剧音乐 →</button>
                 </div>
               </section>
 
@@ -5644,18 +5656,18 @@ watch(pipeRunning, (now, before) => {
             <DramaMusicPanel
               class="wb-music-tab"
               :pid="pid"
-              :ep="ep"
-              :episodes="proj?.episodes || []"
               :music="musicStatus"
-              :vp-chars="musicVpStage?.chars || 0"
-              :vp-status="musicVpStage?.status || ''"
-              :can-run="!!musicVpStage?.can_run"
               :busy="pipeBusy || pipeRunning"
               :llm-configured="llmConfigured"
-              :run-block-reason="musicRunBlockReason"
-              @select-ep="selectMusicEp"
-              @goto-vp="gotoVideoPrompts"
-              @run-vp="runMusicRefill"
+              :cloud-allow="llmCfg?.cloud_allow"
+              :stream-text="streamText"
+              :pipe-cur="pipeCur"
+              :pipe-thinking-chars="pipeThinkingChars"
+              :pipe-notice="pipeNotice"
+              @run-music="runMusicBook"
+              @stop-music="stopPipelineRun"
+              @open-doc="gotoMusicBookDoc"
+              @saved="loadProject"
             />
           </template>
 

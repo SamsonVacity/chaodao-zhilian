@@ -46,7 +46,7 @@
     <div class="stats-grid">
       <el-card class="stats-card" shadow="hover">
         <div class="stats-value">{{ formatNumber(stats.totalImages) }}</div>
-        <div class="stats-label">总生成图片</div>
+        <div class="stats-label">出图请求次数</div>
       </el-card>
       <el-card class="stats-card" shadow="hover">
         <div class="stats-value">${{ formatNumber(stats.totalCost, 2) }}</div>
@@ -76,32 +76,39 @@
             {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column prop="tokenName" label="令牌名称" width="120" />
-        <el-table-column prop="model" label="模型" width="150" />
-        <el-table-column prop="promptTokens" label="输入 Token" width="100" />
-        <el-table-column prop="completionTokens" label="输出 Token" width="100" />
-        <el-table-column prop="cost" label="成本" width="100">
+        <el-table-column prop="tokenName" label="令牌名称" width="110" show-overflow-tooltip />
+        <el-table-column prop="model" label="模型" width="170" show-overflow-tooltip />
+        <el-table-column prop="imageCount" label="张数" width="70" />
+        <el-table-column prop="tag" label="来源" min-width="130" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.tag || '-' }}</template>
+        </el-table-column>
+        <el-table-column prop="cost" label="成本" width="95">
           <template #default="{ row }">
             ${{ (row.cost || 0).toFixed(4) }}
           </template>
         </el-table-column>
-        <el-table-column prop="latencyMs" label="延迟" width="100">
+        <el-table-column prop="latencyMs" label="延迟" width="95">
           <template #default="{ row }">
-            {{ row.latencyMs ? row.latencyMs + 'ms' : '-' }}
+            {{ row.latencyMs ? (row.latencyMs / 1000).toFixed(1) + 's' : '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="success" label="状态" width="100">
+        <el-table-column prop="success" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.success ? 'success' : 'danger'">
               {{ row.success ? '成功' : '失败' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column prop="errorMessage" label="失败原因" min-width="220" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span :style="row.errorMessage ? 'color:#f56c6c' : ''">{{ row.errorMessage || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="95" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link size="small" @click="handlePreview(row)">
               <el-icon><View /></el-icon>
-              预览
+              详情
             </el-button>
           </template>
         </el-table-column>
@@ -121,43 +128,29 @@
       </div>
     </el-card>
 
-    <!-- 图片预览对话框 -->
+    <!-- 调用详情对话框（网关只存文本与计费日志，不存图片文件本身） -->
     <el-dialog
       v-model="previewVisible"
-      title="图片预览"
-      width="800px"
+      title="出图调用详情"
+      width="760px"
     >
       <div class="preview-content" v-if="currentLog">
-        <div class="preview-image">
-          <el-image
-            :src="currentLog.imageUrl"
-            fit="contain"
-            :preview-src-list="[currentLog.imageUrl]"
-          >
-            <template #error>
-              <div class="image-error">
-                <el-icon><Picture /></el-icon>
-                <span>图片加载失败</span>
-              </div>
-            </template>
-          </el-image>
-        </div>
         <el-descriptions :column="2" border class="preview-info">
-          <el-descriptions-item label="用户">{{ currentLog.user }}</el-descriptions-item>
+          <el-descriptions-item label="时间">{{ formatTime(currentLog.createdAt) }}</el-descriptions-item>
           <el-descriptions-item label="模型">{{ currentLog.model }}</el-descriptions-item>
-          <el-descriptions-item label="尺寸">{{ currentLog.size }}</el-descriptions-item>
-          <el-descriptions-item label="成本">${{ currentLog.cost?.toFixed(4) }}</el-descriptions-item>
-          <el-descriptions-item label="耗时">{{ currentLog.duration }}s</el-descriptions-item>
+          <el-descriptions-item label="令牌">{{ currentLog.tokenName }}</el-descriptions-item>
+          <el-descriptions-item label="成功张数">{{ currentLog.imageCount ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="成本">${{ (currentLog.cost || 0).toFixed(4) }}</el-descriptions-item>
+          <el-descriptions-item label="耗时">{{ currentLog.latencyMs ? (currentLog.latencyMs / 1000).toFixed(2) + 's' : '-' }}</el-descriptions-item>
+          <el-descriptions-item label="HTTP 状态码">{{ currentLog.statusCode ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="currentLog.status === 'success' ? 'success' : 'danger'">
-              {{ currentLog.status === 'success' ? '成功' : '失败' }}
+            <el-tag :type="currentLog.success ? 'success' : 'danger'">
+              {{ currentLog.success ? '成功' : '失败' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="提示词" :span="2">
-            {{ currentLog.prompt }}
-          </el-descriptions-item>
-          <el-descriptions-item label="反向提示词" :span="2" v-if="currentLog.negativePrompt">
-            {{ currentLog.negativePrompt }}
+          <el-descriptions-item label="来源标签" :span="2">{{ currentLog.tag || '-' }}</el-descriptions-item>
+          <el-descriptions-item v-if="currentLog.errorMessage" label="失败原因" :span="2">
+            <span style="color:#f56c6c; word-break:break-all">{{ currentLog.errorMessage }}</span>
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -167,7 +160,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Search, View, Picture, Refresh } from '@element-plus/icons-vue'
+import { Search, View, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import { fetchAllCustomModels } from '@/api/models'
@@ -243,9 +236,9 @@ const fetchLogs = async () => {
         model: filterModel.value
       }
     })
-    // cdzl-models 返回 { data: Log[], total, page, pageSize }
-    const data = res
-    logs.value = Array.isArray(data) ? data : (data?.list || [])
+    // cdzl-models 返回 { data: Log[], total, page, pageSize }（与使用日志一致）
+    const data: any = res
+    logs.value = Array.isArray(data) ? data : (data?.data || data?.list || [])
     total.value = data?.total ?? logs.value.length
   } catch (error) {
     ElMessage.error('获取日志失败')

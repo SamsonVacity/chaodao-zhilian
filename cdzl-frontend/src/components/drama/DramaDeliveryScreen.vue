@@ -165,7 +165,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
     <section class="dl-card">
       <div class="dl-card-hd">
         <b>导出与打包下载</b>
-        <span>仅交付文本与图片（提示词含配乐文本），不含视频与音频文件；每集附引用清单</span>
+        <span>仅交付文本与图片（配乐为全剧共用曲库，每集包内附同一份），不含视频与音频文件；每集附引用清单</span>
       </div>
       <div class="dl-ops">
         <n-button size="small" type="primary" :loading="exportBusy" @click="exportAllZip">导出全季提示词包 ZIP</n-button>
@@ -210,7 +210,7 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
               <th class="c-ep">分集</th>
               <th class="c-gate">必需门禁</th>
               <th>图片与首帧</th>
-              <th class="c-music">配乐提示词</th>
+              <th class="c-music" title="全剧统一曲库，所有分集共用">全剧配乐</th>
               <th class="c-ct">契约引用</th>
               <th class="c-op">操作</th>
             </tr>
@@ -237,9 +237,9 @@ const totalBlockers = computed(() => (report.value?.episodes || []).reduce((s, e
                   </div>
                 </td>
                 <td>
-                  <span v-if="!e.music_count" class="dl-pill dim" title="还没写配乐提示词">未写</span>
-                  <span v-else-if="!e.music_missing_kinds.length" class="dl-pill ok" title="四类配乐齐全">4 类齐</span>
-                  <span v-else class="dl-pill warn" :title="`缺：${e.music_missing_kinds.join('、')}`">缺 {{ e.music_missing_kinds.length }} 类</span>
+                  <span v-if="report?.totals?.project_music_ready" class="dl-pill ok" title="全剧共用一份《配乐方案.md》，每个分集导出包都附带这套曲库">共用 {{ report.totals.project_music_count }} 首</span>
+                  <span v-else-if="e.music_count" class="dl-pill dim" title="尚未建立全剧配乐方案，当前附带本集旧《视频提示词.md》里的配乐">旧稿 {{ e.music_count }}</span>
+                  <span v-else class="dl-pill dim" title="配乐可选：去工作台「音乐」页可生成全剧统一配乐方案">未建</span>
                 </td>
                 <td>
                   <span v-if="e.contract_blockers" class="dl-pill bad">需改 {{ e.contract_blockers }}</span>

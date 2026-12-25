@@ -368,16 +368,26 @@ class SkillDigestAndQaTest(unittest.TestCase):
         self.assertFalse(official_parse_failed(True, {"code": 1, "out": "ERROR doc x", "errors": [{"doc": "a", "message": "x"}]}, type("P", (), {"issues": [1]})()))
 
     def test_music_tags_ref_present_within_budget(self):
+        # 配乐标签已归入全剧 music 阶段专属技能 short-drama-music；
+        # video-prompts 只写 MOTION/GROUP，保留 format-spec 与 feed-gate 且预算内选齐。
         s = BY_ID["video-prompts"]
-        self.assertIn("music-tags.md", s.refs)
+        self.assertNotIn("music-tags.md", s.refs)
         from cdzl_drama.skills import load
         sk = load(s.skill)
         picked, dropped = sk.pick_references_with_report(budget=s.refs_budget, prefer=s.refs)
         names = [n for n, _ in picked]
-        self.assertIn("music-tags.md", names)
         self.assertIn("format-spec.md", names)
         self.assertIn("feed-gate.md", names)
-        self.assertNotIn("music-tags.md", dropped)
+        self.assertNotIn("music-tags.md", names)
+
+        ms = BY_ID["music"]
+        self.assertIn("music-tags.md", ms.refs)
+        msk = load(ms.skill)
+        self.assertEqual(msk.name, "short-drama-music")
+        mpicked, mdropped = msk.pick_references_with_report(budget=ms.refs_budget, prefer=ms.refs)
+        mnames = [n for n, _ in mpicked]
+        self.assertIn("music-tags.md", mnames)
+        self.assertNotIn("music-tags.md", mdropped)
 
 
 class ImageSeedAndEditsTest(unittest.TestCase):
