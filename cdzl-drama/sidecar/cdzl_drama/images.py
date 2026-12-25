@@ -1145,6 +1145,151 @@ def stop_batch(proj: Project) -> dict:
         return {"ok": True, "batch_id": bid}
 
 
+# ---------- 单条异步出图任务（立即回执 + 前端轮询，规避网关短超时） ----------
+
+_gen_task_lock = threading.Lock()
+_gen_tasks: dict = {}       # pid -> 最近一次单条生成任务状态（同一项目同时只跑一个，避免并发限流）
+TASK_STATUS_FILE = ".cdzl-images/gen-task.json"
+GEN_TASK_MAX_SEC = 480      # 与前端约定的最长等待时间（8 分钟）
+
+
+def _public_gen_task(state: dict) -> dict:
+    out = {k: v for k, v in state.items() if not k.startswith("_")}
+    now = time.time()
+    start_ts = state.get("_start_ts") or now
+    end_ts = state.get("_end_ts") or (now if state.get("status") == "running" else start_ts)
+    out["elapsed_sec"] = max(0, int(end_ts - start_ts))
+    return out
+
+
+def _persist_gen_task(proj: Project, state: dict) -> None:
+    try:
+        _write_json(proj.path / TASK_STATUS_FILE, _public_gen_task(state))
+    except OSError:
+        pass
+
+
+def gen_task_status(proj: Project, ep: str = "") -> dict:
+    """查询最近一次单条异步出图任务；sidecar 重启导致内存任务丢失时如实标为中断。"""
+    pid = proj.meta.get("id", "")
+    with _gen_task_lock:
+        st = _gen_tasks.get(pid)
+        if st and st.get("project") == pid:
+            return _public_gen_task(st)
+    persisted = _read_json(proj.path / TASK_STATUS_FILE, None)
+    if isinstance(persisted, dict) and persisted.get("task_id"):
+        if persisted.get("status") == "running":
+            persisted["status"] = "interrupted"
+            persisted["error"] = persisted.get("error") or (
+                "出图服务曾重启，后台任务已中断；可点重新生成，或在下方「最近候选」里找回已出的图"
+            )
+            try:
+                _write_json(proj.path / TASK_STATUS_FILE, persisted)
+            except OSError:
+                pass
+        return persisted
+    return {"status": "idle"}
+
+
+def start_gen_task(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
+                   count: int = 1, seed=None, style_suffix: Optional[str] = None,
+                   ref_rel: str = "", ref_rels: Optional[list] = None,
+                   ref_roles: Optional[list] = None) -> dict:
+    """同步做完参数校验后把 generate() 放进后台线程，立即返回 running 任务回执。"""
+    from .workspace_scope import bind_job
+
+    _require_ready()
+    ep = _ensure_ep(proj, ep)
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ImageError("提示词不能为空", 400)
+    if len(prompt) > 8000:
+        raise ImageError("提示词太长（超过 8000 字）", 400)
+    try:
+        n_cand = max(1, min(3, int(count or 1)))
+    except (TypeError, ValueError):
+        n_cand = 1
+    pid = proj.meta.get("id", "")
+
+    with _gen_task_lock:
+        prev = _gen_tasks.get(pid)
+        if prev and prev.get("status") == "running":
+            raise ImageError("已有出图任务正在后台生成，请等它完成（页面会自动更新结果）", 409)
+        task_id = datetime.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(3)
+        state = {
+            "task_id": task_id, "project": pid, "ep": ep, "stage": stage_id or "image-prompts",
+            "entry_id": entry_id or "", "count": n_cand, "prompt": prompt,
+            "status": "running", "created_at": _now(),
+            "result": None, "error": "",
+            "_start_ts": time.time(), "_end_ts": None,
+        }
+        _gen_tasks[pid] = state
+        _persist_gen_task(proj, state)
+
+    def _run():
+        try:
+            r = generate(proj, ep, state["stage"], prompt, entry_id=entry_id or "",
+                         count=n_cand, seed=seed, style_suffix=style_suffix,
+                         ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles)
+            with _gen_task_lock:
+                state["status"] = "done"
+                state["result"] = r
+                state["_end_ts"] = time.time()
+                _persist_gen_task(proj, state)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e) if isinstance(e, ImageError) else f"{type(e).__name__}: {e}"
+            with _gen_task_lock:
+                state["status"] = "error"
+                state["error"] = msg
+                state["_end_ts"] = time.time()
+                _persist_gen_task(proj, state)
+
+    t = threading.Thread(target=bind_job(_run), daemon=True, name=f"drama-img-task-{task_id[-6:]}")
+    t.start()
+    return _public_gen_task(state)
+
+
+def recent_candidates(proj: Project, ep: str = "", limit=6) -> dict:
+    """列出磁盘上最近几批候选图（含尚未确认保存的），刷新页面或响应丢失后仍可找回。"""
+    root = proj.path / CAND_ROOT
+    out = []
+    saved_recs = _load_saved(proj)
+    if root.is_dir():
+        for d in root.iterdir():
+            if not d.is_dir() or not _GEN_ID.match(d.name):
+                continue
+            meta = _read_json(d / "meta.json", None)
+            if not isinstance(meta, dict):
+                continue
+            ep_val = meta.get("ep") or ""
+            if ep and ep_val and ep_val != ep:
+                continue
+            cand_items = meta.get("items") or []
+            saved_idx = sorted({
+                int(r.get("index")) for r in saved_recs
+                if isinstance(r, dict) and r.get("gen_id") == d.name and r.get("index") is not None
+            })
+            ok_count = sum(1 for it in cand_items if isinstance(it, dict) and it.get("ok"))
+            out.append({
+                "gen_id": d.name,
+                "stage": meta.get("stage") or "",
+                "ep": ep_val,
+                "entry_id": meta.get("entry_id") or "",
+                "prompt": meta.get("raw_prompt") or meta.get("prompt") or "",
+                "created_at": meta.get("created_at") or "",
+                "ref_note": meta.get("ref_note") or "",
+                "candidates": cand_items,
+                "ok_count": ok_count,
+                "saved_indexes": saved_idx,
+            })
+    out.sort(key=lambda x: x.get("gen_id") or "", reverse=True)
+    try:
+        n = max(1, min(20, int(limit or 6)))
+    except (TypeError, ValueError):
+        n = 6
+    return {"items": out[:n], "ep": ep or ""}
+
+
 # ---------- 图片交付汇总与打包下载 ----------
 
 

@@ -1671,6 +1671,62 @@ export const generateDramaImages = (
     )
     .then((r) => unwrap<DramaImageGenResult>(r.data))
 
+export interface DramaImageGenTask {
+  task_id?: string
+  status: 'idle' | 'running' | 'done' | 'error' | 'interrupted'
+  ep?: string
+  stage?: string
+  entry_id?: string
+  count?: number
+  prompt?: string
+  created_at?: string
+  elapsed_sec?: number
+  result?: DramaImageGenResult | null
+  error?: string
+}
+
+export interface DramaRecentCandidateBatch {
+  gen_id: string
+  stage?: string
+  ep?: string
+  entry_id?: string
+  prompt?: string
+  created_at?: string
+  ref_note?: string
+  candidates: DramaImageCandidate[]
+  ok_count: number
+  saved_indexes: number[]
+}
+
+/** 异步启动出图：后端立即返回 running 回执，结果靠轮询 getDramaImageGenTask 获取 */
+export const startDramaImageGenTask = (
+  id: string,
+  ep: string,
+  body: { stage: string; prompt: string; entry_id?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string; ref_rels?: string[]; ref_roles?: string[] },
+) =>
+  http
+    .post<DramaImageGenTask>(
+      `/drama/projects/${encodeURIComponent(id)}/images/generate-async`,
+      body,
+      { params: { ep }, timeout: 15000 },
+    )
+    .then((r) => unwrap<DramaImageGenTask>(r.data))
+
+export const getDramaImageGenTask = (id: string, ep?: string) =>
+  http
+    .get<DramaImageGenTask>(`/drama/projects/${encodeURIComponent(id)}/images/gen-task`, {
+      params: { ep }, timeout: 10000,
+    })
+    .then((r) => unwrap<DramaImageGenTask>(r.data))
+
+export const getDramaRecentCandidates = (id: string, ep?: string, limit = 6) =>
+  http
+    .get<{ items: DramaRecentCandidateBatch[]; ep?: string }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/candidates`,
+      { params: { ep, limit }, timeout: 10000 },
+    )
+    .then((r) => unwrap<{ items: DramaRecentCandidateBatch[]; ep?: string }>(r.data))
+
 export interface DramaSavedImage {
   rel: string
   ep?: string

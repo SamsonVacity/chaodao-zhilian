@@ -26,7 +26,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NConfigProvider, NInput, NModal, createDiscreteApi, darkTheme } from 'naive-ui'
+import { NButton, NConfigProvider, NInput, NModal, NSpin, createDiscreteApi, darkTheme } from 'naive-ui'
 import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
@@ -80,7 +80,10 @@ import {
   restoreDramaDocVersion,
   type DramaDocVersion,
   getDramaImagePrompts,
-  generateDramaImages,
+  startDramaImageGenTask,
+  getDramaImageGenTask,
+  getDramaRecentCandidates,
+  type DramaRecentCandidateBatch,
   confirmDramaImage,
   getDramaSavedImages,
   preflightDrama,
@@ -2624,6 +2627,10 @@ const imgGen = ref<DramaImageGenResult | null>(null)
 const imgSel = ref<number | null>(null)
 const imgSavingIdx = ref<number | null>(null)
 const imgSaved = ref<Record<string, boolean>>({})
+const imgGenError = ref('')
+const imgGenElapsed = ref(0)
+const recentCands = ref<DramaRecentCandidateBatch[]>([])
+const recentCandsLoading = ref(false)
 const imgGallery = ref<DramaSavedImage[]>([])
 const imgGalleryLoading = ref(false)
 const imgPreview = ref<DramaSavedImage | null>(null)
@@ -2713,6 +2720,136 @@ const loadImageGallery = async () => {
   }
 }
 
+const IMG_GEN_POLL_MS = 3000
+const IMG_GEN_HIDDEN_POLL_MS = 8000
+const IMG_GEN_MAX_WAIT_MS = 480000
+let imgGenPollTimer: number | null = null
+let imgGenPollBusy = false
+let imgGenPollLastAt = 0
+let imgGenWaitStart = 0
+
+const _clearImgGenPoll = () => {
+  if (imgGenPollTimer !== null) {
+    window.clearInterval(imgGenPollTimer)
+    imgGenPollTimer = null
+  }
+}
+
+const _applyImgGenResult = (r: DramaImageGenResult, elapsedSec = 0, silent = false) => {
+  imgGen.value = r
+  const cands = r.candidates || []
+  const okCount = cands.filter((c) => c.ok).length
+  const failCount = cands.length - okCount
+  const first = cands.find((c) => c.ok)
+  imgSel.value = first ? first.index : null
+  imgSaved.value = {}
+  const batch = recentCands.value.find((b) => b.gen_id === r.gen_id)
+  for (const idx of batch?.saved_indexes || []) {
+    imgSaved.value[`${r.gen_id}:${idx}`] = true
+  }
+  if (silent) return
+  if (r.ref_fallback) {
+    msg.warning(r.ref_note || '当前图片渠道不支持多张参考图同时输入，已自动改用第 1 张参考底图生成')
+  } else if (failCount > 0 && okCount > 0) {
+    msg.warning(`已出图 ${okCount}/${cands.length} 张（其余 ${failCount} 张未出图），可点选可用图保存或重新生成`)
+  } else {
+    msg.success(`出图完成（用时 ${elapsedSec} 秒），点选一张后「确认保存」即可入库`, { duration: 6000 })
+  }
+}
+
+const loadRecentCandidates = async () => {
+  if (!pid.value) return
+  recentCandsLoading.value = true
+  try {
+    const r = await getDramaRecentCandidates(pid.value, ep.value || undefined, 6)
+    recentCands.value = r?.items || []
+  } catch {
+    recentCands.value = []
+  } finally {
+    recentCandsLoading.value = false
+  }
+}
+
+const openRecentBatch = (b: DramaRecentCandidateBatch) => {
+  if (imgBusy.value) return
+  imgGenError.value = ''
+  _applyImgGenResult({
+    ok: b.ok_count > 0,
+    gen_id: b.gen_id,
+    stage: b.stage || curStage.value?.id || 'image-prompts',
+    ep: b.ep || ep.value || '',
+    entry_id: b.entry_id || '',
+    prompt: b.prompt || '',
+    ref_note: b.ref_note || '',
+    candidates: b.candidates || [],
+  })
+  for (const idx of b.saved_indexes || []) {
+    imgSaved.value[`${b.gen_id}:${idx}`] = true
+  }
+}
+
+const _startImgGenPolling = () => {
+  _clearImgGenPoll()
+  imgGenPollLastAt = Date.now()
+  imgGenPollTimer = window.setInterval(async () => {
+    if (imgGenPollBusy || !pid.value) return
+    const now = Date.now()
+    if (document.hidden && now - imgGenPollLastAt < IMG_GEN_HIDDEN_POLL_MS) return
+    imgGenPollLastAt = now
+    if (now - imgGenWaitStart > IMG_GEN_MAX_WAIT_MS) {
+      _clearImgGenPoll()
+      imgBusy.value = false
+      msg.warning('已等待 8 分钟仍未返回，后端可能仍在出图；稍后可点下方「最近候选」查看结果', { duration: 8000 })
+      void loadRecentCandidates()
+      return
+    }
+    imgGenPollBusy = true
+    try {
+      const st = await getDramaImageGenTask(pid.value, ep.value || '')
+      if (st.status === 'running') {
+        imgGenElapsed.value = st.elapsed_sec ?? Math.max(0, Math.floor((now - imgGenWaitStart) / 1000))
+        return
+      }
+      _clearImgGenPoll()
+      imgBusy.value = false
+      if (st.status === 'done' && st.result) {
+        imgGenElapsed.value = st.elapsed_sec || 0
+        imgGenError.value = ''
+        await loadRecentCandidates()
+        const matchEp = !st.ep || st.ep === (ep.value || '')
+        _applyImgGenResult(st.result, st.elapsed_sec || 0, !matchEp)
+        if (!matchEp) {
+          msg.info(`另一集（${st.ep}）的后台出图已完成，已列入「最近候选」`)
+        }
+      } else {
+        imgGenError.value = st.error || '图片生成失败（接口没有返回图片）'
+        msg.error('生成失败：' + imgGenError.value, { duration: 8000 })
+        void loadRecentCandidates()
+      }
+    } catch {
+      // 网络抖动时下一轮再试；按钮保持「后端正在生成」
+    } finally {
+      imgGenPollBusy = false
+    }
+  }, IMG_GEN_POLL_MS)
+}
+
+const resumeImgGenTask = async () => {
+  _clearImgGenPoll()
+  imgBusy.value = false
+  imgGenError.value = ''
+  if (!isImageStage.value || !pid.value) return
+  try {
+    const st = await getDramaImageGenTask(pid.value, ep.value || '')
+    if (st.status === 'running') {
+      imgBusy.value = true
+      imgGenElapsed.value = st.elapsed_sec || 0
+      imgGenWaitStart = Date.now() - (st.elapsed_sec || 0) * 1000
+      _startImgGenPolling()
+    }
+  } catch { /* 状态查询失败不阻塞面板 */ }
+}
+
 const doGenerateImages = async () => {
   if (!isImageStage.value || imgBusy.value || !curStage.value) return
   const prompt = imgPrompt.value.trim()
@@ -2726,10 +2863,12 @@ const doGenerateImages = async () => {
     return
   }
   imgBusy.value = true
+  imgGenError.value = ''
+  imgGenElapsed.value = 0
   imgSel.value = null
   imgSaved.value = {}
   try {
-    const r = await generateDramaImages(pid.value, ep.value || '', {
+    await startDramaImageGenTask(pid.value, ep.value || '', {
       stage: curStage.value.id,
       prompt,
       entry_id: imgEntryKey.value || '',
@@ -2742,23 +2881,21 @@ const doGenerateImages = async () => {
           }
         : {}),
     })
-    imgGen.value = r
-    const cands = r.candidates || []
-    const okCount = cands.filter((c) => c.ok).length
-    const failCount = cands.length - okCount
-    const first = cands.find((c) => c.ok)
-    if (first) imgSel.value = first.index
-    if (r.ref_fallback) {
-      msg.warning(r.ref_note || '当前图片渠道不支持多张参考图同时输入，已自动改用第 1 张参考底图生成')
-    } else if (failCount > 0 && okCount > 0) {
-      msg.warning(`已出图 ${okCount}/${cands.length} 张（其余 ${failCount} 张因上游限流等原因未出图），可点选可用图保存或直接重新生成`)
-    } else {
-      msg.success(`已生成 ${okCount} 张候选，点选一张后确认保存，或重新生成`)
-    }
+    imgGenWaitStart = Date.now()
+    msg.info('后端正在生成，完成后会自动显示在这里，你可以先操作其他内容', { duration: 5000 })
+    _startImgGenPolling()
   } catch (e: any) {
-    msg.error('生成失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
+    const code = e?.response?.status
+    if (code === 409) {
+      // 已有后台任务在跑：接上它的轮询，不报错
+      imgGenWaitStart = Date.now()
+      msg.info('已有后台出图任务正在跑，已为你接上进度', { duration: 4000 })
+      _startImgGenPolling()
+      return
+    }
     imgBusy.value = false
+    imgGenError.value = e?.response?.data?.message || e?.message || String(e)
+    msg.error('启动生成失败：' + imgGenError.value)
   }
 }
 
@@ -2771,13 +2908,13 @@ const confirmImage = async (idx: number) => {
     await confirmDramaImage(pid.value, ep.value || '', {
       gen_id: imgGen.value.gen_id,
       index: idx,
-      stage: curStage.value?.id || imgGen.value.stage,
+      stage: imgGen.value.stage || curStage.value?.id || '',
       entry_id: imgGen.value.entry_id || imgEntryKey.value,
       prompt: imgGen.value.prompt || imgPrompt.value,
     })
     imgSaved.value = { ...imgSaved.value, [key]: true }
     msg.success('已确认保存到 制作成果/images，并绑定到该条目')
-    await Promise.all([loadImageGallery(), loadImageEntriesKeep()])
+    await Promise.all([loadImageGallery(), loadImageEntriesKeep(), loadRecentCandidates()])
   } catch (e: any) {
     msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
   } finally {
@@ -4080,7 +4217,10 @@ const downloadImagesZip = async () => {
   }
 }
 
-onBeforeUnmount(() => _clearImgBatchPoll())
+onBeforeUnmount(() => {
+  _clearImgBatchPoll()
+  _clearImgGenPoll()
+})
 
 const goRunReview = () => {
   stageId.value = 'review'
@@ -4088,7 +4228,7 @@ const goRunReview = () => {
   msg.info('已切到流水线「成片审查」，点「跑这一步」开始审查')
 }
 
-// 阶段配图：切到图片提示词 / 分镜阶段（或切集）时解析条目并刷新图库
+// 阶段配图：切到图片提示词 / 分镜阶段（或切集）时解析条目并刷新图库、最近候选与后台出图进度
 watch(
   [() => curStage.value?.id, ep],
   () => {
@@ -4096,6 +4236,11 @@ watch(
     if (isImageStage.value) {
       void loadImageEntries()
       void loadImageGallery()
+      void loadRecentCandidates()
+      void resumeImgGenTask()
+    } else {
+      _clearImgGenPoll()
+      imgBusy.value = false
     }
   },
 )
@@ -4986,10 +5131,20 @@ watch(pipeRunning, (now, before) => {
                     >
                       {{ imgGen ? (imgBusy ? '重新生成中…' : `重新生成 ${imgCount} 张`) : (imgBusy ? '生成中…' : `生成 ${imgCount} 张${imgCount > 1 ? '对比' : ''}`) }}
                     </n-button>
-                    <span v-if="imgBusy" class="wb-img-tip">正在出图（{{ imgCount }} 张，最多 2 路并发），可能几十秒到几分钟…</span>
+                    <span v-if="imgBusy" class="wb-img-tip">后端正在生成（{{ imgCount }} 张，已等待 {{ imgGenElapsed }} 秒），完成后自动显示在这里，可先操作其他内容…</span>
                     <span v-else-if="imgGen" class="wb-img-tip">
                       共 {{ imgGen.candidates.filter((c) => c.ok).length }} 张可用 · 点选一张后点它右下角的「确认保存」
                     </span>
+                  </div>
+                  <div v-if="imgGenError && !imgBusy" class="wb-img-errbar">
+                    <div class="wb-img-errbar-txt">
+                      <b>本次出图未完成：</b>{{ imgGenError }}
+                    </div>
+                    <button class="wb-btn" type="button" :disabled="imgBusy" @click="doGenerateImages">重试</button>
+                  </div>
+                  <div v-if="imgBusy && !imgGen" class="wb-img-pending">
+                    <n-spin size="small" />
+                    <span>图片正在后台绘制中，你可以刷新页面或切到其他阶段，回来后进度会自动接上。</span>
                   </div>
                   <div v-if="imgGen" class="wb-img-cands" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, imgGen.candidates.length))}, minmax(0, 1fr))` }">
                     <div
@@ -5027,9 +5182,53 @@ watch(pipeRunning, (now, before) => {
                 </template>
 
                 <div class="wb-img-gal-hd">
+                  <b>最近候选批次</b>
+                  <span class="wb-img-tip">未确认保存的候选图也会留在这里（含上次出图、刷新页面找回的图），点一批载入上方对比</span>
+                  <button
+                    class="wb-btn"
+                    type="button"
+                    :disabled="recentCandsLoading"
+                    @click="loadRecentCandidates"
+                  >
+                    {{ recentCandsLoading ? '刷新中…' : '刷新最近候选' }}
+                  </button>
+                </div>
+                <div v-if="recentCands.length" class="wb-img-recent">
+                  <button
+                    v-for="b in recentCands"
+                    :key="b.gen_id"
+                    type="button"
+                    class="wb-img-recent-item"
+                    :class="{ active: imgGen?.gen_id === b.gen_id }"
+                    :disabled="imgBusy"
+                    :title="b.prompt"
+                    @click="openRecentBatch(b)"
+                  >
+                    <div class="wb-img-recent-thumbs">
+                      <img
+                        v-for="c in b.candidates.filter((x) => x.ok).slice(0, 3)"
+                        :key="c.index"
+                        :src="imgUrl(c.rel)"
+                        :alt="`候选 ${c.index + 1}`"
+                        loading="lazy"
+                      />
+                      <span v-if="!b.ok_count" class="wb-img-tip">全部失败</span>
+                    </div>
+                    <div class="wb-img-recent-meta">
+                      <b>{{ (b.created_at || b.gen_id).slice(5, 16) }} · {{ b.entry_id || '自由提示词' }}</b>
+                      <span>
+                        {{ b.ok_count }}/{{ b.candidates.length }} 张可用
+                        <template v-if="b.saved_indexes.length"> · 已保存 {{ b.saved_indexes.length }} 张</template>
+                      </span>
+                    </div>
+                  </button>
+                </div>
+                <div v-else class="wb-img-empty" style="margin-bottom:10px">还没有生成过候选图。</div>
+
+                <div class="wb-img-gal-hd">
                   <b>本集已保存图片</b>
                   <span class="wb-img-tip">{{ imgGallery.length }} 张 · 剧集/{{ ep }}/制作成果/images</span>
-                  <button class="wb-btn" type="button" :disabled="imgGalleryLoading" @click="loadImageGallery">
+                  <button class="wb-btn" type="button" :disabled="imgGalleryLoading" @click="loadImageGallery(); loadRecentCandidates()">
                     {{ imgGalleryLoading ? '刷新中…' : '刷新图库' }}
                   </button>
                 </div>
@@ -7607,6 +7806,53 @@ watch(pipeRunning, (now, before) => {
 .wb-img-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .wb-h3-banner { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--wb-line); border-left: 3px solid #4f8ef7; border-radius: 8px; background: var(--dr-surface-2); color: var(--wb-t2); font-size: 12px; line-height: 1.6; }
 .wb-img-cands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.wb-img-errbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--dr-bad-bd);
+  border-radius: 8px;
+  background: var(--dr-bad-bg);
+  color: var(--dr-bad-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.wb-img-errbar-txt { flex: 1; min-width: 0; word-break: break-word; }
+.wb-img-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px dashed var(--wb-line);
+  border-radius: 8px;
+  background: var(--dr-surface-2);
+  color: var(--wb-t2);
+  font-size: 12px;
+}
+.wb-img-recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.wb-img-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 6px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: var(--dr-surface-2);
+  color: var(--wb-t2);
+  cursor: pointer;
+}
+.wb-img-recent-item:hover:not(:disabled) { border-color: var(--dr-sel-bd); }
+.wb-img-recent-item.active { border-color: var(--dr-sel-bd); }
+.wb-img-recent-item:disabled { cursor: not-allowed; opacity: 0.7; }
+.wb-img-recent-thumbs { display: flex; gap: 3px; flex-shrink: 0; min-height: 42px; align-items: center; }
+.wb-img-recent-thumbs img { width: 48px; height: 42px; object-fit: cover; border-radius: 4px; }
+.wb-img-recent-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; }
+.wb-img-recent-meta b, .wb-img-recent-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wb-t2); }
 .wb-img-cand {
   border: 1px solid var(--wb-line);
   border-radius: 8px;

@@ -481,6 +481,11 @@ class Handler(WorkspaceHTTPHandler):
                         return self._json(images.delivery(proj, self._ep(q, proj)))
                     if len(seg) == 5 and seg[4] == "batch":
                         return self._json(images.batch_status(proj, (q.get("batch_id") or [""])[0]))
+                    if len(seg) == 5 and seg[4] == "gen-task":
+                        return self._json(images.gen_task_status(proj, self._ep(q, proj)))
+                    if len(seg) == 5 and seg[4] == "candidates":
+                        return self._json(images.recent_candidates(
+                            proj, self._ep(q, proj), (q.get("limit") or [6])[0]))
                 # 审查回环：解析 REV-* 问题单并路由到责任阶段
                 if seg[3] == "review-loop" and len(seg) == 4:
                     return self._json(review_loop.summary(proj, self._ep(q, proj)))
@@ -680,6 +685,19 @@ class Handler(WorkspaceHTTPHandler):
                         proj, ep, str(body.get("stage") or "image-prompts"),
                         str(body.get("prompt") or ""), str(body.get("entry_id") or ""),
                         count=body.get("count", images.PER_BATCH),
+                        seed=body.get("seed"),
+                        style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
+                        ref_rel=str(body.get("ref_rel") or ""),
+                        ref_rels=body.get("ref_rels"),
+                        ref_roles=body.get("ref_roles"),
+                    ))
+                if action == "images" and len(seg) == 5 and seg[4] == "generate-async":
+                    body = self._body()
+                    ep = self._ep(q, proj)
+                    return self._json(images.start_gen_task(
+                        proj, ep, str(body.get("stage") or "image-prompts"),
+                        str(body.get("prompt") or ""), str(body.get("entry_id") or ""),
+                        count=body.get("count", 1),
                         seed=body.get("seed"),
                         style_suffix=str(body.get("style_suffix") or "") if "style_suffix" in body else None,
                         ref_rel=str(body.get("ref_rel") or ""),

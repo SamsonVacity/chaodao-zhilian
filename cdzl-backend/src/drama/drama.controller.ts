@@ -1095,6 +1095,53 @@ export class DramaController {
     );
   }
 
+  @Post('projects/:id/images/generate-async')
+  @SkipThrottle()
+  @ApiOperation({ summary: '异步启动候选图生成：立即返回任务回执，前端轮询状态' })
+  async generateImagesAsync(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Query('ep') ep?: string,
+  ): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/generate-async?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 15000 },
+    );
+    await this.audit
+      .log({
+        action: 'create',
+        resource: 'drama_image',
+        resourceId: `${id}/${ep || ''}`,
+        details: { kind: 'async_generate', count: body?.count || 1, entry_id: body?.entry_id || '' },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Get('projects/:id/images/gen-task')
+  @SkipThrottle()
+  @ApiOperation({ summary: '查询最近一次异步出图任务状态（含完成后的候选列表）' })
+  imageGenTask(@Param('id') id: string, @Query('ep') ep?: string): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/gen-task?ep=${encodeURIComponent(ep || '')}`,
+      { timeoutMs: 10000 },
+    );
+  }
+
+  @Get('projects/:id/images/candidates')
+  @SkipThrottle()
+  @ApiOperation({ summary: '最近几批候选图（含尚未确认保存的，用于找回与恢复）' })
+  imageRecentCandidates(
+    @Param('id') id: string,
+    @Query('ep') ep?: string,
+    @Query('limit') limit?: string,
+  ): Promise<any> {
+    return this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/candidates?ep=${encodeURIComponent(ep || '')}&limit=${encodeURIComponent(limit || '6')}`,
+      { timeoutMs: 10000 },
+    );
+  }
+
   @Post('projects/:id/images/confirm')
   @SkipThrottle()
   @ApiOperation({ summary: '确认保存选中的候选图到 制作成果/images' })
