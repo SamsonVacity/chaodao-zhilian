@@ -949,6 +949,7 @@ export class ProxyService {
         tag,
         { n: this.extractMultipartField(raw, 'n') },
         false, context,
+        upstream.status,
       );
       this.metricsService.recordOutcome(channel.id, upstream.ok, latency);
 
@@ -974,6 +975,7 @@ export class ProxyService {
         tag,
         {},
         false, context,
+        error?.statusCode || 503,
       );
       throw new ServiceUnavailableException(
         `图片${kind === 'edits' ? '编辑' : '变体'}请求失败：${error?.message || '上游不可达'}`,

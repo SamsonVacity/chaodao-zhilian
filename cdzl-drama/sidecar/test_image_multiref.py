@@ -147,6 +147,19 @@ class MultiRefImagesTest(unittest.TestCase):
             with self.assertRaises(images.MultiRefUnsupportedError):
                 images._call_one_ex("hi", ref_list=[(PNG, "a.png"), (PNG, "b.png")])
 
+    def test_t2i_only_model_gives_actionable_chinese_error(self):
+        with patch.object(config, "effective_image_base", return_value="http://gw/v1"), \
+             patch.object(config, "effective_image_key", return_value="k"), \
+             patch.object(config, "image_model", "sensenova-u1.6-lite"), \
+             patch.object(images, "_post_image",
+                          side_effect=images.ImageError("图片接口返回 400：invalid arguments", 400)):
+            with self.assertRaises(images.ImageError) as ctx:
+                images._call_one_ex("hi", ref_bytes=PNG, ref_name="a.png")
+            self.assertIn("sensenova-u1.6-lite", str(ctx.exception))
+            self.assertIn("不支持参考图垫图改图", str(ctx.exception))
+            self.assertIn("纯文生图", str(ctx.exception))
+            self.assertNotIn("invalid arguments（", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -627,7 +627,16 @@ def _call_one_ex(
             raise
         except ImageError as e:
             if e.code in (404, 405) or "not found" in str(e).lower():
-                raise ImageError("当前图片渠道不支持 /images/edits 参考图改图，请换支持改图的模型或去掉参考底图", 502) from None
+                raise ImageError(
+                    f"当前图片模型「{config.image_model}」不支持 /images/edits 参考图改图，请换支持改图的模型或去掉参考底图",
+                    502,
+                ) from None
+            if e.code in (400, 422) and "invalid arguments" in str(e).lower():
+                raise ImageError(
+                    f"当前图片模型「{config.image_model}」不支持参考图垫图改图（上游 /images/edits 返回 {e.code} invalid arguments，"
+                    "该渠道可能仅支持纯文生图）。请换支持改图/多参考图的图片模型，或清空参考底图改用纯文生图",
+                    400,
+                ) from None
             raise
 
     payload = {"model": config.image_model, "prompt": prompt, "n": 1}

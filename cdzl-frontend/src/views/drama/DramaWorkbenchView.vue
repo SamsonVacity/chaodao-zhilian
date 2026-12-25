@@ -4965,7 +4965,7 @@ watch(pipeRunning, (now, before) => {
                       <button type="button" class="wb-btn wb-img-ref-del" :disabled="imgBusy" title="移除这张参考图" @click="imgRefItems.splice(i, 1)">×</button>
                     </div>
                     <span class="wb-img-tip">
-                      走 /images/edits 垫图改图：图1 默认底图，其余可标角色/场景/道具一起锁；若上游模型不支持多图，会自动退回第 1 张底图并提示。
+                      走 /images/edits 垫图改图：图1 默认底图，其余可标角色/场景/道具一起锁；若上游只支持单底图会自动退回图1，若当前图片模型仅支持纯文生图会明确提示（不悄悄丢参考图）。
                     </span>
                   </div>
                   <div class="wb-img-act">
