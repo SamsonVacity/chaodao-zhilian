@@ -530,6 +530,10 @@ export const uploadSourceChunk = (id: string, body: SourceUploadChunk) =>
 export const dramaFileUrl = (id: string, rel: string) =>
   `/api/v1/drama/scan/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel)}`
 
+/** 图片矩阵专用小缩略图（服务端 ≤640px WebP，配 ETag 缓存；看大图/下载仍走原图 dramaFileUrl）。 */
+export const dramaFileThumbUrl = (id: string, rel: string) =>
+  `${dramaFileUrl(id, rel)}&thumb=1`
+
 /** 逐章拆解的进度。拆解在服务端后台跑，页面轮询这里。 */
 export const getSourceExtract = (id: string) =>
   http
@@ -1792,12 +1796,12 @@ export const confirmDramaImage = (
   },
 ) =>
   http
-    .post<{ ok: boolean; image: DramaSavedImage }>(
+    .post<{ ok: boolean; image: DramaSavedImage; local_copy?: string; local_copy_error?: string }>(
       `/drama/projects/${encodeURIComponent(id)}/images/confirm`,
       body,
       { params: { ep }, timeout: 60000 },
     )
-    .then((r) => unwrap<{ ok: boolean; image: DramaSavedImage }>(r.data))
+    .then((r) => unwrap<{ ok: boolean; image: DramaSavedImage; local_copy?: string; local_copy_error?: string }>(r.data))
 
 // ---------- 连载记忆（7 份记忆文件 + 22 项一致性检查） ----------
 
@@ -1980,6 +1984,15 @@ export interface DramaImageBatchStatus {
   results: DramaImageBatchResult[]
 }
 
+export interface DramaLocalStorageSettings {
+  local_dir: string
+  mirror_candidates: boolean
+  mirror_confirmed: boolean
+  exists: boolean
+  writable: boolean
+  suggested_dir: string
+}
+
 export interface DramaImageDelivery {
   ep: string
   image_configured: boolean
@@ -1991,7 +2004,21 @@ export interface DramaImageDelivery {
   saved_count: number
   bindings_count: number
   batch: DramaImageBatchStatus
+  local_storage?: DramaLocalStorageSettings
 }
+
+export const saveDramaImageLocalDir = (id: string, body: {
+  local_dir?: string
+  mirror_candidates?: boolean
+  mirror_confirmed?: boolean
+}, ep?: string) =>
+  http
+    .post<{ ok: boolean; local_storage: DramaLocalStorageSettings }>(
+      `/drama/projects/${encodeURIComponent(id)}/images/local-dir`,
+      body,
+      { params: { ep }, timeout: 30000 },
+    )
+    .then((r) => unwrap<{ ok: boolean; local_storage: DramaLocalStorageSettings }>(r.data))
 
 export const getDramaImageDelivery = (id: string, ep?: string) =>
   http

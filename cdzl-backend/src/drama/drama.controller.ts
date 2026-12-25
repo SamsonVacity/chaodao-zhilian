@@ -90,6 +90,8 @@ export class DramaController {
     const headers: Record<string, string> = {};
     // Range 必须透传，否则 <video> 只能从头播、不能拖
     if (typeof req.headers.range === 'string') headers.range = req.headers.range;
+    if (typeof req.headers['if-none-match'] === 'string') headers['if-none-match'] = req.headers['if-none-match'] as string;
+    if (typeof req.headers['if-modified-since'] === 'string') headers['if-modified-since'] = req.headers['if-modified-since'] as string;
     // sidecar 要求每个请求都带上已认证用户的工作空间身份头（外部地址如 SPTP 不加）
     try {
       Object.assign(headers, this.svc.upstreamAuthHeaders(url));
@@ -132,6 +134,12 @@ export class DramaController {
         ]);
         for (const [k, v] of Object.entries(up.headers)) {
           if (v !== undefined && !connectionHeaders.has(k)) res.setHeader(k, v as string | string[]);
+        }
+        if (up.statusCode === 304 || up.statusCode === 204) {
+          res.removeHeader('content-length');
+          up.resume();
+          res.end();
+          return;
         }
         up.pipe(res);
       },
@@ -1285,6 +1293,25 @@ export class DramaController {
         resource: 'drama_image',
         resourceId: `${id}/${ep || ''}`,
         details: { kind: 'batch_generate', count: body?.count || 1, keys: (body?.keys || []).length || 'auto-unbound' },
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('projects/:id/images/local-dir')
+  @SkipThrottle()
+  @ApiOperation({ summary: '设置图片产出在服务器上的本地保存目录与自动落盘开关' })
+  async imageLocalDir(@Param('id') id: string, @Body() body: any, @Query('ep') ep?: string): Promise<any> {
+    const result = await this.json(
+      `/api/projects/${encodeURIComponent(id)}/images/local-dir?ep=${encodeURIComponent(ep || '')}`,
+      { method: 'POST', body: body || {}, timeoutMs: 20000 },
+    );
+    await this.audit
+      .log({
+        action: 'update',
+        resource: 'drama_image',
+        resourceId: `${id}/${ep || ''}`,
+        details: { kind: 'local_dir_setting', local_dir: body?.local_dir || '' },
       })
       .catch(() => {});
     return result;

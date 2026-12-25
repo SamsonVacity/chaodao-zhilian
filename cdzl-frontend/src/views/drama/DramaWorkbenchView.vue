@@ -71,6 +71,7 @@ import {
   type RunPipelineOptions,
   type DramaSseEvent,
   type StageLlmInfo,
+  dramaFileThumbUrl,
   dramaFileUrl,
   getDramaDocVersions,
   getDramaDocVersion,
@@ -102,6 +103,8 @@ import {
   type DramaReviewLoopItem,
   type DramaUsageStats,
   type DramaImageDelivery,
+  saveDramaImageLocalDir,
+  type DramaLocalStorageSettings,
   type DramaImageBatchResult,
   startSourceExtract,
   getSourceExtract,
@@ -811,7 +814,7 @@ watch(tab, (t) => {
   if (t === 'review') void loadReview()
   if (t === 'source') void syncBookStatus()
   if (t === 'music') void refreshProjSilent()
-  if (t === 'images') void loadImageDelivery()
+  if (t === 'images') { void loadImageDelivery(); void loadImageGallery() }
 })
 watch(ep, () => {
   if (tab.value === 'images') { imgPick.value = {}; void loadImageDelivery() }
@@ -1955,6 +1958,7 @@ const curEntryBoundRel = computed(() => {
 })
 
 const imgUrl = (rel?: string | null) => (rel ? dramaFileUrl(pid.value, rel) : '')
+const imgThumbUrl = (rel?: string | null) => (rel ? dramaFileThumbUrl(pid.value, rel) : '')
 
 const quickImgProbeBusy = ref(false)
 const quickImageProbe = async () => {
@@ -3384,15 +3388,70 @@ const imgDeliv = ref<DramaImageDelivery | null>(null)
 const imgDelivLoading = ref(false)
 const imgPick = ref<Record<string, boolean>>({})
 const imgBatchCount = ref(1)
-const imgOnlyUnbound = ref(true)
+type ImgMatrixFilter = 'all' | 'unbound' | 'img' | 'first' | 'tail' | 'gallery'
+const imgFilter = ref<ImgMatrixFilter>('all')
+const imgFilterText = ref('')
+const localDirInput = ref('')
+const localDirDirty = ref(false)
+const mirrorCand = ref(true)
+const mirrorConf = ref(true)
+const localDirSaving = ref(false)
+const canPickBrowserDir = typeof window !== 'undefined' && 'showDirectoryPicker' in window
+const browserDirHandle = ref<any>(null)
+const browserDirBusy = ref(false)
+
+interface ImgLbItem {
+  rel: string
+  title: string
+  sub?: string
+  prompt?: string
+  key?: string
+  gen_id?: string
+  index?: number
+  stage?: string
+}
+const imgLbList = ref<ImgLbItem[]>([])
+const imgLbIdx = ref(0)
+const imgLb = ref<ImgLbItem | null>(null)
+const lbBindKey = ref('')
+const lbBindBusy = ref(false)
+const lbSavingCand = ref(false)
 const imgSavingBatchKey = ref('')
 const imgZipping = ref(false)
 let imgBatchTimer: number | null = null
 
 const imgBatchRunning = computed(() => imgDeliv.value?.batch?.status === 'running')
 const imgDelivItemsFiltered = computed(() => {
-  const list = imgDeliv.value?.items || []
-  return imgOnlyUnbound.value ? list.filter((x) => !x.bound) : list
+  let list = imgDeliv.value?.items || []
+  const f = imgFilter.value
+  if (f === 'unbound') list = list.filter((x) => !x.bound?.rel)
+  else if (f === 'img') list = list.filter((x) => x.key.startsWith('IMG-'))
+  else if (f === 'first') list = list.filter((x) => x.key.endsWith('#first'))
+  else if (f === 'tail') list = list.filter((x) => x.key.endsWith('#tail'))
+  const kw = imgFilterText.value.trim().toLowerCase()
+  if (kw) {
+    list = list.filter((x) =>
+      (x.label || '').toLowerCase().includes(kw) || x.key.toLowerCase().includes(kw) || (x.id || '').toLowerCase().includes(kw),
+    )
+  }
+  return list
+})
+const imgGalleryFiltered = computed(() => {
+  let list = imgGallery.value || []
+  const kw = imgFilterText.value.trim().toLowerCase()
+  if (kw) list = list.filter((g) => (g.entry_id || '').toLowerCase().includes(kw) || g.rel.toLowerCase().includes(kw))
+  return list
+})
+const imgFilterTabs = computed<{ id: ImgMatrixFilter; label: string; count: number }[]>(() => {
+  const all = imgDeliv.value?.items || []
+  return [
+    { id: 'all', label: '全部条目', count: all.length },
+    { id: 'unbound', label: '缺图', count: all.filter((x) => !x.bound?.rel).length },
+    { id: 'img', label: '参考图 IMG', count: all.filter((x) => x.key.startsWith('IMG-')).length },
+    { id: 'first', label: '镜头首帧', count: all.filter((x) => x.key.endsWith('#first')).length },
+    { id: 'tail', label: '镜头尾帧', count: all.filter((x) => x.key.endsWith('#tail')).length },
+    { id: 'gallery', label: '已存图库', count: (imgGallery.value || []).length },
+  ]
 })
 const imgPickedKeys = computed(() => Object.keys(imgPick.value).filter((k) => imgPick.value[k]))
 const imgBatchPct = computed(() => {
@@ -3427,6 +3486,13 @@ const loadImageDelivery = async () => {
   imgDelivLoading.value = true
   try {
     imgDeliv.value = await getDramaImageDelivery(pid.value, ep.value || undefined)
+    const ls = imgDeliv.value.local_storage
+    if (ls) {
+      if (!localDirDirty.value) localDirInput.value = ls.local_dir || ''
+      mirrorCand.value = ls.mirror_candidates !== false
+      mirrorConf.value = ls.mirror_confirmed !== false
+    }
+    void loadImageGallery()
     if (imgDeliv.value.batch?.status === 'running') _ensureImgBatchPoll()
     else _clearImgBatchPoll()
   } catch (e: any) {
@@ -3440,6 +3506,189 @@ const pickAllFilteredImages = () => {
   const next: Record<string, boolean> = {}
   for (const x of imgDelivItemsFiltered.value) next[x.key] = true
   imgPick.value = next
+}
+
+const saveLocalDirSettings = async (clear = false, onlySwitch = false) => {
+  if (!pid.value || localDirSaving.value) return
+  localDirSaving.value = true
+  try {
+    const body: { local_dir?: string; mirror_candidates: boolean; mirror_confirmed: boolean } = {
+      mirror_candidates: mirrorCand.value,
+      mirror_confirmed: mirrorConf.value,
+    }
+    if (!onlySwitch) body.local_dir = clear ? '' : localDirInput.value.trim()
+    else if (localDirDirty.value && localDirInput.value.trim()) body.local_dir = localDirInput.value.trim()
+    const r = await saveDramaImageLocalDir(pid.value, body, ep.value || undefined)
+    if (imgDeliv.value) imgDeliv.value = { ...imgDeliv.value, local_storage: r.local_storage }
+    localDirInput.value = r.local_storage.local_dir || ''
+    localDirDirty.value = false
+    msg.success(clear ? '已清除本地存放目录（之后只存项目工作区）' : r.local_storage.local_dir ? `本地存放目录已生效：${r.local_storage.local_dir}` : '已保存落盘开关')
+  } catch (e: any) {
+    msg.error('保存目录失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    localDirSaving.value = false
+  }
+}
+
+const downloadImageToPc = (rel: string, nameHint?: string) => {
+  if (!rel) return
+  const url = imgUrl(rel)
+  const ext = (rel.split('.').pop() || 'png').toLowerCase()
+  const base = (nameHint || rel.split('/').pop() || 'image').replace(/[\\/:*?"<>|#]/g, '_').slice(0, 80)
+  const fname = base.toLowerCase().endsWith('.' + ext) ? base : `${base}.${ext}`
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fname
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+}
+
+const pickBrowserDir = async (): Promise<boolean> => {
+  if (!canPickBrowserDir) {
+    msg.info('浏览器直连电脑文件夹需要 HTTPS 或 localhost 打开页面；当前内网 HTTP 可用上方「服务器本地存放目录」或「下载到本机」')
+    return false
+  }
+  try {
+    const h = await (window as any).showDirectoryPicker({ mode: 'readwrite' })
+    browserDirHandle.value = h
+    msg.success(`已选择电脑文件夹：${h.name}（保存图片时会自动写入一份）`)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const writeOneToBrowserDir = async (rel: string, nameHint?: string) => {
+  const h = browserDirHandle.value
+  if (!h) return false
+  const resp = await fetch(imgUrl(rel))
+  if (!resp.ok) throw new Error('读取图片失败')
+  const blob = await resp.blob()
+  const ext = (rel.split('.').pop() || 'png').toLowerCase()
+  const base = (nameHint || rel.split('/').pop() || 'image').replace(/[\\/:*?"<>|#]/g, '_').slice(0, 80)
+  const fname = base.toLowerCase().endsWith('.' + ext) ? base : `${base}.${ext}`
+  const fh = await h.getFileHandle(fname, { create: true })
+  const w = await fh.createWritable()
+  await w.write(blob)
+  await w.close()
+  return true
+}
+
+const saveImageToBrowserDir = async (rel: string, nameHint?: string) => {
+  if (!browserDirHandle.value && !(await pickBrowserDir())) return
+  try {
+    await writeOneToBrowserDir(rel, nameHint)
+    msg.success(`已写入电脑文件夹「${browserDirHandle.value?.name}」`)
+  } catch (e: any) {
+    msg.error('写入电脑文件夹失败：' + (e?.message || e))
+  }
+}
+
+const saveBoundGridToBrowserDir = async () => {
+  if (!browserDirHandle.value && !(await pickBrowserDir())) return
+  const list = imgFilter.value === 'gallery'
+    ? imgGalleryFiltered.value.map((g) => ({ rel: g.rel, title: g.entry_id || g.rel.split('/').pop() }))
+    : imgDelivItemsFiltered.value.filter((x) => x.bound?.rel).map((x) => ({ rel: x.bound!.rel!, title: `${x.id}-${x.label}` }))
+  if (!list.length) { msg.info('当前列表没有可写入的图片'); return }
+  browserDirBusy.value = true
+  let okN = 0
+  try {
+    for (const it of list) {
+      if (it.rel) {
+        try { if (await writeOneToBrowserDir(it.rel, it.title || '')) okN += 1 } catch { /* 单张失败继续 */ }
+      }
+    }
+    msg.success(`已把 ${okN}/${list.length} 张图片写入电脑文件夹「${browserDirHandle.value?.name}」`)
+  } finally {
+    browserDirBusy.value = false
+  }
+}
+
+const openImgLb = (list: ImgLbItem[], idx: number) => {
+  const clean = list.filter((x) => x.rel)
+  if (!clean.length) return
+  imgLbList.value = clean
+  imgLbIdx.value = Math.max(0, Math.min(idx, clean.length - 1))
+  imgLb.value = imgLbList.value[imgLbIdx.value]
+  lbBindKey.value = imgLb.value.key || ''
+}
+const stepImgLb = (delta: number) => {
+  const n = imgLbList.value.length
+  if (!n) return
+  imgLbIdx.value = ((imgLbIdx.value + delta) % n + n) % n
+  imgLb.value = imgLbList.value[imgLbIdx.value]
+  lbBindKey.value = imgLb.value.key || ''
+}
+const openBoundItemLb = (it: any, list?: any[]) => {
+  const src = (list || imgDelivItemsFiltered.value).filter((x: any) => x.bound?.rel)
+  const idx = Math.max(0, src.findIndex((x: any) => x.key === it.key))
+  openImgLb(src.map((x: any) => ({
+    rel: x.bound.rel, title: x.label, sub: x.key, prompt: x.prompt || '', key: x.key,
+  })), idx)
+}
+const openGalleryLb = (g: DramaSavedImage, list?: DramaSavedImage[]) => {
+  const src = list || imgGalleryFiltered.value
+  const idx = Math.max(0, src.findIndex((x) => x.rel === g.rel))
+  openImgLb(src.map((x) => ({ rel: x.rel, title: x.entry_id || x.rel.split('/').pop() || 'image', sub: x.saved_at || '', prompt: x.prompt || '' })), idx)
+}
+const openCandLb = (r: any, candIndex: number) => {
+  const src = (r.candidates || []).filter((c: any) => c.rel)
+  const idx = Math.max(0, src.findIndex((c: any) => c.index === candIndex))
+  openImgLb(src.map((c: any) => ({
+    rel: c.rel, title: `${r.label} · 候选 ${c.index + 1}`, sub: r.key, prompt: r.prompt || '',
+    key: r.key, gen_id: r.gen_id, index: c.index, stage: r.stage,
+  })), idx)
+}
+const onLbKey = (ev: KeyboardEvent) => {
+  if (!imgLb.value) return
+  if (ev.key === 'Escape') { imgLb.value = null; return }
+  if (ev.key === 'ArrowLeft') { ev.preventDefault(); stepImgLb(-1) }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); stepImgLb(1) }
+}
+onMounted(() => window.addEventListener('keydown', onLbKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onLbKey))
+
+const bindLbImageTo = async (rel: string) => {
+  if (!pid.value || !lbBindKey.value || lbBindBusy.value) {
+    if (!lbBindKey.value) msg.warning('请先选择要绑定到哪一条 IMG / SHOT 条目')
+    return
+  }
+  lbBindBusy.value = true
+  try {
+    await bindDramaImage(pid.value, ep.value || '', lbBindKey.value, rel)
+    msg.success(`已绑定到 ${lbBindKey.value}`)
+    await loadImageDelivery()
+    if (isImageStage.value) await loadImageEntriesKeep()
+  } catch (e: any) {
+    msg.error('绑定失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    lbBindBusy.value = false
+  }
+}
+
+const saveLbCandidate = async () => {
+  const it = imgLb.value
+  if (!pid.value || !it || it.gen_id === undefined || it.index === undefined || lbSavingCand.value) return
+  lbSavingCand.value = true
+  try {
+    const r = await confirmDramaImage(pid.value, ep.value || '', {
+      gen_id: it.gen_id, index: it.index, stage: it.stage || '', entry_id: it.key || '',
+    })
+    let tip = `已保存并绑定到 ${it.key || ''}`
+    if (r.local_copy) tip += `（已写入本地目录）`
+    if (r.local_copy_error) tip += `；本地目录写入失败：${r.local_copy_error}`
+    if (browserDirHandle.value) {
+      try { await writeOneToBrowserDir(r.image.rel, `${it.key || it.gen_id}_${it.index + 1}`) } catch { /* 忽略 */ }
+    }
+    msg.success(tip)
+    imgLb.value = null
+    await loadImageDelivery()
+  } catch (e: any) {
+    msg.error('保存失败：' + (e?.response?.data?.message || e?.message || e))
+  } finally {
+    lbSavingCand.value = false
+  }
 }
 
 const startImgBatch = async (keys?: string[]) => {
@@ -3481,13 +3730,20 @@ const saveBatchCandidate = async (r: DramaImageBatchResult, candIndex: number) =
   const sk = `${r.key}:${candIndex}`
   imgSavingBatchKey.value = sk
   try {
-    await confirmDramaImage(pid.value, ep.value || '', {
+    const c = r.candidates?.find((x) => x.index === candIndex)
+    const res = await confirmDramaImage(pid.value, ep.value || '', {
       gen_id: r.gen_id || '',
       index: candIndex,
       stage: r.stage || '',
       entry_id: r.key,
     })
-    msg.success(`已保存并绑定到 ${r.key}`)
+    let tip = `已保存并绑定到 ${r.key}`
+    if (res.local_copy) tip += '（已同步写入本地目录）'
+    else if (res.local_copy_error) tip += `（本地目录写入失败：${res.local_copy_error}）`
+    if (browserDirHandle.value && c?.rel) {
+      try { await writeOneToBrowserDir(c.rel, `${r.key}_${candIndex + 1}`) } catch { /* 忽略 */ }
+    }
+    msg.success(tip)
     await loadImageDelivery()
     await loadImageGallery()
   } catch (e: any) {
@@ -4314,7 +4570,7 @@ watch(pipeRunning, (now, before) => {
                   <!-- 当前条目的参考图绑定情况：已确认或手工指定的图会随导出包带走 -->
                   <div v-if="curImgEntry" class="wb-img-boundbar">
                     <template v-if="curImgEntry.bound">
-                      <img :src="imgUrl(curImgEntry.bound.rel)" alt="已绑定参考图" />
+                      <img :src="imgThumbUrl(curImgEntry.bound.rel)" alt="已绑定参考图" />
                       <div>
                         <b>
                           已绑定参考图
@@ -4374,7 +4630,7 @@ watch(pipeRunning, (now, before) => {
                   </div>
                   <div v-if="imgRefItems.length" class="wb-img-refs">
                     <div v-for="(x, i) in imgRefItems" :key="x.rel" class="wb-img-ref-chip">
-                      <img :src="imgUrl(x.rel)" :alt="`参考图 ${i + 1}`" />
+                      <img :src="imgThumbUrl(x.rel)" :alt="`参考图 ${i + 1}`" />
                       <div class="wb-img-ref-meta">
                         <b>图{{ i + 1 }}</b>
                         <select v-model="x.role" class="wb-proj" :disabled="imgBusy" title="告诉模型这张图负责锁什么">
@@ -4399,7 +4655,7 @@ watch(pipeRunning, (now, before) => {
                         class="wb-img-autoref-item"
                         :title="ar.reason || ar.rel"
                       >
-                        <img :src="imgUrl(ar.rel)" :alt="ar.role" loading="lazy" />
+                        <img :src="imgThumbUrl(ar.rel)" :alt="ar.role" loading="lazy" />
                         <span>图{{ i + 1 }} · {{ ar.role }}</span>
                       </div>
                     </div>
@@ -4453,7 +4709,7 @@ watch(pipeRunning, (now, before) => {
                     >
                       <img
                         v-if="c.ok && c.rel"
-                        :src="imgUrl(c.rel)"
+                        :src="imgThumbUrl(c.rel)"
                         :alt="`候选 ${c.index + 1}`"
                         loading="lazy"
                       />
@@ -4505,7 +4761,7 @@ watch(pipeRunning, (now, before) => {
                       <img
                         v-for="c in b.candidates.filter((x) => x.ok).slice(0, 3)"
                         :key="c.index"
-                        :src="imgUrl(c.rel)"
+                        :src="imgThumbUrl(c.rel)"
                         :alt="`候选 ${c.index + 1}`"
                         loading="lazy"
                       />
@@ -4542,7 +4798,7 @@ watch(pipeRunning, (now, before) => {
                     :title="g.prompt || g.rel"
                     @click="imgPreview = g"
                   >
-                    <img :src="imgUrl(g.rel)" :alt="g.entry_id || g.rel" loading="lazy" />
+                    <img :src="imgThumbUrl(g.rel)" :alt="g.entry_id || g.rel" loading="lazy" />
                     <span>{{ curImgEntry?.bound?.rel === g.rel ? '✓ ' : '' }}{{ imgGalScopeAll && g.ep && g.ep !== ep ? `${g.ep} · ` : '' }}{{ g.entry_id || g.rel.split('/').pop() }}</span>
                   </button>
                 </div>
@@ -4747,13 +5003,13 @@ watch(pipeRunning, (now, before) => {
             面板里点矩阵某一行会 emit open-episode，这里把它落到流水线。
             原著页顶部额外挂一条书级汇总 + 分集地图摘要（不占面板内部滚动区）。
           -->
-          <!-- ---------- 图片交付：绑定进度、缺图批量补图、候选挑选保存与 zip 打包 ---------- -->
+          <!-- ---------- 图片交付：图片矩阵直看、本地目录落盘、批量补图、大图预览与 zip 打包 ---------- -->
           <template v-else-if="tab === 'images'">
             <div class="wb-idel">
               <div class="wb-idel-hd">
                 <div>
                   <b>图片交付 · {{ ep || '—' }}</b>
-                  <span class="wb-kv-s" style="margin-left: 8px">只出参考图与镜头帧图，不出视频；保存后才进正式图库并绑定到条目</span>
+                  <span class="wb-kv-s" style="margin-left: 8px">矩阵直看绑定图与图库，点击任意图片看大图；出图可选存放本地目录</span>
                 </div>
                 <div class="wb-idel-hd-btns">
                   <button class="wb-btn" type="button" :disabled="imgDelivLoading" @click="loadImageDelivery">刷新</button>
@@ -4768,7 +5024,7 @@ watch(pipeRunning, (now, before) => {
                     class="wb-btn primary"
                     type="button"
                     :disabled="imgZipping || !(imgDeliv?.saved_count)"
-                    :title="!(imgDeliv?.saved_count) ? '先在下方或流水线里确认保存至少一张图片' : '把本集已确认保存的图片打包成 zip 下载'"
+                    :title="!(imgDeliv?.saved_count) ? '先确认保存至少一张图片' : '把本集已确认保存的图片打包成 zip 下载到电脑'"
                     @click="downloadImagesZip"
                   >{{ imgZipping ? '打包中…' : '下载已确认图片 ZIP' }}</button>
                 </div>
@@ -4778,7 +5034,7 @@ watch(pipeRunning, (now, before) => {
               <template v-else-if="imgDeliv">
                 <div v-if="!imgDeliv.image_configured" class="wb-idel-warn">
                   图片模型还没配置好，目前只能查看/绑定已有图片。
-                  <button type="button" class="wb-link" @click="openModelSettings">去模型设置 →</button>
+                  <button type="button" class="wb-link" @click="openModelSettings">去统一设置选图片模型 →</button>
                 </div>
 
                 <div class="wb-idel-stats">
@@ -4800,23 +5056,110 @@ watch(pipeRunning, (now, before) => {
                   </div>
                 </div>
 
-                <section class="wb-idel-batch">
-                  <div class="wb-idel-sec-hd">
-                    <b>批量补图</b>
-                    <label class="wb-idel-chk">
-                      <input v-model="imgOnlyUnbound" type="checkbox" /> 只显示未绑定条目
-                    </label>
-                    <label class="wb-idel-chk">
-                      每条出
+                <!-- 图片矩阵主区 -->
+                <section class="wb-idel-batch wb-matrix-box">
+                  <div class="wb-matrix-filterbar">
+                    <button
+                      v-for="t in imgFilterTabs"
+                      :key="t.id"
+                      type="button"
+                      class="wb-matrix-tab"
+                      :class="{ on: imgFilter === t.id }"
+                      @click="imgFilter = t.id"
+                    >{{ t.label }} <span class="wb-matrix-cnt">{{ t.count }}</span></button>
+                    <input
+                      v-model="imgFilterText"
+                      type="search"
+                      class="wb-matrix-search"
+                      placeholder="搜名称或编号…"
+                    />
+                  </div>
+
+                  <!-- 本地存放目录设置 -->
+                  <div class="wb-localdir-bar">
+                    <div class="wb-localdir-row">
+                      <span class="wb-localdir-lbl">本地存放目录</span>
+                      <input
+                        v-model="localDirInput"
+                        type="text"
+                        class="wb-localdir-input"
+                        placeholder="填服务器（.88）或 NAS 挂载目录的绝对路径，如 /home/samson/drama-images"
+                        @input="localDirDirty = true"
+                        @keyup.enter="saveLocalDirSettings(false)"
+                      />
+                      <button
+                        type="button"
+                        class="wb-btn primary"
+                        :disabled="localDirSaving"
+                        @click="saveLocalDirSettings(false)"
+                      >{{ localDirSaving ? '保存中…' : '保存目录' }}</button>
+                      <button
+                        v-if="imgDeliv.local_storage?.local_dir || localDirInput"
+                        type="button"
+                        class="wb-btn"
+                        :disabled="localDirSaving"
+                        @click="localDirInput = ''; saveLocalDirSettings(true)"
+                      >清除</button>
+                      <button
+                        v-else-if="imgDeliv.local_storage?.suggested_dir"
+                        type="button"
+                        class="wb-link"
+                        @click="localDirInput = imgDeliv.local_storage!.suggested_dir; localDirDirty = true; saveLocalDirSettings(false)"
+                      >用推荐目录（{{ imgDeliv.local_storage.suggested_dir }}）</button>
+                    </div>
+                    <div class="wb-localdir-sub">
+                      <label class="wb-idel-chk" title="每次新生成的候选图也立即复制一份到该目录">
+                        <input
+                          v-model="mirrorCand"
+                          type="checkbox"
+                          :disabled="!imgDeliv.local_storage?.local_dir"
+                          @change="saveLocalDirSettings(false, true)"
+                        /> 新出候选图也自动落盘
+                      </label>
+                      <label class="wb-idel-chk" title="点保存并绑定（确认保存）的图片复制到本地目录的 已确认 子目录">
+                        <input
+                          v-model="mirrorConf"
+                          type="checkbox"
+                          :disabled="!imgDeliv.local_storage?.local_dir"
+                          @change="saveLocalDirSettings(false, true)"
+                        /> 已确认图片自动落盘
+                      </label>
+                      <span
+                        v-if="imgDeliv.local_storage?.local_dir"
+                        class="wb-idel-tag"
+                        :class="{ ok: imgDeliv.local_storage.writable }"
+                      >{{ imgDeliv.local_storage.writable ? '目录生效中且可写' : '目录当前不可写或不存在' }}</span>
+                      <span v-else class="wb-kv-s">未设置：默认只存项目工作区（制作成果/images）</span>
+                    </div>
+                    <div class="wb-kv-s wb-localdir-note">
+                      说明：这里指短剧服务器（.88）上的本地磁盘或它挂载的 NAS 目录，设好后会自动按「项目 / 集数 / 已确认 或 候选图」分好文件夹。若要存到你当前电脑 Windows 文件夹，点卡片上的「下载」或右上角「下载已确认图片 ZIP」；HTTPS/localhost 打开时还可直选电脑文件夹。
+                    </div>
+                    <div v-if="canPickBrowserDir" class="wb-localdir-sub">
+                      <button type="button" class="wb-btn" @click="pickBrowserDir">
+                        {{ browserDirHandle ? `电脑文件夹：${browserDirHandle.name}（点击更换）` : '选择电脑文件夹直存' }}
+                      </button>
+                      <button
+                        v-if="browserDirHandle"
+                        type="button"
+                        class="wb-btn"
+                        :disabled="browserDirBusy"
+                        @click="saveBoundGridToBrowserDir"
+                      >{{ browserDirBusy ? '写入中…' : '把当前列表已出图全部写入电脑文件夹' }}</button>
+                    </div>
+                  </div>
+
+                  <!-- 批量出图操作条 -->
+                  <div v-if="imgFilter !== 'gallery'" class="wb-idel-sec-hd wb-matrix-batchbar">
+                    <label class="wb-idel-chk">每条出
                       <select v-model.number="imgBatchCount" :disabled="imgBatchRunning">
-                        <option :value="1">1 张（省钱）</option>
+                        <option :value="1">1 张</option>
                         <option :value="2">2 张候选</option>
                         <option :value="3">3 张候选</option>
                       </select>
                     </label>
                     <span class="wb-kv-s">已勾选 {{ imgPickedKeys.length }} 项</span>
                     <button type="button" class="wb-btn" :disabled="imgBatchRunning || !imgDelivItemsFiltered.length" @click="pickAllFilteredImages">全选当前列表</button>
-                    <button type="button" class="wb-btn" :disabled="imgBatchRunning" @click="imgPick = {}">清空勾选</button>
+                    <button type="button" class="wb-btn" :disabled="!imgPickedKeys.length" @click="imgPick = {}">清空勾选</button>
                     <div class="wb-idel-batch-go">
                       <button
                         v-if="!imgBatchRunning"
@@ -4848,47 +5191,102 @@ watch(pipeRunning, (now, before) => {
                     </div>
                   </div>
 
-                  <div class="wb-idel-items">
-                    <div v-for="it in imgDelivItemsFiltered" :key="it.key" class="wb-idel-item">
-                      <input
-                        type="checkbox"
-                        :checked="!!imgPick[it.key]"
-                        :disabled="imgBatchRunning"
-                        @change="imgPick = { ...imgPick, [it.key]: ($event.target as HTMLInputElement).checked }"
-                      />
-                      <img v-if="it.bound?.rel" :src="imgUrl(it.bound.rel)" class="wb-idel-thumb" alt="" loading="lazy" />
-                      <span class="wb-idel-item-name">{{ it.label }}</span>
-                      <span v-if="it.bound?.reuse_auto || it.bound?.reused_from_ep" class="wb-idel-tag ok">跨集沿用</span>
-                      <span v-else class="wb-idel-tag" :class="{ ok: !!it.bound }">{{ it.bound ? '已绑定' : '缺图' }}</span>
-                      <button
-                        type="button"
-                        class="wb-btn"
-                        :disabled="imgBatchRunning"
-                        @click="startImgBatch([it.key])"
-                      >单条出图</button>
+                  <!-- 条目图片矩阵 -->
+                  <div v-if="imgFilter !== 'gallery'" class="wb-img-grid">
+                    <div v-for="(it, idx) in imgDelivItemsFiltered" :key="it.key" class="wb-img-card" :class="{ picked: imgPick[it.key] }">
+                      <div class="wb-img-thumb-wrap">
+                        <img
+                          v-if="it.bound?.rel"
+                          :src="imgThumbUrl(it.bound.rel)"
+                          :alt="it.label"
+                          loading="lazy"
+                          @click="openBoundItemLb(it)"
+                        />
+                        <div v-else class="wb-img-empty" @click="startImgBatch([it.key])">
+                          <b>暂无图</b>
+                          <span>点击单条出图</span>
+                        </div>
+                        <label class="wb-img-check" title="勾选后可批量出图" @click.stop>
+                          <input
+                            type="checkbox"
+                            :checked="!!imgPick[it.key]"
+                            :disabled="imgBatchRunning"
+                            @change="imgPick = { ...imgPick, [it.key]: ($event.target as HTMLInputElement).checked }"
+                          />
+                        </label>
+                        <span class="wb-img-badge" :class="{ ok: !!it.bound?.rel, reuse: it.bound?.reuse_auto || it.bound?.reused_from_ep }">
+                          {{ it.bound?.reuse_auto || it.bound?.reused_from_ep ? '跨集沿用' : it.bound?.rel ? '已绑定' : '缺图' }}
+                        </span>
+                        <button
+                          v-if="it.bound?.rel"
+                          type="button"
+                          class="wb-img-zoom"
+                          @click.stop="openBoundItemLb(it)"
+                        >看大图</button>
+                      </div>
+                      <div class="wb-img-card-bd">
+                        <div class="wb-img-card-title" :title="`${it.key} · ${it.label}`">{{ it.label }}</div>
+                        <div class="wb-img-card-sub">
+                          <span>{{ it.id || it.key }}</span>
+                          <span>{{ it.key.endsWith('#first') ? '首帧' : it.key.endsWith('#tail') ? '尾帧' : '参考图' }}</span>
+                        </div>
+                      </div>
+                      <div class="wb-img-card-ft">
+                        <button type="button" class="wb-btn" :disabled="imgBatchRunning" @click="startImgBatch([it.key])">
+                          {{ it.bound?.rel ? '重出' : '出图' }}
+                        </button>
+                        <button v-if="it.bound?.rel" type="button" class="wb-btn" @click="downloadImageToPc(it.bound.rel, it.id || it.key)">下载</button>
+                      </div>
                     </div>
-                    <div v-if="!imgDelivItemsFiltered.length" class="wb-empty">
-                      {{ imgOnlyUnbound ? '没有缺图条目（或取消「只显示未绑定条目」查看全部）' : '当前文档里还没有可出图的 IMG-*/SHOT-* 条目' }}
+                    <div v-if="!imgDelivItemsFiltered.length" class="wb-empty" style="grid-column: 1 / -1; padding: 28px 0">
+                      {{ imgFilter === 'unbound' ? '全部条目都已绑定图片，没有缺图了' : '当前筛选下没有条目' }}
                     </div>
                   </div>
 
+                  <!-- 已存图库矩阵 -->
+                  <div v-else class="wb-img-grid">
+                    <div v-for="g in imgGalleryFiltered" :key="g.rel" class="wb-img-card">
+                      <div class="wb-img-thumb-wrap">
+                        <img :src="imgThumbUrl(g.rel)" :alt="g.entry_id || ''" loading="lazy" @click="openGalleryLb(g)" />
+                        <button type="button" class="wb-img-zoom" @click.stop="openGalleryLb(g)">看大图 / 绑定</button>
+                      </div>
+                      <div class="wb-img-card-bd">
+                        <div class="wb-img-card-title" :title="g.rel">{{ g.entry_id || g.rel.split('/').pop() }}</div>
+                        <div class="wb-img-card-sub"><span>{{ g.saved_at || '' }}</span></div>
+                      </div>
+                      <div class="wb-img-card-ft">
+                        <button type="button" class="wb-btn" @click="openGalleryLb(g)">绑定</button>
+                        <button type="button" class="wb-btn" @click="downloadImageToPc(g.rel, g.entry_id || 'image')">下载</button>
+                      </div>
+                    </div>
+                    <div v-if="!imgGalleryFiltered.length" class="wb-empty" style="grid-column: 1 / -1; padding: 28px 0">
+                      本集已存图库还是空的（确认保存图片后会出现在这里）
+                    </div>
+                  </div>
+
+                  <!-- 本次批量候选结果 -->
                   <div v-if="imgDeliv.batch?.results?.length" class="wb-idel-results">
-                    <div class="wb-idel-sec-hd"><b>本次批量候选结果</b><span class="wb-kv-s">挑一张点「保存并绑定」，不满意可跳过</span></div>
+                    <div class="wb-idel-sec-hd"><b>本次批量候选结果</b><span class="wb-kv-s">点图看大图或对比，挑一张点「保存并绑定」；不满意可单条重出</span></div>
                     <div v-for="r in imgDeliv.batch.results" :key="r.key" class="wb-idel-res">
                       <div class="wb-idel-res-hd">
                         <b>{{ r.label }}</b>
+                        <span class="wb-kv-s">{{ r.key }}</span>
                         <span v-if="r.ok && r.auto_ref_used" class="wb-kv-s">（已自动垫设定图 {{ r.ref_rels?.length || '' }} 张）</span>
                         <span v-if="!r.ok" class="wb-kv-bad">{{ r.error }}</span>
+                        <button type="button" class="wb-btn" style="margin-left:auto" :disabled="imgBatchRunning" @click="startImgBatch([r.key])">重出这条</button>
                       </div>
                       <div v-if="r.candidates?.length" class="wb-idel-cands">
                         <div v-for="c in r.candidates" :key="c.index" class="wb-idel-cand">
-                          <img v-if="c.rel" :src="imgUrl(c.rel)" alt="" loading="lazy" />
-                          <button
-                            type="button"
-                            class="wb-btn primary"
-                            :disabled="!c.rel || imgSavingBatchKey === `${r.key}:${c.index}`"
-                            @click="saveBatchCandidate(r, c.index)"
-                          >{{ imgSavingBatchKey === `${r.key}:${c.index}` ? '保存中…' : '保存并绑定' }}</button>
+                          <img v-if="c.rel" :src="imgThumbUrl(c.rel)" alt="" loading="lazy" style="cursor:zoom-in" @click="openCandLb(r, c.index)" />
+                          <div style="display:flex;gap:6px">
+                            <button
+                              type="button"
+                              class="wb-btn primary"
+                              style="flex:1"
+                              :disabled="!c.rel || imgSavingBatchKey === `${r.key}:${c.index}`"
+                              @click="saveBatchCandidate(r, c.index)"
+                            >{{ imgSavingBatchKey === `${r.key}:${c.index}` ? '保存中…' : '保存并绑定' }}</button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -5072,6 +5470,63 @@ watch(pipeRunning, (now, before) => {
               </button>
             </div>
             <button class="wb-btn" type="button" @click="imgPreview = null">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- 图片交付矩阵大图预览灯箱（支持左右切换、下载、本地目录、绑定、候选保存） ---------- -->
+      <div v-if="imgLb" class="wb-img-preview" @click.self="imgLb = null">
+        <div class="wb-img-preview-card wb-lb-card">
+          <div class="wb-lb-stage">
+            <button
+              v-if="imgLbList.length > 1"
+              type="button"
+              class="wb-lb-arrow left"
+              title="上一张（←）"
+              @click="stepImgLb(-1)"
+            >‹</button>
+            <img :src="imgUrl(imgLb.rel)" :alt="imgLb.title" />
+            <button
+              v-if="imgLbList.length > 1"
+              type="button"
+              class="wb-lb-arrow right"
+              title="下一张（→）"
+              @click="stepImgLb(1)"
+            >›</button>
+          </div>
+          <div class="wb-img-preview-ft wb-lb-ft">
+            <b>{{ imgLb.title }}</b>
+            <span v-if="imgLb.sub">{{ imgLb.sub }}</span>
+            <span v-if="imgLbList.length > 1" class="wb-kv-s">{{ imgLbIdx + 1 }} / {{ imgLbList.length }}</span>
+            <p v-if="imgLb.prompt">{{ imgLb.prompt }}</p>
+            <div class="wb-lb-acts" @click.stop>
+              <button
+                v-if="imgLb.gen_id !== undefined && imgLb.index !== undefined"
+                type="button"
+                class="wb-btn primary"
+                :disabled="lbSavingCand"
+                @click="saveLbCandidate"
+              >{{ lbSavingCand ? '保存中…' : '保存并绑定' }}</button>
+              <button
+                v-if="imgLb.key"
+                type="button"
+                class="wb-btn"
+                :disabled="imgBatchRunning"
+                @click="imgLb = null; startImgBatch([imgLb!.key!])"
+              >单条出图</button>
+              <button type="button" class="wb-btn" @click="downloadImageToPc(imgLb.rel, imgLb.title)">下载到本机</button>
+              <button v-if="canPickBrowserDir" type="button" class="wb-btn" @click="saveImageToBrowserDir(imgLb.rel, imgLb.title)">存入电脑文件夹</button>
+            </div>
+            <div v-if="imgLb.gen_id === undefined" class="wb-lb-bind" @click.stop>
+              <select v-model="lbBindKey" class="wb-proj">
+                <option value="" disabled>选择要绑定到哪一条 IMG / SHOT 条目</option>
+                <option v-for="x in (imgDeliv?.items || [])" :key="x.key" :value="x.key">{{ x.label }}（{{ x.key }}）</option>
+              </select>
+              <button type="button" class="wb-btn primary" :disabled="lbBindBusy || !lbBindKey" @click="bindLbImageTo(imgLb.rel)">
+                {{ lbBindBusy ? '绑定中…' : '绑定到该条目' }}
+              </button>
+            </div>
+            <button class="wb-btn" type="button" style="margin-left:auto" @click="imgLb = null">关闭（Esc）</button>
           </div>
         </div>
       </div>
@@ -7023,6 +7478,51 @@ watch(pipeRunning, (now, before) => {
 .wb-idel-items { display: flex; flex-direction: column; max-height: 340px; overflow: auto; border: 1px solid var(--wb-line-2); border-radius: 6px; }
 .wb-idel-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--wb-line-2); font-size: 12px; }
 .wb-idel-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; }
+/* 图片交付矩阵 */
+.wb-matrix-box { gap: 12px; }
+.wb-matrix-filterbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wb-matrix-tab { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--wb-line-2); background: transparent; color: var(--wb-t2); font-size: 12px; cursor: pointer; }
+.wb-matrix-tab.on { background: var(--dr-primary, #5b7cfa); color: #fff; border-color: transparent; }
+.wb-matrix-cnt { font-size: 11px; opacity: .85; margin-left: 2px; }
+.wb-matrix-search { margin-left: auto; min-width: 180px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--wb-line); background: var(--dr-bg, transparent); color: var(--wb-t1); font-size: 12px; }
+.wb-localdir-bar { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed var(--wb-line); border-radius: 8px; background: rgba(127,127,127,.03); }
+.wb-localdir-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-localdir-lbl { font-size: 12px; font-weight: 600; color: var(--wb-t1); }
+.wb-localdir-input { flex: 1; min-width: 260px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--wb-line); background: var(--dr-bg, transparent); color: var(--wb-t1); font-size: 12px; font-family: ui-monospace, monospace; }
+.wb-localdir-sub { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.wb-localdir-note { line-height: 1.5; font-size: 11px; }
+.wb-matrix-batchbar { flex-wrap: wrap; }
+.wb-img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.wb-img-card { border: 1px solid var(--wb-line-2); border-radius: 10px; overflow: hidden; background: var(--dr-card-bg, transparent); display: flex; flex-direction: column; transition: border-color .15s, box-shadow .15s; }
+.wb-img-card:hover { border-color: var(--wb-line); }
+.wb-img-card.picked { border-color: var(--dr-primary, #5b7cfa); box-shadow: 0 0 0 1px var(--dr-primary, #5b7cfa); }
+.wb-img-thumb-wrap { position: relative; aspect-ratio: 16 / 10; background: #141820; display: flex; align-items: center; justify-content: center; }
+.wb-img-thumb-wrap > img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+.wb-img-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #9aa4b2; cursor: pointer; font-size: 12px; padding: 18px 0; }
+.wb-img-empty b { font-size: 13px; color: #cbd5e1; }
+.wb-img-check { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.55); border-radius: 4px; padding: 2px 4px; display: inline-flex; cursor: pointer; }
+.wb-img-check input { margin: 0; cursor: pointer; }
+.wb-img-badge { position: absolute; top: 8px; right: 8px; font-size: 10.5px; padding: 2px 7px; border-radius: 4px; background: rgba(20,24,32,.78); color: #fbbf24; }
+.wb-img-badge.ok { color: #34d399; }
+.wb-img-badge.reuse { color: #60a5fa; }
+.wb-img-zoom { position: absolute; bottom: 8px; right: 8px; padding: 3px 8px; border-radius: 5px; border: 0; background: rgba(20,24,32,.78); color: #fff; font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.wb-img-thumb-wrap:hover .wb-img-zoom { opacity: 1; }
+.wb-img-card-bd { padding: 8px 10px 4px; display: flex; flex-direction: column; gap: 4px; }
+.wb-img-card-title { font-size: 12.5px; font-weight: 500; color: var(--wb-t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-img-card-sub { display: flex; justify-content: space-between; font-size: 11px; color: var(--wb-t3); }
+.wb-img-card-ft { display: flex; gap: 6px; padding: 6px 10px 10px; margin-top: auto; }
+.wb-img-card-ft .wb-btn { flex: 1; justify-content: center; }
+.wb-lb-card { position: relative; }
+.wb-lb-stage { position: relative; display: flex; align-items: center; justify-content: center; background: #10141b; min-height: 200px; }
+.wb-lb-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(15,23,42,.72); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.wb-lb-arrow.left { left: 12px; }
+.wb-lb-arrow.right { right: 12px; }
+.wb-lb-arrow:hover { background: rgba(59,130,246,.9); }
+.wb-lb-ft { flex-direction: column; align-items: stretch !important; }
+.wb-lb-acts, .wb-lb-bind { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
+.wb-img-preview-ft .wb-lb-acts .wb-btn, .wb-img-preview-ft .wb-lb-bind .wb-btn { margin-left: 0; }
+.wb-lb-bind select { flex: 1; min-width: 240px; }
+
 .wb-idel-item-name { flex: 1; min-width: 180px; }
 .wb-idel-tag { font-size: 11px; color: var(--wb-t3); padding: 1px 6px; border-radius: 4px; background: var(--wb-line-2); }
 .wb-idel-tag.ok { color: var(--wb-ok); background: var(--dr-ok-bg); }

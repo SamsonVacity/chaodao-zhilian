@@ -39,6 +39,10 @@ CAND_ROOT = ".cdzl-images/candidates"
 SAVED_INDEX = ".cdzl-images/saved.json"
 BINDINGS_INDEX = ".cdzl-images/bindings.json"
 SAVED_DIR = "制作成果/images"
+IMAGE_SETTINGS = ".cdzl-images/settings.json"
+# 禁止直接选作落盘根目录的系统路径（其子目录也不允许写伪文件系统）
+LOCAL_DIR_EXACT_FORBID = {"/", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/var", "/root", "/opt", "/boot", "/home"}
+LOCAL_DIR_PREFIX_FORBID = ("/proc", "/sys", "/dev")
 PER_BATCH = 3
 MAX_REF_IMAGES = 4
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
@@ -936,6 +940,20 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "created_at": _now(),
         "items": items,
     }
+    st_local = local_storage_status(proj)
+    if st_local["local_dir"] and st_local["mirror_candidates"]:
+        key_hint = entry_key or entry_id or "候选"
+        for it in items:
+            if it.get("ok") and it.get("rel"):
+                lc, le = _mirror_to_local(
+                    proj, ep, proj.path / it["rel"],
+                    f"候选图/{gen_id}_{key_hint}",
+                )
+                if lc:
+                    it["local_copy"] = lc
+                if le:
+                    it["local_copy_error"] = le
+        meta["local_copy_count"] = sum(1 for it in items if it.get("local_copy"))
     _write_json(cdir / "meta.json", meta)
     if not any(i["ok"] for i in items):
         raise ImageError(errors[0] if errors else "图片生成失败（接口没有返回可用图片）", 502)
@@ -955,6 +973,7 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "ref_note": ref_note,
         "model": meta["model"],
         "created_at": meta["created_at"],
+        "local_copy_count": meta.get("local_copy_count", 0),
         "candidates": items,
     }
 
@@ -962,6 +981,103 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
 def _load_saved(proj: Project) -> list:
     data = _read_json(proj.path / SAVED_INDEX, [])
     return data if isinstance(data, list) else []
+
+
+# ---------- 本地保存目录（服务器磁盘 / NAS 挂载目录） ----------
+
+
+def _image_settings(proj: Project) -> dict:
+    d = _read_json(proj.path / IMAGE_SETTINGS, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _local_proj_label(proj: Project) -> str:
+    title = str(proj.meta.get("title") or proj.meta.get("name") or "").strip()
+    pid = str(proj.meta.get("id") or proj.path.name).strip()
+    if title:
+        return _sanitize_name(f"{title}-{pid[-6:]}", pid)
+    return _sanitize_name(pid, "project")
+
+
+def local_storage_status(proj: Project) -> dict:
+    st = _image_settings(proj)
+    raw = str(st.get("local_dir") or "").strip()
+    exists = False
+    writable = False
+    if raw:
+        try:
+            p = pathlib.Path(raw)
+            exists = p.is_dir()
+            if exists:
+                test = p / f".cdzl_write_test_{threading.get_native_id()}.tmp"
+                test.write_bytes(b"ok")
+                test.unlink()
+                writable = True
+        except Exception:
+            exists = pathlib.Path(raw).is_dir()
+            writable = False
+    suggested = ""
+    try:
+        suggested = str(pathlib.Path.home() / "drama-images")
+    except Exception:
+        suggested = ""
+    return {
+        "local_dir": raw,
+        "mirror_candidates": bool(st.get("mirror_candidates", True)),
+        "mirror_confirmed": bool(st.get("mirror_confirmed", True)),
+        "exists": exists,
+        "writable": writable,
+        "suggested_dir": suggested,
+    }
+
+
+def set_local_dir_settings(proj: Project, local_dir=None, mirror_candidates=None, mirror_confirmed=None) -> dict:
+    cur = _image_settings(proj)
+    if local_dir is not None:
+        val = str(local_dir or "").strip()
+        if not val:
+            cur["local_dir"] = ""
+        else:
+            if val.startswith("~"):
+                val = str(pathlib.Path(val).expanduser())
+            if not pathlib.Path(val).is_absolute():
+                raise ImageError("请填写服务器上的绝对路径目录（例如 /home/samson/drama-images 或 NAS 挂载路径），不要填相对路径", 400)
+            p = pathlib.Path(val).resolve()
+            ps = str(p)
+            if ps in LOCAL_DIR_EXACT_FORBID or any(ps == f or ps.startswith(f + "/") for f in LOCAL_DIR_PREFIX_FORBID):
+                raise ImageError(f"不允许写入系统目录：{ps}，请选普通数据目录（如 /home/samson/drama-images）", 400)
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+                test = p / f".cdzl_write_test_{threading.get_native_id()}.tmp"
+                test.write_bytes(b"ok")
+                test.unlink()
+            except Exception as e:
+                raise ImageError(f"目录不存在且无法创建，或没有写入权限：{ps}（{e}）", 400)
+            cur["local_dir"] = ps
+    if mirror_candidates is not None:
+        cur["mirror_candidates"] = bool(mirror_candidates)
+    if mirror_confirmed is not None:
+        cur["mirror_confirmed"] = bool(mirror_confirmed)
+    _write_json(proj.path / IMAGE_SETTINGS, cur)
+    return {"ok": True, "local_storage": local_storage_status(proj)}
+
+
+def _mirror_to_local(proj: Project, ep: str, src: pathlib.Path, subdir: str, fname: str = "") -> tuple:
+    """把已落盘的图片复制一份到用户设置的本地目录。返回 (复制后的绝对路径, 错误信息)。失败不抛异常。"""
+    st = _image_settings(proj)
+    base_raw = str(st.get("local_dir") or "").strip()
+    if not base_raw:
+        return "", ""
+    try:
+        ep_part = _sanitize_name(ep or "EP001", "EP001")
+        sub_part = _sanitize_name(subdir, "图片")
+        dstdir = pathlib.Path(base_raw) / _local_proj_label(proj) / ep_part / sub_part
+        dstdir.mkdir(parents=True, exist_ok=True)
+        target = dstdir / (fname or src.name)
+        shutil.copy2(str(src), str(target))
+        return str(target), ""
+    except Exception as e:  # noqa: BLE001
+        return "", f"{type(e).__name__}: {e}"
 
 
 def confirm(
@@ -1010,12 +1126,22 @@ def confirm(
         "saved_at": _now(),
         "size": dst.stat().st_size,
     }
+    st_local = local_storage_status(proj)
+    if st_local["local_dir"] and st_local["mirror_confirmed"]:
+        lc, le = _mirror_to_local(proj, ep, dst, "已确认")
+        if lc:
+            rec["local_copy"] = lc
+        if le:
+            rec["local_copy_error"] = le
     records = _load_saved(proj)
     records = [r for r in records if isinstance(r, dict) and r.get("rel") != rel]
     records.append(rec)
     _write_json(proj.path / SAVED_INDEX, records)
     bound = _record_binding(proj, ep, key, rec) if key else None
-    return {"ok": True, "image": rec, "binding": bound}
+    return {
+        "ok": True, "image": rec, "binding": bound,
+        "local_copy": rec.get("local_copy", ""), "local_copy_error": rec.get("local_copy_error", ""),
+    }
 
 
 def list_saved(proj: Project, ep: str = "") -> dict:
@@ -1399,6 +1525,7 @@ def delivery(proj: Project, ep: str) -> dict:
         "saved_count": saved.get("count", 0),
         "bindings_count": len(saved.get("bindings") or []),
         "batch": batch_status(proj),
+        "local_storage": local_storage_status(proj),
     }
 
 

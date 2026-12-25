@@ -5,6 +5,7 @@
 """
 
 import datetime
+import hashlib
 import json
 import mimetypes
 import os
@@ -110,11 +111,83 @@ class Handler(WorkspaceHTTPHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _serve_media(self, path: pathlib.Path):
+    _THUMB_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+    def _thumb_for(self, src: pathlib.Path, proj_dir: Optional[pathlib.Path]) -> Optional[pathlib.Path]:
+        """矩阵列表用的小缩略图（≤640px WebP）。缓存键含 mtime+size，原图变更自动失效。
+
+        缩略图放在项目内 `.cdzl-images/thumbs/`，仍在 `projects_dir()` 内，不越权；
+        生成失败（如 Pillow 不可用或图损坏）返回 None，调用方回退原图。
+        """
+        if proj_dir is None or src.suffix.lower() not in self._THUMB_EXTS:
+            return None
+        try:
+            from PIL import Image, ImageOps
+
+            st = src.stat()
+            rel_key = src.relative_to(proj_dir).as_posix()
+            tag = hashlib.sha1(rel_key.encode("utf-8")).hexdigest()[:16]
+            cache_dir = proj_dir / ".cdzl-images" / "thumbs"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            target = cache_dir / f"{tag}-{st.st_mtime_ns:x}-{st.st_size:x}.webp"
+            if target.is_file() and target.stat().st_size > 0:
+                return target
+            tmp = cache_dir / f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:
+                with Image.open(src) as im:
+                    im = ImageOps.exif_transpose(im)
+                    resample = getattr(Image, "Resampling", Image).LANCZOS
+                    im.thumbnail((640, 640), resample)
+                    if im.mode not in ("RGB", "RGBA"):
+                        im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+                    im.save(tmp, format="WEBP", quality=82, method=4)
+                os.replace(tmp, target)
+            finally:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+            # 顺手清理同一张原图的旧版本缩略图
+            for old in cache_dir.glob(f"{tag}-*.webp"):
+                if old != target:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+            return target
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _send_file_stream(self, path: pathlib.Path, ctype: str, status: int = 200, extra=None):
+        st = path.stat()
+        headers = {"Accept-Ranges": "bytes", "ETag": f'"{st.st_mtime_ns:x}-{st.st_size:x}"'}
+        if ctype.startswith("image/"):
+            # 允许浏览器存本地副本，每次用 ETag 轻量校验（没变就回 304，不再重传几 MB 原图）
+            headers["Cache-Control"] = "private, no-cache"
+        headers.update(extra or {})
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(headers.get("Content-Length", st.st_size)))
+        for k, v in headers.items():
+            if k != "Content-Length":
+                self.send_header(k, v)
+        self.end_headers()
+        if status == 304:
+            return
+        with path.open("rb") as f:
+            while True:
+                chunk = f.read(256 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+    def _serve_media(self, path: pathlib.Path, proj_dir: Optional[pathlib.Path] = None, thumb: bool = False):
         """项目内的静态文件（图片/视频/缩略图），带最小 Range 支持。
 
         浏览器拖进度条和 iOS Safari 播视频都依赖 206，只返回整文件会退化成
         「先下完再播」。这里只支持单区间 bytes=start-end，够用且不会写错。
+        图片支持 thumb=1 返回小缩略图，并支持 ETag 条件请求（304）。
         """
         # Only plain files below this account's project tree may be streamed.
         # Refuse linked components even if they point into another owned project.
@@ -125,9 +198,29 @@ class Handler(WorkspaceHTTPHandler):
             return self._err(404, "文件不存在")
         if resolved != path or not resolved.is_file():
             return self._err(404, "文件不存在")
-        size = path.stat().st_size
+
+        target = path
         ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if thumb and ctype.startswith("image/"):
+            t = self._thumb_for(path, proj_dir)
+            if t is not None:
+                try:
+                    t_res = t.resolve(strict=True)
+                    t_res.relative_to(projects_dir())
+                    if t_res == t and t.is_file():
+                        target = t
+                        ctype = "image/webp"
+                except (OSError, RuntimeError, ValueError):
+                    pass
+
+        size = target.stat().st_size
+        etag = f'"{target.stat().st_mtime_ns:x}-{target.stat().st_size:x}"'
         rng = self.headers.get("Range")
+        inm = self.headers.get("If-None-Match")
+        if inm and not rng and ctype.startswith("image/"):
+            tags = [s.strip() for s in inm.split(",")]
+            if "*" in tags or etag in tags:
+                return self._send_file_stream(target, ctype, 304, {"Content-Length": 0})
         if rng and rng.startswith("bytes="):
             # 注意：rng[6:] 已经去掉了 "bytes="，正则里不能再写前缀
             m = re.match(r"(\d*)-(\d*)", rng[6:])
@@ -136,15 +229,27 @@ class Handler(WorkspaceHTTPHandler):
                 end = int(m.group(2)) if m.group(2) else size - 1
                 end = min(end, size - 1)
                 if start <= end:
-                    with path.open("rb") as f:
+                    chunk_len = end - start + 1
+                    self.send_response(206)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(chunk_len))
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("ETag", etag)
+                    if ctype.startswith("image/"):
+                        self.send_header("Cache-Control", "private, no-cache")
+                    self.end_headers()
+                    with target.open("rb") as f:
                         f.seek(start)
-                        chunk = f.read(end - start + 1)
-                    return self._bytes(chunk, ctype, 206, {
-                        "Content-Range": f"bytes {start}-{end}/{size}",
-                        "Accept-Ranges": "bytes",
-                    })
-        with path.open("rb") as f:
-            self._bytes(f.read(), ctype, 200, {"Accept-Ranges": "bytes"})
+                        remaining = chunk_len
+                        while remaining > 0:
+                            buf = f.read(min(256 * 1024, remaining))
+                            if not buf:
+                                break
+                            remaining -= len(buf)
+                            self.wfile.write(buf)
+                    return
+        return self._send_file_stream(target, ctype, 200)
 
     def _serve_remote_video(self, ep: str, name: str):
         """把 .188 上 ComfyUI output 里的成片代理给浏览器。
@@ -430,7 +535,8 @@ class Handler(WorkspaceHTTPHandler):
                     return self._json(source_import.binding(proj_dir))
                 if seg[3] == "file" and len(seg) == 4:
                     rel = (q.get("rel") or [""])[0]
-                    return self._serve_media(proj_dir / scan.safe_rel(rel))
+                    thumb = (q.get("thumb") or [""])[0] in ("1", "true", "yes")
+                    return self._serve_media(proj_dir / scan.safe_rel(rel), proj_dir=proj_dir, thumb=thumb)
                 return self._err(404, f"未知路径 {path}")
 
             # ---------- 连载记忆 ----------
@@ -669,6 +775,12 @@ class Handler(WorkspaceHTTPHandler):
                         ref_rels=body.get("ref_rels"),
                         ref_roles=body.get("ref_roles"),
                         auto_ref=bool(body.get("auto_ref", True)),
+                    ))
+                if action == "images" and len(seg) == 5 and seg[4] == "local-dir":
+                    body = self._body()
+                    return self._json(images.set_local_dir_settings(
+                        proj, body.get("local_dir"),
+                        body.get("mirror_candidates"), body.get("mirror_confirmed"),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "batch-stop":
                     body = self._body()
