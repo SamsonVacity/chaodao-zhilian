@@ -750,6 +750,9 @@ def _run_episode(
                     sb2, n_pending = resolve_pending_refs_to_text2video(sb)
                     if n_pending:
                         proj.write_doc(sb_stage, ep, sb2)
+                        # 系统跨阶段改稿后立刻同步分镜哈希基线，避免分镜被误标「需重跑」
+                        from . import impact as _impact_mod
+                        _impact_mod.refresh_after_system_edit(proj, sb_stage.id, ep)
                         sb = sb2
                     storyboard_text = sb
 

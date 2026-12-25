@@ -51,9 +51,9 @@ class PromptLanguageTest(unittest.TestCase):
             self.assertEqual(proj.prompt_language(), "zh-CN")
             self.assertEqual(proj.prompt_language("video"), "zh-CN")
 
-    def test_video_family_prefers_accepted_profile_language(self):
+    def test_video_family_forced_zh_and_syncs_manifest(self):
         manifest = {
-            "format": {"prompt_language": "zh-CN"},
+            "format": {"prompt_language": "en"},
             "creator_authority": {
                 "production_profile": {
                     "status": "accepted",
@@ -64,7 +64,15 @@ class PromptLanguageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             proj = make_project(Path(d), manifest)
             self.assertEqual(proj.prompt_language("image"), "zh-CN")
-            self.assertEqual(proj.prompt_language("video"), "en")
+            self.assertEqual(proj.prompt_language("video"), "zh-CN")
+            saved = json.loads(
+                (proj.path / "short-drama.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved["format"]["prompt_language"], "zh-CN")
+            self.assertEqual(
+                saved["creator_authority"]["production_profile"]["choices"]["video_prompt_language"],
+                "zh-CN",
+            )
 
     def test_unaccepted_profile_language_is_ignored(self):
         manifest = {

@@ -139,7 +139,9 @@ def build_fix_messages(
         "- 不要新增技能规范里没有的字段或小节（不要自造 `画外清单：`、`待建档连戏物件：` 这类行），"
         "原文没有的字段不要加；\n"
         "- 不要删减与问题无关的原有内容；\n"
-        "- 保持原文的语种：提示词正文原来是英文就继续用英文，是中文就继续用中文，不要顺带全文翻译；\n"
+        "- 提示词正文语种：所有提示词小节（`### 可复制提示词` / `### 首帧提示词` / `### 尾帧提示词`）正文必须直接用简体中文书写"
+        "（固定英文段落标签、机读编号、<d> 标签与槽位标记除外），原稿里遗留的英文提示词正文也一并改写成中文；"
+        "非提示词的说明文字保持原语种，不要顺带全文乱翻译；\n"
         "- 只输出文档正文本身，不要解释、不要道歉、不要用 ``` 代码围栏包起来。\n"
         "\n【格式硬约束（官方 checker 只认这一种）】\n"
         "- `### 可复制提示词` / `### 首帧提示词` / `### 尾帧提示词` 小节里只允许顶格以 `>` 开头的引用行；\n"
@@ -311,6 +313,9 @@ def fix(proj: Project, stage: Stage, episode: str, instruction: str = "",
             sb2, n_pending = resolve_pending_refs_to_text2video(sb)
             if n_pending:
                 proj.write_doc(sb_stage, episode, sb2)
+                # 即便随后 video-prompts 原稿已过门禁提前返回，也不能把分镜留在脏基线上
+                from . import impact as _impact_mod
+                _impact_mod.refresh_after_system_edit(proj, sb_stage.id, episode)
                 sb = sb2
             storyboard_text = sb
     force_by_review = bool(extra_blockers)

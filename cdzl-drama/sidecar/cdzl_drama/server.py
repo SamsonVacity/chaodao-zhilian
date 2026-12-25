@@ -668,6 +668,7 @@ class Handler(WorkspaceHTTPHandler):
                         ref_rel=str(body.get("ref_rel") or ""),
                         ref_rels=body.get("ref_rels"),
                         ref_roles=body.get("ref_roles"),
+                        auto_ref=bool(body.get("auto_ref", True)),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "batch-stop":
                     body = self._body()
@@ -690,6 +691,8 @@ class Handler(WorkspaceHTTPHandler):
                         ref_rel=str(body.get("ref_rel") or ""),
                         ref_rels=body.get("ref_rels"),
                         ref_roles=body.get("ref_roles"),
+                        auto_ref=bool(body.get("auto_ref", False)),
+                        entry_key=str(body.get("entry_key") or ""),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "generate-async":
                     body = self._body()
@@ -703,6 +706,8 @@ class Handler(WorkspaceHTTPHandler):
                         ref_rel=str(body.get("ref_rel") or ""),
                         ref_rels=body.get("ref_rels"),
                         ref_roles=body.get("ref_roles"),
+                        auto_ref=bool(body.get("auto_ref", False)),
+                        entry_key=str(body.get("entry_key") or ""),
                     ))
                 if action == "images" and len(seg) == 5 and seg[4] == "confirm":
                     body = self._body()

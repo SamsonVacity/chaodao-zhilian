@@ -76,7 +76,7 @@ function deltaText(key: string, d: number | null) {
         <div class="cr-stat"><span>估算云端花费</span><b>{{ money(data.summary.est_cost) }}</b></div>
       </div>
       <p v-if="data.summary.est_cost === null" class="cr-note">
-        未填写云端单价，暂不估算费用。需要算钱时到「统一设置 → 云端增强与单价」填入输入/输出单价（元/百万 tokens）。
+        未填写单价，暂不估算费用。
       </p>
 
       <div class="cr-base" :class="data.baseline.ready ? 'ready' : 'prov'">

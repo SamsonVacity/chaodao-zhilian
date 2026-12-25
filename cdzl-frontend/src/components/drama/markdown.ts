@@ -167,10 +167,8 @@ export function renderMarkdown(src: string, opts: MarkdownOptions = {}): string 
       '<div class="wb-prompt" data-wb-prompt>' +
         '<div class="wb-prompt-bar">' +
           '<button type="button" class="wb-prompt-btn" data-wb-copy>复制</button>' +
-          '<button type="button" class="wb-prompt-btn" data-wb-translate>中文翻译</button>' +
         '</div>' +
         `<div class="wb-prompt-body">${rows}</div>` +
-        '<div class="wb-prompt-tr" data-wb-tr hidden></div>' +
       '</div>',
     )
   }

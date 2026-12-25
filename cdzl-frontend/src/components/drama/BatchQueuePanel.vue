@@ -3,7 +3,6 @@
  * 勾选集数批量队列：
  *  - 任意勾选 EP001–EPxxx 排队跑（auto 必需阶段，跳过已通过）
  *  - 单集卡住/失败自动跳过继续下一集，最终汇总成功/失败清单
- *  - 绝不强开云端 use_cloud（是否走云端升级仍由用户自己的 cloud_mode 决定）
  *  - 可停止（走 pipeline/stop，置位 _series 停止事件）；刷新页面后自动从 pipeline 快照恢复队列状态
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -304,7 +303,7 @@ watch(
       <div class="drama-root bq-drawer" :data-drama-theme="theme">
         <div class="bq-topline">
           <span class="bq-badge" :class="{ on: activeQueueRunning }">{{ activeQueueRunning ? '批量运行中' : '空闲' }}</span>
-          <span class="bq-sub">按勾选顺序逐集跑必需阶段（已通过自动跳过）；单集卡住/失败自动跳过继续下一集，跑完出汇总。绝不强开云端增强。</span>
+          <span class="bq-sub">按勾选顺序逐集跑必需阶段（已通过自动跳过）；单集卡住/失败自动跳过继续下一集，跑完出汇总。全程统一使用已配置的文本模型。</span>
         </div>
 
         <!-- 1. 选集 -->

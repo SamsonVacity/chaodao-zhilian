@@ -176,9 +176,42 @@ def entries(proj: Project, ep: str, stage_id: str) -> dict:
     doc_path = proj.path / EPISODE_DIR / ep / doc_name
     text = doc_path.read_text(encoding="utf-8") if doc_path.is_file() else ""
     items = parse_entries(stage_id, text)
+
+    # 图片提示词里声明「- 沿用图片：… / - 沿用：IMG-…」的条目，先同步零成本绑定再读绑定表
+    if stage_id == "image-prompts" and text.strip():
+        try:
+            from . import image_reuse as _reuse
+            _reuse.sync_reuse_bindings(proj, ep)
+        except Exception:
+            pass
+
     bmap = _bindings_map(proj, ep)
+    parsed_map = {}
+    index = None
+    if items and text.strip():
+        try:
+            from . import image_reuse as _reuse
+            if stage_id == "image-prompts":
+                parsed_map = {x["id"]: x for x in _reuse.parse_img_entries(text, ep)}
+            else:
+                parsed_map = {x["id"]: x for x in _reuse.parse_shot_entries(text, ep)}
+            if parsed_map:
+                index = _reuse.build_index(proj)
+        except Exception:
+            parsed_map, index = {}, None
+
     for it in items:
-        it["bound"] = _lookup_binding(bmap, ep, it.get("key") or "", it.get("id") or "", it.get("part") or "")
+        b = _lookup_binding(bmap, ep, it.get("key") or "", it.get("id") or "", it.get("part") or "")
+        it["bound"] = b
+        it["reused"] = bool(b and (b.get("reuse_auto") or b.get("reused_from_ep")))
+        it["auto_refs"] = []
+        if index is not None and it.get("id") in parsed_map:
+            try:
+                it["auto_refs"] = _reuse.auto_refs_for_parsed(
+                    proj, index, stage_id, parsed_map[it["id"]], part=it.get("part") or "first",
+                )
+            except Exception:
+                it["auto_refs"] = []
     return {
         "stage": stage_id,
         "doc": doc_name,
@@ -279,12 +312,16 @@ def bind_saved(proj: Project, ep: str, key: str, rel: str = "") -> dict:
         items.pop(bkey, None)
         _save_bindings(proj, items)
         return {"ok": True, "removed": existed, "key": k}
-    # rel 必须在本集图库（已登记或 制作成果/images 目录内真实文件）里
-    pool = list_saved(proj, ep)["images"]
+    # rel 支持全剧图库（其它剧集已确认保存或放进 制作成果/images 的真实图片），实现跨集直接绑定复用
+    pool = list_saved(proj, "")["images"]
     rec = next((r for r in pool if r.get("rel") == rel), None)
     if not rec:
-        raise ImageError("这张图不在本集图库里（请先确认保存或放进 制作成果/images）", 404)
+        raise ImageError("这张图不在全剧图库里（请先确认保存或放进 制作成果/images）", 404)
     b = _record_binding(proj, ep, key, rec)
+    if rec.get("ep") and rec.get("ep") != ep:
+        b["reused_from_ep"] = rec.get("ep")
+        items[bkey] = b
+        _save_bindings(proj, items)
     return {"ok": True, "binding": b}
 
 
@@ -757,12 +794,14 @@ def _resolve_ref_items(proj: Project, ep: str, ref_rel: str, ref_rels: Optional[
 def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
              count: int = PER_BATCH, seed=None, style_suffix: Optional[str] = None,
              ref_rel: str = "", ref_rels: Optional[list] = None,
-             ref_roles: Optional[list] = None) -> dict:
+             ref_roles: Optional[list] = None, auto_ref: bool = False,
+             entry_key: str = "") -> dict:
     """一次生成 count 张候选图（可选 1–3 张），结果放 `.cdzl-images/candidates/<gen_id>/`。
 
     多张各发一次 n=1 请求并发跑（最多 2 路并发，起跑错峰）；支持 1–4 张参考底图（ref_rels），
     上游不支持多参考图时自动降级为第 1 张底图重试并在 ref_fallback/ref_note 中说明。
-    全部失败才抛错（带接口原始原因）。count 限制 1–3 张。
+    auto_ref=True 且未显式传 ref_rel/ref_rels 时，按条目（出场设定/图片提示词项/基准图/跨集已确认图）
+    自动匹配参考图并标注参考图分工。count 限制 1–3 张。
     """
     from .project import project_dir
     from .workspace_scope import bind_job
@@ -778,6 +817,18 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         raise ImageError("提示词太长（超过 8000 字）", 400)
     _require_ready()
 
+    auto_ref_used = False
+    if auto_ref and not (ref_rel or (ref_rels and any(str(x or '').strip() for x in ref_rels))):
+        try:
+            from . import image_reuse as _reuse
+            auto_list = _reuse.resolve_auto_refs(proj, ep, stage_id, entry_key or entry_id)
+        except Exception:
+            auto_list = []
+        if auto_list:
+            ref_rels = [x["rel"] for x in auto_list]
+            ref_roles = [x["role"] for x in auto_list]
+            auto_ref_used = True
+
     base_seed = _resolve_seed(seed)
     raw_suffix = getattr(config, "image_style_suffix", "") if style_suffix is None else style_suffix
     suffix = raw_suffix.strip() if isinstance(raw_suffix, str) else ""
@@ -785,6 +836,12 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
     ref_items, clean_rels, clean_roles = _resolve_ref_items(proj, ep, ref_rel, ref_rels, ref_roles)
     if len(ref_items) > 1:
         full_prompt = f"{_multi_ref_anchor(clean_roles, len(ref_items))}\n{full_prompt}"
+    elif len(ref_items) == 1 and clean_roles and clean_roles[0] in _REF_ROLE_TEXT:
+        full_prompt = (
+            f"参考图分工：图1作为{_REF_ROLE_TEXT[clean_roles[0]]}。"
+            "以该图对应的外观或空间特征为准，与下方画面描述融合，不要照搬参考图无关的背景或构图。\n"
+            + full_prompt
+        )
 
     gen_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     cdir = proj.path / CAND_ROOT / gen_id
@@ -892,6 +949,8 @@ def generate(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str =
         "seed": base_seed,
         "ref_rel": primary_ref,
         "ref_rels": clean_rels,
+        "ref_roles": clean_roles,
+        "auto_ref_used": auto_ref_used,
         "ref_fallback": any_fallback,
         "ref_note": ref_note,
         "model": meta["model"],
@@ -1022,8 +1081,13 @@ def all_image_items(proj: Project, ep: str) -> dict:
 
 def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
                 style_suffix: Optional[str] = None, ref_rel: str = "",
-                ref_rels: Optional[list] = None, ref_roles: Optional[list] = None) -> dict:
-    """启动后台批量出图。keys 为空时默认取所有尚未绑定图片的条目（先出 count 张候选）。"""
+                ref_rels: Optional[list] = None, ref_roles: Optional[list] = None,
+                auto_ref: bool = True) -> dict:
+    """启动后台批量出图。keys 为空时默认取所有尚未绑定图片的条目（先出 count 张候选）。
+
+    auto_ref=True（默认）且未指定统一参考底图时，每条目按自身出场设定/引用槽位/跨集已确认设定图
+    自动匹配最多 4 张参考图（角色/场景/道具分工）。已绑定（含跨集沿用绑定）的条目默认跳过。
+    """
     from .workspace_scope import bind_job
 
     _require_ready()
@@ -1071,7 +1135,7 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
         _latest_batch[pid] = bid
 
     def _run():
-        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap, seed, style_suffix, ref_rel, ref_rels, ref_roles)
+        _batch_worker(bid, proj, ep, clean_keys, n_cand, amap, seed, style_suffix, ref_rel, ref_rels, ref_roles, auto_ref)
 
     # 捕获当前认证 workspace，后台线程内也能通过 project_dir / bind_job 的作用域校验
     scoped = bind_job(_run)
@@ -1082,7 +1146,8 @@ def start_batch(proj: Project, ep: str, keys=None, count: int = 1, seed=None,
 
 def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: int, amap: dict,
                   seed=None, style_suffix: Optional[str] = None, ref_rel: str = "",
-                  ref_rels: Optional[list] = None, ref_roles: Optional[list] = None) -> None:
+                  ref_rels: Optional[list] = None, ref_roles: Optional[list] = None,
+                  auto_ref: bool = True) -> None:
     state = _batches.get(bid)
     if state is None:
         return
@@ -1094,15 +1159,19 @@ def _batch_worker(bid: str, proj: Project, ep: str, clean_keys: list, n_cand: in
         it = amap.get(k) or {}
         state["current_key"] = k
         state["current_label"] = it.get("label") or k
+        # SHOT 条目通过 entry_key（如 SHOT-xxx#first）区分首/尾帧，entry_id 仍保持原始编号不变
         try:
             r = generate(proj, ep, it.get("stage_id") or "image-prompts",
                          it.get("prompt") or "", entry_id=it.get("id") or "", count=n_cand,
-                         seed=seed, style_suffix=style_suffix, ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles)
+                         seed=seed, style_suffix=style_suffix, ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles,
+                         auto_ref=auto_ref, entry_key=k)
             state["results"].append({
                 "key": k, "ok": True, "entry_id": it.get("id") or "",
                 "label": it.get("label") or k,
                 "gen_id": r.get("gen_id"), "candidates": r.get("candidates") or [],
                 "stage": it.get("stage_id") or "image-prompts",
+                "auto_ref_used": bool(r.get("auto_ref_used")),
+                "ref_rels": r.get("ref_rels") or [],
             })
         except Exception as e:  # noqa: BLE001
             state["results"].append({
@@ -1194,7 +1263,8 @@ def gen_task_status(proj: Project, ep: str = "") -> dict:
 def start_gen_task(proj: Project, ep: str, stage_id: str, prompt: str, entry_id: str = "",
                    count: int = 1, seed=None, style_suffix: Optional[str] = None,
                    ref_rel: str = "", ref_rels: Optional[list] = None,
-                   ref_roles: Optional[list] = None) -> dict:
+                   ref_roles: Optional[list] = None, auto_ref: bool = False,
+                   entry_key: str = "") -> dict:
     """同步做完参数校验后把 generate() 放进后台线程，立即返回 running 任务回执。"""
     from .workspace_scope import bind_job
 
@@ -1230,7 +1300,8 @@ def start_gen_task(proj: Project, ep: str, stage_id: str, prompt: str, entry_id:
         try:
             r = generate(proj, ep, state["stage"], prompt, entry_id=entry_id or "",
                          count=n_cand, seed=seed, style_suffix=style_suffix,
-                         ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles)
+                         ref_rel=ref_rel, ref_rels=ref_rels, ref_roles=ref_roles, auto_ref=auto_ref,
+                         entry_key=entry_key)
             with _gen_task_lock:
                 state["status"] = "done"
                 state["result"] = r

@@ -17,6 +17,10 @@ export interface DramaSlotInput {
 }
 
 export interface DramaModelApplyDto {
+  // 新版统一槽位：文本模型 + 图片模型（不区分本地/云端）
+  text?: DramaSlotInput | null;
+  image?: DramaSlotInput | null;
+  // 旧版四槽位兼容（未刷新页面提交时按旧逻辑兜底）
   local_text?: DramaSlotInput | null;
   cloud_text?: DramaSlotInput | null;
   local_image?: DramaSlotInput | null;
@@ -325,10 +329,11 @@ export class GrantsService {
         );
       }
 
-      // 非主文本槽位（云端文本 / 图片）也引用了该令牌时，同步清掉对应槽位
-      const slotsToCheck = grants.length
-        ? []
-        : ['cloud_text', 'local_image', 'cloud_image'];
+      // 其它引用了该令牌的槽位（统一图片槽位 / 旧版非主文本槽位）同步清掉
+      const slotsToCheck = [
+        ...(grants.length ? [] : ['text']),
+        'image', 'cloud_text', 'local_image', 'cloud_image',
+      ];
       for (const slotKey of slotsToCheck) {
         await this.clearSlotOnRevoked(slotKey, payload.tokenId);
       }
@@ -406,7 +411,11 @@ export class GrantsService {
       .getRawMany<{ model: string; channelId: number }>();
 
     type Item = { name: string; ready: boolean; channel_id: number };
-    const pools: { localText: Item[]; cloudText: Item[]; localImage: Item[]; cloudImage: Item[] } = {
+    const pools: {
+      text: Item[]; image: Item[];
+      localText: Item[]; cloudText: Item[]; localImage: Item[]; cloudImage: Item[];
+    } = {
+      text: [], image: [],
       localText: [], cloudText: [], localImage: [], cloudImage: [],
     };
     const seen = new Set<string>();
@@ -437,6 +446,18 @@ export class GrantsService {
       if (!ch) continue;
       push(this.isLocalChannel(ch) ? pools.localImage : pools.cloudImage, cm.name, false, ch.id);
     }
+
+    // 统一文本/图片模型池：合并本地与外部 API 渠道并按模型名去重（底层统一走模型网关按模型名路由）
+    const mergeDedup = (a: Item[], b: Item[]): Item[] => {
+      const m = new Map<string, Item>();
+      for (const it of [...a, ...b]) {
+        const prev = m.get(it.name);
+        if (!prev || (!prev.ready && it.ready)) m.set(it.name, it);
+      }
+      return [...m.values()];
+    };
+    pools.text = mergeDedup(pools.localText, pools.cloudText);
+    pools.image = mergeDedup(pools.localImage, pools.cloudImage);
 
     for (const arr of Object.values(pools)) {
       arr.sort((a, b) => (a.ready !== b.ready ? (a.ready ? -1 : 1) : a.name.localeCompare(b.name)));
@@ -495,29 +516,31 @@ export class GrantsService {
   }
 
   /**
-   * 把统一设置的四槽位（本地/云端 × 文本/图片）一次性应用到短剧工坊。
-   * 密钥只从令牌记录读取并直接下发到 sidecar，不经过前端；
-   * 令牌白名单缺模型时自动补齐；主文本同步登记到 token_grants（沿用令牌失效自动撤销）。
+   * 把统一设置的「文本模型 + 图片模型」一次性应用到短剧工坊（不再区分本地推理/云端API）。
+   * 所有模型都经模型网关统一路由；密钥只从令牌记录读取并直接下发到 sidecar，不经过前端。
+   * 同时兼容旧前端提交的四槽位字段：自动收敛为一个主文本模型和一个图片模型。
    */
   async applyDramaModelConfig(body: DramaModelApplyDto, user?: { id?: string; role?: string; nickname?: string; username?: string }) {
     const options = await this.getDramaModelOptions(user);
     const inPool = (list: Array<{ name: string }>, m: string) => list.some((x) => x.name === m);
 
+    // 新槽位优先；旧前端四槽位回退收敛（主文本取本地或云端已选者，图片按 image_source 选一个）
+    const legacyText = this.cleanSlot(body?.local_text) || this.cleanSlot(body?.cloud_text);
+    const legacyLt = this.cleanSlot(body?.local_image);
+    const legacyCi = this.cleanSlot(body?.cloud_image);
+    const legacyImg = body?.image_source === 'cloud' ? (legacyCi || legacyLt) : (legacyLt || legacyCi);
+
     const slots = {
-      local_text: this.cleanSlot(body?.local_text),
-      cloud_text: this.cleanSlot(body?.cloud_text),
-      local_image: this.cleanSlot(body?.local_image),
-      cloud_image: this.cleanSlot(body?.cloud_image),
+      text: body?.text !== undefined ? this.cleanSlot(body.text) : legacyText,
+      image: body?.image !== undefined ? this.cleanSlot(body.image) : legacyImg,
     };
-    if (!slots.local_text && !slots.cloud_text) {
-      throw new BadRequestException('请至少选择一个文本模型（本地推理或云端API）');
+    if (!slots.text) {
+      throw new BadRequestException('请选择一个文本模型');
     }
 
     const checks: Array<[string, { tokenId: number; model: string } | null, Array<{ name: string }>]> = [
-      ['本地推理·文本', slots.local_text, options.pools.localText],
-      ['云端API·文本', slots.cloud_text, options.pools.cloudText],
-      ['本地推理·图片', slots.local_image, options.pools.localImage],
-      ['云端API·图片', slots.cloud_image, options.pools.cloudImage],
+      ['文本模型', slots.text, options.pools.text],
+      ['图片模型', slots.image, options.pools.image],
     ];
     for (const [label, slot, pool] of checks) {
       if (slot && !inPool(pool, slot.model)) {
@@ -543,7 +566,7 @@ export class GrantsService {
       return token;
     };
 
-    // 先收集所有槽位涉及的令牌并校验权限，再执行任何写操作，避免半路失败写一半
+    // 先收集两个槽位涉及的令牌并校验权限，再执行任何写操作，避免半路失败写一半
     for (const slot of Object.values(slots)) {
       if (slot) await getCheckedToken(slot.tokenId);
     }
@@ -566,16 +589,11 @@ export class GrantsService {
     for (const slot of Object.values(slots)) await ensureWhitelist(slot);
 
     // 未 ready 的图片模型：自动加进对应渠道的 models 并重建 abilities
-    for (const [key, pool] of [
-      ['local_image', options.pools.localImage],
-      ['cloud_image', options.pools.cloudImage],
-    ] as const) {
-      const slot = slots[key];
-      if (!slot) continue;
-      const item = pool.find((x) => x.name === slot.model) as any;
+    if (slots.image) {
+      const item = options.pools.image.find((x) => x.name === slots.image!.model) as any;
       if (item && item.ready === false) {
-        if (await this.ensureChannelModel(item.channel_id, slot.model)) {
-          addedChannelModels.push(slot.model);
+        if (await this.ensureChannelModel(item.channel_id, slots.image.model)) {
+          addedChannelModels.push(slots.image.model);
         }
       }
     }
@@ -583,8 +601,8 @@ export class GrantsService {
     const baseUrl = this.defaultBaseUrl();
     const values: Record<string, any> = {};
 
-    // 1) 主文本：优先本地推理文本；本地未选但选了云端文本时，用云端文本作主力
-    const mainSlot = slots.local_text || slots.cloud_text!;
+    // 1) 文本模型（唯一主模型）：所有流水线阶段、音乐、门禁修复、问答统一走它
+    const mainSlot = slots.text;
     const mainToken = tokenCache.get(mainSlot.tokenId)!;
     values.llm_base_url = baseUrl;
     values.llm_api_key = mainToken.key;
@@ -592,27 +610,15 @@ export class GrantsService {
     values.llm_provider = 'gateway';
     values.clear_stage_models = true; // 收敛旧的逐阶段模型覆盖，统一跟随主模型（输出上限不动）
 
-    // 2) 云端文本（云端增强）：默认询问后再切（cloud_mode=ask），保护预算与原文
-    if (slots.cloud_text) {
-      const ct = tokenCache.get(slots.cloud_text.tokenId)!;
-      values.cloud_base_url = baseUrl;
-      values.cloud_api_key = ct.key;
-      values.cloud_model = slots.cloud_text.model;
-      values.cloud_allow = body.cloud_allow !== undefined ? !!body.cloud_allow : true;
-      values.cloud_mode = 'ask';
-    } else {
-      values.cloud_allow = false;
-      values.cloud_model = '';
-      values.cloud_base_url = '';
-      values.cloud_api_key = '';
-    }
+    // 不再维护第二套「云端增强」模型，清空旧 cloud_* 配置避免生成时本地/云端分流
+    values.cloud_allow = false;
+    values.cloud_model = '';
+    values.cloud_base_url = '';
+    values.cloud_api_key = '';
+    values.cloud_mode = 'ask';
 
-    // 3) 图片：按用户选择的优先来源，或自动取已配置的那一路
-    let imgSource: 'local' | 'cloud' = 'local';
-    if (body.image_source === 'cloud' && slots.cloud_image) imgSource = 'cloud';
-    else if (slots.local_image) imgSource = 'local';
-    else if (slots.cloud_image) imgSource = 'cloud';
-    const activeImgSlot = imgSource === 'cloud' ? slots.cloud_image : slots.local_image;
+    // 2) 图片模型（唯一图片槽位）
+    const activeImgSlot = slots.image;
     if (activeImgSlot) {
       const it = tokenCache.get(activeImgSlot.tokenId)!;
       values.image_model = activeImgSlot.model;
@@ -629,19 +635,24 @@ export class GrantsService {
       const t = tokenCache.get(slot.tokenId)!;
       return { token_id: t.id, token_name: t.name, model: slot.model };
     };
+    const textMeta = meta(slots.text);
+    const imgMeta = meta(slots.image);
     values.model_bindings = {
-      local_text: meta(slots.local_text),
-      cloud_text: meta(slots.cloud_text),
-      local_image: meta(slots.local_image),
-      cloud_image: meta(slots.cloud_image),
-      image_source: activeImgSlot ? imgSource : '',
-      main_is_cloud: !slots.local_text && !!slots.cloud_text,
+      text: textMeta,
+      image: imgMeta,
+      // 旧字段镜像：兼容未刷新的旧页面与旧调用方读取
+      local_text: textMeta,
+      cloud_text: null,
+      local_image: imgMeta,
+      cloud_image: null,
+      image_source: '',
+      main_is_cloud: false,
       updated_at: new Date().toISOString(),
     };
 
     const res = await this.callGrant('/api/llm-patch', { values }, 'POST');
     if (!res?.ok) {
-      this.logger.error(`短剧四槽位下发失败: ${res?.error}`);
+      this.logger.error(`短剧模型设置下发失败: ${res?.error}`);
       throw new BadRequestException(`下发到短剧工坊失败：${res?.error || '授权下发代理未响应'}`);
     }
 
@@ -664,7 +675,7 @@ export class GrantsService {
         status: 'active',
         grantedBy: user?.id || null,
         grantedByName: user?.nickname || user?.username || null,
-        message: `统一设置绑定主文本模型 ${mainSlot.model}`,
+        message: `统一设置绑定文本模型 ${mainSlot.model}`,
       } as Partial<TokenGrant>),
     );
 
@@ -677,7 +688,7 @@ export class GrantsService {
       completionTokens: 0,
       totalTokens: 0,
       success: true,
-      errorMessage: `统一设置绑定模型（主文本 ${mainSlot.model}，令牌 ${mainToken.name}）`,
+      errorMessage: `统一设置绑定模型（文本 ${mainSlot.model}，图片 ${activeImgSlot?.model || '未设置'}，令牌 ${mainToken.name}）`,
       userIp: user?.id,
     });
 
@@ -690,18 +701,34 @@ export class GrantsService {
     };
   }
 
-  /** 撤销单个子槽位对某令牌的引用（令牌被禁用时联动） */
+  /** 撤销槽位对某令牌的引用（令牌被禁用时联动） */
   private async clearSlotOnRevoked(slotKey: string, tokenId: number) {
     const cfgRes = await this.callGrant('/api/llm-config', undefined, 'GET');
     const cfg = cfgRes?.ok ? cfgRes.config : null;
     const mb = cfg?.model_bindings && typeof cfg.model_bindings === 'object' ? cfg.model_bindings : null;
     if (!mb) return;
-    // 主文本由 token_grants 的 revoke 负责整体重置，这里不重复处理
-    if (Number(mb.local_text?.token_id) === tokenId || (mb.main_is_cloud && Number(mb.cloud_text?.token_id) === tokenId)) return;
+    const matches = (s: any) => s && Number(s.token_id) === tokenId;
 
     const values: Record<string, any> = {};
     let changed = false;
-    if (slotKey === 'cloud_text' && Number(mb.cloud_text?.token_id) === tokenId) {
+    if (slotKey === 'text' && (matches(mb.text) || matches(mb.local_text) || matches(mb.cloud_text))) {
+      values.llm_model = '';
+      values.llm_api_key = '';
+      values.llm_base_url = '';
+      mb.text = null;
+      mb.local_text = null;
+      mb.cloud_text = null;
+      changed = true;
+    } else if (slotKey === 'image' && (matches(mb.image) || matches(mb.local_image) || matches(mb.cloud_image))) {
+      values.image_model = '';
+      values.image_api_key = '';
+      values.image_base_url = '';
+      mb.image = null;
+      mb.local_image = null;
+      mb.cloud_image = null;
+      mb.image_source = '';
+      changed = true;
+    } else if (slotKey === 'cloud_text' && Number(mb.cloud_text?.token_id) === tokenId) {
       mb.cloud_text = null;
       values.cloud_allow = false;
       values.cloud_model = '';
@@ -710,27 +737,16 @@ export class GrantsService {
       changed = true;
     } else if ((slotKey === 'local_image' || slotKey === 'cloud_image') && Number(mb[slotKey]?.token_id) === tokenId) {
       mb[slotKey] = null;
-      const otherKey = slotKey === 'local_image' ? 'cloud_image' : 'local_image';
-      const other = mb[otherKey];
-      if (other?.token_id && other?.model) {
-        const otherToken = await this.tokensService.findOne(Number(other.token_id)).catch(() => null);
-        if (otherToken && otherToken.status === 1) {
-          values.image_model = other.model;
-          values.image_api_key = otherToken.key;
-          values.image_base_url = this.defaultBaseUrl();
-          mb.image_source = otherKey === 'local_image' ? 'local' : 'cloud';
-        } else {
-          values.image_model = '';
-          values.image_base_url = '';
-          values.image_api_key = '';
-          mb.image_source = '';
-        }
-      } else {
+      if (matches(mb.image)) {
+        mb.image = null;
         values.image_model = '';
         values.image_base_url = '';
         values.image_api_key = '';
-        mb.image_source = '';
       }
+      values.image_model = values.image_model || '';
+      values.image_base_url = values.image_base_url || '';
+      values.image_api_key = values.image_api_key || '';
+      mb.image_source = '';
       changed = true;
     }
     if (changed) {

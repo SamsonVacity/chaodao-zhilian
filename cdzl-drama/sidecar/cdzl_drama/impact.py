@@ -60,6 +60,63 @@ def _doc_mtime(proj, stage, episode: str) -> Optional[float]:
     return None
 
 
+def refresh_after_system_edit(proj, stage_id: str, episode: str) -> None:
+    """系统跨阶段自动改写文档（如跑视频提示词前把「待补参考图」改为「文生视频」）后，
+    同步本阶段 `own_hash` 以及已 `passed` 下游的 `input_hashes[stage_id]`。
+
+    `Project.write_doc` 只覆盖正文、保留 `passed` 状态而不刷新哈希基线；若不管它，
+    impact.evaluate 会把这次系统改写误判成「本阶段文档在通过后被修改过」。
+    这里不改 status / gate 结论，只把哈希基线对齐到系统改写后的文本。
+    """
+    recs = (proj.meta.get("episodes") or {}).get(episode)
+    if not isinstance(recs, dict):
+        return
+    stage = BY_ID.get(stage_id)
+    if stage is None:
+        return
+    h = sha_text(proj.read_doc(stage, episode))
+    dirty = False
+    rec = recs.get(stage_id)
+    if isinstance(rec, dict) and rec.get("status") == "passed" and rec.get("own_hash") != h:
+        rec["own_hash"] = h
+        dirty = True
+    for down_id, down_rec in recs.items():
+        if down_id == stage_id or not isinstance(down_rec, dict):
+            continue
+        if down_rec.get("status") != "passed":
+            continue
+        dstage = BY_ID.get(down_id)
+        ih = down_rec.get("input_hashes")
+        if dstage is not None and stage_id in dstage.deps and isinstance(ih, dict) and ih.get(stage_id) != h:
+            ih[stage_id] = h
+            dirty = True
+    if dirty:
+        proj.save()
+
+
+def _heal_pending_ref_rewrite(proj, sb_stage, episode: str, rec: dict, own_hash: str) -> bool:
+    """精确自愈已被旧版 bug 标脏的分镜：仅当「通过时快照 → 当前正文」的全部差异
+    恰好就是 `resolve_pending_refs_to_text2video` 这一次替换时才刷新基线，绝不吞人工改稿。
+    """
+    try:
+        from .project import resolve_pending_refs_to_text2video
+        versions = proj.list_versions(sb_stage, episode)
+        for item in versions[:3]:
+            vid = item.get("id")
+            if not vid:
+                continue
+            snap = proj.read_version(sb_stage, episode, vid)
+            if sha_text(snap) != own_hash:
+                continue
+            converted, n = resolve_pending_refs_to_text2video(snap)
+            if n > 0 and converted == proj.read_doc(sb_stage, episode):
+                refresh_after_system_edit(proj, sb_stage.id, episode)
+                return True
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
 def evaluate(proj, episode: str) -> dict:
     """计算某集各已通过阶段的 stale 情况。
 
@@ -136,6 +193,9 @@ def evaluate(proj, episode: str) -> dict:
         own_hash = rec.get("own_hash")
         if isinstance(own_hash, str) and own_hash:
             own_modified = doc_hash(s.id) != own_hash
+            if own_modified and s.id == "storyboard":
+                if _heal_pending_ref_rewrite(proj, s, episode, rec, own_hash):
+                    own_modified = False
         else:
             mt = _doc_mtime(proj, s, episode)
             own_modified = bool(mt and at_ts and mt > at_ts + 1)

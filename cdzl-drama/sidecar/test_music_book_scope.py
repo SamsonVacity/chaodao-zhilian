@@ -33,9 +33,8 @@ def _entry(mid: str, title: str, kind: str, usage: str, bpm: int = 90) -> str:
         f"- 情绪与乐器：冷峻克制转昂扬，D 小调，{bpm} BPM，钢琴动机与弦乐群铺底\n"
         f"- 禁用：人声哼唱、歌词、电子舞曲高频音色\n"
         f"### 可复制提示词\n"
-        f"> Dark cinematic score, minor key, {bpm} bpm, solo piano four-note motif, "
-        f"sweeping strings ostinato, warm brass swell, clean resolved ending, "
-        f"instrumental, no vocals.\n"
+        f"> 冷峻电影感配乐，小调，{bpm} BPM，独奏钢琴四音动机开场，弦乐群固定音型铺底渐强，"
+        f"暖色铜管与定音鼓中后段推起，完整起承转合后干净收束回落，纯音乐、无人声，不要电子舞曲音色。\n"
     )
 
 
@@ -152,6 +151,18 @@ class MusicBookParseAndCheckTest(unittest.TestCase):
         w_ids = {i.id for i in music_prompts.check(bad_usage, book=True)}
         self.assertIn("MU-003", w_ids)
         self.assertTrue(all(i.level == "warning" for i in music_prompts.check(bad_usage, book=True)))
+
+        # 旧英文配乐提示词只给中文提示 warning（MU-008），不硬拦门禁
+        import re as _re
+        en_doc = _re.sub(
+            r"> [^\n]+",
+            "> Dark cinematic score, minor key, 92 bpm, solo piano motif, strings ostinato, "
+            "warm brass swell, clean resolved ending, instrumental, no vocals, no drums.",
+            BOOK_DOC,
+        )
+        en_warns = music_prompts.check(en_doc, book=True)
+        self.assertTrue(any(i.id == "MU-008" for i in en_warns))
+        self.assertTrue(all(i.level == "warning" for i in en_warns))
 
 
 class MusicBookStageAndGateTest(unittest.TestCase):

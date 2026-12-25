@@ -13,7 +13,6 @@ const props = defineProps<{
   music?: DramaMusicStatus | null
   busy: boolean
   llmConfigured: boolean
-  cloudAllow?: boolean
   streamText?: string
   pipeCur?: { stage: string; name: string; index?: number; total?: number } | null
   pipeThinkingChars?: number
@@ -21,7 +20,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'run-music', opts: { useCloud: boolean; instruction: string }): void
+  (e: 'run-music', opts: { instruction: string }): void
   (e: 'stop-music'): void
   (e: 'open-doc'): void
   (e: 'saved'): void
@@ -84,14 +83,8 @@ const loadMusic = async () => {
 
 // ---------- AI 生成全剧配乐 ----------
 const extraInstruction = ref('')
-const useCloud = ref(false)
-watch(
-  () => props.cloudAllow,
-  (v) => { if (v === false) useCloud.value = false },
-)
-
 const startGenerate = () => {
-  emit('run-music', { useCloud: useCloud.value, instruction: extraInstruction.value.trim() })
+  emit('run-music', { instruction: extraInstruction.value.trim() })
 }
 
 const isMusicRunning = computed(() =>
@@ -238,7 +231,7 @@ const copyAllPrompts = () => {
         </div>
         <p class="mp-desc">
           配乐是贯穿整部剧的听觉标识，统一保存在项目级《配乐方案.md》里，<b>不再随每集《视频提示词.md》重复生成</b>。
-          在这里一次设计好主题曲、角色主题、情绪配乐、插曲与转场音乐，整部剧共用；英文提示词可直接复制到 Suno、Udio 等模型生成音频母带，导出每集提示词包时也会自动附带这份全剧曲库。
+          在这里一次设计好主题曲、角色主题、情绪配乐、插曲与转场音乐，整部剧共用；中文提示词可直接复制到配乐生成模型生成音频母带，导出每集提示词包时也会自动附带这份全剧曲库。
         </p>
       </div>
       <div class="mp-top-r">
@@ -262,10 +255,6 @@ const copyAllPrompts = () => {
           :disabled="busy"
           placeholder="可选补充要求：如「更国风」「主角与反派共用变奏动机」「整体偏冷峻电子」「片头曲更燃一点」…"
         />
-        <label class="mp-cloud-chk" title="使用统一设置里的云端强模型生成本次全剧配乐（不影响其它阶段）">
-          <input v-model="useCloud" type="checkbox" :disabled="busy || !llmConfigured" />
-          用云端模型
-        </label>
         <button
           v-if="!busy"
           type="button"
@@ -348,7 +337,7 @@ const copyAllPrompts = () => {
         <p>配乐是整部剧共用的曲库，点上方「AI 生成全剧配乐」即可一次产出「音乐总纲 + 主题曲 / 角色主题 / 情绪配乐 / 插曲 / 转场音乐」。</p>
         <p>也可以点右上角「手工编辑原文」自己编写；不建议为每一集单独重做一套主题曲。</p>
         <div class="mp-empty-fmt">
-          <span>每个条目包含：类型 · 使用时机（全剧情境而非镜头区间）· 剧情作用 · 情绪与乐器 · 禁用项 · 英文提示词（默认纯音乐 instrumental, no vocals）</span>
+          <span>每个条目包含：类型 · 使用时机（全剧情境而非镜头区间）· 剧情作用 · 情绪与乐器 · 禁用项 · 中文提示词（默认写明纯音乐、无人声）</span>
         </div>
       </section>
 
@@ -459,7 +448,6 @@ const copyAllPrompts = () => {
 }
 .mp-inp:focus { border-color: var(--dr-accent); }
 .mp-inp::placeholder { color: var(--dr-text-3); }
-.mp-cloud-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dr-text-2); cursor: pointer; white-space: nowrap; }
 .mp-gen-btn { padding: 6px 14px; font-size: 12.5px; }
 .mp-gen-hint { font-size: 11.5px; color: var(--dr-text-3); }
 .mp-warn-line { font-size: 12px; color: var(--dr-warn-text); }

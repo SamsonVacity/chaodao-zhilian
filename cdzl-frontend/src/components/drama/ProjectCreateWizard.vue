@@ -2,7 +2,7 @@
 /**
  * 建项目 5 步向导（新建专用；编辑仍走原弹窗）：
  *  ① 题材 → ② 集数/单集时长/画幅 → ③ 原著导入（自动给出建议拆章数 + 一键开始拆解）
- *  → ④ 模型体检（文本探活 + 图片检查 + 推荐阶段模型分配）→ ⑤ 直接开跑。
+ *  → ④ 模型体检（统一文本/图片模型连通检查）→ ⑤ 直接开跑。
  * 每步都有默认值可跳过；需要项目 id 的操作（上传原著/导入/拆解）会惰性先创建项目并复用同一 id。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
@@ -14,7 +14,6 @@ import {
   getSourceExtract,
   importPlotPilotNovel,
   listPlotPilotNovels,
-  previewDramaRoutePreset,
   probeDramaImage,
   probeDramaLlm,
   startSourceExtract,
@@ -320,27 +319,10 @@ watch(sourceMode, (m) => {
   if (m === 'plotpilot' && !ppList.value.length) void loadPpList()
 })
 
-// ---------- 第 4 步：模型体检与路由推荐 ----------
+// ---------- 第 4 步：模型体检 ----------
 const textProbe = ref<{ ok: boolean; models?: string[]; error?: string } | null>(null)
 const imgProbe = ref<{ ok: boolean; configured: boolean; model: string; message?: string } | null>(null)
 const probeBusy = ref(false)
-const rpPreset = ref<'local-first' | 'quality-first'>('local-first')
-const rpSmall = ref('')
-const rpMid = ref('')
-const rpStrong = ref('')
-const rpCoreMode = ref<'local' | 'cloud'>('local')
-const rpApply = ref(false)
-const rpApplied = ref(false)
-const rpApplying = ref(false)
-const rpPreviewText = ref('')
-
-function guessModel(models: string[], kind: 'small' | 'mid' | 'strong'): string {
-  const lc = (s: string) => s.toLowerCase()
-  if (kind === 'small') return models.find((m) => /7b|8b|mini|small|lite|flash|haiku/.test(lc(m))) || ''
-  if (kind === 'mid') return models.find((m) => /32b|35b|30b|14b|plus|turbo/.test(lc(m))) || ''
-  return models.find((m) => /max|pro|deepseek|claude|opus|sonnet|r1|reasoner/.test(lc(m))) || ''
-}
-
 async function runModelProbe() {
   if (probeBusy.value) return
   probeBusy.value = true
@@ -350,59 +332,8 @@ async function runModelProbe() {
     else textProbe.value = { ok: false, error: String((t as any).reason?.message || t) }
     if (im.status === 'fulfilled') imgProbe.value = im.value as any
     else imgProbe.value = { ok: false, configured: false, model: '', message: String((im as any).reason?.message || im) }
-    const models = textProbe.value.models || []
-    if (!rpSmall.value) rpSmall.value = guessModel(models, 'small')
-    if (!rpMid.value) rpMid.value = guessModel(models, 'mid')
-    if (!rpStrong.value) rpStrong.value = guessModel(models, 'strong')
-    void refreshRpPreview()
   } finally {
     probeBusy.value = false
-  }
-}
-
-async function refreshRpPreview() {
-  try {
-    const r = await previewDramaRoutePreset({
-      preset: rpPreset.value,
-      small_model: rpSmall.value,
-      mid_model: rpMid.value,
-      strong_model: rpStrong.value,
-      core_mode: rpCoreMode.value,
-      apply: false,
-    })
-    rpPreviewText.value = r.groups.map((g) => `${g.label} → ${g.model}${g.follow_global ? '（跟随全局）' : ''}`).join('\n')
-    rpApplied.value = false
-  } catch {
-    rpPreviewText.value = '（填写模型名后自动生成预览）'
-  }
-}
-
-watch([rpPreset, rpSmall, rpMid, rpStrong, rpCoreMode], () => {
-  if (step.value === 3) void refreshRpPreview()
-})
-
-async function applyRecommended() {
-  if (rpApplying.value) return
-  if (!rpSmall.value.trim() || !rpStrong.value.trim()) {
-    msg.warning('小模型和强模型名不能为空（质量优先档至少填小模型与强模型）')
-    return
-  }
-  rpApplying.value = true
-  try {
-    await previewDramaRoutePreset({
-      preset: rpPreset.value,
-      small_model: rpSmall.value.trim(),
-      mid_model: rpMid.value.trim(),
-      strong_model: rpStrong.value.trim(),
-      core_mode: rpCoreMode.value,
-      apply: true,
-    })
-    rpApplied.value = true
-    msg.success('推荐模型分配已写入工坊阶段模型配置（全局生效）')
-  } catch (e: any) {
-    msg.error('套用失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    rpApplying.value = false
   }
 }
 
@@ -442,9 +373,6 @@ async function finish() {
     }
     const pid = await ensureProject()
     await syncMeta()
-    if (rpApply.value && !rpApplied.value && rpSmall.value && rpStrong.value) {
-      await applyRecommended()
-    }
     if (prebuildEpisodes.value) {
       const targetN = Math.min(Math.max(1, Number(form.episode_count) || 12), 30)
       const existing = new Set(projDetail.value?.episodes || [])
@@ -491,8 +419,6 @@ function resetState() {
   exStatus.value = null
   textProbe.value = null
   imgProbe.value = null
-  rpApplied.value = false
-  rpApply.value = false
   form.title = ''
   form.logline = ''
   form.director_style = ''
@@ -603,7 +529,7 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
           <el-button v-if="suggestRange" size="small" type="primary" :loading="exBusy || exStatus?.running" @click="startSuggestedExtract">
             {{ exStatus?.running ? '后台拆解中…' : `一键开始拆解（第 ${suggestRange.from}–${suggestRange.to} 章，共 ${suggestRange.count} 章）` }}
           </el-button>
-          <span class="wz-sub">模型消耗按上方设置的「原著拆解」模型计，默认走大模型或路由小模型</span>
+          <span class="wz-sub">模型消耗统一走「统一设置」里的文本模型</span>
         </div>
         <el-progress v-if="exStatus" :percentage="Math.round((exStatus.progress || 0) * 100)" style="margin-top: 8px" />
         <p v-if="exStatus" class="wz-sub">{{ exStatus.message }} <template v-if="exStatus.current">· 正在拆：第 {{ exStatus.current.seq }} 章 {{ exStatus.current.title }}</template></p>
@@ -612,7 +538,7 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
 
     <!-- ④ 模型体检 -->
     <div v-if="step === 3" class="wz-body">
-      <p class="wz-tip">检查文本与图片模型是否可用，并给出「省钱本地档 / 质量优先档」推荐分配（可选套用）。</p>
+      <p class="wz-tip">所有阶段生成统一使用「统一设置」里的文本模型与图片模型，不再区分本地/云端或按阶段路由。这里只检查模型是否可用；如需更换，请到工作台右上角「统一设置」修改。</p>
       <div class="wz-probe-row">
         <el-button size="small" :loading="probeBusy" @click="runModelProbe">重新体检</el-button>
         <span v-if="textProbe" :class="textProbe.ok ? 'wz-ok' : 'wz-bad'">
@@ -623,35 +549,6 @@ const ratioLabel = computed(() => ({ '9:16': '竖屏 9:16', '16:9': '横屏 16:9
         </span>
       </div>
 
-      <div class="wz-rp">
-        <div class="wz-row2">
-          <label class="wz-lb">路由方案
-            <el-select v-model="rpPreset">
-              <el-option label="省钱本地档（高频轻任务本地小模型）" value="local-first" />
-              <el-option label="质量优先档（核心阶段走强模型）" value="quality-first" />
-            </el-select>
-          </label>
-          <label class="wz-lb">核心 5 阶段模式
-            <el-select v-model="rpCoreMode" :disabled="rpPreset === 'quality-first'">
-              <el-option label="本地模型 + 质量升级兜底" value="local" />
-              <el-option label="云端强模型" value="cloud" />
-            </el-select>
-          </label>
-        </div>
-        <div class="wz-row3">
-          <label class="wz-lb">小模型（拆解/翻译）<input v-model="rpSmall" class="wz-in" placeholder="如 qwen2.5-7b" /></label>
-          <label class="wz-lb">中模型（分析/图提示词）<input v-model="rpMid" class="wz-in" placeholder="如 qwen2.5-32b" /></label>
-          <label class="wz-lb">强模型（核心创作）<input v-model="rpStrong" class="wz-in" placeholder="如 deepseek-chat" /></label>
-        </div>
-        <pre class="wz-prev">{{ rpPreviewText }}</pre>
-        <div class="wz-act-row">
-          <el-button size="small" @click="refreshRpPreview">刷新预览</el-button>
-          <el-button size="small" type="primary" secondary :loading="rpApplying" :disabled="rpApplied" @click="applyRecommended">
-            {{ rpApplied ? '已应用到全局配置 ✓' : '立即套用推荐模型分配' }}
-          </el-button>
-          <el-checkbox v-model="rpApply" label="点完成开跑时若未套用则自动套用（注意：整表替换全局阶段模型覆盖）" />
-        </div>
-      </div>
     </div>
 
     <!-- ⑤ 开跑 -->

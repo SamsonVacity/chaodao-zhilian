@@ -379,12 +379,12 @@ class Project:
     @classmethod
     def create(cls, title: str, brief: Optional[dict] = None) -> "Project":
         path = project_dir(_slug())
-        brief = brief or {}
+        brief = dict(brief or {})
+        brief["prompt_language"] = "zh-CN"
         args = ["--title", title]
         if brief.get("language"):
             args += ["--language", brief["language"]]
-        if brief.get("prompt_language"):
-            args += ["--prompt-language", brief["prompt_language"]]
+        args += ["--prompt-language", "zh-CN"]
         if brief.get("aspect_ratio"):
             args += ["--aspect-ratio", brief["aspect_ratio"]]
         if brief.get("episode_count"):
@@ -737,10 +737,10 @@ class Project:
             return False
         if not isinstance(data, dict):
             return False
-        fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
-        brief = self.meta.get("brief") if isinstance(self.meta.get("brief"), dict) else {}
-        general_lang = (fmt.get("prompt_language") or brief.get("prompt_language") or "en")
-        general_lang = str(general_lang).strip() or "en"
+        fmt = dict(data.get("format")) if isinstance(data.get("format"), dict) else {}
+        fmt["prompt_language"] = "zh-CN"
+        data["format"] = fmt
+        general_lang = "zh-CN"
 
         auth = data.get("creator_authority")
         if not isinstance(auth, dict):
@@ -763,7 +763,7 @@ class Project:
             choices.update({
                 "target_video_model": "minimax-h3",
                 "video_prompt_dialect": "minimax-h3",
-                "video_prompt_language": "en",
+                "video_prompt_language": "zh-CN",
                 "native_duration_seconds": {"min": 4, "max": 15},
                 "supported_generation_modes": ["text", "first_frame", "first_last_frame", "reference"],
                 "audio_generation": "same_pass",
@@ -1644,6 +1644,13 @@ class Project:
                 _emap.ensure_episodes(self)
             except Exception as _exc:  # noqa: BLE001
                 _warn_once("ensure_episodes(补建分集)", _exc)
+        if ok and stage.id == "image-prompts":
+            # 图片提示词过门禁后立即把「- 沿用图片」条目绑定到跨集已有成图（不复制文件、不重出图）
+            try:
+                from . import image_reuse as _reuse
+                _reuse.sync_reuse_bindings(self, episode)
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("沿用设定图自动绑定", _exc)
         if ok:
             # 4 个结构化产物的轻量契约 manifest：门禁通过时同步刷新 `.cdzl-contract/<阶段>.json`
             try:
@@ -1738,33 +1745,46 @@ class Project:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def prompt_language(self, family: str = "image") -> str:
-        """本阶段「可复制提示词」正文该用什么语种（与官方 checker 的读取顺序一致）。
+    def _ensure_prompt_language_zh(self) -> bool:
+        """把 short-drama.json 的图片/首帧与视频提示词语种同步为 zh-CN（旧项目自动纠正）。"""
+        p = self.path / f"{META_STEM}.json"
+        if not p.is_file():
+            return False
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        changed = False
+        fmt = data.get("format")
+        if isinstance(fmt, dict):
+            if fmt.get("prompt_language") != "zh-CN":
+                fmt["prompt_language"] = "zh-CN"
+                changed = True
+        else:
+            data["format"] = {"prompt_language": "zh-CN"}
+            changed = True
+        auth = data.get("creator_authority")
+        prof = auth.get("production_profile") if isinstance(auth, dict) else None
+        choices = prof.get("choices") if isinstance(prof, dict) else None
+        if isinstance(choices, dict) and choices.get("video_prompt_language") != "zh-CN":
+            choices["video_prompt_language"] = "zh-CN"
+            changed = True
+        if changed:
+            try:
+                p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except OSError:
+                return False
+        return True
 
-        图片提示词 / 分镜首尾帧读 short-drama.json 的 format.prompt_language；
-        视频提示词优先读已接受的 production_profile.choices.video_prompt_language，
-        未声明时回退到 format.prompt_language；配置文件没有时退回项目简报，再没有按 en。
-        以前生成提示词里没告诉模型这条，参考文档里又满是「默认 en」的英文示例，
-        结果项目配置明明是 zh-CN，模型也一路写成英文。
-        """
-        manifest = self._manifest()
-        fmt = manifest.get("format")
-        lang = fmt.get("prompt_language") if isinstance(fmt, dict) else None
-        if not isinstance(lang, str) or not lang.strip():
-            brief = self.meta.get("brief") if isinstance(self.meta, dict) else None
-            fallback = brief.get("prompt_language") if isinstance(brief, dict) else None
-            lang = fallback if isinstance(fallback, str) and fallback.strip() else "en"
-        lang = lang.strip()
-        if family == "video":
-            auth = manifest.get("creator_authority")
-            prof = auth.get("production_profile") if isinstance(auth, dict) else None
-            accepted = isinstance(prof, dict) and prof.get("status") == "accepted"
-            choices = prof.get("choices") if accepted else None
-            if isinstance(choices, dict):
-                declared = choices.get("video_prompt_language")
-                if isinstance(declared, str) and declared.strip():
-                    return declared.strip()
-        return lang
+    def prompt_language(self, family: str = "image") -> str:
+        """本阶段提示词正文统一用简体中文（zh-CN），并同步 manifest 让官方 checker 同口径。"""
+        try:
+            self._ensure_prompt_language_zh()
+        except Exception as _exc:  # noqa: BLE001
+            _warn_once("同步prompt_language中文", _exc)
+        return "zh-CN"
 
     def memory_text(self, budget: int = 6000) -> str:
         """项目连载记忆（角色/关系/伏笔/时间线/风格锚/世界规则/待解悬念）。
@@ -1785,6 +1805,13 @@ class Project:
             text = self.read_doc(s, episode)
             if text.strip() and not is_skeleton_text(text):
                 chunks.append((f"{EPISODE_DIR}/{episode}/{s.doc}", text))
+        # 图片提示词只依赖视觉设定，但单靠视觉设定容易漏掉剧本里的戏用道具/临时场景；
+        # 补充注入本集《剧本.md》供核对出场清单（不改 deps 拓扑）。
+        if stage.id == "image-prompts":
+            wstage = BY_ID.get("write")
+            wtext = self.read_doc(wstage, episode) if wstage else ""
+            if wtext.strip() and not is_skeleton_text(wtext):
+                chunks.append((f"{EPISODE_DIR}/{episode}/剧本.md（核对本集出场人物/场景/道具用）", wtext))
         total = sum(len(t) for _, t in chunks) or 1
         budget = config.context_budget
         out = []
@@ -1808,6 +1835,15 @@ class Project:
                 beats_text = ""
             if beats_text.strip():
                 out.append(f"### 上游数据：{EPISODE_DIR}/{episode}/节拍.json\n{beats_text}")
+        # 跨集视觉资产档案与全剧已确认设定图清单：保证外观跨集一致、能复用的不重画
+        if stage.id in ("assets", "image-prompts", "storyboard"):
+            try:
+                from . import image_reuse as _reuse
+                vctx = _reuse.visual_asset_context(self, episode)
+                if vctx.strip():
+                    out.append(vctx)
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("跨集视觉资产汇总注入", _exc)
         return "\n\n".join(out)
 
 
@@ -1856,7 +1892,7 @@ ID_RULES = {
     "write": "场景标题写成 `## EP{集号}-SC001 内|外|内外 · 地点 · 日/夜`。",
     "assets": "条目写成 `## <人物|造型|地点|道具> · <名称>`，跨镜不变的造型写 `- 连戏锁：LOCK-...`。",
     "storyboard": "每个镜头 `## SHOT-{EP}-001 · 标题`，按九列（镜号/时长/摄影角度/景别/画面内容/场景/声音/叙事目的）写成表格或字段，首帧可选 `### 首帧提示词` 段落；严格沿用导演定调.md 的风格与节奏。",
-    "image-prompts": "每条以 `## IMG-...` 开头，正文给可直接复制的提示词。",
+    "image-prompts": "每条 `## IMG-... · <名称>` + `- 参考：` + `### 可复制提示词`；可另加 `- 设定：`（如 `人物「沈默」`）、`- 基准图：IMG-...` 或 `- 沿用图片：<项目内图片路径>`（跨集直接沿用已有成图）。",
     "video-prompts": "每条以 `## MOTION-{EP}-001 · 标题` 开头，正文给可直接复制的视频提示词。",
     "develop": "分集地图按集列清阶段性结果与下集钩子。",
     "analyze": "给出改编价值判定与分集候选。",
@@ -2103,19 +2139,24 @@ def build_prompt(
         )
     if stage.id in ("image-prompts", "storyboard", "video-prompts"):
         prompt_lang = project.prompt_language("video" if stage.id == "video-prompts" else "image")
-        pl = prompt_lang.lower()
-        lang_name = "英文（English）" if pl.startswith("en") else ("简体中文" if pl.startswith("zh") else prompt_lang)
         lang_note = (
-            f"提示词语言（prompt_language）：{prompt_lang} —— 本阶段 `### 可复制提示词`"
-            f"（分镜为 `### 首帧提示词` / `### 尾帧提示词`）正文必须用{lang_name}书写；"
-            "对白、画内文字与参考槽位/编号按规范保留原样。"
-            "不要因为参考文件里的英文示例就改写成英文，也不要在同一份文档里混用两种语种。"
+            f"提示词语言（prompt_language）：{prompt_lang}（简体中文，语言硬约束）—— 本阶段 `### 可复制提示词`"
+            "（分镜为 `### 首帧提示词` / `### 尾帧提示词`）正文里的画面、光影、材质、动作、运镜、声音与氛围描写"
+            "必须直接用简体中文书写，不要整句或整段写英文，也不要先写英文再翻译。"
+            "本条语言规则优先于上文技能规范、模型卡及参考文件里的英文示例与「默认 prompt_language: en / 用英文描写」要求："
+            "英文示例只学习其信息结构与颗粒度，正文内容一律用中文重新表达，不要因为参考文件里的英文示例就改写成英文。"
+            "仅机读编号与固定格式标签保留英文原样：如 SHOT-/MOTION-/REF-/PLAN- 编号、<d>、@Image1、<Picture 1>、<Subject 1>，"
+            "以及模型卡规定的固定段落标签（integrated_multimodal_description、subject_definitions、summary、"
+            "retention_analysis、detailed_description、overall_soundscape、non_diegetic_music）和固定枚举值"
+            "（fully_preserved、partially_preserved、attribute_transfer、weak_reference、reference）；"
+            "角色台词保留中文原话放进 <d>[Chinese] 台词</d>（使用该标签的格式），不要中英双语重复写两遍。"
         )
         if stage.id == "video-prompts" and tvm == "minimax-h3":
             lang_note += (
-                "【MiniMax H3 专项】画面、动作、运镜、环境声描写用英文；角色台词逐字保留中文并放进 "
-                "<d>[Chinese] 台词原文</d>（标签内只放语言标记与台词），前方在标签外写明说话人（含视觉设定提示词名称与固定编号 S1/S2）"
-                "与语气语速；同框无台词正脸角色写 lips remain closed；non_diegetic_music 无配乐时写 N/A。"
+                "【MiniMax H3 专项】各固定英文段落标签后的画面、动作、运镜、环境声与主体描述全部用简体中文书写；"
+                "角色台词逐字保留中文并放进 <d>[Chinese] 台词原文</d>（标签内只放语言标记与台词），前方在标签外写明说话人"
+                "（含视觉设定提示词名称与固定编号 S1/S2）与中文语气语速；同框无台词正脸角色在描述里写明「嘴唇保持闭合，lips remain closed」；"
+                "non_diegetic_music 无配乐时写 `non_diegetic_music: N/A`；非实拍画风要求可用中文写明「非真人实拍、非照片写实」。"
                 "单次生成区间 4–15s、reference_image 最多 9 张：`- 时长：` 字段仍须等于 SHOT 时长（门禁硬校验），"
                 "若上游 SHOT 超过 15s（20/30s 档），在正文末尾注明「该镜超过 H3 单段上限，送生前需按 ≤15s 拆镜或多段续接」。"
             )
@@ -2131,8 +2172,10 @@ def build_prompt(
         book_ctx, book_stats = project.book_context()
     # 按本集 chapter_range 精准注入对应区间的逐章提取（develop / write 共用）
     ep_extract, ep_extract_stats = ("", {})
-    if stage.id in ("develop", "write"):
-        ep_extract, ep_extract_stats = project.episode_extract_context(episode)
+    if stage.id in ("develop", "write", "image-prompts"):
+        ep_extract, ep_extract_stats = project.episode_extract_context(
+            episode, budget=12000 if stage.id == "image-prompts" else 20000
+        )
 
     # 故事开发：滚动窗口分集规划（generate 首次/修复建图、extend 补拆后向后延展、outline 只写本集）
     ROLLING_BATCH_CAP = 8
@@ -2309,6 +2352,36 @@ def build_prompt(
                 "请写明需要补充哪些对标素材并给出拆解框架，严禁编造具体剧集的集长、镜长、对白密度等数据。"
             )
 
+    asset_rule_note = ""
+    if stage.id == "assets":
+        asset_rule_note = "\n".join([
+            "【跨集视觉设定一致性硬规则】",
+            "1. 对照上方「其他剧集已建档的视觉设定」：已出场过的人物/造型/地点/道具若核心外观未变，"
+            "必须**沿用原有名称、固定外观特征短语与连戏锁 LOCK 及锁定词原词**，不得另起名字或改动核心长相服装；"
+            "`- 外观特征：` 仍写完整固定特征（不要只写「同前」），变化写进 `- 本集状态：`。",
+            "2. 确实发生跨场持续的换装、重伤造型、场景改造时才新建 `造型` 或新状态条目，并在 `- 本集状态：` 写清相对旧状态的变化原因。",
+            "3. 若某设定已有上方「全剧已确认设定图清单」里的成图，外观按那张图对应设定保持一致；不要为同造型换一套描述。",
+        ])
+    elif stage.id == "image-prompts":
+        asset_rule_note = "\n".join([
+            "【跨集复用与自动配参考图硬规则（官方格式门禁兼容写法）】",
+            "1. 先对照上方「全剧已确认设定图清单」和本集剧本/视觉设定盘点："
+            "**外观未变且已有成图的角色/场景/道具，不要重复创作新设定图重画**。"
+            "若需要在《图片提示词.md》为本集保留该条目，写 `- 沿用图片：<清单里的已确认图片路径>`（或 `- 沿用：原IMG编号`），"
+            "同时 `- 参考：无（跨集沿用既有成图）`、照常写 `### 可复制提示词`（系统会自动把已有成图绑定到本条，批量出图与一键补缺图自动跳过、零出图成本）。",
+            "2. **只有新角色、新场景、新道具，或明确换装/战损/天气改造等状态变化**才写新的需出图条目。"
+            "新条目建议加一行 `- 设定：人物「名称」`（或 `造型「名称」` / `地点「名称」` / `道具「名称」`）对应《视觉设定.md》条目，"
+            "出图时系统会自动给同人物其它镜头挂上这张设定图。",
+            "3. 换装/状态变体图若要锁定本体长相，加一行 `- 基准图：原角色板IMG编号`（系统会自动垫本体已确认角色图走图生图）。"
+            "`- 参考：` 字段本身只写 `无` / `无（…）` 或严格 `REF-...` 语法，不要把 IMG 编号直接写进 `- 参考：`（会被官方门禁拒绝）。",
+            "4. 条目齐全：对照本集剧本与《视觉设定.md》，为本集**所有主要出场人物、主要地点场景、关键戏用道具**及必要的新状态覆盖设定图或沿用条目（不少于门禁最低条数）。",
+        ])
+    elif stage.id == "storyboard":
+        asset_rule_note = (
+            "【首帧自动配参考图联动】`- 出场设定：` 里的名称必须与《视觉设定.md》逐字一致（含 `人物「…」`/`造型「…」`/`地点「…」`/`道具「…」`），"
+            "系统出首帧时会自动按出场设定去全剧已确认设定图库匹配角色/场景/道具参考图。"
+            "`- 图片提示词项：` 只填**本集**《图片提示词.md》里真实存在的 IMG 编号（跨集已有成图可在本集写 `- 沿用图片` 条目承接，或在出场设定里保持同名即可自动关联）。"
+        )
     parts = [
         "## 项目简报",
         project.brief_text(episode),
@@ -2329,6 +2402,7 @@ def build_prompt(
         lang_note,
         stage.hint and f"要点：{stage.hint}",
         *hard_stage_rules(stage.id, project.target_seconds()),
+        asset_rule_note,
         instruction.strip() or "按技能说明完成本阶段。",
         bench_note,
         map_note,

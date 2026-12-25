@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * 统一设置抽屉（右侧滑出）—— 模型设置精简为四槽位并与令牌管理闭环：
- *  - 本地推理：文本 / 图片
- *  - 云端API：文本 / 图片
+ * 统一设置抽屉（右侧滑出）—— 模型设置精简为「文本模型 + 图片模型」两个槽位：
+ *  - 不再区分本地推理 / 云端 API，所有生成统一走配置好的文本模型与图片模型（底层由模型网关路由）。
  * 密钥不手填、不经过前端：只选模型与令牌，由模型网关按令牌鉴权并直接下发给工坊。
  * 令牌在「令牌管理」里停用/删除时，网关立即拒绝调用并自动清理工坊对应配置。
  * 其余非模型设置：项目参数（画幅/集数/时长）、折叠的高级项（ComfyUI 模板）。
@@ -26,7 +25,7 @@ const { message: msg } = createDiscreteApi(['message'])
 const { theme } = useDramaTheme()
 const router = useRouter()
 
-type SlotKey = 'local_text' | 'cloud_text' | 'local_image' | 'cloud_image'
+type SlotKey = 'text' | 'image'
 
 interface ModelPoolItem { name: string; ready: boolean; channel_id: number }
 interface TokenBrief {
@@ -40,14 +39,17 @@ interface TokenBrief {
   usedQuota: string
   expiredTime: number
 }
+interface PoolsShape {
+  text?: ModelPoolItem[]
+  image?: ModelPoolItem[]
+  localText?: ModelPoolItem[]
+  cloudText?: ModelPoolItem[]
+  localImage?: ModelPoolItem[]
+  cloudImage?: ModelPoolItem[]
+}
 interface DramaOptionsResp {
   data: {
-    pools: {
-      localText: ModelPoolItem[]
-      cloudText: ModelPoolItem[]
-      localImage: ModelPoolItem[]
-      cloudImage: ModelPoolItem[]
-    }
+    pools: PoolsShape
     tokens: TokenBrief[]
     activeGrant: { tokenId: number; model: string; baseUrl?: string } | null
   }
@@ -73,23 +75,11 @@ const cfgSaving = ref(false)
 const optionsLoading = ref(false)
 const optionsError = ref('')
 const tokens = ref<TokenBrief[]>([])
-const pools = ref<DramaOptionsResp['data']['pools']>({ localText: [], cloudText: [], localImage: [], cloudImage: [] })
+const pools = ref<PoolsShape>({})
 
-const slotModel = ref<Record<SlotKey, string>>({
-  local_text: '',
-  cloud_text: '',
-  local_image: '',
-  cloud_image: '',
-})
+const slotModel = ref<Record<SlotKey, string>>({ text: '', image: '' })
 /** 各槽位手动指定的令牌 id；0 = 自动匹配 */
-const slotTokenId = ref<Record<SlotKey, number>>({
-  local_text: 0,
-  cloud_text: 0,
-  local_image: 0,
-  cloud_image: 0,
-})
-const cloudAllow = ref(true)
-const imageSource = ref<'local' | 'cloud'>('local')
+const slotTokenId = ref<Record<SlotKey, number>>({ text: 0, image: 0 })
 
 const creatingToken = ref(false)
 
@@ -108,13 +98,28 @@ const mappingBusy = ref(false)
 
 const currentBrief = computed(() => ({ ...(props.brief || {}) }))
 
+function dedupItems(list: ModelPoolItem[]): ModelPoolItem[] {
+  const m = new Map<string, ModelPoolItem>()
+  for (const it of list) {
+    const prev = m.get(it.name)
+    if (!prev || (!prev.ready && it.ready)) m.set(it.name, it)
+  }
+  return [...m.values()].sort((a, b) => (a.ready !== b.ready ? (a.ready ? -1 : 1) : a.name.localeCompare(b.name)))
+}
+
+/** 优先用后端合并池；后端还是旧版时前端先合并去重兜底 */
+const textPool = computed(() =>
+  pools.value.text ? dedupItems(pools.value.text) : dedupItems([...(pools.value.localText || []), ...(pools.value.cloudText || [])]),
+)
+const imagePool = computed(() =>
+  pools.value.image ? dedupItems(pools.value.image) : dedupItems([...(pools.value.localImage || []), ...(pools.value.cloudImage || [])]),
+)
+
 const modelOptions = (list: ModelPoolItem[]) =>
   list.map((m) => ({ label: m.ready ? m.name : `${m.name}（保存时接入渠道）`, value: m.name }))
 
-const localTextOptions = computed(() => modelOptions(pools.value.localText))
-const cloudTextOptions = computed(() => modelOptions(pools.value.cloudText))
-const localImageOptions = computed(() => modelOptions(pools.value.localImage))
-const cloudImageOptions = computed(() => modelOptions(pools.value.cloudImage))
+const textOptions = computed(() => modelOptions(textPool.value))
+const imageOptions = computed(() => modelOptions(imagePool.value))
 
 const enabledTokens = computed(() => {
   const now = Date.now()
@@ -161,23 +166,21 @@ const tokenHint = (key: SlotKey): { text: string; warn: boolean } => {
   return { text: `自动使用令牌：${t.name}`, warn: false }
 }
 
-/** 已绑定过的槽位在打开时优先恢复其指定令牌 */
+/** 从配置回填两个统一槽位（优先新字段，回退旧 model_bindings 或当前 llm_model / image_model） */
 function fillFromConfig(cfg: DramaLlmConfig | null, opts?: { activeGrant?: { tokenId: number; model: string } | null }) {
   const mb = cfg?.model_bindings
   const grant = opts?.activeGrant
+  const textBound = mb?.text || mb?.local_text || mb?.cloud_text || null
+  const imgBound = mb?.image || mb?.local_image || mb?.cloud_image || null
+
   slotModel.value = {
-    local_text: mb?.local_text?.model || '',
-    cloud_text: mb?.cloud_text?.model || '',
-    local_image: mb?.local_image?.model || '',
-    cloud_image: mb?.cloud_image?.model || '',
+    text: textBound?.model || cfg?.llm_model || '',
+    image: imgBound?.model || cfg?.image_model || '',
   }
   slotTokenId.value = {
-    local_text: mb?.local_text?.token_id || 0,
-    cloud_text: mb?.cloud_text?.token_id || 0,
-    local_image: mb?.local_image?.token_id || 0,
-    cloud_image: mb?.cloud_image?.token_id || 0,
+    text: textBound?.token_id || 0,
+    image: imgBound?.token_id || 0,
   }
-  cloudAllow.value = cfg?.cloud_allow !== false
 
   // 若读到的是令牌虚拟别名（modelName），映射回其白名单里对应池中的真实模型名
   const normToPool = (key: SlotKey, list: ModelPoolItem[]) => {
@@ -186,43 +189,31 @@ function fillFromConfig(cfg: DramaLlmConfig | null, opts?: { activeGrant?: { tok
     const tid = slotTokenId.value[key]
     const t = tokens.value.find((x) => x.id === tid)
     const allow = t ? tokenAllowedModels(t) : []
-    const real = allow.find((m) => list.some((x) => x.name === m)) || list.find((x) => x.name === cur)?.name
+    const real = allow.find((m) => list.some((x) => x.name === m))
     if (real) slotModel.value[key] = real
+    else if (!list.length) return
+    else slotModel.value[key] = ''
   }
-  normToPool('local_text', pools.value.localText)
-  normToPool('cloud_text', pools.value.cloudText)
-  normToPool('local_image', pools.value.localImage)
-  normToPool('cloud_image', pools.value.cloudImage)
+  normToPool('text', textPool.value)
+  normToPool('image', imagePool.value)
 
-  // 兼容老授权：从未用四槽位保存过，但令牌管理页给工坊下发过主模型
-  if (!mb && grant && grant.tokenId) {
+  // 若当前 llm_model 不在可选池里但能从某令牌白名单推出真实模型，补上 token 关联
+  if (!textBound && slotModel.value.text) {
+    const t = tokens.value.find((x) => tokenAllowedModels(x).includes(slotModel.value.text))
+    if (t) slotTokenId.value.text = t.id
+  }
+
+  // 兼容老授权：从未保存过槽位，但令牌管理页给工坊下发过主模型
+  if (!textBound && !slotModel.value.text && grant && grant.tokenId) {
     const t = tokens.value.find((x) => x.id === grant.tokenId)
     const allow = t ? tokenAllowedModels(t) : []
     const realModel =
-      (pools.value.localText.some((x) => x.name === grant.model) || pools.value.cloudText.some((x) => x.name === grant.model)
-        ? grant.model
-        : allow.find((m) => pools.value.localText.some((x) => x.name === m)) ||
-          allow.find((m) => pools.value.cloudText.some((x) => x.name === m)) ||
-          allow[0] ||
-          grant.model)
-    if (pools.value.localText.some((x) => x.name === realModel)) {
-      slotModel.value.local_text = realModel
-      slotTokenId.value.local_text = grant.tokenId
-    } else if (pools.value.cloudText.some((x) => x.name === realModel)) {
-      slotModel.value.cloud_text = realModel
-      slotTokenId.value.cloud_text = grant.tokenId
-      slotModel.value.local_text = ''
-    }
+      (textPool.value.some((x) => x.name === grant.model) ? grant.model : allow.find((m) => textPool.value.some((x) => x.name === m))) ||
+      allow[0] ||
+      grant.model
+    slotModel.value.text = realModel
+    slotTokenId.value.text = grant.tokenId
   }
-
-  imageSource.value =
-    mb?.image_source === 'cloud'
-      ? 'cloud'
-      : mb?.image_source === 'local'
-        ? 'local'
-        : slotModel.value.local_image
-          ? 'local'
-          : 'cloud'
 }
 
 async function loadOptions() {
@@ -232,7 +223,7 @@ async function loadOptions() {
     const r = await request.get<DramaOptionsResp>('/models/grants/drama-options', { timeout: 15000 })
     const d = r?.data
     if (!d) throw new Error('未取到模型选项')
-    pools.value = d.pools || { localText: [], cloudText: [], localImage: [], cloudImage: [] }
+    pools.value = d.pools || {}
     tokens.value = d.tokens || []
     let cfg: DramaLlmConfig | null = props.llmCfg || null
     try {
@@ -293,8 +284,8 @@ function goTokens() {
 
 const saveModelSettings = async () => {
   if (cfgSaving.value) return
-  if (!slotModel.value.local_text && !slotModel.value.cloud_text) {
-    msg.warning('请至少选择一个文本模型（本地推理或云端API）')
+  if (!slotModel.value.text) {
+    msg.warning('请选择一个文本模型')
     return
   }
   cfgSaving.value = true
@@ -316,18 +307,13 @@ const saveModelSettings = async () => {
     }
 
     const body: Record<string, any> = {
-      cloud_allow: cloudAllow.value,
-      image_source: imageSource.value,
-    }
-    const pairs: Array<[SlotKey, string]> = [
-      ['local_text', 'local_text'],
-      ['cloud_text', 'cloud_text'],
-      ['local_image', 'local_image'],
-      ['cloud_image', 'cloud_image'],
-    ]
-    for (const [key, field] of pairs) {
-      const model = slotModel.value[key].trim()
-      body[field] = model ? { token_id: resolveTokenId(key), model } : null
+      text: slotModel.value.text.trim()
+        ? { token_id: resolveTokenId('text'), model: slotModel.value.text.trim() }
+        : null,
+      image: slotModel.value.image.trim()
+        ? { token_id: resolveTokenId('image'), model: slotModel.value.image.trim() }
+        : null,
+      cloud_allow: false,
     }
 
     const r = await request.post<any>('/models/grants/drama-apply', body, { timeout: 60000 })
@@ -347,14 +333,14 @@ const saveModelSettings = async () => {
     void (async () => {
       try {
         const p = await probeDramaLlm()
-        if (p.ok) msg.success(`文本模型已连通（${slotModel.value.local_text || slotModel.value.cloud_text}）`)
-        else msg.warning('文本渠道自检未通过：' + (p.error || '请到令牌管理检查令牌额度/状态'))
+        if (p.ok) msg.success(`文本模型已连通（${slotModel.value.text}）`)
+        else msg.warning('文本模型自检未通过：' + (p.error || '请到令牌管理检查令牌额度/状态'))
       } catch { /* 探活失败不反复弹 */ }
-      if (slotModel.value.local_image || slotModel.value.cloud_image) {
+      if (slotModel.value.image) {
         try {
           const im = await probeDramaImage()
-          if (im.ok) msg.success('图片渠道自检可用')
-          else msg.warning('图片渠道自检提示：' + (im.message || im.suggestion || '请确认所选图片模型支持网关出图'))
+          if (im.ok) msg.success('图片模型自检可用')
+          else msg.warning('图片模型自检提示：' + (im.message || im.suggestion || '请确认所选图片模型支持网关出图'))
         } catch { /* 忽略 */ }
       }
     })()
@@ -426,144 +412,72 @@ async function saveMapping() {
   <n-drawer
     :show="show"
     placement="right"
-    :width="580"
+    :width="560"
     style="max-width: 96vw"
     @update:show="(v: boolean) => emit('update:show', v)"
   >
     <n-drawer-content title="统一设置" closable>
       <div class="sd-wrap drama-root" :data-drama-theme="theme">
-        <!-- 本地推理 -->
+        <!-- 统一模型设置：只分文本 / 图片 -->
         <section class="sd-sec">
           <div class="sd-sec-head">
-            <h4>本地推理</h4>
-            <span class="sd-sec-sub">本机 / 局域网模型，不计云端 token 费用</span>
+            <h4>模型设置</h4>
+            <span class="sd-sec-sub">所有 AI 生成统一使用这里配置的模型</span>
           </div>
           <div class="sd-slot">
             <label class="sd-lb">
-              文本
+              文本模型
               <n-select
-                v-model:value="slotModel.local_text"
-                :options="localTextOptions"
+                v-model:value="slotModel.text"
+                :options="textOptions"
                 :loading="optionsLoading"
                 size="small"
                 filterable
-                placeholder="选择本地文本模型"
+                placeholder="选择文本模型（剧本、分镜、提示词、配乐、修复通用）"
               />
             </label>
-            <div v-if="slotModel.local_text" class="sd-token-row">
+            <div v-if="slotModel.text" class="sd-token-row">
               <span class="sd-token-lb">令牌</span>
               <n-select
-                v-model:value="slotTokenId.local_text"
+                v-model:value="slotTokenId.text"
                 :options="tokenOptions"
                 size="tiny"
                 class="sd-token-sel"
               />
             </div>
-            <div v-if="tokenHint('local_text').text" class="sd-tk-hint" :class="{ warn: tokenHint('local_text').warn }">
-              {{ tokenHint('local_text').text }}
+            <div v-if="tokenHint('text').text" class="sd-tk-hint" :class="{ warn: tokenHint('text').warn }">
+              {{ tokenHint('text').text }}
             </div>
           </div>
           <div class="sd-slot">
             <label class="sd-lb">
-              图片
+              图片模型
               <n-select
-                v-model:value="slotModel.local_image"
-                :options="localImageOptions"
+                v-model:value="slotModel.image"
+                :options="imageOptions"
                 :loading="optionsLoading"
                 size="small"
                 filterable
                 clearable
-                placeholder="不使用本地图片模型"
+                placeholder="选择图片模型（视觉设定图、分镜首帧出图）"
               />
             </label>
-            <div v-if="slotModel.local_image" class="sd-token-row">
+            <div v-if="slotModel.image" class="sd-token-row">
               <span class="sd-token-lb">令牌</span>
               <n-select
-                v-model:value="slotTokenId.local_image"
+                v-model:value="slotTokenId.image"
                 :options="tokenOptions"
                 size="tiny"
                 class="sd-token-sel"
               />
             </div>
-            <div v-if="tokenHint('local_image').text" class="sd-tk-hint" :class="{ warn: tokenHint('local_image').warn }">
-              {{ tokenHint('local_image').text }}
+            <div v-if="tokenHint('image').text" class="sd-tk-hint" :class="{ warn: tokenHint('image').warn }">
+              {{ tokenHint('image').text }}
             </div>
           </div>
-          <p v-if="!pools.localText.length && !optionsLoading" class="sd-hint">
-            网关里暂未接入本地推理渠道的文本模型；可在「模型管理 → 渠道」添加本地渠道（type=local），或改用下方云端 API。
+          <p v-if="!textPool.length && !optionsLoading" class="sd-hint">
+            网关里暂未接入可用的文本模型，请先到「模型管理 → 渠道」添加并启用渠道。
           </p>
-        </section>
-
-        <!-- 云端 API -->
-        <section class="sd-sec">
-          <div class="sd-sec-head">
-            <h4>云端API</h4>
-            <span class="sd-sec-sub">走网关外部渠道，按所选令牌计额度</span>
-          </div>
-          <div class="sd-slot">
-            <label class="sd-lb">
-              文本
-              <n-select
-                v-model:value="slotModel.cloud_text"
-                :options="cloudTextOptions"
-                :loading="optionsLoading"
-                size="small"
-                filterable
-                clearable
-                placeholder="不启用云端文本模型"
-              />
-            </label>
-            <template v-if="slotModel.cloud_text">
-              <div class="sd-token-row">
-                <span class="sd-token-lb">令牌</span>
-                <n-select
-                  v-model:value="slotTokenId.cloud_text"
-                  :options="tokenOptions"
-                  size="tiny"
-                  class="sd-token-sel"
-                />
-              </div>
-              <div class="sd-tk-hint" :class="{ warn: tokenHint('cloud_text').warn }">
-                {{ tokenHint('cloud_text').text }}
-              </div>
-              <label class="sd-chk" style="margin-top: 6px">
-                <input v-model="cloudAllow" type="checkbox" />
-                <span>允许云端增强兜底（本地多次不过关时可用云端重跑，每次先询问确认；原著原文不发云端）</span>
-              </label>
-            </template>
-          </div>
-          <div class="sd-slot">
-            <label class="sd-lb">
-              图片
-              <n-select
-                v-model:value="slotModel.cloud_image"
-                :options="cloudImageOptions"
-                :loading="optionsLoading"
-                size="small"
-                filterable
-                clearable
-                placeholder="不使用云端图片模型"
-              />
-            </label>
-            <div v-if="slotModel.cloud_image" class="sd-token-row">
-              <span class="sd-token-lb">令牌</span>
-              <n-select
-                v-model:value="slotTokenId.cloud_image"
-                :options="tokenOptions"
-                size="tiny"
-                class="sd-token-sel"
-              />
-            </div>
-            <div v-if="tokenHint('cloud_image').text" class="sd-tk-hint" :class="{ warn: tokenHint('cloud_image').warn }">
-              {{ tokenHint('cloud_image').text }}
-            </div>
-          </div>
-
-          <div v-if="slotModel.local_image && slotModel.cloud_image" class="sd-img-src">
-            <span>出图使用：</span>
-            <label><input v-model="imageSource" type="radio" value="local" /> 本地推理</label>
-            <label><input v-model="imageSource" type="radio" value="cloud" /> 云端API</label>
-          </div>
         </section>
 
         <!-- 令牌闭环入口 -->
@@ -649,7 +563,7 @@ async function saveMapping() {
 .sd-sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 .sd-sec-head h4 { margin: 0; }
 .sd-sec-sub { font-size: 11px; color: var(--wb-t3, #888); }
-.sd-slot { padding: 8px 0; border-top: 1px dashed var(--wb-line, #eee); }
+.sd-slot { padding: 10px 0; border-top: 1px dashed var(--wb-line, #eee); }
 .sd-slot:first-of-type { border-top: none; padding-top: 0; }
 .sd-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .sd-lb { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--wb-t2, #555); font-weight: 500; }
@@ -662,10 +576,7 @@ async function saveMapping() {
 .sd-tk-hint.warn { color: var(--dr-warn-text, #b76e00); }
 .sd-hint { font-size: 11.5px; color: var(--wb-t3, #888); line-height: 1.6; margin: 6px 0; }
 .sd-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.sd-chk { display: flex; align-items: flex-start; gap: 6px; font-size: 11.5px; line-height: 1.5; cursor: pointer; color: var(--wb-t2, #555); }
 .sd-warn { color: var(--dr-warn-text, #b76e00); font-size: 11.5px; margin-top: 4px; }
-.sd-img-src { display: flex; align-items: center; gap: 14px; font-size: 12px; padding: 6px 0 2px; color: var(--wb-t1, #333); }
-.sd-img-src label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .sd-token-bar { border: 1px solid var(--wb-line, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--dr-surface-1, transparent); }
 .sd-token-bar-text { font-size: 11.5px; color: var(--wb-t3, #888); line-height: 1.5; }
 .sd-adv-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }

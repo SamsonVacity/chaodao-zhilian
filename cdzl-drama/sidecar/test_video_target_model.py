@@ -72,9 +72,9 @@ class VideoTargetModelTest(unittest.TestCase):
             prof = m["creator_authority"]["production_profile"]
             self.assertEqual(prof["status"], "accepted")
             self.assertEqual(prof["choices"]["target_video_model"], "minimax-h3")
-            self.assertEqual(prof["choices"]["video_prompt_language"], "en")
+            self.assertEqual(prof["choices"]["video_prompt_language"], "zh-CN")
             self.assertEqual(prof["choices"]["native_duration_seconds"], {"min": 4, "max": 15})
-            self.assertEqual(reloaded.prompt_language("video"), "en")
+            self.assertEqual(reloaded.prompt_language("video"), "zh-CN")
             self.assertEqual(reloaded.prompt_language("image"), "zh-CN")
 
             sk = skills.load("short-drama-video-prompts")
@@ -86,7 +86,8 @@ class VideoTargetModelTest(unittest.TestCase):
             self.assertEqual(stats["model_card"], "minimax-h3.md")
             self.assertIn("<d>[Chinese]", msgs[-1]["content"])
             self.assertIn("lips remain closed", msgs[-1]["content"])
-            self.assertIn("英文（English）", msgs[-1]["content"])
+            self.assertIn("简体中文", msgs[-1]["content"])
+            self.assertIn("语言硬约束", msgs[-1]["content"])
 
             # 切回 generic：清理 H3 残留字段，恢复中文提示词
             reloaded.update_meta({"brief": {"target_video_model": "generic"}})

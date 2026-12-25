@@ -1413,6 +1413,8 @@ export interface DramaLlmConfig {
   llm_stage_max_tokens?: Record<string, number>
   /** 四槽位（本地/云端 × 文本/图片）令牌绑定元信息（不含密钥） */
   model_bindings?: {
+    text?: { token_id: number; token_name?: string; model: string } | null
+    image?: { token_id: number; token_name?: string; model: string } | null
     local_text?: { token_id: number; token_name?: string; model: string } | null
     cloud_text?: { token_id: number; token_name?: string; model: string } | null
     local_image?: { token_id: number; token_name?: string; model: string } | null
@@ -1612,6 +1614,12 @@ export const restoreDramaDocVersion = (id: string, stage: string, vid: string, e
 
 // ---------- 阶段配图：3 张候选对比 → 确认保存 / 重新生成 ----------
 
+export interface DramaImageAutoRef {
+  rel: string
+  role: string
+  reason?: string
+}
+
 export interface DramaImagePromptEntry {
   id: string
   key: string
@@ -1619,7 +1627,9 @@ export interface DramaImagePromptEntry {
   name: string
   part: string
   prompt: string
-  bound?: { rel: string; key: string; updated_at?: string } | null
+  bound?: { rel: string; key: string; updated_at?: string; reuse_auto?: boolean; reused_from_ep?: string } | null
+  reused?: boolean
+  auto_refs?: DramaImageAutoRef[]
 }
 
 export const getDramaImagePrompts = (id: string, stage: string, ep?: string) =>
@@ -1702,7 +1712,7 @@ export interface DramaRecentCandidateBatch {
 export const startDramaImageGenTask = (
   id: string,
   ep: string,
-  body: { stage: string; prompt: string; entry_id?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string; ref_rels?: string[]; ref_roles?: string[] },
+  body: { stage: string; prompt: string; entry_id?: string; entry_key?: string; count?: number; seed?: number | null; style_suffix?: string; ref_rel?: string; ref_rels?: string[]; ref_roles?: string[]; auto_ref?: boolean },
 ) =>
   http
     .post<DramaImageGenTask>(
@@ -1952,6 +1962,8 @@ export interface DramaImageBatchResult {
   gen_id?: string
   stage?: string
   error?: string
+  auto_ref_used?: boolean
+  ref_rels?: string[]
   candidates?: { index: number; ok: boolean; rel: string | null; error?: string | null }[]
 }
 
@@ -1975,7 +1987,7 @@ export interface DramaImageDelivery {
   shot_first: { total: number; bound: number; unbound: number; unbound_keys: string[] }
   shot_tail: { total: number; bound: number; unbound: number; unbound_keys: string[] }
   unbound_keys: string[]
-  items: { key: string; id: string; label: string; part: string; stage_id: string; bound?: { rel?: string } | null; prompt?: string }[]
+  items: { key: string; id: string; label: string; part: string; stage_id: string; bound?: { rel?: string; reuse_auto?: boolean; reused_from_ep?: string } | null; prompt?: string }[]
   saved_count: number
   bindings_count: number
   batch: DramaImageBatchStatus
@@ -1989,7 +2001,7 @@ export const getDramaImageDelivery = (id: string, ep?: string) =>
     .then((r) => unwrap<DramaImageDelivery>(r.data))
 
 export const startDramaImageBatch = (id: string, ep: string, keys?: string[], count = 1,
-  extra?: { seed?: number | null; style_suffix?: string; ref_rel?: string }) =>
+  extra?: { seed?: number | null; style_suffix?: string; ref_rel?: string; auto_ref?: boolean }) =>
   http
     .post<DramaImageBatchStatus>(`/drama/projects/${encodeURIComponent(id)}/images/batch`, {
       keys: keys || [], count, ...(extra || {}),

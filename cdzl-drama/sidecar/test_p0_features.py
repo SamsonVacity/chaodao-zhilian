@@ -189,7 +189,8 @@ class MusicPromptsTest(unittest.TestCase):
             self.assertIn("不要", vp_note)
             book_note = music_prompts.book_prompt_note()
             self.assertIn("MUSIC-01", book_note)
-            self.assertIn("instrumental", book_note)
+            self.assertIn("纯音乐、无人声", book_note)
+            self.assertIn("简体中文", book_note)
             self.assertIn("音乐总纲", book_note)
             # build_prompt 需要技能对象，用轻量桩代替
             class FakeSkill:

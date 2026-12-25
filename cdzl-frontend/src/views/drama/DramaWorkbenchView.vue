@@ -31,7 +31,6 @@ import { renderMarkdown } from '@/components/drama/markdown'
 import DramaThemeToggle from '@/components/drama/DramaThemeToggle.vue'
 import DramaBoardPanel from './DramaBoardPanel.vue'
 import { useDramaTheme } from '@/composables/useDramaTheme'
-import request from '@/api/request'
 import type { DramaGateFixResult } from '@/api/drama'
 import {
   createDramaEpisode,
@@ -39,7 +38,6 @@ import {
   deleteDramaStageDoc,
   gateDramaStage,
   fixDramaGate,
-  translateDramaText,
   exportDramaEpisode,
   getDramaPipeline,
   getDramaProject,
@@ -65,7 +63,6 @@ import {
   type DramaGateIssue,
   getDramaInject,
   getDramaLlmConfig,
-  probeDramaLlm,
   saveDramaLlmStages,
   type DramaLlmConfig,
   type InjectStats,
@@ -106,13 +103,9 @@ import {
   type DramaUsageStats,
   type DramaImageDelivery,
   type DramaImageBatchResult,
-  getDramaQa,
-  type DramaQaOverview,
-  type DramaUpgradeOffer,
   startSourceExtract,
   getSourceExtract,
 } from '@/api/drama'
-import { useAuthStore } from '@/stores/auth'
 import { getUsageByTag, stageLabel, type UsageByTagResponse } from '@/api/usage'
 import {
   directorHint,
@@ -191,7 +184,6 @@ const naiveOverrides = computed(() => {
 })
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
 
 // ---------- 标签页 ----------
 
@@ -836,12 +828,6 @@ watch(stageId, () => {
   }
   loadDoc()
   void loadInject()
-  if (qaOpen.value) void loadQa()
-})
-watch(ep, () => { if (qaOpen.value) void loadQa() })
-watch([pid, ep], () => {
-  pipeUpgrade.value = null
-  cloudLastResult.value = null
 })
 
 let pipePollTimer: number | null = null
@@ -872,17 +858,15 @@ onMounted(() => {
   }, 2500)
   // 直接以流水线页打开时 tab 不会再变，watch 不触发，这里补拉一次用量
   if (tab.value === 'pipeline') void loadUsage()
-  // 右栏「记忆与审查」卡片需要摘要；深链到记忆/审查标签时同样直接展示
-  void loadMemory()
-  void loadReview()
+  // 记忆/审查标签页在切过去时由 watch(tab) 拉取，深链直达时这里补拉一次
+  if (tab.value === 'memory') void loadMemory()
+  if (tab.value === 'review') void loadReview()
   if (tab.value === 'source') void syncBookStatus()
-  void loadQa()
 })
 onBeforeUnmount(() => {
   pipeAbort?.abort()
   if (pipePollTimer) window.clearInterval(pipePollTimer)
   stopBookPoll()
-  closeSwitch()
 })
 
 // 站内从一个项目跳到另一个项目（下拉切换 / 从「全部项目」矩阵点回来）时，
@@ -964,50 +948,6 @@ type PipeBlock = {
 const pipeBlock = ref<PipeBlock | null>(null)
 const fixBusy = ref(false)
 let pipeAbort: AbortController | null = null
-
-/** 云端强模型升级建议：询问模式下只有用户点确认才会真发云端请求 */
-type CloudOfferCard = DramaUpgradeOffer & {
-  stage: string
-  ep?: string
-  stageName?: string
-  kind?: 'run' | 'fix'
-}
-const pipeUpgrade = ref<CloudOfferCard | null>(null)
-const cloudActionBusy = ref(false)
-/** 最近一次云端产出（用于「一键回退本地版本」与切换来源展示） */
-const cloudLastResult = ref<{
-  stage: string
-  stageName: string
-  ep: string
-  model: string
-  rollbackId: string
-} | null>(null)
-const cloudRollbackBusy = ref(false)
-
-/** 只读问答抽屉（纯读本地状态 / 提示词构成 / 依赖图 / 快照，不调模型） */
-const qaOpen = ref(true)
-const qaTab = ref<'locked' | 'fed' | 'impact' | 'last_diff'>('locked')
-const qaData = ref<DramaQaOverview | null>(null)
-const qaLoading = ref(false)
-
-const loadQa = async () => {
-  if (!pid.value || !qaOpen.value) return
-  qaLoading.value = true
-  try {
-    qaData.value = await getDramaQa(pid.value, ep.value || undefined, stageId.value || undefined)
-  } catch {
-    // 只读辅助卡：拉不到时保留上一次结果，不弹错误打断创作
-  } finally {
-    qaLoading.value = false
-  }
-}
-
-watch(qaOpen, (v) => { if (v) void loadQa() })
-
-const selectQaTab = (t: 'locked' | 'fed' | 'impact' | 'last_diff') => {
-  qaTab.value = t
-  void loadQa()
-}
 
 /** 当前正在直播的阶段（只有用户正看着「正在生成的那一步」时才用流式正文替换文档区） */
 const liveStage = computed(() => (pipeCur.value && pipeCur.value.stage === stageId.value ? pipeCur.value : null))
@@ -1096,50 +1036,8 @@ watch(
   },
 )
 
-// ---------- 英文提示词：快捷复制 + 按需中文翻译（只展示，不改文档） ----------
+// ---------- 提示词快捷复制（提示词直接生成并显示中文） ----------
 const docRef = ref<HTMLElement | null>(null)
-
-/** 与官方 checker 的语种推断一致：中文占主导算中文，其余（英文为主）才给翻译按钮 */
-const isForeignPrompt = (text: string): boolean => {
-  const raw = (text || '').trim()
-  if (!raw) return false
-  const cjk = (raw.match(/[\u3400-\u9fff]/g) || []).length
-  const ascii = (raw.match(/[A-Za-z]/g) || []).length
-  return ascii > 0 && !(cjk > 0 && cjk * 3 >= ascii)
-}
-
-const TR_KEY_PREFIX = 'cdzl:drama:tr:zh:v1:'
-const trMem = new Map<string, string>()
-/** FNV-1a 32 位 + 长度：同一段提示词不论在哪个文档/条目里都命中同一份缓存 */
-const trKey = (text: string): string => {
-  let h = 2166136261
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return `${text.length.toString(36)}-${(h >>> 0).toString(36)}`
-}
-const getCachedTr = (text: string): string => {
-  const k = trKey(text)
-  const mem = trMem.get(k)
-  if (mem) return mem
-  try {
-    const v = window.localStorage.getItem(TR_KEY_PREFIX + k) || ''
-    if (v) trMem.set(k, v)
-    return v
-  } catch {
-    return ''
-  }
-}
-const setCachedTr = (text: string, translation: string) => {
-  const k = trKey(text)
-  trMem.set(k, translation)
-  try {
-    window.localStorage.setItem(TR_KEY_PREFIX + k, translation)
-  } catch {
-    /* 配额满 / 隐私模式：本次会话内存里仍然可用 */
-  }
-}
 
 /** 从渲染后的提示词块里取回纯文本（按行拼回去，与文档里 `>` 引用块正文一致） */
 const promptTextOf = (wrap: HTMLElement): string => {
@@ -1149,148 +1047,6 @@ const promptTextOf = (wrap: HTMLElement): string => {
     .filter((x) => x !== '')
     .join('\n')
     .trim()
-}
-
-const renderTrBox = (trEl: HTMLElement, text: string, mode: 'loading' | 'done' | 'error') => {
-  trEl.hidden = false
-  trEl.textContent = ''
-  trEl.classList.toggle('err', mode === 'error')
-  const head = document.createElement('div')
-  head.className = 'wb-prompt-tr-h'
-  if (mode === 'loading') {
-    const spin = document.createElement('span')
-    spin.className = 'wb-prompt-tr-spin'
-    head.appendChild(spin)
-    head.appendChild(document.createTextNode('中文译文（连接模型中…）'))
-  } else {
-    head.textContent = mode === 'error' ? '中文译文（翻译失败）' : '中文译文'
-  }
-  const body = document.createElement('div')
-  body.className = 'wb-prompt-tr-b'
-  body.textContent = text
-  trEl.appendChild(head)
-  trEl.appendChild(body)
-}
-
-/** 文档重新渲染后：按缓存把译文挂回来，并给非英文的提示词藏掉翻译按钮 */
-const syncPromptTools = () => {
-  const root = docRef.value
-  if (!root) return
-  root.querySelectorAll('.wb-prompt').forEach((node) => {
-    const wrap = node as HTMLElement
-    const text = promptTextOf(wrap)
-    const trBtn = wrap.querySelector('[data-wb-translate]') as HTMLButtonElement | null
-    const trEl = wrap.querySelector('[data-wb-tr]') as HTMLElement | null
-    const copyBtn = wrap.querySelector('[data-wb-copy]') as HTMLButtonElement | null
-    const busy = wrap.dataset.trBusy === '1'
-    const foreign = isForeignPrompt(text)
-    if (copyBtn) copyBtn.title = '复制这段提示词'
-    if (trBtn) {
-      trBtn.hidden = !foreign
-      if (!busy) trBtn.textContent = '中文翻译'
-    }
-    if (!trEl) return
-    if (!foreign) {
-      trEl.hidden = true
-      return
-    }
-    const cached = getCachedTr(text)
-    if (cached) {
-      if (!busy) renderTrBox(trEl, cached, 'done')
-      if (trBtn && !busy) trBtn.textContent = '收起译文'
-    } else if (!busy) {
-      trEl.hidden = true
-    }
-  })
-}
-
-const translatePromptBlock = async (wrap: HTMLElement) => {
-  const text = promptTextOf(wrap)
-  if (!text) return
-  const trEl = wrap.querySelector('[data-wb-tr]') as HTMLElement | null
-  const btn = wrap.querySelector('[data-wb-translate]') as HTMLButtonElement | null
-  if (!trEl || !btn) return
-  const cached = getCachedTr(text)
-  if (cached) {
-    if (!trEl.hidden) {
-      trEl.hidden = true
-      btn.textContent = '中文翻译'
-    } else {
-      renderTrBox(trEl, cached, 'done')
-      btn.textContent = '收起译文'
-    }
-    return
-  }
-  if (wrap.dataset.trBusy === '1') return
-  wrap.dataset.trBusy = '1'
-  btn.disabled = true
-  btn.textContent = '翻译中…'
-  renderTrBox(trEl, '正在连接翻译模型…', 'loading')
-  const startMs = Date.now()
-  let thinkChars = 0
-  let gotDelta = false
-  let acc = ''
-  let err = ''
-
-  const updateProgress = () => {
-    if (gotDelta) return
-    const secs = Math.floor((Date.now() - startMs) / 1000)
-    const head = trEl.querySelector('.wb-prompt-tr-h')
-    const body = trEl.querySelector('.wb-prompt-tr-b')
-    if (thinkChars > 0) {
-      if (head) {
-        head.textContent = ''
-        const spin = document.createElement('span')
-        spin.className = 'wb-prompt-tr-spin'
-        head.appendChild(spin)
-        head.appendChild(document.createTextNode(`中文译文（模型思考中 · 已等待 ${secs} 秒）`))
-      }
-      if (body) {
-        body.textContent = `模型正在理解提示词并组织中文表达（已思考约 ${thinkChars} 字），思考完成后译文会逐字显示在这里…`
-      }
-    } else if (body) {
-      body.textContent = `正在连接翻译模型…已等待 ${secs} 秒。思考型模型首次翻译通常需 20–40 秒思考，请稍候，不要重复点击。`
-    }
-  }
-  const trTimer = window.setInterval(updateProgress, 1000)
-  updateProgress()
-
-  try {
-    await translateDramaText(pid.value, text, ep.value || '', (e) => {
-      if (e.event === 'thinking') {
-        thinkChars = Number(e.data?.chars || 0)
-        updateProgress()
-      } else if (e.event === 'delta') {
-        gotDelta = true
-        acc += String(e.data?.text || '')
-        const head = trEl.querySelector('.wb-prompt-tr-h')
-        if (head && head.textContent?.includes('模型思考中')) {
-          head.textContent = '中文译文（正在输出…）'
-        }
-        const body = trEl.querySelector('.wb-prompt-tr-b')
-        if (body) body.textContent = acc || '正在输出译文…'
-      } else if (e.event === 'done') {
-        acc = String(e.data?.text || acc)
-      } else if (e.event === 'error') {
-        err = String(e.data?.message || '翻译失败')
-      }
-    })
-  } catch (e: any) {
-    err = e?.message || String(e || '翻译失败')
-  } finally {
-    window.clearInterval(trTimer)
-  }
-  wrap.dataset.trBusy = ''
-  btn.disabled = false
-  const out = acc.trim()
-  if (err || !out) {
-    renderTrBox(trEl, err || '模型没有返回译文', 'error')
-    btn.textContent = '重试翻译'
-    return
-  }
-  setCachedTr(text, out)
-  renderTrBox(trEl, out, 'done')
-  btn.textContent = '收起译文'
 }
 
 const writeClipboard = async (text: string): Promise<boolean> => {
@@ -1322,37 +1078,25 @@ const writeClipboard = async (text: string): Promise<boolean> => {
 /** 文档区按钮走事件委托（v-html 里的按钮不能直接绑 Vue 事件） */
 const onPromptDocClick = async (ev: MouseEvent) => {
   const target = ev.target as HTMLElement | null
-  const btn = target?.closest?.('button[data-wb-copy], button[data-wb-translate]') as HTMLButtonElement | null
+  const btn = target?.closest?.('button[data-wb-copy]') as HTMLButtonElement | null
   if (!btn) return
   const wrap = btn.closest('.wb-prompt') as HTMLElement | null
   if (!wrap) return
   ev.preventDefault()
-  if (btn.hasAttribute('data-wb-copy')) {
-    const text = promptTextOf(wrap)
-    if (!text) return
-    const ok = await writeClipboard(text)
-    if (ok) {
-      msg.success('已复制提示词')
-      const prev = btn.textContent || '复制'
-      btn.textContent = '已复制'
-      window.setTimeout(() => {
-        if (btn.isConnected) btn.textContent = prev
-      }, 1600)
-    } else {
-      msg.error('复制失败，请手动选中文本复制')
-    }
-    return
+  const text = promptTextOf(wrap)
+  if (!text) return
+  const ok = await writeClipboard(text)
+  if (ok) {
+    msg.success('已复制提示词')
+    const prev = btn.textContent || '复制'
+    btn.textContent = '已复制'
+    window.setTimeout(() => {
+      if (btn.isConnected) btn.textContent = prev
+    }, 1600)
+  } else {
+    msg.error('复制失败，请手动选中文本复制')
   }
-  if (btn.hasAttribute('data-wb-translate')) void translatePromptBlock(wrap)
 }
-
-watch(docText, () => {
-  void nextTick(syncPromptTools)
-})
-watch(pipeCur, (cur, prev) => {
-  // 生成结束 / 切回普通文档：v-html 重新挂载后把已缓存的译文补回来
-  if (!cur && prev) void nextTick(syncPromptTools)
-})
 
 /** 服务端还有任务在跑（可能是别的标签页/别的电脑开的） */
 const pipeRunning = computed(() => !!pipe.value?.running)
@@ -1390,67 +1134,15 @@ const pipeLastText = computed(() => {
  * 「用哪个模型、上限多少、来自哪一层」——显示出来的必须是真正发出去的值，
  * 不能拿全局默认糊弄，否则「为什么这集只出了 800 字」永远查不明白。
  */
-const stageLlm = computed<StageLlmInfo | null>(() => {
-  const sid = curStage.value?.id
-  if (!sid) return null
-  return pipe.value?.llm?.stages?.[sid] || null
-})
-
 const stageLlmOf = (sid: string): StageLlmInfo | null => pipe.value?.llm?.stages?.[sid] || null
 
-const LLM_SOURCE_TEXT: Record<string, string> = {
-  runtime: '网关授权',
-  'env-stage': '环境变量（阶段）',
-  stage: '阶段指定',
-  env: '环境变量',
-  // 没有配置过、用的是代码默认值
-  default: '默认配置',
-  global: '环境变量',
-}
-
-const llmSourceText = computed(
-  () => LLM_SOURCE_TEXT[stageLlm.value?.source || pipe.value?.llm.source || ''] || '环境变量',
-)
-
-/** 某个全局配置项是否还在用代码默认值（服务器没配置过它） */
-const isDefaultCfg = (key: string) => !!llmCfg.value?.llm_defaults?.includes(key)
-
-/** 是否已接入模型：未接入时卡片只显示「未接入模型」，不作为可立即生成的误导 */
+/** 是否已接入模型（文本模型） */
 const llmConfigured = computed(() => {
   const c = llmCfg.value
   if (c) return c.llm_configured ?? (!!c.llm_model && !!c.llm_base_url)
   const l = pipe.value?.llm as any
   return !!l?.configured || (!!l?.model && !!l?.base_url)
 })
-
-/** 右栏「项目速览」/「记忆与审查」卡片数据 */
-const passedCount = computed(() => trackStages.value.filter((x) => x.status === 'passed' || x.status === 'stale').length)
-const totalChars = computed(() => trackStages.value.reduce((n, x) => n + (x.chars || 0), 0))
-const progressPct = computed(() =>
-  trackStages.value.length ? Math.round((passedCount.value / trackStages.value.length) * 100) : 0,
-)
-
-
-const isAdmin = computed(() => auth.user?.role === 'admin')
-
-/** 短剧工坊在模型管理「授权应用」里的目标标识（与 cdzl-grant 登记册一致） */
-const GRANT_TARGET = 'drama-workshop'
-
-/**
- * 「高级设置」：跳后台令牌管理的授权弹窗。
- * 带上目标、推荐令牌和返回地址，落地就预选好「短剧工坊」，页顶有「返回短剧工坊」。
- */
-const openModelAdmin = () => {
-  if (!isAdmin.value) return
-  switchOpen.value = false
-  const query: Record<string, string> = { tab: 'tokens', grant: GRANT_TARGET }
-  const prefer = switchItems.value.find(
-    (x) => x.id === (activeGrant.value?.tokenId ?? switchItems.value[0]?.id),
-  )
-  if (prefer) query.tokenId = String(prefer.id)
-  query.back = route.fullPath
-  router.push({ path: '/admin/models', query })
-}
 
 /** 阶段卡片的悬浮说明：技能提示 + 这一阶段实际用的模型与上限 */
 function stageTitle(s: DramaStageState): string {
@@ -1463,254 +1155,20 @@ function stageTitle(s: DramaStageState): string {
   return parts.filter(Boolean).join('\n')
 }
 
-// ---------- 外部 API（右侧面板） ----------
+// ---------- 文本 / 图片模型配置（统一设置抽屉维护） ----------
 
 const llmCfg = ref<DramaLlmConfig | null>(null)
-const probeBusy = ref(false)
-/** 探活结果带时间：按「端点 + 模型」记在本地，下次进来先显示上一次的结果，不重复探 */
-type ProbeRecord = {
-  ok: boolean
-  models?: string[]
-  error?: string
-  checked_model?: string
-  latency_ms?: number
-  at?: number
-}
-const probeResult = ref<ProbeRecord | null>(null)
-
-const fmtProbeAt = (at?: number) => {
-  if (!at) return ''
-  const d = new Date(at)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-/** 面板「模型」一栏实际显示的模型（优先阶段模型），探活必须探的就是它 */
-const probeTargetModel = computed(
-  () => stageLlm.value?.model || llmCfg.value?.llm_model || pipe.value?.llm.model || '',
-)
-
-const probeStoreKey = () =>
-  `drama-probe:${llmCfg.value?.llm_base_url || ''}|${probeTargetModel.value}`
-
-/** 端点只显示「协议 + 主机 + 端口」，路径太长会把右侧栏撑破 */
-const endpointShort = computed(() => {
-  const raw = llmCfg.value?.llm_base_url || pipe.value?.llm.base_url || ''
-  if (!raw) return '—'
-  try {
-    const u = new URL(raw)
-    return u.host + (u.pathname && u.pathname !== '/' ? u.pathname : '')
-  } catch {
-    return raw
-  }
-})
 
 const loadLlmConfig = async () => {
   try {
     llmCfg.value = await getDramaLlmConfig()
   } catch {
-    // 拿不到就退回流水线快照里的那份（信息少一点，但不至于空着）
+    // 拿不到就退回流水线快照里的信息
     llmCfg.value = null
   }
-  // 同一个端点 + 模型探过就直接显示上次结果；换了端点或模型才自动再探一次
-  let saved: ProbeRecord | null = null
-  try {
-    const raw = localStorage.getItem(probeStoreKey())
-    if (raw && typeof JSON.parse(raw)?.at === 'number') saved = JSON.parse(raw)
-  } catch {
-    saved = null
-  }
-  if (saved) {
-    probeResult.value = saved
-  } else if (llmConfigured.value) {
-    probeResult.value = null
-    void runProbe()
-  } else {
-    probeResult.value = null
-  }
 }
 
-const runProbe = async () => {
-  if (probeBusy.value || !llmConfigured.value) return
-  probeBusy.value = true
-  const storeKey = probeStoreKey()
-  const target = probeTargetModel.value || undefined
-  try {
-    const r = await probeDramaLlm(target)
-    probeResult.value = { ...r, at: Date.now() }
-  } catch (e: any) {
-    probeResult.value = {
-      ok: false,
-      error: e?.response?.data?.message || e?.message || '探活失败',
-      at: Date.now(),
-    }
-  } finally {
-    probeBusy.value = false
-    try {
-      localStorage.setItem(storeKey, JSON.stringify(probeResult.value))
-    } catch {
-      // 本地存储不可用只是不缓存结果，不影响显示
-    }
-  }
-}
-
-// 切换阶段导致面板上的模型变化时，切换成该模型自己的探活记录（没有缓存则自动探一次）
-watch(probeStoreKey, (key, oldKey) => {
-  if (!key || key === oldKey) return
-  if (!llmConfigured.value) {
-    probeResult.value = null
-    return
-  }
-  let saved: ProbeRecord | null = null
-  try {
-    const raw = localStorage.getItem(key)
-    if (raw && typeof JSON.parse(raw)?.at === 'number') saved = JSON.parse(raw)
-  } catch {
-    saved = null
-  }
-  if (saved) {
-    probeResult.value = saved
-  } else {
-    probeResult.value = null
-    void runProbe()
-  }
-})
-
-// ---------- 直接切换令牌（管理员，不用离开工坊） ----------
-// 授权接口在模型服务里本来就有（/models/grants/*），这里直接调用，
-// 所以切换不需要经过短剧 sidecar，也不用给后端加透传。
-
-interface GrantTokenRow {
-  id: number
-  name: string
-  status: number
-  modelName?: string
-  models?: string | string[]
-  expiredTime?: number
-}
-interface GrantRow {
-  id: number
-  tokenId: number
-  tokenName: string
-  model: string
-  status: 'active' | 'revoked' | 'failed'
-}
-
-const switchOpen = ref(false)
-const switchLoading = ref(false)
-const switchItems = ref<GrantTokenRow[]>([])
-const activeGrant = ref<GrantRow | null>(null)
-const applyingId = ref<number | null>(null)
-
-/** 令牌对外可用的模型名：授权时下发给工坊的 model 参数 */
-const tokenModelName = (t: GrantTokenRow) => {
-  if (t.modelName) return t.modelName
-  const first = Array.isArray(t.models) ? t.models[0] : String(t.models || '').split(',')[0]
-  return (first || '').trim()
-}
-
-const closeSwitch = () => {
-  switchOpen.value = false
-  document.removeEventListener('click', onDocClick)
-}
-
-const onDocClick = (ev: MouseEvent) => {
-  const el = ev.target as HTMLElement | null
-  if (el && el.closest('.wb-switch-wrap')) return
-  closeSwitch()
-}
-
-const toggleSwitch = () => {
-  if (switchOpen.value) {
-    closeSwitch()
-    return
-  }
-  switchOpen.value = true
-  document.addEventListener('click', onDocClick)
-  void loadSwitcher()
-}
-
-const loadSwitcher = async () => {
-  switchLoading.value = true
-  try {
-    const [g, t] = await Promise.all([
-      request.get('/models/grants', { params: { targetKey: GRANT_TARGET, status: 'active' } }) as any,
-      request.get('/models/tokens', { params: { page: 1, pageSize: 100 } }) as any,
-    ])
-    activeGrant.value = Array.isArray(g?.data) && g.data[0] ? g.data[0] : null
-    const raw: GrantTokenRow[] = Array.isArray(t?.data) ? t.data : []
-    const now = Date.now()
-    // 只列出现在能用的：启用中、没过期（expiredTime 是秒，-1 / 0 表示永不过期）、有可下发的模型名
-    switchItems.value = raw.filter(
-      (x) =>
-        x.status === 1 &&
-        (!x.expiredTime || x.expiredTime <= 0 || x.expiredTime * 1000 > now) &&
-        tokenModelName(x),
-    )
-  } catch {
-    switchItems.value = []
-    activeGrant.value = null
-  } finally {
-    switchLoading.value = false
-  }
-}
-
-/** 切换 / 撤销之后：重读生效配置与阶段表，再自动探活一次 */
-const refreshAfterGrant = async () => {
-  await loadLlmConfig()
-  await loadPipeline()
-  void runProbe()
-}
-
-const guardGrantWhileRunning = () => {
-  if (!pipeBusy.value) return true
-  msg.warning('流水线正在跑，先停止再切换外部 API')
-  return false
-}
-
-const applyGrant = async (t: GrantTokenRow) => {
-  if (applyingId.value !== null || !guardGrantWhileRunning()) return
-  applyingId.value = t.id
-  try {
-    // 不带 max_tokens：工坊每个阶段有自己的输出上限建议，全局上限对它不起作用
-    await request.post(`/models/grants/token/${t.id}`, { target: GRANT_TARGET })
-    msg.success(`已切换为「${t.name}」，正在探活`)
-    activeGrant.value = {
-      id: 0,
-      tokenId: t.id,
-      tokenName: t.name,
-      model: tokenModelName(t),
-      status: 'active',
-    }
-    closeSwitch()
-    await refreshAfterGrant()
-  } catch (e: any) {
-    msg.error(e?.response?.data?.message || e?.message || '切换失败')
-  } finally {
-    applyingId.value = null
-  }
-}
-
-const revokeGrant = async () => {
-  const g = activeGrant.value
-  if (!g || applyingId.value !== null || !guardGrantWhileRunning()) return
-  applyingId.value = g.tokenId
-  try {
-    await request.delete(`/models/grants/${g.id}`)
-    activeGrant.value = null
-    closeSwitch()
-    await refreshAfterGrant()
-    // 撤销后 sidecar 回到环境变量基线：可能还有本机模型，也可能什么都没配
-    if (llmConfigured.value) msg.success('已撤销授权，已恢复为本机环境变量配置的模型')
-    else msg.warning('已撤销授权，当前未接入模型：请在「切换 API」重新选择或到高级设置配置')
-  } catch (e: any) {
-    msg.error(e?.response?.data?.message || e?.message || '撤销失败')
-  } finally {
-    applyingId.value = null
-  }
-}
-
-// ---------- 本项目用量（右侧面板，按阶段归账） ----------
+// ---------- 本项目用量（按阶段归账） ----------// ---------- 本项目用量（右侧面板，按阶段归账） ----------
 
 // 用量不是 sidecar 记的：sidecar 调模型时在请求头 X-CDZL-Tag 里报「哪个项目、哪一步」，
 // 模型网关把它记进自己的用量日志，这里按项目 + 阶段向网关要汇总。
@@ -1803,184 +1261,21 @@ const loadPipeline = async () => {
 const handleDone = (d: any) => {
   const kind =
     d.status === 'done' ? 'ok' : d.status === 'error' ? 'bad' : d.status === 'blocked' ? 'warn' : 'info'
-  const extra = pipeUpgrade.value || d.upgrade
   pipeNotice.value = {
-    kind: extra && d.status !== 'done' ? 'warn' : kind,
-    text: (d.reason || STATUS_TEXT[d.status] || '') + (extra && d.status !== 'done' ? '（已生成云端强模型升级建议，见上方确认卡片）' : ''),
+    kind,
+    text: d.reason || STATUS_TEXT[d.status] || '',
   }
   // 卡门禁的细节（原因 / 问题单）在 step_done 里已记进 pipeBlock；
   // 只有非 blocked 的收尾才清掉它（done / stopped / error）。
   if (d.status !== 'blocked') pipeBlock.value = null
 }
 
-const rememberCloudOffer = (offer: DramaUpgradeOffer, fallback: { stage: string; ep?: string; name?: string; kind: 'run' | 'fix' }) => {
-  if (!offer) return
-  pipeUpgrade.value = {
-    ...offer,
-    stage: (offer as any).stage || fallback.stage,
-    ep: fallback.ep ?? (ep.value || ''),
-    stageName: fallback.name || offer.signal_label,
-    kind: fallback.kind,
-  }
-}
-
-/** 开启「允许云端增强」前的费用确认；确认后只改 cloud_allow，不动阶段模型覆盖 */
-const ensureCloudAllowed = async (): Promise<boolean> => {
-  if (llmCfg.value?.cloud_allow) return true
-  const ok = window.confirm(
-    '「允许云端增强」总开关目前是关闭的。\n\n开启后，云端强模型调用按实际 token 计费（费用以模型网关渠道单价为准）。安全边界：只重跑当前这一步；原著原文连续段落会被服务端拦截不出本机；云端产出仍过同一套门禁；覆盖前自动存快照可一键回退。\n\n确认开启并重跑这一步？',
-  )
-  if (!ok) return false
-  const r = await saveDramaLlmStages({ cloud_allow: true })
-  if (r?.config) llmCfg.value = r.config
-  if (!r?.config?.cloud_allow) {
-    msg.error('云端增强开关未能开启，请稍后在「模型与图片设置」里检查')
-    return false
-  }
-  return true
-}
-
-/** 用户在确认卡片上点「确认切云端强模型」：只重跑当前这一步（或修当前这一步） */
-const confirmCloudUpgrade = async () => {
-  const u = pipeUpgrade.value
-  if (!u || cloudActionBusy.value || pipeBusy.value || fixBusy.value) return
-  if (!u.privacy_ok) {
-    msg.error(u.privacy_reason || '提示词里检出原著原文段落，按「原著原文不出本机」规则不能发云端')
-    return
-  }
-  if (u.ep && ep.value && u.ep !== ep.value) {
-    msg.warning(`这条建议属于分集 ${u.ep}，请先切回该分集再确认`)
-    return
-  }
-  cloudActionBusy.value = true
-  try {
-    if (!(await ensureCloudAllowed())) return
-    const target: PipeBlock | null =
-      u.kind === 'fix'
-        ? (pipeBlock.value && pipeBlock.value.stage === u.stage
-            ? pipeBlock.value
-            : {
-                stage: u.stage,
-                name: u.stageName || u.stage,
-                ep: u.ep || ep.value || '',
-                reasons: [],
-                issues: [],
-              })
-        : null
-    pipeUpgrade.value = null
-    if (u.kind === 'fix' && target) {
-      await runGateFix({ use_cloud: true, upgrade_reason: u.signal }, target)
-    } else {
-      await runPipeline({
-        mode: 'step',
-        stages: [u.stage],
-        use_cloud: true,
-        upgrade_reason: u.signal,
-      })
-    }
-  } catch (e: any) {
-    msg.error('开启云端增强失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    cloudActionBusy.value = false
-  }
-}
-
-/** 文档头的「云端重跑本步」：先生成一张确认卡（带预计 token），再点确认才发请求 */
-const askManualCloudRerun = () => {
-  const s = curStage.value
-  if (!s || pipeBusy.value || !ep.value) return
-  const model = llmCfg.value?.cloud_model_effective || llmCfg.value?.cloud_model || llmCfg.value?.llm_model || ''
-  pipeUpgrade.value = {
-    signal: 'manual',
-    signal_label: '手动指定云端强模型',
-    reason: `手动选择用云端强模型重跑「${s.name}」（只重跑当前这一步，不连带重跑全链）`,
-    model,
-    local_model: llmCfg.value?.llm_model || '',
-    max_tokens: 0,
-    est_input_tokens: Math.max(500, Math.round(((inject.value?.prompt_chars || docText.value.length + 6000) || 12000) / 1.6)),
-    est_output_tokens: 8192,
-    allow_enabled: !!llmCfg.value?.cloud_allow,
-    mode: llmCfg.value?.cloud_mode || 'ask',
-    can_auto: false,
-    privacy_ok: true,
-    cost_note: '云端按实际 token 计费，单价以模型网关渠道为准；只重跑当前这一步，仍须过同一套门禁，覆盖前自动存快照。',
-    stage: s.id,
-    ep: ep.value,
-    stageName: s.name,
-    kind: 'run',
-  }
-}
-
-/** 门禁卡点卡的「用云端强模型修」：同样先出确认卡，不直接扣费 */
-const askCloudGateFix = () => {
-  const b = pipeBlock.value
-  if (!b || pipeBusy.value || fixBusy.value) return
-  pipeUpgrade.value = {
-    signal: 'manual',
-    signal_label: '手动指定云端强模型修复',
-    reason: `选择用云端强模型按当前问题单修复「${b.name}」（只修当前这一步，最多 2 轮）`,
-    model: llmCfg.value?.cloud_model_effective || llmCfg.value?.cloud_model || llmCfg.value?.llm_model || '',
-    local_model: llmCfg.value?.llm_model || '',
-    max_tokens: 0,
-    est_input_tokens: Math.max(800, Math.round(((docText.value.length || 6000) + 4000) / 1.6)),
-    est_output_tokens: 16384,
-    allow_enabled: !!llmCfg.value?.cloud_allow,
-    mode: llmCfg.value?.cloud_mode || 'ask',
-    can_auto: false,
-    privacy_ok: true,
-    cost_note: '云端按实际 token 计费；最多修 2 轮，仍过同一套门禁；覆盖前自动存快照，支持一键回退本地版本。',
-    stage: b.stage,
-    ep: b.ep || ep.value || '',
-    stageName: b.name,
-    kind: 'fix',
-  }
-}
-
-/** 技能换版提醒后的手动本地重跑（不自动触发，需用户确认） */
-const rerunCurrentLocal = () => {
+/** 技能换版提醒后的手动重跑（不自动触发，需用户确认） */
+const rerunCurrentStage = () => {
   const s = curStage.value
   if (!s || pipeBusy.value) return
-  if (!window.confirm(`用当前本地模型重跑「${s.name}」？覆盖前会自动存历史快照，本步门禁仍会重新检查。`)) return
+  if (!window.confirm(`用当前文本模型重跑「${s.name}」？覆盖前会自动存历史快照，本步门禁仍会重新检查。`)) return
   void runPipeline({ mode: 'step', stages: [s.id] })
-}
-
-/** 一键回退到云端覆盖前的本地版本（当前稿会先自动另存一份快照） */
-const rollbackCloudVersion = async () => {
-  const r = cloudLastResult.value
-  if (!r || !r.rollbackId || cloudRollbackBusy.value || !pid.value) return
-  if (!window.confirm(`把「${r.stageName}」回退到云端覆盖前的本地版本？当前云端稿会先另存为历史快照，以后还能找回。`)) return
-  cloudRollbackBusy.value = true
-  try {
-    await restoreDramaDocVersion(pid.value, r.stage, r.rollbackId, r.ep || undefined)
-    const g: any = await gateDramaStage(pid.value, r.stage, r.ep || undefined)
-    cloudLastResult.value = null
-    if (stageId.value === r.stage) {
-      await loadDoc()
-      gateResult.value = g ? toGateView(g, r.stage) : null
-    }
-    await loadProject()
-    msg.success('已回退到云端覆盖前的本地版本，并重算了本步门禁')
-  } catch (e: any) {
-    msg.error('回退失败：' + (e?.response?.data?.message || e?.message || e))
-  } finally {
-    cloudRollbackBusy.value = false
-  }
-}
-
-/** 只读问答里的动作跳转 / 重跑下游 */
-const qaRunAction = (act?: { label: string; kind: string; stage?: string; tab?: string }) => {
-  if (!act) return
-  if (act.kind === 'goto_stage' && act.stage) onStageClick(act.stage)
-  else if (act.kind === 'goto_tab') setTab((act.tab === 'source' ? 'source' : 'pipeline') as Tab)
-  else if (act.kind === 'run' && act.stage) void runPipeline({ mode: 'step', stage: act.stage })
-}
-
-const qaRerunDownstream = () => {
-  const ids = qaData.value?.last_diff?.need_rerun_downstream || []
-  if (!ids.length || pipeBusy.value) return
-  const names = qaData.value?.last_diff?.need_rerun_names || ids
-  if (!window.confirm(`按依赖顺序重跑 ${ids.length} 个已通过的下游阶段？\n${names.join('、')}\n\n每步覆盖前都会自动存历史快照。`)) return
-  void runPipeline({ mode: 'auto', stages: [...ids] })
 }
 
 /** 自己改完 / 重新检查：只重算卡住这一步的门禁，过了就接着把本集跑完 */
@@ -2010,18 +1305,13 @@ const recheckBlockedGate = async (b: PipeBlock) => {
   }
 }
 
-/** 让 AI 按门禁问题单修这一步：修完重跑门禁，通过就继续把本集跑完；可指定直接用云端强模型 */
-const runGateFix = async (
-  cloudOpts?: { use_cloud?: boolean; upgrade_reason?: string },
-  targetBlock?: PipeBlock,
-) => {
+/** 让 AI 按门禁问题单修这一步：修完重跑门禁，通过就继续把本集跑完（统一使用文本模型） */
+const runGateFix = async (targetBlock?: PipeBlock) => {
   const b = targetBlock || pipeBlock.value
   if (!b || fixBusy.value || pipeBusy.value || !pid.value) return
-  const isCloud = !!cloudOpts?.use_cloud
   const pidAtStart = pid.value
   const epAtStart = b.ep || ep.value || ''
   fixBusy.value = true
-  if (isCloud) pipeUpgrade.value = null
   // 修复正文也走直播通道（pipeCur + streamText），用户能实时看到改稿而不是几分钟干等
   batchStreamActive.value = true
   editing.value = false
@@ -2031,7 +1321,7 @@ const runGateFix = async (
   pipeCur.value = { stage: b.stage, name: b.name, index: 1, total: 1, ep: epAtStart }
   pipeNotice.value = {
     kind: 'info',
-    text: isCloud ? `云端强模型正在按门禁问题单修复「${b.name}」，正文实时输出如下…` : `AI 正在按门禁问题单修复「${b.name}」，正文实时输出如下…`,
+    text: `AI 正在按门禁问题单修复「${b.name}」，正文实时输出如下…`,
   }
   try {
     let r: DramaGateFixResult | null = null
@@ -2051,7 +1341,7 @@ const runGateFix = async (
           if (d.phase === 'round_start') {
             pipeNotice.value = {
               kind: 'info',
-              text: `${d.cloud ? '云端强模型' : 'AI'}正在修复「${b.name}」（第 ${d.round}/${d.rounds} 轮，处理 ${d.blockers} 个门禁问题）…`,
+              text: `AI 正在修复「${b.name}」（第 ${d.round}/${d.rounds} 轮，处理 ${d.blockers} 个门禁问题）…`,
             }
           } else if (d.phase === 'round_done' && !d.ok) {
             pipeNotice.value = { kind: 'info', text: `第 ${d.round} 轮修改已写盘但未过门禁，正在按最新问题单继续修…` }
@@ -2065,7 +1355,7 @@ const runGateFix = async (
       },
       undefined,
       undefined,
-      isCloud ? { use_cloud: true, upgrade_reason: cloudOpts?.upgrade_reason || '' } : undefined,
+      undefined,
     )
     flushStreamText()
     if (!r) throw new Error(streamErr || 'AI 修复没有返回结果')
@@ -2080,29 +1370,12 @@ const runGateFix = async (
       b.stage,
     )
     if (stageId.value === b.stage) gateResult.value = gv
-    if (res.used_cloud) {
-      cloudLastResult.value = {
-        stage: b.stage,
-        stageName: res.name || b.name,
-        ep: b.ep || ep.value || '',
-        model: res.model_used || '',
-        rollbackId: res.rollback_version_id || '',
-      }
-    }
-    if (res.upgrade) {
-      rememberCloudOffer(res.upgrade, {
-        stage: b.stage,
-        ep: b.ep || ep.value || '',
-        name: res.name || b.name,
-        kind: 'fix',
-      })
-    }
     if (res.ok) {
       const name = res.name || b.name
       pipeBlock.value = null
       pipeNotice.value = {
         kind: 'ok',
-        text: `${res.used_cloud ? `云端强模型「${res.model_used || ''}」` : 'AI'}已修复「${name}」并通过门禁${res.used_cloud && res.rollback_version_id ? '（可点下方横幅一键回退本地版本）' : ''}，继续跑本集流水线…`,
+        text: `AI 已修复「${name}」并通过门禁，继续跑本集流水线…`,
       }
       void runPipeline({ mode: 'auto' })
     } else {
@@ -2114,20 +1387,15 @@ const runGateFix = async (
         reasons: (res.reasons && res.reasons.length ? res.reasons : gv.errors) || [],
         issues: blockers,
       }
-      pipeNotice.value = res.upgrade
-        ? {
-            kind: 'warn',
-            text: `「${b.name}」门禁仍未过：本地多轮修复没达到标准。可确认下方的云端强模型升级建议，也可以自己改`,
-          }
-        : {
-            kind: 'warn',
-            text: `${isCloud ? '云端强模型' : 'AI'}已改了一版，但「${b.name}」门禁还没过（剩 ${pipeBlock.value.reasons.length || blockers.length} 个必须改）：可以自己改，或再点一次让 AI 接着修`,
-          }
+      pipeNotice.value = {
+        kind: 'warn',
+        text: `AI 已改了一版，但「${b.name}」门禁还没过（剩 ${pipeBlock.value.reasons.length || blockers.length} 个必须改）：可以自己改，或再点一次让 AI 接着修`,
+      }
     }
   } catch (e: any) {
     const m = e?.response?.data?.message || e?.message || 'AI 修复失败'
-    pipeNotice.value = { kind: 'bad', text: (isCloud ? '云端修复失败：' : 'AI 修复失败：') + m }
-    msg.error((isCloud ? '云端修复失败：' : 'AI 修复失败：') + m)
+    pipeNotice.value = { kind: 'bad', text: 'AI 修复失败：' + m }
+    msg.error('AI 修复失败：' + m)
   } finally {
     fixBusy.value = false
     batchStreamActive.value = false
@@ -2155,7 +1423,6 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   pipeThinkingChars.value = 0
   pipeNotice.value = null
   pipeBlock.value = null
-  pipeUpgrade.value = null
   pipeAbort = new AbortController()
   // 额外指令与「包含可选阶段」是编排条上的状态，按钮回调只传模式/阶段名，
   // 在这里统一合并进去 —— 以前漏了这一步，输入框填了等于没填。
@@ -2233,58 +1500,22 @@ const runPipeline = async (opts: RunPipelineOptions) => {
             issues: Array.isArray(d.gate.issues) ? d.gate.issues : (gv?.blockers || []),
           }
         }
-        if (d.used_cloud) {
-          cloudLastResult.value = {
-            stage: d.stage,
-            stageName: d.name || d.stage,
-            ep: d.ep || ep.value || '',
-            model: d.model_used || '',
-            rollbackId: d.rollback_version_id || '',
-          }
-          pipeNotice.value = {
-            kind: d.gate?.ok ? 'ok' : 'warn',
-            text: `「${d.name || d.stage}」已由云端强模型「${d.model_used || ''}」重跑${d.gate?.ok ? '并通过同一套门禁' : '，门禁未过'}${d.rollback_version_id ? '（下方可一键回退本地版本）' : ''}`,
-          }
-        } else if (d.channel === 'backup') {
+        if (d.channel === 'backup') {
           pipeNotice.value = {
             kind: d.gate?.ok ? 'warn' : 'bad',
             text: `「${d.name || d.stage}」主渠道传输故障，本步已走备用渠道${d.model_used ? `（${d.model_used}）` : ''}生成`,
           }
         }
-        if (d.upgrade) {
-          rememberCloudOffer(d.upgrade, {
-            stage: d.stage,
-            ep: d.ep || ep.value || '',
-            name: d.name || d.stage,
-            kind: 'run',
-          })
-        }
       } else if (e.event === 'step_error') {
         pipeThinkingChars.value = 0
-        if (d.upgrade) {
-          rememberCloudOffer(d.upgrade, {
-            stage: d.stage || stageId.value,
-            ep: d.ep || ep.value || '',
-            name: d.name || d.stage || stageId.value,
-            kind: 'run',
-          })
-        }
         pipeNotice.value = {
-          kind: d.upgrade ? 'warn' : 'bad',
-          text: `${d.name || d.stage || ''}：${d.message || '失败'}${d.upgrade ? '（下方可确认是否切云端强模型只重跑本步）' : ''}`,
+          kind: 'bad',
+          text: `${d.name || d.stage || ''}：${d.message || '失败'}`,
         }
         pipeCur.value = null
       } else if (e.event === 'pipeline_done') {
         pipeCur.value = null
         pipeThinkingChars.value = 0
-        if (d.upgrade && !pipeUpgrade.value) {
-          rememberCloudOffer(d.upgrade, {
-            stage: d.stage || stageId.value,
-            ep: d.ep || ep.value || '',
-            name: d.name || d.stage || stageId.value,
-            kind: 'run',
-          })
-        }
         handleDone(d)
       } else if (e.event === 'error') {
         pipeNotice.value = { kind: 'bad', text: d.message || '流水线失败' }
@@ -2574,7 +1805,7 @@ const diffStat = computed(() => {
   return { add, del }
 })
 
-// ---------- 统一设置抽屉（模型/路由/画幅/ComfyUI 模板已收进 SettingsDrawer） ----------
+// ---------- 统一设置抽屉（文本模型/图片模型/画幅/ComfyUI 模板已收进 SettingsDrawer） ----------
 
 const cfgOpen = ref(false)
 
@@ -2683,6 +1914,21 @@ const IMG_REF_ROLES = ['底图', '首帧', '角色', '场景', '道具'] as cons
 const imgRefItems = ref<{ rel: string; role: string }[]>([])
 const imgRefAddSel = ref('')
 const imgCount = ref(3)
+// 自动匹配全剧已确认设定图作为参考图（跨集复用角色/场景/道具），手动加参考图时优先手动
+const imgAutoRef = ref(true)
+const imgAllImages = ref<DramaSavedImage[]>([])
+const imgGalScopeAll = ref(false)
+
+const curImgAutoRefs = computed(() => {
+  if (!imgAutoRef.value || imgRefItems.value.length) return []
+  const e = imgEntries.value.find((x) => x.key === imgEntryKey.value)
+  return e?.auto_refs || []
+})
+const imgRefPool = computed(() => {
+  // 参考图下拉框始终可跨集选图（优先用全剧图库缓存，未加载时退回当前图库）
+  const base = imgAllImages.value.length ? imgAllImages.value : imgGallery.value
+  return base.filter((g) => !imgRefItems.value.some((x) => x.rel === g.rel))
+})
 
 const addImgRef = (rel: string, role?: string) => {
   const r = (rel || '').trim()
@@ -2754,13 +2000,23 @@ const loadImageGallery = async () => {
   if (!pid.value) return
   imgGalleryLoading.value = true
   try {
-    const r = await getDramaSavedImages(pid.value, ep.value || undefined)
+    const [r, allR] = await Promise.all([
+      getDramaSavedImages(pid.value, imgGalScopeAll.value ? undefined : ep.value || undefined),
+      getDramaSavedImages(pid.value, undefined),
+    ])
     imgGallery.value = r?.images || []
+    imgAllImages.value = allR?.images || []
   } catch {
     imgGallery.value = []
+    imgAllImages.value = []
   } finally {
     imgGalleryLoading.value = false
   }
+}
+
+const toggleImgGalScope = async () => {
+  imgGalScopeAll.value = !imgGalScopeAll.value
+  await loadImageGallery()
 }
 
 const IMG_GEN_POLL_MS = 3000
@@ -2917,12 +2173,14 @@ const doGenerateImages = async () => {
       entry_id: imgEntryKey.value || '',
       count: Math.max(1, Math.min(3, imgCount.value || 1)),
       ...(seedText ? { seed: Number(seedText) } : {}),
+      entry_key: imgEntryKey.value || '',
       ...(imgRefItems.value.length
         ? {
             ref_rels: imgRefItems.value.map((x) => x.rel),
             ref_roles: imgRefItems.value.map((x) => x.role),
+            auto_ref: false,
           }
-        : {}),
+        : { auto_ref: imgAutoRef.value }),
     })
     imgGenWaitStart = Date.now()
     msg.info('后端正在生成，完成后会自动显示在这里，你可以先操作其他内容', { duration: 5000 })
@@ -3299,13 +2557,12 @@ const gotoMusicBookDoc = () => {
   void loadDoc()
 }
 
-const runMusicBook = async (opts: { useCloud: boolean; instruction: string }) => {
+const runMusicBook = async (opts: { instruction: string }) => {
   if (pipeBusy.value || pipeRunning.value) return
   if (!llmConfigured.value) {
     msg.warning('请先在模型设置里接入文本模型')
     return
   }
-  if (opts.useCloud && !(await ensureCloudAllowed())) return
   if (musicStatus.value?.exists) {
     if (!window.confirm(
       '重新生成将覆盖全剧共用的《配乐方案.md》（旧版会自动保存历史快照，可在「文档与历史」里回退），不会改动任何一集的《视频提示词.md》。确认继续？',
@@ -3315,7 +2572,6 @@ const runMusicBook = async (opts: { useCloud: boolean; instruction: string }) =>
   await runPipeline({
     mode: 'step',
     stages: ['music'],
-    use_cloud: opts.useCloud,
     ...(opts.instruction ? { instruction: opts.instruction } : {}),
   })
   // 生成中 runPipeline 会把 stageId 切到 music；若用户仍停留在「音乐」页，恢复原来的阶段选中态
@@ -3846,7 +3102,6 @@ const memLoading = ref(false)
 const memSaving = ref(false)
 const memSyncing = ref(false)
 const memFiles = ref<DramaMemoryFile[]>([])
-const memChars = computed(() => memFiles.value.reduce((n, f) => n + (f.chars || 0), 0))
 const memCheck = ref<DramaMemoryCheck | null>(null)
 const memActive = ref('characters')
 const memText = ref('')
@@ -4190,7 +3445,7 @@ const pickAllFilteredImages = () => {
 const startImgBatch = async (keys?: string[]) => {
   if (!pid.value || imgBatchRunning.value) return
   if (!llmCfg.value?.image_configured) {
-    msg.warning('还没配置好图片模型，请先在「模型与图片设置」里填写并自检通过')
+    msg.warning('还没配置好图片模型，请先在「统一设置」里选择图片模型并自检通过')
     openModelSettings()
     return
   }
@@ -4199,10 +3454,11 @@ const startImgBatch = async (keys?: string[]) => {
   if (!useKeys && !nKeys) { msg.info('所有条目都已经绑定图片了，没有缺图要补'); return }
   if (!window.confirm(
     `将对 ${nKeys} 个条目各生成 ${imgBatchCount.value} 张候选图（共约 ${nKeys * imgBatchCount.value} 次图片请求，按网关/模型价格计费）。\n` +
+    '系统会按每条出场设定/引用槽位自动匹配全剧已有设定图做参考图（跨集复用，锁角色与场景）；已绑定及「沿用」条目自动跳过。\n' +
     '出图只进候选目录，不会自动覆盖已确认的图；完成后在下方逐张挑选保存。继续？',
   )) return
   try {
-    const st = await startDramaImageBatch(pid.value, ep.value || '', useKeys, imgBatchCount.value)
+    const st = await startDramaImageBatch(pid.value, ep.value || '', useKeys, imgBatchCount.value, { auto_ref: true })
     if (imgDeliv.value) imgDeliv.value = { ...imgDeliv.value, batch: st }
     _ensureImgBatchPoll()
   } catch (e: any) {
@@ -4477,7 +3733,7 @@ watch(pipeRunning, (now, before) => {
                 <button type="button" :class="{ on: viewMode === 'guide' }" @click="viewMode = 'guide'">引导</button>
                 <button type="button" :class="{ on: viewMode === 'pro' }" @click="viewMode = 'pro'">专业</button>
               </div>
-              <n-button size="tiny" quaternary title="模型与图片、路由预设、画幅集数、ComfyUI 模板统一设置" @click="openModelSettings">统一设置</n-button>
+              <n-button size="tiny" quaternary title="文本模型、图片模型、画幅集数与 ComfyUI 模板统一设置" @click="openModelSettings">统一设置</n-button>
               <DramaThemeToggle />
             </div>
           </header>
@@ -4618,6 +3874,41 @@ watch(pipeRunning, (now, before) => {
 
           <div class="wb-pipe">
             <div class="wb-center">
+              <!-- 顶部工具条：阶段分位数统计（默认折叠）+ 导出全部集 -->
+              <div class="wb-pipe-tools">
+            <!-- 批次 1：按阶段统计的分位数与稳定性（sidecar 本地步骤记录，不依赖网关记账权限） -->
+            <details v-if="stageStats && stageStats.per_stage.length" class="wb-card wb-pstat-top">
+              <summary class="wb-card-hd wb-pstat-sum">
+                <b>耗时 / token 分位数（点击展开）</b>
+                <n-button size="tiny" quaternary text :loading="stageStatsLoading" @click.prevent="loadStageStats(true)">刷新</n-button>
+              </summary>
+              <div class="wb-pstat-table">
+                <div class="wb-pstat-row hd">
+                  <span>阶段</span><span>通过率</span><span>耗时 P50/P90</span><span>输出 token P50/P90</span><span>截断</span>
+                </div>
+                <div v-for="r in stageStats.per_stage" :key="r.stage" class="wb-pstat-row">
+                  <span :title="`样本 ${r.runs} 次`">{{ r.name }}</span>
+                  <span>{{ r.pass_rate === null ? '—' : Math.round(r.pass_rate * 100) + '%' }}</span>
+                  <span>{{ fmtDurMs(r.p50_duration_ms) }} / {{ fmtDurMs(r.p90_duration_ms) }}</span>
+                  <span v-if="r.token_samples">{{ r.p50_completion_tokens }} / {{ r.p90_completion_tokens }}</span>
+                  <span v-else class="wb-kv-s">无样本</span>
+                  <span :class="{ 'wb-kv-bad': r.truncations > 0 }">{{ r.truncations || 0 }}</span>
+                </div>
+              </div>
+              <p class="wb-card-note">{{ stageStats.note || '按最近本地流水线步骤记录统计（含 token 用量记录的自新版起）。' }}</p>
+            </details>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :loading="exportingAll"
+                  :disabled="!proj?.episodes?.length"
+                  title="一次把每一集的提示词包都导出到 导出/<EP>/"
+                  @click="doExportAll"
+                >
+                  导出全部集
+                </n-button>
+              </div>
+
               <!-- 当前阶段卡：阶段身份 + 本步操作 + 额外指令收进一张紧凑卡片 -->
               <div class="wb-stagebar">
                 <div class="wb-stagebar-top">
@@ -4714,7 +4005,6 @@ watch(pipeRunning, (now, before) => {
                 :fix-busy="fixBusy"
                 :pipe-busy="pipeBusy"
                 @fix-ai="fixBlockedStage"
-                @fix-cloud="askCloudGateFix"
                 @edit-self="editing = true"
               />
 
@@ -4737,68 +4027,6 @@ watch(pipeRunning, (now, before) => {
                 <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
               </div>
 
-              <!-- 第二批：云端强模型升级确认卡（默认询问后再切，确认才发请求） -->
-              <div v-if="pipeUpgrade" class="wb-cloud-card">
-                <div class="wb-cloud-hd">
-                  <b>{{ pipeUpgrade.kind === 'fix' ? '云端强模型修复建议' : '云端强模型升级建议' }}</b>
-                  <span class="wb-cloud-tag">{{ pipeUpgrade.signal_label }}</span>
-                  <button type="button" class="wb-cloud-x" title="暂不切换" @click="pipeUpgrade = null">×</button>
-                </div>
-                <p class="wb-cloud-reason">{{ pipeUpgrade.reason }}</p>
-                <p v-if="pipeUpgrade.cloud_error || pipeUpgrade.cloud_failed" class="wb-cloud-err">
-                  上次云端尝试未成功：{{ pipeUpgrade.cloud_error || pipeUpgrade.cloud_failed }}
-                </p>
-                <div class="wb-cloud-meta">
-                  <span>当前模型：{{ pipeUpgrade.local_model || '默认' }}</span>
-                  <span>→ 云端模型：<b>{{ pipeUpgrade.model || '未配置' }}</b></span>
-                  <span>预计输入 ≈ {{ fmtLen(pipeUpgrade.est_input_tokens) }} tok</span>
-                  <span>预计输出 ≤ {{ fmtLen(pipeUpgrade.est_output_tokens) }} tok</span>
-                  <span v-if="pipeUpgrade.max_tokens">上限 {{ pipeUpgrade.max_tokens }} tok</span>
-                </div>
-                <p class="wb-cloud-cost">
-                  {{ pipeUpgrade.cost_note || '云端按实际 token 计费；只重跑当前这一步，仍须过同一套门禁。' }}
-                  <em v-if="pipeUpgrade.allow_enabled">
-                    {{ pipeUpgrade.mode === 'auto' ? '（当前已设「自动切换」，本次手动触发同样只跑当前步）' : '（已开启云端增强；确认后仅重跑当前这一步）' }}
-                  </em>
-                  <em v-else>（总开关尚未开启：点确认会先弹费用提示，开启后只跑这一步）</em>
-                </p>
-                <div v-if="!pipeUpgrade.privacy_ok" class="wb-cloud-privacy">
-                  已按「原著原文不出本机」拦截：{{ pipeUpgrade.privacy_reason }}
-                  <code v-if="pipeUpgrade.privacy_snippet">「{{ pipeUpgrade.privacy_snippet }}」</code>
-                  <span>请改用本地模型并精简指令中的原文引用，云端不会收到这段内容。</span>
-                </div>
-                <div class="wb-cloud-act">
-                  <n-button
-                    size="small"
-                    type="warning"
-                    :loading="cloudActionBusy"
-                    :disabled="!pipeUpgrade.privacy_ok || pipeBusy || fixBusy"
-                    @click="confirmCloudUpgrade"
-                  >
-                    {{ pipeUpgrade.allow_enabled ? (pipeUpgrade.kind === 'fix' ? '确认用云端修复本步' : '确认切云端强模型重跑本步') : '开启云端增强并只跑本步' }}
-                  </n-button>
-                  <n-button size="small" quaternary :disabled="cloudActionBusy" @click="pipeUpgrade = null">暂不切换</n-button>
-                </div>
-              </div>
-
-              <!-- 第二批：云端产出回退横幅（回退到云端覆盖前的本地版本快照） -->
-              <div v-if="cloudLastResult" class="wb-cloud-bar">
-                <span>
-                  最近云端产出：「{{ cloudLastResult.stageName }}」· {{ cloudLastResult.model || '云端强模型' }}（与本地同一套门禁）
-                </span>
-                <n-button
-                  v-if="cloudLastResult.rollbackId"
-                  size="tiny"
-                  type="warning"
-                  secondary
-                  :loading="cloudRollbackBusy"
-                  @click="rollbackCloudVersion"
-                >
-                  一键回退本地版本
-                </n-button>
-                <button type="button" class="wb-cloud-x" title="收起提示" @click="cloudLastResult = null">×</button>
-              </div>
-
               <!-- 第二批：技能换版 / 参考图变更只读提醒（不进自动重跑） -->
               <div v-if="curStage && (curStage.skill_stale || curStage.image_changed)" class="wb-remind-bar">
                 <div v-if="curStage.skill_stale" class="wb-remind-row">
@@ -4806,8 +4034,8 @@ watch(pipeRunning, (now, before) => {
                   <span class="wb-remind-txt">
                     本步技能包在上次通过后更新过（{{ (curStage.skill_stale_reasons || []).join('；') || 'SKILL 指纹变化' }}）。只提醒，不自动标脏、不自动重跑。
                   </span>
-                  <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage.can_run" @click="rerunCurrentLocal">
-                    本地重跑本步
+                  <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage.can_run" @click="rerunCurrentStage">
+                    重跑本步
                   </n-button>
                 </div>
                 <div v-if="curStage.image_changed" class="wb-remind-row">
@@ -4841,7 +4069,6 @@ watch(pipeRunning, (now, before) => {
                   <n-button v-if="curStage?.id === 'video-prompts'" size="tiny" quaternary type="primary" title="配乐已改为全剧统一方案（《配乐方案.md》），点这里去「音乐」页查看 / 生成 / 复制 / 导出" @click="setTab('music')">全剧音乐 {{ musicStatus?.count || 0 }} 首 →</n-button>
                   <n-button size="tiny" quaternary :disabled="pipeBusy || !curStage?.can_run" title="只重算门禁，不调模型" @click="runGate">只跑门禁</n-button>
                   <n-button v-if="docText" size="tiny" quaternary title="历史版本（每次覆盖前自动快照）——可对比当前、回滚旧版" @click="openHistory">历史</n-button>
-                  <n-button size="tiny" quaternary type="warning" :disabled="pipeBusy || !curStage?.can_run" title="用云端强模型只重跑当前这一步（先出确认卡）" @click="askManualCloudRerun">云端重跑</n-button>
                   <n-button v-if="!editing && docText && !liveStage" size="tiny" quaternary type="error" :disabled="pipeBusy" @click="askDeleteDoc">删除</n-button>
                 </template>
 
@@ -4972,8 +4199,8 @@ watch(pipeRunning, (now, before) => {
 
               <!-- ---------- 全剧配乐速览：只在 视频提示词 阶段附带展示，全剧共用一份 ---------- -->
               <div v-if="curStage?.id === 'video-prompts' && curTargetVideoModel === 'minimax-h3'" class="wb-h3-banner">
-                <b>MiniMax H3 模式已开启</b>：重跑「视频提示词」时自动按官方 H3 模型卡书写（全参考 Ref2VA 六段 / 首帧三段、固定说话人编号 + <code>&lt;d&gt;</code> 中文台词、英文动作描写、<code>lips remain closed</code> 防串口型，参考图 ≤9 张、单段 4–15s）。
-                注意：超 15s 的分镜会在门禁里给出 H3 拆镜提醒；首帧硬锁与多参考图模式互斥规则见模型卡。切换后需点「重跑本步 / 云端重跑」才会改写已有《视频提示词.md》。
+                <b>MiniMax H3 模式已开启</b>：重跑「视频提示词」时自动按官方 H3 模型卡书写（全参考 Ref2VA 六段 / 首帧三段、固定说话人编号 + <code>&lt;d&gt;</code> 中文台词、中文动作描写、<code>lips remain closed</code> 防串口型，参考图 ≤9 张、单段 4–15s）。
+                注意：超 15s 的分镜会在门禁里给出 H3 拆镜提醒；首帧硬锁与多参考图模式互斥规则见模型卡。切换后需点「跑这一步」才会按新模型卡重写已有《视频提示词.md》。
               </div>
               <section v-if="curStage?.id === 'video-prompts'" class="wb-img wb-music">
                 <div class="wb-img-hd">
@@ -5057,7 +4284,7 @@ watch(pipeRunning, (now, before) => {
                   </button>
                 </div>
                 <div v-if="!llmCfg?.image_configured" class="wb-img-empty">
-                  还没配置图片模型：到右栏「模型接入」点「阶段模型与图片」填写图片模型名
+                  还没配置图片模型：点右上角「统一设置」选择图片模型（选好即保存）
                   （模型网关里要启用并给令牌授权该图片模型）。
                 </div>
                 <template v-else>
@@ -5089,7 +4316,12 @@ watch(pipeRunning, (now, before) => {
                     <template v-if="curImgEntry.bound">
                       <img :src="imgUrl(curImgEntry.bound.rel)" alt="已绑定参考图" />
                       <div>
-                        <b>已绑定参考图</b>
+                        <b>
+                          已绑定参考图
+                          <em v-if="curImgEntry.reused || curImgEntry.bound.reused_from_ep" class="wb-img-reuse-badge">
+                            {{ curImgEntry.bound.reused_from_ep ? `跨集沿用 ${curImgEntry.bound.reused_from_ep}` : '沿用复用' }}
+                          </em>
+                        </b>
                         <p>{{ curImgEntry.bound.rel.split('/').pop() }} · 导出时会一并打进提示词包</p>
                       </div>
                       <button
@@ -5120,9 +4352,9 @@ watch(pipeRunning, (now, before) => {
                     <label class="wb-img-reflab">
                       添加参考图（可多选，最多 4 张）
                       <select v-model="imgRefAddSel" class="wb-proj" :disabled="imgBusy" @change="onImgRefAddChange">
-                        <option value="">不垫图（文生图）／从图库选择添加…</option>
+                        <option value="">不垫图／从全剧图库手动选图添加…</option>
                         <option
-                          v-for="im in imgGallery.filter((g) => !imgRefItems.some((x) => x.rel === g.rel))"
+                          v-for="im in imgRefPool"
                           :key="im.rel"
                           :value="im.rel"
                         >
@@ -5153,7 +4385,29 @@ watch(pipeRunning, (now, before) => {
                       <button type="button" class="wb-btn wb-img-ref-del" :disabled="imgBusy" title="移除这张参考图" @click="imgRefItems.splice(i, 1)">×</button>
                     </div>
                     <span class="wb-img-tip">
-                      走 /images/edits 垫图改图：图1 默认底图，其余可标角色/场景/道具一起锁；若上游只支持单底图会自动退回图1，若当前图片模型仅支持纯文生图会明确提示（不悄悄丢参考图）。
+                      走 /images/edits 垫图改图：图1 默认底图，其余可标角色/场景/道具一起锁；若上游只支持单底图会自动退回图1，若当前图片模型仅支持纯文生图会明确提示（不悄悄丢参考图）。手动选图优先于自动匹配。
+                    </span>
+                  </div>
+                  <div v-if="!imgRefItems.length" class="wb-img-autoref">
+                    <label class="wb-img-autoref-chk" title="按出场设定/基准图自动匹配全剧已确认设定图做参考图，跨集锁定角色与场景">
+                      <input v-model="imgAutoRef" type="checkbox" /> 自动匹配设定参考图（跨集复用角色/场景/道具）
+                    </label>
+                    <div v-if="curImgAutoRefs.length" class="wb-img-autoref-list">
+                      <div
+                        v-for="(ar, i) in curImgAutoRefs"
+                        :key="ar.rel"
+                        class="wb-img-autoref-item"
+                        :title="ar.reason || ar.rel"
+                      >
+                        <img :src="imgUrl(ar.rel)" :alt="ar.role" loading="lazy" />
+                        <span>图{{ i + 1 }} · {{ ar.role }}</span>
+                      </div>
+                    </div>
+                    <span v-if="curImgAutoRefs.length" class="wb-img-tip">
+                      本次出图将自动携带以上 {{ curImgAutoRefs.length }} 张参考图（悬停看来源；取消勾选则纯文生图）。
+                    </span>
+                    <span v-else-if="imgAutoRef" class="wb-img-tip">
+                      暂未匹配到已确认的跨集设定图（若上游模型仅支持纯文生图，可直接取消勾选）。
                     </span>
                   </div>
                   <div class="wb-img-act">
@@ -5269,8 +4523,11 @@ watch(pipeRunning, (now, before) => {
                 <div v-else class="wb-img-empty" style="margin-bottom:10px">还没有生成过候选图。</div>
 
                 <div class="wb-img-gal-hd">
-                  <b>本集已保存图片</b>
-                  <span class="wb-img-tip">{{ imgGallery.length }} 张 · 剧集/{{ ep }}/制作成果/images</span>
+                  <b>{{ imgGalScopeAll ? '全剧已保存图片（跨集共享）' : '本集已保存图片' }}</b>
+                  <span class="wb-img-tip">{{ imgGallery.length }} 张 · {{ imgGalScopeAll ? '全部剧集 制作成果/images' : `剧集/${ep}/制作成果/images` }}</span>
+                  <button class="wb-btn" type="button" :disabled="imgGalleryLoading" @click="toggleImgGalScope">
+                    {{ imgGalScopeAll ? '切回本集图库' : '查看全剧图库（可跨集绑定）' }}
+                  </button>
                   <button class="wb-btn" type="button" :disabled="imgGalleryLoading" @click="loadImageGallery(); loadRecentCandidates()">
                     {{ imgGalleryLoading ? '刷新中…' : '刷新图库' }}
                   </button>
@@ -5286,378 +4543,13 @@ watch(pipeRunning, (now, before) => {
                     @click="imgPreview = g"
                   >
                     <img :src="imgUrl(g.rel)" :alt="g.entry_id || g.rel" loading="lazy" />
-                    <span>{{ curImgEntry?.bound?.rel === g.rel ? '✓ ' : '' }}{{ g.entry_id || g.rel.split('/').pop() }}</span>
+                    <span>{{ curImgEntry?.bound?.rel === g.rel ? '✓ ' : '' }}{{ imgGalScopeAll && g.ep && g.ep !== ep ? `${g.ep} · ` : '' }}{{ g.entry_id || g.rel.split('/').pop() }}</span>
                   </button>
                 </div>
                 <div v-else class="wb-img-empty">还没有确认保存的图片。</div>
               </section>
             </div>
 
-            <!-- ---------- 右栏：模型接入 + 项目速览 + 记忆与审查 ---------- -->
-            <aside class="wb-side">
-              <div class="wb-card">
-                <div class="wb-card-hd">
-                  <b>模型接入</b>
-                  <span
-                    class="wb-card-tag"
-                    :class="{ ok: llmConfigured && probeResult?.ok, bad: llmConfigured && probeResult && !probeResult.ok }"
-                  >
-                    {{ !llmConfigured ? '未接入模型' : probeResult ? (probeResult.ok ? '模型可用' : '不可用') : '未探活' }}
-                  </span>
-                </div>
-                <template v-if="llmConfigured">
-                  <dl class="wb-kv">
-                    <dt>端点</dt>
-                    <dd :title="pipe?.llm.base_url || llmCfg?.llm_base_url">
-                      {{ endpointShort }}
-                      <span v-if="isDefaultCfg('llm_base_url')" class="wb-kv-def">默认</span>
-                    </dd>
-                    <dt>协议</dt>
-                    <dd>
-                      {{ llmCfg?.llm_provider || pipe?.llm.provider || '—' }}
-                      <span v-if="isDefaultCfg('llm_provider')" class="wb-kv-def">默认</span>
-                    </dd>
-                    <dt>模型</dt>
-                    <dd>
-                      {{ stageLlm?.model || llmCfg?.llm_model || pipe?.llm.model || '—' }}
-                      <span class="wb-kv-s">（{{ llmSourceText }}）</span>
-                    </dd>
-                    <dt>本步上限</dt>
-                    <dd>
-                      {{ stageLlm?.max_tokens ?? llmCfg?.llm_max_tokens ?? pipe?.llm.max_tokens ?? '—' }} tokens
-                      <span v-if="llmCfg?.llm_max_tokens" class="wb-kv-s">全局 {{ llmCfg.llm_max_tokens }}</span>
-                      <span v-if="isDefaultCfg('llm_max_tokens')" class="wb-kv-def">默认</span>
-                    </dd>
-                    <dt>思考强度</dt>
-                    <dd>
-                      {{ llmCfg?.llm_reasoning_effort || '模型默认' }}
-                      <span v-if="isDefaultCfg('llm_reasoning_effort')" class="wb-kv-def">默认</span>
-                    </dd>
-                    <dt>图片模型</dt>
-                    <dd :title="llmCfg?.image_model || '未配置图片模型'">
-                      {{ llmCfg?.image_model || '未配置' }}
-                      <span class="wb-kv-s">{{ llmCfg?.image_configured ? `· ${llmCfg?.image_size || ''}` : '· 未启用' }}</span>
-                    </dd>
-                  </dl>
-                  <p v-if="probeResult && !probeResult.ok" class="wb-probe-err">{{ probeResult.error }}</p>
-                  <template v-else-if="probeResult">
-                    <p class="wb-probe-ok">
-                      当前模型实测通过{{ probeResult.latency_ms ? `（${probeResult.latency_ms}ms）` : '' }}
-                    </p>
-                    <p v-if="probeResult.models?.length" class="wb-probe-ok">
-                      可用模型 {{ probeResult.models.length }} 个：{{ probeResult.models.slice(0, 3).join('、') }}
-                    </p>
-                  </template>
-                  <p v-if="probeResult?.at" class="wb-probe-at">探活于 {{ fmtProbeAt(probeResult.at) }}</p>
-                </template>
-                <div v-else class="wb-card-empty">未接入模型</div>
-                <div class="wb-card-act">
-                  <n-button v-if="llmConfigured" size="tiny" quaternary :loading="probeBusy" @click="runProbe">探活</n-button>
-                  <n-button v-if="isAdmin" size="tiny" quaternary title="按阶段分配模型/输出上限 + 图片模型与尺寸" @click="openModelSettings">
-                    阶段模型/图片
-                  </n-button>
-                  <div v-if="isAdmin" class="wb-switch-wrap">
-                    <n-button size="tiny" quaternary :type="switchOpen ? 'primary' : 'default'" @click="toggleSwitch">
-                      切换 API {{ switchOpen ? '▴' : '▾' }}
-                    </n-button>
-                    <div v-if="switchOpen" class="wb-switch">
-                      <div class="wb-switch-hd">
-                        <span>选择要使用的令牌</span>
-                        <n-button size="tiny" quaternary @click="openModelAdmin">高级设置 ›</n-button>
-                      </div>
-                      <div v-if="switchLoading" class="wb-card-empty">读取中…</div>
-                      <div v-else-if="!switchItems.length" class="wb-card-empty">
-                        还没有能用的令牌，先到「高级设置」里创建。
-                      </div>
-                      <button
-                        v-for="t in switchItems"
-                        :key="t.id"
-                        type="button"
-                        class="wb-switch-item"
-                        :class="{ on: activeGrant?.tokenId === t.id, busy: applyingId === t.id }"
-                        :disabled="applyingId !== null"
-                        @click="applyGrant(t)"
-                      >
-                        <span class="wb-switch-name">{{ t.name }}</span>
-                        <span class="wb-switch-model">{{ tokenModelName(t) }}</span>
-                        <span v-if="activeGrant?.tokenId === t.id" class="wb-card-tag ok">使用中</span>
-                      </button>
-                      <button
-                        v-if="activeGrant"
-                        type="button"
-                        class="wb-switch-reset"
-                        :disabled="applyingId !== null"
-                        @click="revokeGrant"
-                      >
-                        撤销授权
-                      </button>
-                      <p class="wb-card-note">选一个立即生效，并自动探活。</p>
-                    </div>
-                  </div>
-                  <span v-else class="wb-kv-s wb-switch-lock">仅管理员可切换</span>
-                </div>
-              </div>
-
-              <!-- 第二批：只读问答抽屉（纯读本地状态与快照，不调模型） -->
-              <div class="wb-card wb-qa-card">
-                <div class="wb-card-hd">
-                  <b>只读问答 · 本步透视</b>
-                  <span class="wb-qa-hd-btns">
-                    <n-button size="tiny" quaternary text :loading="qaLoading" @click="loadQa">刷新</n-button>
-                    <n-button size="tiny" quaternary text @click="qaOpen = !qaOpen">{{ qaOpen ? '收起' : '展开' }}</n-button>
-                  </span>
-                </div>
-                <template v-if="qaOpen">
-                  <div class="wb-qa-tabs">
-                    <button
-                      type="button"
-                      :class="{ on: qaTab === 'locked' }"
-                      @click="selectQaTab('locked')"
-                    >为什么锁着</button>
-                    <button
-                      type="button"
-                      :class="{ on: qaTab === 'fed' }"
-                      @click="selectQaTab('fed')"
-                    >这一步喂了什么</button>
-                    <button
-                      type="button"
-                      :class="{ on: qaTab === 'impact' }"
-                      @click="selectQaTab('impact')"
-                    >改了会影响谁</button>
-                    <button
-                      type="button"
-                      :class="{ on: qaTab === 'last_diff' }"
-                      @click="selectQaTab('last_diff')"
-                    >上版改了什么</button>
-                  </div>
-                  <p v-if="!qaData && qaLoading" class="wb-card-note">读取中…</p>
-                  <p v-else-if="!qaData" class="wb-card-note">暂时没有读到数据，点「刷新」重试。</p>
-
-                  <!-- 1. 为什么锁着 -->
-                  <div v-else-if="qaTab === 'locked'" class="wb-qa-body">
-                    <p class="wb-qa-sum">{{ qaData.locked.summary }}</p>
-                    <ul v-if="qaData.locked.missing_deps.length" class="wb-qa-list">
-                      <li v-for="d in qaData.locked.missing_deps" :key="d.id">
-                        <span>{{ d.name }}</span>
-                        <em>{{ STATUS_META[d.status]?.label || d.status }}</em>
-                      </li>
-                    </ul>
-                    <div v-if="qaData.locked.action" class="wb-qa-act">
-                      <n-button size="tiny" type="primary" secondary @click="qaRunAction(qaData.locked.action)">
-                        {{ qaData.locked.action.label }} →
-                      </n-button>
-                    </div>
-                    <details v-if="qaData.locked.other_locked.length" class="wb-qa-more">
-                      <summary>本集其它未解锁阶段（{{ qaData.locked.other_locked.length }}）</summary>
-                      <ul class="wb-qa-list">
-                        <li v-for="o in qaData.locked.other_locked.slice(0, 8)" :key="o.id">
-                          <span>{{ o.name }}：{{ o.reason }}</span>
-                        </li>
-                      </ul>
-                    </details>
-                  </div>
-
-                  <!-- 2. 这一步喂了什么 -->
-                  <div v-else-if="qaTab === 'fed'" class="wb-qa-body">
-                    <p class="wb-qa-sum">{{ qaData.fed.summary }}</p>
-                    <div class="wb-qa-kv">
-                      <span>模型：{{ qaData.fed.model }}（上限 {{ qaData.fed.max_tokens }}）</span>
-                      <span>主技能：{{ qaData.fed.skill }}（{{ qaData.fed.skill_chars }} 字 · {{ qaData.fed.skill_digest.slice(0, 10) }}）</span>
-                      <span v-if="qaData.fed.extra_skills.length">附加技能：{{ qaData.fed.extra_skills.join('、') }}</span>
-                      <span>上游文档 {{ qaData.fed.upstream_docs.length }} 份 / 注入 {{ qaData.fed.upstream_chars }} 字（预算 {{ qaData.fed.upstream_budget }} 字）</span>
-                    </div>
-                    <ul v-if="qaData.fed.upstream_docs.length" class="wb-qa-list">
-                      <li v-for="d in qaData.fed.upstream_docs" :key="d.id">
-                        <span>{{ d.name }}（{{ d.doc }}）</span><em>{{ d.chars }} 字</em>
-                      </li>
-                    </ul>
-                    <details class="wb-qa-more" open>
-                      <summary>参考文件 refs：{{ qaData.fed.refs.length }} 份 / {{ qaData.fed.refs_chars }} 字（预算 {{ qaData.fed.refs_budget }} 字）</summary>
-                      <ul class="wb-qa-list">
-                        <li v-for="r in qaData.fed.refs" :key="r.name">
-                          <span>{{ r.name }}</span><em>{{ r.chars }} 字</em>
-                        </li>
-                      </ul>
-                      <p v-if="qaData.fed.refs_dropped.length" class="wb-qa-warn">
-                        超预算未注入：{{ qaData.fed.refs_dropped.join('、') }}
-                      </p>
-                    </details>
-                    <p class="wb-card-note">整份提示词约 {{ qaData.fed.prompt_chars }} 字（含记忆 {{ qaData.fed.memory_chars }} 字）。</p>
-                  </div>
-
-                  <!-- 3. 改了会影响谁 -->
-                  <div v-else-if="qaTab === 'impact'" class="wb-qa-body">
-                    <p class="wb-qa-sum">{{ qaData.impact.summary }}</p>
-                    <p v-if="qaData.impact.note" class="wb-card-note">{{ qaData.impact.note }}</p>
-                    <div class="wb-qa-chips">
-                      <span
-                        v-for="d in qaData.impact.downstream"
-                        :key="d.id"
-                        class="wb-qa-chip"
-                        :class="{ pass: d.passed, stale: d.stale }"
-                        :title="`状态：${STATUS_META[d.status]?.label || d.status}`"
-                      >{{ d.name }}{{ d.stale ? '（需重跑）' : d.passed ? '（已过）' : '' }}</span>
-                      <span v-if="!qaData.impact.downstream.length" class="wb-card-note">没有下游依赖本步。</span>
-                    </div>
-                    <p v-if="qaData.impact.current_stale_names.length" class="wb-card-note">
-                      本集当前已标「需重跑」：{{ qaData.impact.current_stale_names.join('、') }}
-                    </p>
-                  </div>
-
-                  <!-- 4. 上版改了什么、要不要重跑下游 -->
-                  <div v-else class="wb-qa-body">
-                    <p class="wb-qa-sum">{{ qaData.last_diff.summary }}</p>
-                    <template v-if="qaData.last_diff.available && qaData.last_diff.changed">
-                      <div class="wb-qa-diff">
-                        <div
-                          v-for="(s, i) in (qaData.last_diff.samples || [])"
-                          :key="i"
-                          class="wb-qa-dline"
-                          :class="s.kind"
-                        >
-                          {{ s.kind === 'add' ? '+ ' : '- ' }}{{ s.text || ' ' }}
-                        </div>
-                      </div>
-                      <div v-if="qaData.last_diff.need_rerun_downstream.length" class="wb-qa-act">
-                        <n-button size="tiny" type="warning" secondary :disabled="pipeBusy" @click="qaRerunDownstream">
-                          确认后重跑受影响下游（{{ qaData.last_diff.need_rerun_downstream.length }}）
-                        </n-button>
-                      </div>
-                    </template>
-                  </div>
-                </template>
-              </div>
-
-              <!-- 批次 1：按阶段统计的分位数与稳定性（sidecar 本地步骤记录，不依赖网关记账权限） -->
-              <details v-if="stageStats && stageStats.per_stage.length" class="wb-card wb-pstat-card">
-                <summary class="wb-card-hd wb-pstat-sum">
-                  <b>耗时 / token 分位数</b>
-                  <n-button size="tiny" quaternary text :loading="stageStatsLoading" @click.prevent="loadStageStats(true)">刷新</n-button>
-                </summary>
-                <div class="wb-pstat-table">
-                  <div class="wb-pstat-row hd">
-                    <span>阶段</span><span>通过率</span><span>耗时 P50/P90</span><span>输出 token P50/P90</span><span>截断</span>
-                  </div>
-                  <div v-for="r in stageStats.per_stage" :key="r.stage" class="wb-pstat-row">
-                    <span :title="`样本 ${r.runs} 次`">{{ r.name }}</span>
-                    <span>{{ r.pass_rate === null ? '—' : Math.round(r.pass_rate * 100) + '%' }}</span>
-                    <span>{{ fmtDurMs(r.p50_duration_ms) }} / {{ fmtDurMs(r.p90_duration_ms) }}</span>
-                    <span v-if="r.token_samples">{{ r.p50_completion_tokens }} / {{ r.p90_completion_tokens }}</span>
-                    <span v-else class="wb-kv-s">无样本</span>
-                    <span :class="{ 'wb-kv-bad': r.truncations > 0 }">{{ r.truncations || 0 }}</span>
-                  </div>
-                </div>
-                <p class="wb-card-note">{{ stageStats.note || '按最近本地流水线步骤记录统计（含 token 用量记录的自新版起）。' }}</p>
-              </details>
-
-              <!-- 项目速览：一眼看到风格、画幅、进度与产出 -->
-              <div class="wb-card">
-                <div class="wb-card-hd">
-                  <b>项目速览</b>
-                  <span class="wb-card-tag">{{ passedCount }}/{{ stages.length }} 阶段</span>
-                </div>
-                <dl class="wb-kv">
-                  <dt>导演风格</dt>
-                  <dd>
-                    <div>{{ proj?.brief?.director_style || '按题材自动选择' }}</div>
-                    <div v-if="isAutoStyle" class="wb-kv-auto">
-                      <div class="wb-kv-auto-main">{{ autoDirectorInfo.summary }}</div>
-                      <div v-if="autoDirectorInfo.sourceLabel" class="wb-kv-s">{{ autoDirectorInfo.sourceLabel }}</div>
-                      <div v-if="autoDirectorInfo.reason" class="wb-kv-auto-reason" :title="autoDirectorInfo.reason">{{ autoDirectorInfo.reason }}</div>
-                    </div>
-                  </dd>
-                  <!--
-                    原著分析/故事开发推荐：上游阶段按 style-fit-index.md 从 20 位导演里选。
-                    手动模式下给出与当前不同的推荐 + 一键采用；自动模式下直接并入上方 autoDirectorInfo 展示，不重复堆块。
-                  -->
-                  <template v-if="!isAutoStyle && styleSuggestion && styleSuggestion.style !== (proj?.brief?.director_style || '')">
-                    <dt>原著分析推荐</dt>
-                    <dd class="wb-kv-rec">
-                      <span class="wb-style-v">{{ styleSuggestion.style }}</span>
-                      <button
-                        type="button"
-                        class="wb-link"
-                        title="写入项目简报，供「导演定调」与「分镜」阶段使用"
-                        @click="applyDirectorStyle(styleSuggestion.style)"
-                      >采用</button>
-                      <span
-                        v-if="styleSuggestion.reason"
-                        class="wb-kv-s"
-                        :title="styleSuggestion.reason"
-                      >{{ styleSuggestion.reason }}</span>
-                    </dd>
-                  </template>
-                  <dt>画幅 / 时长</dt>
-                  <dd>{{ proj?.brief?.aspect_ratio || '—' }} · {{ proj?.brief?.target_seconds || '—' }} 秒/集</dd>
-                  <dt>集数</dt>
-                  <dd>
-                    计划 {{ proj?.brief?.episode_count || '—' }} 集
-                    <span class="wb-kv-s">· 已建 {{ proj?.episodes?.length || 0 }} 集</span>
-                  </dd>
-                  <dt>本集产出</dt>
-                  <dd>{{ fmtLen(totalChars) }} <span class="wb-kv-s">· 当前阶段 {{ curStage?.name || '—' }}</span></dd>
-                </dl>
-                <div class="wb-mini-bar"><i :style="{ width: progressPct + '%' }" /></div>
-                <p class="wb-card-note">
-                  {{ passedCount }}/{{ stages.length }} 阶段通过 · {{ progressPct }}%
-                  <template v-if="!llmConfigured"> · 未接入模型，暂不可生成</template>
-                </p>
-                <div class="wb-card-act">
-                  <n-button
-                    size="tiny"
-                    quaternary
-                    :loading="exporting"
-                    :disabled="!ep"
-                    title="把本集图片/视频提示词打包成 prompt-pack.json；有 ComfyUI 模板时同时渲染工作流"
-                    @click="doExport"
-                  >
-                    导出提示词包
-                  </n-button>
-                  <n-button
-                    size="tiny"
-                    quaternary
-                    :loading="exportingAll"
-                    :disabled="!proj?.episodes?.length"
-                    title="一次把每一集的提示词包都导出到 导出/<EP>/"
-                    @click="doExportAll"
-                  >
-                    导出全部集
-                  </n-button>
-                </div>
-              </div>
-
-              <!-- 记忆与审查：新能力的日常入口 -->
-              <div class="wb-card">
-                <div class="wb-card-hd">
-                  <b>记忆与审查</b>
-                  <span class="wb-card-tag" :class="{ ok: memCheck?.ok, bad: memCheck && !memCheck.ok }">
-                    {{ memCheck ? `${memCheck.passed}/${memCheck.total}` : '—' }}
-                  </span>
-                </div>
-                <dl class="wb-kv">
-                  <dt>连载记忆</dt>
-                  <dd>
-                    {{ memFiles.length }} 份 · {{ fmtLen(memChars) }}
-                    <span class="wb-kv-s">· 每步自动带入</span>
-                  </dd>
-                  <dt>一致性</dt>
-                  <dd v-if="memCheck">
-                    {{ memCheck.passed }}/{{ memCheck.total }} 通过
-                    <span v-if="!memCheck.ok" class="wb-kv-bad">· {{ memCheck.total - memCheck.passed }} 项待看</span>
-                  </dd>
-                  <dd v-else class="wb-kv-s">检查中…</dd>
-                  <dt>审查结论</dt>
-                  <dd>
-                    {{ reviewParsed.conclusion || '尚未审查' }}
-                    <span v-if="reviewParsed.items.length" class="wb-kv-s">· 问题单 {{ reviewParsed.items.length }} 条</span>
-                  </dd>
-                </dl>
-                <div class="wb-card-act">
-                  <n-button size="tiny" quaternary @click="setTab('memory')">去记忆 →</n-button>
-                  <n-button size="tiny" quaternary @click="setTab('review')">去审查 →</n-button>
-                </div>
-              </div>
-            </aside>
           </div>
           </div>
 
@@ -5966,7 +4858,8 @@ watch(pipeRunning, (now, before) => {
                       />
                       <img v-if="it.bound?.rel" :src="imgUrl(it.bound.rel)" class="wb-idel-thumb" alt="" loading="lazy" />
                       <span class="wb-idel-item-name">{{ it.label }}</span>
-                      <span class="wb-idel-tag" :class="{ ok: !!it.bound }">{{ it.bound ? '已绑定' : '缺图' }}</span>
+                      <span v-if="it.bound?.reuse_auto || it.bound?.reused_from_ep" class="wb-idel-tag ok">跨集沿用</span>
+                      <span v-else class="wb-idel-tag" :class="{ ok: !!it.bound }">{{ it.bound ? '已绑定' : '缺图' }}</span>
                       <button
                         type="button"
                         class="wb-btn"
@@ -5984,6 +4877,7 @@ watch(pipeRunning, (now, before) => {
                     <div v-for="r in imgDeliv.batch.results" :key="r.key" class="wb-idel-res">
                       <div class="wb-idel-res-hd">
                         <b>{{ r.label }}</b>
+                        <span v-if="r.ok && r.auto_ref_used" class="wb-kv-s">（已自动垫设定图 {{ r.ref_rels?.length || '' }} 张）</span>
                         <span v-if="!r.ok" class="wb-kv-bad">{{ r.error }}</span>
                       </div>
                       <div v-if="r.candidates?.length" class="wb-idel-cands">
@@ -6011,7 +4905,6 @@ watch(pipeRunning, (now, before) => {
               :music="musicStatus"
               :busy="pipeBusy || pipeRunning"
               :llm-configured="llmConfigured"
-              :cloud-allow="llmCfg?.cloud_allow"
               :stream-text="streamText"
               :pipe-cur="pipeCur"
               :pipe-thinking-chars="pipeThinkingChars"
@@ -6135,8 +5028,7 @@ watch(pipeRunning, (now, before) => {
         </div>
       </n-modal>
 
-      <!-- ---------- 模型与图片设置（阶段级模型/上限 + 图片模型） ---------- -->
-      <!-- ---------- 统一设置抽屉（右侧滑出） ---------- -->
+            <!-- ---------- 统一设置抽屉（右侧滑出） ---------- -->
       <SettingsDrawer
         v-model:show="cfgOpen"
         :pid="pid"
@@ -6168,7 +5060,7 @@ watch(pipeRunning, (now, before) => {
           <img :src="imgUrl(imgPreview.rel)" :alt="imgPreview.entry_id || ''" />
           <div class="wb-img-preview-ft">
             <b>{{ imgPreview.entry_id || imgPreview.rel.split('/').pop() }}</b>
-            <span>{{ imgPreview.saved_at || '' }}</span>
+            <span>{{ imgPreview.ep ? `来自 ${imgPreview.ep} · ` : '' }}{{ imgPreview.saved_at || '' }}</span>
             <p v-if="imgPreview.prompt">{{ imgPreview.prompt }}</p>
             <div class="wb-img-bind-row" @click.stop>
               <select v-model="bindPickKey" class="wb-proj" title="选择要绑定到哪一条 IMG / SHOT 条目">
@@ -6647,7 +5539,7 @@ watch(pipeRunning, (now, before) => {
 
 .wb-pipe {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 0 16px 16px;
   min-height: 0;
@@ -7152,14 +6044,7 @@ watch(pipeRunning, (now, before) => {
   background: var(--dr-surface);
 }
 
-/* ---------- 右栏卡片：外部 API / 这一步注入 ---------- */
-.wb-side {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  overflow-y: auto;
-}
+/* ---------- 通用小卡片 ---------- */
 .wb-card {
   border: 1px solid var(--wb-line);
   border-radius: var(--dr-radius-md, 12px);
@@ -7588,35 +6473,6 @@ watch(pipeRunning, (now, before) => {
 .wb-md :deep(.wb-prompt-btn:disabled) { opacity: 0.6; cursor: default; }
 .wb-md :deep(.wb-prompt-btn[hidden]) { display: none; }
 .wb-md :deep(.wb-prompt-body blockquote) { margin: 0; padding-left: 11px; }
-.wb-md :deep(.wb-prompt-tr) {
-  margin: 6px 0 2px;
-  padding: 7px 10px;
-  border: 1px dashed var(--wb-line);
-  border-radius: 6px;
-  background: var(--dr-surface-2);
-  color: var(--wb-t1);
-  font-size: 12px;
-  line-height: 1.75;
-}
-.wb-md :deep(.wb-prompt-tr[hidden]) { display: none; }
-.wb-md :deep(.wb-prompt-tr.err) {
-  border-color: var(--dr-bad-bd);
-  background: var(--dr-bad-bg);
-  color: var(--dr-bad-text);
-}
-.wb-md :deep(.wb-prompt-tr-h) { font-size: 10.5px; color: var(--wb-t3); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
-.wb-md :deep(.wb-prompt-tr-spin) {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--wb-line);
-  border-top-color: var(--wb-accent);
-  border-radius: 50%;
-  animation: wb-tr-spin-anim 0.9s linear infinite;
-  flex-shrink: 0;
-}
-@keyframes wb-tr-spin-anim { to { transform: rotate(360deg); } }
-.wb-md :deep(.wb-prompt-tr-b) { white-space: pre-wrap; word-break: break-word; }
 
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }
 .wb-fl > span { font-size: 12px; color: var(--wb-t2); }
@@ -8134,6 +6990,13 @@ watch(pipeRunning, (now, before) => {
 .wb-pstat-table { margin-top: 8px; font-size: 11px; color: var(--wb-t2); }
 .wb-pstat-row { display: grid; grid-template-columns: 1.3fr .8fr 1.3fr 1.3fr .5fr; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--wb-line-2); }
 .wb-pstat-row.hd { color: var(--wb-t3); font-size: 10.5px; }
+.wb-pipe-tools { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.wb-pipe-tools > details { flex: 1; min-width: 0; }
+.wb-pstat-top { margin: 0; padding: 6px 12px; }
+.wb-pstat-top > summary.wb-pstat-sum { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.wb-pstat-top[open] > summary.wb-pstat-sum { border-bottom: 1px solid var(--wb-line-2); margin-bottom: 6px; padding-bottom: 6px; }
+.wb-pstat-top .wb-pstat-table { overflow-x: auto; }
+.wb-pstat-top .wb-pstat-row { min-width: 520px; }
 .wb-rev-fix { margin: 10px 0 14px; border: 1px solid var(--dr-warn-bd, rgba(230,160,32,.3)); border-radius: 8px; padding: 10px 12px; background: var(--dr-warn-bg, transparent); }
 .wb-rev-fix-hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .wb-rev-fix-tip { flex: 1; min-width: 220px; font-size: 12px; color: var(--wb-t3); }
@@ -8227,6 +7090,16 @@ watch(pipeRunning, (now, before) => {
 .wb-img-ref-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--wb-t2); }
 .wb-img-ref-meta select { padding: 1px 4px; font-size: 11px; }
 .wb-img-ref-del { padding: 2px 7px; line-height: 1; }
+.wb-img-reuse-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-style: normal;
+  color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 35%, transparent);
+}
+.wb-img-autoref { margin: 2px 0 8px; padding: 6px 8px; border: 1px dashed var(--wb-line); border-radius: 8px; }
+.wb-img-autoref-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--wb-t2); cursor: pointer; }
+.wb-img-autoref-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.wb-img-autoref-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--wb-t2); border: 1px solid var(--wb-line); border-radius: 6px; padding: 3px 6px; background: var(--dr-surface-2); }
+.wb-img-autoref-item img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; }
 .wb-cfg-subrow { margin-top: 8px; }
 .wb-cfg-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--wb-line); }
 .wb-cfg-sec .wb-proj { width: 100%; }

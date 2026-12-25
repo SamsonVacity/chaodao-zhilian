@@ -1,19 +1,17 @@
 # 配乐标签速查（MUSIC-* 可复制提示词用）
 
-> 用途：写 `MUSIC-*` 条目的 `### 可复制提示词` 时直接查表拼装**英文标签**。
-> 标签顺序固定：**曲风 → 情绪 → BPM → 核心乐器/音色 → 结构/起伏 → 收尾方式 → `instrumental, no vocals` 或禁用项**，40–80 个英文词。
-> 许可与来源说明：本表按常见曲风/编曲术语整理，标签顺序纪律借鉴 `yzfly/awesome-music-prompts`（MIT）与
-> `Vocaler-AI/music-skills`（MIT）的公开写法，未整段复制上游文本。歌词纪律不变：除用户来稿或定稿剧本已明确写出的唱词外，
-> 一律写 `instrumental, no vocals`。
+> 用途：写 `MUSIC-*` 条目的 `### 可复制提示词` 时参考选词。最终提示词正文**直接用简体中文书写**（60–120 字），不要整句写英文。
+> 标签顺序固定：**曲风 → 情绪与调式 → BPM → 核心乐器/音色 → 结构/起伏 → 收尾方式 → 「纯音乐、无人声」及中文禁用项**。
+> 下表英文列仅作编曲术语对照，输出提示词时用中文栏的说法；BPM、调号（如 D 小调）等通用符号可保留。
 
 ## 1. 拼装骨架
 
 ```text
-<Genre>, <Mood A> and <Mood B>, <N> bpm, <Instruments/Timbres>, <Arc/Structure>, <Ending/Tail>, instrumental, no vocals[, no 禁用项]
+<中文曲风>，<情绪 A>且<情绪 B>，<调式>，<N> BPM，<核心乐器与音色>，<曲式结构与动态起伏>，<收尾方式>，纯音乐、无人声，<中文禁用项>
 ```
 
 示例（悬疑铺底）：
-`Dark minimalist suspense underscore, cold and restrained, 80 bpm, low pulsing analog synth bass, pizzicato cello harmonics, slow tension build then sudden silence, clean abrupt tail, instrumental, no vocals, no bright percussion.`
+`暗色极简悬疑铺底配乐，冷峻克制、暗流涌动，D 小调，80 BPM，低频脉冲合成器贝斯与大提琴泛音拨弦交替，慢速蓄压后突然留白静默，干脆利落的短尾音收束，纯音乐、无人声，不要明亮打击乐。`
 
 ## 2. 曲风（Genre）中英对照
 

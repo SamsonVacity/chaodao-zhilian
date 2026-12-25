@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 门禁卡点卡：告诉用户卡在哪、为什么卡，以及「AI 修 / 云端强模型修 / 自己改」三条出路；问题单默认折叠只露 3 条。 */
+/** 门禁卡点卡：告诉用户卡在哪、为什么卡，以及「AI 修 / 自己改」两条出路；问题单默认折叠只露 3 条。 */
 import { ref } from 'vue'
 import { NButton } from 'naive-ui'
 
@@ -19,7 +19,6 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: 'fix-ai'): void
-  (e: 'fix-cloud'): void
   (e: 'edit-self'): void
 }>()
 
@@ -38,15 +37,6 @@ const expanded = ref(false)
       <div class="wb-gc-act">
         <n-button size="small" type="primary" :loading="fixBusy" :disabled="pipeBusy || fixBusy" @click="emit('fix-ai')">
           让 AI 修复并继续
-        </n-button>
-        <n-button
-          size="small"
-          secondary
-          title="先出确认卡（写明原因与预计 token），确认后才发云端请求"
-          :disabled="fixBusy || pipeBusy"
-          @click="emit('fix-cloud')"
-        >
-          云端强模型修
         </n-button>
         <n-button size="small" quaternary :disabled="fixBusy || pipeBusy" title="自己编辑文档，保存后会自动重查门禁" @click="emit('edit-self')">
           我自己改

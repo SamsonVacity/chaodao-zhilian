@@ -22,7 +22,7 @@ export class GrantsController {
   }
 
   @Post('drama-apply')
-  @ApiOperation({ summary: '应用短剧工坊四槽位模型与令牌绑定（自动下发到工坊）' })
+  @ApiOperation({ summary: '应用短剧工坊统一文本/图片模型与令牌绑定（自动下发到工坊）' })
   async dramaApply(@Body() body: DramaModelApplyDto, @Req() req: any) {
     const data = await this.grantsService.applyDramaModelConfig(body, req.user);
     return { data };
