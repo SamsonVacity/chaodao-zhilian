@@ -1257,7 +1257,7 @@ const handleSubmit = async () => {
         const chRes = await request.get('/models/channels', { params: { pageSize: 1, query: formData.name } })
         const newChannel = (Array.isArray(chRes) ? chRes : (chRes?.data || chRes?.list || []))[0]
         if (newChannel?.id) {
-          const testRes = await request.post(`/models/channels/${newChannel.id}/test`)
+          const testRes = await request.post(`/models/channels/${newChannel.id}/test`, {}, { timeout: 90000 })
           if (testRes?.success) {
             ElMessage.success('渠道添加成功且连通性测试通过')
           } else {
@@ -1382,7 +1382,7 @@ const handlePriorityChange = async (row: any) => {
 const handleTest = async (row: any) => {
   row._testing = true
   try {
-    const res = await request.post(`/models/channels/${row.id}/test`)
+    const res = await request.post(`/models/channels/${row.id}/test`, {}, { timeout: 90000 })
     const data = res
     if (data?.success) {
       ElMessage.success(translateBackendMessage(data.message) || '连接测试成功')
@@ -1405,7 +1405,7 @@ const handleTest = async (row: any) => {
 const handleTestAll = async () => {
   testingAll.value = true
   try {
-    const res = await request.post('/models/channels/test-all')
+    const res = await request.post('/models/channels/test-all', {}, { timeout: 180000 })
     const data = res
     if (!data || (Array.isArray(data) && data.length === 0)) {
       ElMessage.warning('没有渠道可测试，请先添加渠道')

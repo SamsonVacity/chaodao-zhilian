@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { fetchProxy } from '../common/outbound-proxy';
+import { fetchProxy, isLocalHostname } from '../common/outbound-proxy';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Channel } from './channel.entity';
@@ -173,153 +173,205 @@ export class ChannelsService {
   async testConnection(id: number): Promise<{ success: boolean; message: string; latency?: number }> {
     const channel = await this.findOne(id);
     const startTime = Date.now();
-    // 提到 try 外，catch 分支写日志也要用
     let models: string[] = [];
     try { models = JSON.parse(channel.models || '[]'); } catch { /* ignore */ }
-    const testModel = models.length > 0 ? models[0] : 'gpt-4o-mini';
+    // 优先挑一个对话模型测，避免 models[0] 恰好是图片/视频/embedding 模型打 /chat/completions 必败
+    const testModel = models.find((m) => this.inferTypeFromId(m) === 'chat') || models[0] || 'gpt-4o-mini';
 
-    try {
-      const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
-      const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
-      const testUrl = `${baseUrl}/chat/completions`;
+    const rawBaseUrl = normalizeBaseUrl(channel.baseUrl || getDefaultBaseUrl(channel.type));
+    const baseUrl = rawBaseUrl.endsWith('/v1') ? rawBaseUrl : `${rawBaseUrl}/v1`;
+    const testUrl = `${baseUrl}/chat/completions`;
+    let isLocal = channel.type === 'local';
+    try { isLocal = isLocal || isLocalHostname(new URL(testUrl).hostname); } catch { /* 地址异常会在 fetch 报错 */ }
+    const apiKey = this.cryptoService.decrypt(channel.key);
 
-      const response = await fetchProxy(testUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.cryptoService.decrypt(channel.key)}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: testModel,
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 1,
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
+    // 一次性点击内部自动消化瞬时故障：429 资源池限流退避重试、网络抖动短退避、本地冷加载放宽单次超时。
+    // 总预算 75s（前端该接口超时放宽到 90s，避免前端 15s 先超时误判失败）。鉴权/参数类 4xx 绝不重试。
+    const TOTAL_BUDGET_MS = 75000;
+    const sleepsFor429 = [4000, 8000, 12000, 16000];
+    const sleepsFor5xx = [2000, 4000, 8000];
+    const sleepsForNet = [1500, 3000, 5000];
+    let httpRetries = 0;
+    let timeoutCount = 0;
+    let netRetries = 0;
+    let attempts = 0;
 
-      const latency = Date.now() - startTime;
+    type Outcome = {
+      ok: boolean;
+      status?: number;
+      latency: number;
+      errorMessage?: string;
+      usage?: any;
+      kind?: 'http' | 'timeout' | 'network' | 'other';
+    };
+    let last: Outcome = { ok: false, latency: 0, errorMessage: '未知错误', kind: 'other' };
 
-      if (response.ok) {
-        // 上游成功响应带 usage，顺手记进使用日志，让测试也看得到真实 token
-        let usage: any = null;
-        try {
-          const payload: any = await response.json();
-          usage = payload?.usage || null;
-        } catch {
-          // 非 JSON 或空响应，忽略
-        }
-        channel.testResult = JSON.stringify({ success: true, latency, testedAt: new Date().toISOString() });
-        channel.testTime = Math.floor(Date.now() / 1000);
-        channel.responseTime = latency;
-        await this.channelRepo.save(channel);
+    for (let attempt = 1; attempt <= 8; attempt++) {
+      const elapsed = Date.now() - startTime;
+      if (attempt > 1 && elapsed >= TOTAL_BUDGET_MS - 2000) break;
+      attempts = attempt;
+      const attemptTimeoutMs = Math.min(isLocal ? 45000 : 20000, Math.max(5000, TOTAL_BUDGET_MS - elapsed));
 
-        // 记录健康检查
-        const healthStatus = latency < 2000 ? 'good' : latency < 5000 ? 'warning' : 'bad';
-        await this.channelHealthService.recordHealthCheck({
-          channelId: channel.id,
-          channelName: channel.name,
-          status: healthStatus,
-          responseTime: latency,
-          success: true,
-          checkType: 'manual',
+      try {
+        const t0 = Date.now();
+        const response = await fetchProxy(testUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: testModel,
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 16,
+          }),
+          signal: AbortSignal.timeout(attemptTimeoutMs),
         });
+        const latency = Date.now() - t0;
 
-        await this.recordTestLog({
-          channel,
-          model: testModel,
-          latencyMs: latency,
-          statusCode: response.status,
-          success: true,
-          usage,
-        });
-
-        return { success: true, message: `连接成功 (${latency}ms)`, latency };
-      } else {
-        const errorText = await response.text();
-        let errorMessage = `HTTP ${response.status}`;
-        
-        try {
-          const errorJson = JSON.parse(errorText);
-          if (errorJson.error?.message) {
-            errorMessage = errorJson.error.message;
-          } else if (errorJson.message) {
-            errorMessage = errorJson.message;
-          } else if (errorJson.error) {
-            errorMessage = typeof errorJson.error === 'string' ? errorJson.error : JSON.stringify(errorJson.error);
+        if (response.ok) {
+          let usage: any = null;
+          try {
+            const payload: any = await response.json();
+            usage = payload?.usage || null;
+          } catch { /* 非 JSON 或空响应，忽略 */ }
+          last = { ok: true, status: response.status, latency, usage };
+        } else {
+          const errorText = await response.text();
+          let errorMessage = `HTTP ${response.status}`;
+          try {
+            const errorJson = JSON.parse(errorText);
+            if (errorJson.error?.message) errorMessage = errorJson.error.message;
+            else if (errorJson.message) errorMessage = errorJson.message;
+            else if (errorJson.error) {
+              errorMessage = typeof errorJson.error === 'string' ? errorJson.error : JSON.stringify(errorJson.error);
+            }
+          } catch {
+            errorMessage = errorText.substring(0, 200) || errorMessage;
           }
-        } catch {
-          // 不是 JSON，直接使用原始文本
-          errorMessage = errorText.substring(0, 200);
+          if (response.status === 404) {
+            errorMessage = `${errorMessage}（找不到这个接口路径，请检查渠道的接口地址：填到域名或到 /v1 即可）`;
+          }
+          last = { ok: false, status: response.status, latency, errorMessage, kind: 'http' };
         }
-        
-        // 商家只回一句「404 page not found」时，十有八九是接口地址填错，把排查方向直接告诉用户
-        if (response.status === 404) {
-          errorMessage = `${errorMessage}（找不到这个接口路径，请检查渠道的接口地址：填到域名或到 /v1 即可）`;
+      } catch (error: any) {
+        const latency = Date.now() - startTime;
+        const rawMsg = error instanceof Error ? error.message : '未知错误';
+        const causeCode = error?.cause?.code ? String(error.cause.code) : '';
+        const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timeout|aborted/i.test(rawMsg);
+
+        let errMsg = rawMsg;
+        if (isTimeout) {
+          errMsg = `连接超时（单次等待 ${Math.round(attemptTimeoutMs / 1000)}s 无响应${isLocal ? '，本地模型可能正在冷加载或显卡繁忙' : ''}）`;
+        } else if (rawMsg.includes('ECONNREFUSED') || causeCode === 'ECONNREFUSED') {
+          errMsg = '连接被拒绝，请检查地址是否正确';
+        } else if (rawMsg.includes('ETIMEDOUT') || causeCode === 'ETIMEDOUT') {
+          errMsg = '连接超时，请检查网络或地址';
+        } else if (rawMsg.includes('ENOTFOUND') || causeCode === 'ENOTFOUND') {
+          errMsg = '域名无法解析，请检查地址';
+        } else if (rawMsg.includes('fetch failed')) {
+          errMsg = `连接中断或网络异常（fetch failed${causeCode ? `：${causeCode}` : ''}）`;
         }
-        channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
-        await this.channelRepo.save(channel);
-
-        // 记录健康检查
-        await this.channelHealthService.recordHealthCheck({
-          channelId: channel.id,
-          channelName: channel.name,
-          status: 'bad',
-          responseTime: latency,
-          success: false,
-          errorMessage,
-          checkType: 'manual',
-        });
-
-        await this.recordTestLog({
-          channel,
-          model: testModel,
-          latencyMs: latency,
-          statusCode: response.status,
-          success: false,
-          errorMessage,
-        });
-
-        return { success: false, message: errorMessage };
+        // 只有真正可能自愈的连接类错误才重试；域名不存在/拒绝连接/证书错误属于配置或网络硬错误，直接报
+        const transientNet = !/ENOTFOUND|ECONNREFUSED|CERT|SSL/i.test(`${rawMsg} ${causeCode}`)
+          && /fetch failed|ECONNRESET|EPIPE|socket|UND_ERR|terminated|other side closed/i.test(`${rawMsg} ${causeCode}`);
+        last = {
+          ok: false,
+          latency,
+          errorMessage: errMsg,
+          kind: isTimeout ? 'timeout' : transientNet ? 'network' : 'other',
+        };
       }
-    } catch (error) {
-      const latency = Date.now() - startTime;
-      let errMsg = error instanceof Error ? error.message : '未知错误';
-      
-      // 优化常见错误信息
-      if (errMsg.includes('ECONNREFUSED')) {
-        errMsg = '连接被拒绝，请检查地址是否正确';
-      } else if (errMsg.includes('ETIMEDOUT')) {
-        errMsg = '连接超时，请检查网络或地址';
-      } else if (errMsg.includes('ENOTFOUND')) {
-        errMsg = '域名无法解析，请检查地址';
-      } else if (errMsg.includes('fetch failed')) {
-        errMsg = '请求失败，请检查地址和网络';
+
+      if (last.ok) break;
+
+      let delayMs = 0;
+      if (last.kind === 'http' && last.status === 429) {
+        if (httpRetries < sleepsFor429.length) delayMs = sleepsFor429[httpRetries++];
+      } else if (last.kind === 'http' && last.status && [500, 502, 503, 504].includes(last.status)) {
+        if (httpRetries < sleepsFor5xx.length) delayMs = sleepsFor5xx[httpRetries++];
+      } else if (last.kind === 'timeout') {
+        const maxTimeouts = isLocal ? 2 : 1;
+        if (timeoutCount < maxTimeouts && Date.now() - startTime < 40000) {
+          timeoutCount++;
+          delayMs = 2000;
+        }
+      } else if (last.kind === 'network') {
+        if (netRetries < sleepsForNet.length) delayMs = sleepsForNet[netRetries++];
       }
-      
-      channel.testResult = JSON.stringify({ success: false, error: errMsg, testedAt: new Date().toISOString() });
+
+      if (!delayMs) break;
+      const remaining = TOTAL_BUDGET_MS - (Date.now() - startTime);
+      if (remaining - delayMs < 3000) break;
+      this.logger.log(
+        `Channel #${channel.id} test transient failure (${last.status || last.kind}): ${last.errorMessage}, retry after ${delayMs}ms`,
+      );
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+
+    const totalMs = Date.now() - startTime;
+    const retried = attempts > 1;
+    const latency = last.latency || totalMs;
+
+    if (last.ok) {
+      channel.testResult = JSON.stringify({ success: true, latency, testedAt: new Date().toISOString() });
+      channel.testTime = Math.floor(Date.now() / 1000);
+      channel.responseTime = latency;
       await this.channelRepo.save(channel);
 
-      // 记录健康检查
+      const healthStatus = latency < 2000 ? 'good' : latency < 5000 ? 'warning' : 'bad';
       await this.channelHealthService.recordHealthCheck({
         channelId: channel.id,
         channelName: channel.name,
-        status: 'bad',
+        status: healthStatus,
         responseTime: latency,
-        success: false,
-        errorMessage: errMsg,
+        success: true,
         checkType: 'manual',
       });
-
       await this.recordTestLog({
         channel,
         model: testModel,
         latencyMs: latency,
-        success: false,
-        errorMessage: errMsg,
+        statusCode: last.status,
+        success: true,
+        usage: last.usage,
       });
 
-      return { success: false, message: errMsg };
+      const message = retried
+        ? `连接成功 (${latency}ms，自动重试 ${attempts - 1} 次后通过，总耗时 ${(totalMs / 1000).toFixed(1)}s)`
+        : `连接成功 (${latency}ms)`;
+      return { success: true, message, latency };
     }
+
+    let errorMessage = last.errorMessage || '连接失败';
+    if (last.status === 429) {
+      errorMessage = `上游限流 (HTTP 429)：${errorMessage}（免费资源池每分钟额度被占满）`;
+    }
+    if (retried) {
+      errorMessage = `${errorMessage}［已自动重试 ${attempts - 1} 次仍失败，总耗时 ${(totalMs / 1000).toFixed(1)}s］`;
+    }
+
+    channel.testResult = JSON.stringify({ success: false, error: errorMessage, testedAt: new Date().toISOString() });
+    await this.channelRepo.save(channel);
+    await this.channelHealthService.recordHealthCheck({
+      channelId: channel.id,
+      channelName: channel.name,
+      status: 'bad',
+      responseTime: latency,
+      success: false,
+      errorMessage,
+      checkType: 'manual',
+    });
+    await this.recordTestLog({
+      channel,
+      model: testModel,
+      latencyMs: latency,
+      statusCode: last.status,
+      success: false,
+      errorMessage,
+    });
+
+    return { success: false, message: errorMessage };
   }
 
   /**

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import re
 from dataclasses import replace
@@ -78,6 +79,9 @@ def cloud_override(stage) -> dict:
         "base_url": (config.cloud_base_url or config.llm_base_url or "").strip(),
         "api_key": (config.cloud_api_key or config.llm_api_key or "").strip(),
         "channel_label": "cloud",
+        # 本地为省算力常配 llm_reasoning_effort='none'，云端模型未必收（如 glm-5.3 只收 low/high/max）。
+        # 云端默认不携带该参数，用模型自身默认档位；环境变量可单独指定云端档位。
+        "reasoning_effort": os.getenv("DRAMA_CLOUD_REASONING_EFFORT", "").strip().lower(),
     }
 
 

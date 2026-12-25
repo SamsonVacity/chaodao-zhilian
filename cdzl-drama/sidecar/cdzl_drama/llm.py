@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -127,6 +128,14 @@ def _can_failover(err: Exception, override: Optional[dict]) -> bool:
     return False
 
 
+def _is_reasoning_param_error(err: Exception) -> bool:
+    """上游拒绝了 reasoning_effort 取值（含网关把上游 400 包成 503 的情况）。"""
+    norm = re.sub(r"[^a-z0-9]", "", str(err).lower())
+    if "reasoningeffort" not in norm:
+        return False
+    return any(k in norm for k in ("invalid", "shouldbe", "unsupported", "notsupport", "400"))
+
+
 def _post_once(
     base_url: str,
     api_key: str,
@@ -137,6 +146,7 @@ def _post_once(
     stream: bool,
     with_usage_opt: bool,
     tag: str,
+    reasoning_effort: Optional[str] = None,
 ):
     if _is_anthropic(provider):
         payload = {
@@ -165,8 +175,9 @@ def _post_once(
         if stream and with_usage_opt:
             # 让 OpenAI 兼容网关在流末尾回传 token usage（不认该参数的 400 由 stream() 降级重发）
             payload["stream_options"] = {"include_usage": True}
-        if getattr(config, "llm_reasoning_effort", ""):
-            payload["reasoning_effort"] = config.llm_reasoning_effort
+        eff = config.llm_reasoning_effort if reasoning_effort is None else reasoning_effort
+        if eff:
+            payload["reasoning_effort"] = eff
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key or 'none'}",
@@ -209,11 +220,27 @@ def _post(
     max_tokens = int(ov.get("max_tokens") or config.max_tokens_for(stage))
     key = ov.get("api_key") if "api_key" in ov else config.llm_api_key
     provider = ov.get("provider") or config.llm_provider
+    # override 显式指定 reasoning_effort（含空串表示不携带）时优先，否则用全局档位
+    if "reasoning_effort" in ov:
+        eff = str(ov.get("reasoning_effort") or "").strip().lower()
+    else:
+        eff = (getattr(config, "llm_reasoning_effort", "") or "").strip().lower()
 
     try:
-        resp = _post_once(
-            base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag
-        )
+        try:
+            resp = _post_once(
+                base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
+                reasoning_effort=eff,
+            )
+        except LLMError as e:
+            # 给本地模型配的 none 等档位，云端模型可能只收 low/high/max：报档位错时去掉该参数重发一次
+            if not eff or not _is_reasoning_param_error(e):
+                raise
+            eff = ""
+            resp = _post_once(
+                base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
+                reasoning_effort="",
+            )
         if ov.get("channel_label"):
             _set_channel(str(ov["channel_label"]), "")
         else:
@@ -228,7 +255,7 @@ def _post(
         try:
             resp = _post_once(
                 b_base, b_key or "", b_model, max_tokens, config.llm_provider,
-                messages, stream, with_usage_opt, tag,
+                messages, stream, with_usage_opt, tag, reasoning_effort=eff,
             )
             _set_channel("backup", str(e)[:200])
             return resp
