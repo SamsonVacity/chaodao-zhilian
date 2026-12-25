@@ -33,8 +33,13 @@ _SYSTEM = (
 )
 
 
-def translate_stream(text: str, *, tag: str = "") -> Iterator[str]:
-    """逐块产出中文译文。调用方负责在结束检查 llm.finish_reason() 是否被截断。"""
+def translate_stream(text: str, *, tag: str = "", on_reasoning=None) -> Iterator[str]:
+    """逐块产出中文译文。调用方负责在结束检查 llm.finish_reason() 是否被截断。
+
+    思考型模型在正文前会先产出大量 reasoning（思考期间可能几十秒）：
+    若提供 on_reasoning，透传给 llm.stream 钩子（只作进度提示，不混进译文正文），
+    并在结束/异常时清理线程钩子，避免泄漏给复用线程的下一次请求。
+    """
     raw = (text or "").strip()
     if not raw:
         raise TranslateError("缺少要翻译的提示词正文")
@@ -46,4 +51,8 @@ def translate_stream(text: str, *, tag: str = "") -> Iterator[str]:
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": raw},
     ]
-    yield from llm.stream(messages, stage=_TRANSLATE_STAGE, tag=tag)
+    try:
+        llm.set_stream_hooks(on_reasoning=on_reasoning)
+        yield from llm.stream(messages, stage=_TRANSLATE_STAGE, tag=tag)
+    finally:
+        llm.set_stream_hooks()

@@ -1157,8 +1157,14 @@ const renderTrBox = (trEl: HTMLElement, text: string, mode: 'loading' | 'done' |
   trEl.classList.toggle('err', mode === 'error')
   const head = document.createElement('div')
   head.className = 'wb-prompt-tr-h'
-  head.textContent =
-    mode === 'loading' ? '中文译文（翻译中…）' : mode === 'error' ? '中文译文（翻译失败）' : '中文译文'
+  if (mode === 'loading') {
+    const spin = document.createElement('span')
+    spin.className = 'wb-prompt-tr-spin'
+    head.appendChild(spin)
+    head.appendChild(document.createTextNode('中文译文（连接模型中…）'))
+  } else {
+    head.textContent = mode === 'error' ? '中文译文（翻译失败）' : '中文译文'
+  }
   const body = document.createElement('div')
   body.className = 'wb-prompt-tr-b'
   body.textContent = text
@@ -1219,15 +1225,50 @@ const translatePromptBlock = async (wrap: HTMLElement) => {
   wrap.dataset.trBusy = '1'
   btn.disabled = true
   btn.textContent = '翻译中…'
-  renderTrBox(trEl, '正在翻译…', 'loading')
+  renderTrBox(trEl, '正在连接翻译模型…', 'loading')
+  const startMs = Date.now()
+  let thinkChars = 0
+  let gotDelta = false
   let acc = ''
   let err = ''
+
+  const updateProgress = () => {
+    if (gotDelta) return
+    const secs = Math.floor((Date.now() - startMs) / 1000)
+    const head = trEl.querySelector('.wb-prompt-tr-h')
+    const body = trEl.querySelector('.wb-prompt-tr-b')
+    if (thinkChars > 0) {
+      if (head) {
+        head.textContent = ''
+        const spin = document.createElement('span')
+        spin.className = 'wb-prompt-tr-spin'
+        head.appendChild(spin)
+        head.appendChild(document.createTextNode(`中文译文（模型思考中 · 已等待 ${secs} 秒）`))
+      }
+      if (body) {
+        body.textContent = `模型正在理解提示词并组织中文表达（已思考约 ${thinkChars} 字），思考完成后译文会逐字显示在这里…`
+      }
+    } else if (body) {
+      body.textContent = `正在连接翻译模型…已等待 ${secs} 秒。思考型模型首次翻译通常需 20–40 秒思考，请稍候，不要重复点击。`
+    }
+  }
+  const trTimer = window.setInterval(updateProgress, 1000)
+  updateProgress()
+
   try {
     await translateDramaText(pid.value, text, ep.value || '', (e) => {
-      if (e.event === 'delta') {
+      if (e.event === 'thinking') {
+        thinkChars = Number(e.data?.chars || 0)
+        updateProgress()
+      } else if (e.event === 'delta') {
+        gotDelta = true
         acc += String(e.data?.text || '')
+        const head = trEl.querySelector('.wb-prompt-tr-h')
+        if (head && head.textContent?.includes('模型思考中')) {
+          head.textContent = '中文译文（正在输出…）'
+        }
         const body = trEl.querySelector('.wb-prompt-tr-b')
-        if (body) body.textContent = acc || '正在翻译…'
+        if (body) body.textContent = acc || '正在输出译文…'
       } else if (e.event === 'done') {
         acc = String(e.data?.text || acc)
       } else if (e.event === 'error') {
@@ -1236,6 +1277,8 @@ const translatePromptBlock = async (wrap: HTMLElement) => {
     })
   } catch (e: any) {
     err = e?.message || String(e || '翻译失败')
+  } finally {
+    window.clearInterval(trTimer)
   }
   wrap.dataset.trBusy = ''
   btn.disabled = false
@@ -7561,7 +7604,18 @@ watch(pipeRunning, (now, before) => {
   background: var(--dr-bad-bg);
   color: var(--dr-bad-text);
 }
-.wb-md :deep(.wb-prompt-tr-h) { font-size: 10.5px; color: var(--wb-t3); margin-bottom: 2px; }
+.wb-md :deep(.wb-prompt-tr-h) { font-size: 10.5px; color: var(--wb-t3); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.wb-md :deep(.wb-prompt-tr-spin) {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--wb-line);
+  border-top-color: var(--wb-accent);
+  border-radius: 50%;
+  animation: wb-tr-spin-anim 0.9s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes wb-tr-spin-anim { to { transform: rotate(360deg); } }
 .wb-md :deep(.wb-prompt-tr-b) { white-space: pre-wrap; word-break: break-word; }
 
 .wb-fl { display: flex; flex-direction: column; gap: 5px; }

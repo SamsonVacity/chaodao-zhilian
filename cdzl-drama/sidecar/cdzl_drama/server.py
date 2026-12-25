@@ -1139,12 +1139,39 @@ class Handler(WorkspaceHTTPHandler):
         try:
             tag = llm.usage_tag(proj.meta.get("id", ""), "translate", episode)
             chunks = []
+            started = time.time()
+            think_state = {"chars": 0, "last": 0.0, "sent": 0}
+
+            def _send_think():
+                think_state["last"] = time.time()
+                think_state["sent"] = think_state["chars"]
+                self._sse("thinking", {
+                    "chars": think_state["chars"],
+                    "elapsed": int(time.time() - started),
+                })
+
+            def _on_think(piece: str):
+                think_state["chars"] += len(piece or "")
+                # 第一次思考立即回报，之后最多每 1.2s 发一次进度，避免刷爆 SSE
+                if time.time() - think_state["last"] >= 1.2:
+                    try:
+                        _send_think()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        pass
+
             try:
-                for delta in translate.translate_stream(str(body.get("text") or ""), tag=tag):
+                for delta in translate.translate_stream(
+                    str(body.get("text") or ""), tag=tag, on_reasoning=_on_think
+                ):
                     chunks.append(delta)
                     self._sse("delta", {"text": delta})
             except (translate.TranslateError, llm.LLMError) as e:
                 return self._sse("error", {"message": str(e)})
+            if think_state["chars"] > think_state["sent"]:
+                try:
+                    _send_think()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
             if llm.finish_reason() == "length":
                 return self._sse("error", {"message": "译文输出达到上限被截断，请分段翻译或重试"})
             out = "".join(chunks).strip()
