@@ -366,11 +366,13 @@ export class DramaController {
     @Res() res: Response,
     @Param('id') id: string,
     @Query('rel') rel?: string,
+    @Query('thumb') thumb?: string,
   ): void {
+    const thumbQ = thumb ? `&thumb=${encodeURIComponent(thumb)}` : '';
     this.pipe(
       req,
       res,
-      `/api/scan/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel || '')}`,
+      `/api/scan/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel || '')}${thumbQ}`,
     );
   }
 
