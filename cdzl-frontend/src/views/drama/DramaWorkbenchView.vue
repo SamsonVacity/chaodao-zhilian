@@ -942,6 +942,7 @@ const pipeBusy = ref(false)
 const pipeLive = ref<PipelineStep[]>([])
 const pipeSkips = ref<string[]>([])
 const pipeCur = ref<{ stage: string; name: string; index: number; total: number; ep?: string } | null>(null)
+const pipeThinkingChars = ref(0)
 const pipeNotice = ref<{ kind: 'info' | 'ok' | 'warn' | 'bad'; text: string } | null>(null)
 /**
  * 门禁卡点：一键跑本集 / 只跑门禁因为这一步没过门禁停下时记在这里。
@@ -2103,6 +2104,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
   pipeLive.value = []
   pipeSkips.value = []
   pipeCur.value = null
+  pipeThinkingChars.value = 0
   pipeNotice.value = null
   pipeBlock.value = null
   pipeUpgrade.value = null
@@ -2134,6 +2136,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           stage: d.stage, name: d.name, index: d.index || 1, total: d.total || 1,
           ep: d.ep || ep.value,
         }
+        pipeThinkingChars.value = 0
         resetStreamText()
         streamFollow.value = true
         // 事件里的构成是真正发出去的那份（预检可能因为指令不同而字数不同）
@@ -2143,6 +2146,8 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           pipePinnedStage.value = ''
           stageId.value = d.stage
         }
+      } else if (e.event === 'thinking') {
+        pipeThinkingChars.value = Number(d.chars || 0)
       } else if (e.event === 'delta') {
         appendStreamDelta(String(d.text ?? ''))
       } else if (e.event === 'step_done') {
@@ -2207,6 +2212,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
           })
         }
       } else if (e.event === 'step_error') {
+        pipeThinkingChars.value = 0
         if (d.upgrade) {
           rememberCloudOffer(d.upgrade, {
             stage: d.stage || stageId.value,
@@ -2222,6 +2228,7 @@ const runPipeline = async (opts: RunPipelineOptions) => {
         pipeCur.value = null
       } else if (e.event === 'pipeline_done') {
         pipeCur.value = null
+        pipeThinkingChars.value = 0
         if (d.upgrade && !pipeUpgrade.value) {
           rememberCloudOffer(d.upgrade, {
             stage: d.stage || stageId.value,
@@ -2269,6 +2276,7 @@ const onBatchPipelineEvent = (e: DramaSseEvent) => {
   if (e.event === 'local_stream_end') {
     batchStreamActive.value = false
     pipeCur.value = null
+    pipeThinkingChars.value = 0
     pipePinnedStage.value = ''
     void loadDoc()
     void refreshProjSilent()
@@ -2303,6 +2311,9 @@ const onBatchPipelineEvent = (e: DramaSseEvent) => {
       pipePinnedStage.value = ''
       stageId.value = d.stage
     }
+    pipeThinkingChars.value = 0
+  } else if (e.event === 'thinking') {
+    pipeThinkingChars.value = Number(d.chars || 0)
   } else if (e.event === 'delta') {
     if (pipeCur.value) appendStreamDelta(String(d.text ?? ''))
   } else if (e.event === 'step_done') {
@@ -4444,7 +4455,9 @@ watch(pipeRunning, (now, before) => {
                   跳过 {{ pipeSkips.join('、') }}
                 </span>
                 <span v-if="pipeCur" class="wb-pstep cur">
-                  {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} · {{ streamText.length }} 字
+                  {{ pipeCur.name }} 生成中 · {{ pipeCur.index }}/{{ pipeCur.total }} ·
+                  <template v-if="!streamText.length && pipeThinkingChars > 0">模型思考中（已思考 {{ pipeThinkingChars }} 字）</template>
+                  <template v-else>{{ streamText.length }} 字</template>
                 </span>
                 <span v-if="pipeNotice" class="wb-pstep note" :class="pipeNotice.kind">{{ pipeNotice.text }}</span>
               </div>

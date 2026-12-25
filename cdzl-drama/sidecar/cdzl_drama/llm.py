@@ -3,6 +3,7 @@
 import http.client
 import json
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -15,6 +16,10 @@ from .config import config
 
 class LLMError(RuntimeError):
     pass
+
+
+class StreamAborted(Exception):
+    """调用方主动停止流式读取（非传输故障），上游响应连接会被立即关闭。"""
 
 
 class _TransportError(LLMError):
@@ -137,6 +142,38 @@ def _is_reasoning_param_error(err: Exception) -> bool:
     return any(k in norm for k in ("invalid", "shouldbe", "unsupported", "notsupport", "400"))
 
 
+_RATE_LIMIT_RETRY_DELAYS = (8.0, 16.0, 25.0)
+
+
+def _is_rate_limit_error(err: Exception) -> bool:
+    """上游 TPM / RPM 限流（含网关把上游 429 包装成 503 返回的情况）。"""
+    s = str(err).lower()
+    return any(
+        k in s
+        for k in (
+            "http 429", "tpm exhausted", "resource pool instance", "quota_exceeded",
+            "rate limit", "rate_limit", "too many requests", "限流",
+        )
+    )
+
+
+def _sleep_or_stopped(seconds: float) -> bool:
+    """退避睡眠：每 0.5s 检查一次停止信号，被停止返回 False。"""
+    se = getattr(_stream_hooks, "stop_event", None)
+    deadline = time.monotonic() + max(0.0, seconds)
+    while True:
+        if _is_stopped(se):
+            return False
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            return True
+        if se is not None and hasattr(se, "wait"):
+            if se.wait(min(0.5, rem)):
+                return False
+        else:
+            time.sleep(min(0.5, rem))
+
+
 def _extract_error_message(raw: str) -> str:
     """错误响应若是 JSON（如网关返回的 {message, error, statusCode}），只取可读的 message，避免甩原始 JSON 给用户。"""
     s = (raw or "").strip()
@@ -149,15 +186,32 @@ def _extract_error_message(raw: str) -> str:
     if isinstance(obj, dict):
         msg = obj.get("message")
         if isinstance(msg, str) and msg.strip():
-            return msg.strip()
+            return _unwrap_nested_http_error(msg.strip())
         if isinstance(msg, list) and msg:
             return "；".join(str(x) for x in msg)
         err = obj.get("error")
         if isinstance(err, dict) and isinstance(err.get("message"), str) and err["message"].strip():
-            return err["message"].strip()
+            return _unwrap_nested_http_error(err["message"].strip())
         if isinstance(err, str) and err.strip() and err not in ("Service Unavailable", "Internal Server Error"):
             return err.strip()
-    return s
+    return _unwrap_nested_http_error(s)
+
+
+def _unwrap_nested_http_error(msg: str) -> str:
+    """网关把上游 4xx/5xx 包成「模型 X 调用失败：HTTP 429: {...}」时，取出内层可读 message。"""
+    m = re.search(r"HTTP\s+(\d{3})\s*[:：]\s*(\{.*\})", msg, re.S)
+    if not m:
+        return msg
+    try:
+        inner = json.loads(m.group(2))
+    except Exception:  # noqa: BLE001
+        return msg
+    if isinstance(inner, dict):
+        e_obj = inner.get("error") if isinstance(inner.get("error"), dict) else {}
+        imsg = e_obj.get("message") or inner.get("message")
+        if isinstance(imsg, str) and imsg.strip():
+            return f"HTTP {m.group(1)}：{imsg.strip()}"
+    return msg
 
 
 def _post_once(
@@ -218,8 +272,9 @@ def _post_once(
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", "replace")
         body = _extract_error_message(raw)[:500]
+        prefix = f"模型接口 {e.code}：" if not body.startswith("HTTP ") else ""
         raise _TransportError(
-            f"模型接口 {e.code}：{body}", retryable=(500 <= int(e.code) < 600)
+            f"{prefix}{body}", retryable=(500 <= int(e.code) < 600)
         ) from e
     except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", None) or str(e)
@@ -252,20 +307,36 @@ def _post(
         eff = (getattr(config, "llm_reasoning_effort", "") or "").strip().lower()
 
     try:
-        try:
-            resp = _post_once(
-                base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
-                reasoning_effort=eff,
-            )
-        except LLMError as e:
-            # 给本地模型配的 none 等档位，云端模型可能只收 low/high/max：报档位错时去掉该参数重发一次
-            if not eff or not _is_reasoning_param_error(e):
-                raise
-            eff = ""
-            resp = _post_once(
-                base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
-                reasoning_effort="",
-            )
+        rl_attempt = 0
+        while True:
+            try:
+                try:
+                    resp = _post_once(
+                        base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
+                        reasoning_effort=eff,
+                    )
+                except LLMError as e:
+                    # 给本地模型配的 none 等档位，云端模型可能只收 low/high/max：报档位错时去掉该参数重发一次
+                    if not eff or not _is_reasoning_param_error(e):
+                        raise
+                    eff = ""
+                    resp = _post_once(
+                        base, key or "", model, max_tokens, provider, messages, stream, with_usage_opt, tag,
+                        reasoning_effort="",
+                    )
+                break
+            except _TransportError as e:
+                # 云端 override 没有备用渠道兜底，上游 TPM/RPM 限流时短暂退避重试（普通 4xx/5xx 不重试）
+                if override is None or rl_attempt >= len(_RATE_LIMIT_RETRY_DELAYS) or not _is_rate_limit_error(e):
+                    raise
+                delay = _RATE_LIMIT_RETRY_DELAYS[rl_attempt]
+                rl_attempt += 1
+                print(
+                    f"[cdzl-drama] 云端上游限流（{e}），{int(delay)}s 后重试第 {rl_attempt} 次",
+                    file=sys.stderr, flush=True,
+                )
+                if not _sleep_or_stopped(delay):
+                    raise StreamAborted("限流等待中被停止")
         if ov.get("channel_label"):
             _set_channel(str(ov["channel_label"]), "")
         else:
@@ -288,13 +359,34 @@ def _post(
             raise LLMError(f"主渠道失败（{e}）；备用渠道也失败（{be}）") from be
 
 
-def _iter_sse(resp) -> Iterator[str]:
-    """从 SSE 字节流里逐块产出增量文本（兼容 OpenAI / Anthropic 两种事件格式）。
+_stream_hooks = threading.local()
 
-    防半截稿铁律：必须收到结束标记（`[DONE]`、`finish_reason`、Anthropic `stop_reason`
-    或 `message_stop`）才算正常结束。网关超时掐断、上游断连产生的「干净 EOF」一律抛
-    `LLMError`，绝不让调用方把半截正文当完整稿落盘。
+
+def set_stream_hooks(stop_event=None, on_reasoning=None) -> None:
+    """给当前线程的流式调用挂接「停止事件」与「思考回调」，不改 llm.stream 的调用参数。
+
+    既保持老代码对 llm.stream 的 mock 兼容，又能让 _iter_sse 在思考阶段（无正文 delta）
+    立即响应停止并把思考增量回报出去。调用方须在 finally 里调 set_stream_hooks() 清空，
+    避免线程池复用线程时把旧钩子泄漏给下一次请求。
     """
+    _stream_hooks.stop_event = stop_event
+    _stream_hooks.on_reasoning = on_reasoning
+
+
+def _is_stopped(stop_event) -> bool:
+    return bool(stop_event is not None and getattr(stop_event, "is_set", None) and stop_event.is_set())
+
+
+def _iter_sse(resp, stop_event=None, on_reasoning=None) -> Iterator[str]:
+    """从 SSE 字节流里逐块产出正文增量文本（兼容 OpenAI / Anthropic 两种事件格式）。
+
+    防半截稿铁律：必须收到结束标记（[DONE]/finish_reason/stop_reason/message_stop）才算结束。
+    - stop_event 命中（含线程局部钩子传入）时抛 StreamAborted，借 with resp 立即断开上游连接。
+    - 网关 chatcmpl-thinking-* 合成兜底补丁不当作模型正文（思考已从原始 reasoning 收齐）。
+    - 思考兜底成正文仅限非 length 的正常收尾；length 截断时思考只是没写完的草稿，不落盘。
+    """
+    se = stop_event if stop_event is not None else getattr(_stream_hooks, "stop_event", None)
+    ocb = on_reasoning if on_reasoning is not None else getattr(_stream_hooks, "on_reasoning", None)
     buf = b""
     pending_reasoning: List[str] = []
     emitted_any = False
@@ -303,14 +395,22 @@ def _iter_sse(resp) -> Iterator[str]:
 
     with resp:
         while not stop_stream:
+            if _is_stopped(se):
+                raise StreamAborted("已停止生成")
             try:
                 raw = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
             except (http.client.HTTPException, OSError, TimeoutError) as e:
+                if _is_stopped(se):
+                    raise StreamAborted("已停止生成") from e
                 raise LLMError(f"模型流读取中断：{e}；本次产出按失败处理，不落盘") from e
+            if _is_stopped(se):
+                raise StreamAborted("已停止生成")
             if not raw:
                 break
             buf += raw
             while b"\n" in buf and not stop_stream:
+                if _is_stopped(se):
+                    raise StreamAborted("已停止生成")
                 line, buf = buf.split(b"\n", 1)
                 line = line.strip()
                 if not line or line.startswith(b":"):
@@ -355,15 +455,20 @@ def _iter_sse(resp) -> Iterator[str]:
                     if isinstance(reason, str) and reason:
                         _set_finish_reason(reason)
                         completed = True
+                    is_gateway_fallback = str(obj.get("id") or "").startswith("chatcmpl-thinking-")
                     delta = choices[0].get("delta") or {}
-                    content = delta.get("content")
+                    content = "" if is_gateway_fallback else delta.get("content")
                     reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
                     if content:
                         emitted_any = True
                         yield content
                     elif reasoning:
-                        # 思考型模型（qwen3 等）把内容放 reasoning，content 是空字符串
                         pending_reasoning.append(reasoning)
+                        if ocb is not None:
+                            try:
+                                ocb(reasoning)
+                            except Exception:  # noqa: BLE001
+                                pass
                     continue
 
                 # ---------- Anthropic 格式 ----------
@@ -385,6 +490,11 @@ def _iter_sse(resp) -> Iterator[str]:
                         yield text
                     elif thinking:
                         pending_reasoning.append(thinking)
+                        if ocb is not None:
+                            try:
+                                ocb(thinking)
+                            except Exception:  # noqa: BLE001
+                                pass
                 elif etype == "message_stop":
                     completed = True
                     stop_stream = True
@@ -396,9 +506,13 @@ def _iter_sse(resp) -> Iterator[str]:
             "疑似网关超时掐断或上游连接中断；本次半截产出不予落盘"
         )
 
-    # 整个流里 content 始终为空但有思考内容 —— 说明模型把预算全花在思考上。
-    # 这时把思考内容作为产出，否则前端会收到空正文（qwen3 + max_tokens 偏小必现）。
-    if not emitted_any and pending_reasoning and config.llm_fallback_reasoning:
+    # 思考兜底成正文仅限非截断的正常收尾；length 时思考只是没写完的草稿，不能冒充文档。
+    if (
+        not emitted_any
+        and pending_reasoning
+        and config.llm_fallback_reasoning
+        and finish_reason() != "length"
+    ):
         yield "".join(pending_reasoning)
 
 
@@ -407,8 +521,9 @@ def stream(
     stage=None,
     tag: str = "",
     override: Optional[dict] = None,
+    stop_event=None,
 ) -> Iterator[str]:
-    """逐块产出增量文本。上游不是流式也兼容（会一次性吐出）。
+    """逐块产出增量正文文本。上游不是流式也兼容（会一次性吐出）。
 
     override 可单次覆盖 model / max_tokens / base_url / api_key（如云端强模型重跑当前步），
     不改全局 config；override 模式下不自动切备用渠道，避免云端请求悄悄落回本地。
@@ -416,22 +531,29 @@ def stream(
     _set_finish_reason("")
     _usage_state.value = {}
     _set_channel("primary", "")
+    prev_se = getattr(_stream_hooks, "stop_event", None)
+    if stop_event is not None:
+        _stream_hooks.stop_event = stop_event
     try:
-        if override is not None:
-            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True, override=override)
-        else:
-            resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True)
-    except LLMError as e:
-        msg = str(e)
-        # 部分本地推理服务 / 老网关严格校验字段，不认 stream_options 会报 400：去掉后重发一次
-        if any(k in msg.lower() for k in ("stream_options", "include_usage", "extra_forbidden", "unexpected keyword")):
+        try:
             if override is not None:
-                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False, override=override)
+                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True, override=override)
             else:
-                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False)
-        else:
-            raise
-    yield from _iter_sse(resp)
+                resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=True)
+        except LLMError as e:
+            msg = str(e)
+            # 部分本地推理服务 / 老网关严格校验字段，不认 stream_options 会报 400：去掉后重发一次
+            if any(k in msg.lower() for k in ("stream_options", "include_usage", "extra_forbidden", "unexpected keyword")):
+                if override is not None:
+                    resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False, override=override)
+                else:
+                    resp = _post(messages, stream=True, stage=stage, tag=tag, with_usage_opt=False)
+            else:
+                raise
+        yield from _iter_sse(resp, stop_event=stop_event)
+    finally:
+        if stop_event is not None:
+            _stream_hooks.stop_event = prev_se
 
 
 def complete(messages: List[dict], stage=None, tag: str = "", override: Optional[dict] = None) -> str:

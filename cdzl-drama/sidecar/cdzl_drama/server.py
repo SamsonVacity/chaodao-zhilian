@@ -36,12 +36,14 @@ def _trash_list() -> list:
 
 
 
-def _start_heartbeat(handler, interval: float = 5.0):
+def _start_heartbeat(handler, interval: float = 5.0, progress: Optional[dict] = None):
     """SSE 心跳：反代（nginx proxy_read_timeout / frp）按「最后一次收到字节」计时。
 
     模型首字可能超过一分钟（长上下文 + 推理模型），这段时间没有任何输出，
     反代就会把连接掐掉，用户看到的就是"生成到一半突然中断"或"一直转圈"。
     周期性发 SSE 注释帧（冒号开头，客户端解析器按规范忽略），不动业务协议。
+    若传入 progress 共享字典，思考字数变化时顺带推一个 `event: thinking` 进度帧，
+    让模型长时间思考时前端能看到「正在思考、已思考多少字」，不再像卡死。
 
     ★ 间隔必须**显著小于**链路上最短的 proxy_read_timeout。
     链路上最短的是云端 47 的 proxy_read_timeout=15s，
@@ -51,9 +53,21 @@ def _start_heartbeat(handler, interval: float = 5.0):
     stop = threading.Event()
 
     def beat():
+        last_think = -1
         while True:
+            payload = b": keepalive\n\n"
+            if progress is not None:
+                try:
+                    tc = int(progress.get("thinking_chars") or 0)
+                except Exception:  # noqa: BLE001
+                    tc = 0
+                if tc != last_think:
+                    last_think = tc
+                    frame = f"event: thinking\ndata: {json.dumps({'chars': tc})}\n\n".encode("utf-8")
+                    payload = payload + frame
             try:
-                handler.wfile.write(b": keepalive\n\n")
+                # 单次 write 发出，避免与主线程 _sse 的分段写在 socket 缓冲里交错
+                handler.wfile.write(payload)
                 handler.wfile.flush()
             except Exception:  # 连接已断，没必要再喊
                 return
@@ -1134,7 +1148,8 @@ class Handler(WorkspaceHTTPHandler):
         半截正文不落盘，避免把残稿当成草稿继续往下游喂。
         """
         self._sse_open()
-        stop_beat = _start_heartbeat(self, config.sse_heartbeat)
+        progress: dict = {"thinking_chars": 0}
+        stop_beat = _start_heartbeat(self, config.sse_heartbeat, progress=progress)
         gen = None
         try:
             mode = (body.get("mode") or "step").lower()
@@ -1156,6 +1171,7 @@ class Handler(WorkspaceHTTPHandler):
                 stages=stage_list or None,
                 use_cloud=bool(body.get("use_cloud")),
                 upgrade_reason=str(body.get("upgrade_reason") or ""),
+                progress=progress,
                 batch_episodes=(
                     [str(x).strip().upper() for x in body.get("batch_episodes")
                      if isinstance(x, str) and str(x).strip()]

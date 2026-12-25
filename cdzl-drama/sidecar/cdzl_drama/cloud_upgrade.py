@@ -59,11 +59,32 @@ def cloud_model() -> str:
 
 
 def _cloud_max_tokens(stage) -> int:
+    # 思考型模型（glm-5.3 等）的思考 token 与正文共用 max_tokens 预算。
+    # 12288 这类正文上限很容易被思考过程吃光导致正文 0 输出，云端默认下限抬到 24576。
     base = max(int(config.max_tokens_for(stage) or 0), int(getattr(stage, "max_tokens", None) or 0), 8192)
+    floor_raw = os.getenv("DRAMA_CLOUD_MIN_MAX_TOKENS", "24576").strip()
+    try:
+        floor = max(1024, int(floor_raw))
+    except ValueError:
+        floor = 24576
+    base = max(base, floor)
     cap = int(getattr(config, "llm_max_tokens_cap", 0) or 0)
     if cap > 0:
         base = min(base, cap)
     return max(1024, base)
+
+
+def _cloud_reasoning_effort() -> str:
+    """云端思考档位：默认 low（glm-5.3 只收 low/high/max，默认高档极易把预算全耗在思考上）。
+
+    环境变量 DRAMA_CLOUD_REASONING_EFFORT 可改成 high/max/none 等；
+    设为 off / omit / default 则不携带该参数、用模型默认档位。
+    若上游拒收指定档位，llm 层已有去参自愈重发兜底。
+    """
+    raw = os.getenv("DRAMA_CLOUD_REASONING_EFFORT", "low").strip().lower()
+    if raw in ("off", "omit", "default", "-"):
+        return ""
+    return raw
 
 
 def cloud_stage(stage):
@@ -79,9 +100,8 @@ def cloud_override(stage) -> dict:
         "base_url": (config.cloud_base_url or config.llm_base_url or "").strip(),
         "api_key": (config.cloud_api_key or config.llm_api_key or "").strip(),
         "channel_label": "cloud",
-        # 本地为省算力常配 llm_reasoning_effort='none'，云端模型未必收（如 glm-5.3 只收 low/high/max）。
-        # 云端默认不携带该参数，用模型自身默认档位；环境变量可单独指定云端档位。
-        "reasoning_effort": os.getenv("DRAMA_CLOUD_REASONING_EFFORT", "").strip().lower(),
+        # 不继承本地为省算力配的 none（glm-5.3 等云端模型不收 none），默认 low 保证尽快进正文。
+        "reasoning_effort": _cloud_reasoning_effort(),
     }
 
 

@@ -1,4 +1,4 @@
-"""reasoning_effort 档位兼容：云端 override 不继承本地 none；上游拒档位时自动去参重发。"""
+"""reasoning_effort 档位兼容：云端 override 默认 low、不继承本地 none；上游拒档位时自动去参重发。"""
 
 import json
 import os
@@ -62,14 +62,16 @@ class ReasoningEffortTests(unittest.TestCase):
          config.llm_model, config.cloud_model, config.cloud_base_url,
          config.cloud_api_key, config.llm_backup_base_url) = self._old
 
-    def test_cloud_override_omits_local_none(self):
-        with mock.patch.object(llm, "_post_once") as p:
-            p.return_value = _FakeResp([SSE_OK])
-            ov = cloud_upgrade.cloud_override(STAGES[0])
-            out = "".join(llm.stream([{"role": "user", "content": "hi"}], override=ov))
+    def test_cloud_override_defaults_low_not_local_none(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("DRAMA_CLOUD_REASONING_EFFORT", None)
+            with mock.patch.object(llm, "_post_once") as p:
+                p.return_value = _FakeResp([SSE_OK])
+                ov = cloud_upgrade.cloud_override(STAGES[0])
+                out = "".join(llm.stream([{"role": "user", "content": "hi"}], override=ov))
         self.assertEqual(out, "修好")
         self.assertEqual(p.call_count, 1)
-        self.assertEqual(p.call_args.kwargs["reasoning_effort"], "")
+        self.assertEqual(p.call_args.kwargs["reasoning_effort"], "low")
 
     def test_local_none_rejected_then_retried_without_param(self):
         calls = []

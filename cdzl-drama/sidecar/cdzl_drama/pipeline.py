@@ -447,14 +447,31 @@ def _record(data: dict, ep: str, step: dict) -> None:
 # ---------- 主流程 ----------
 
 
-def _gen_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None) -> Iterator[Tuple[str, dict]]:
-    """单次模型流式生成（不落盘）。yield delta 事件，return 本次调用的完整结果字典。"""
+def _gen_attempt(
+    messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None,
+    progress: Optional[dict] = None,
+) -> Iterator[Tuple[str, dict]]:
+    """单次模型流式生成（不落盘）。yield delta 事件，return 本次调用的完整结果字典。
+
+    通过 llm.set_stream_hooks 传停止事件与思考回调（保持 llm.stream 调用参数不变）：
+    思考阶段虽然没有正文 delta，也能立即被 stop_ev 掐断读流并关闭上游连接。
+    progress 字典与 server 的 SSE 心跳线程共享，实时刷新 thinking_chars 供前端展示。
+    """
     chunks: List[str] = []
     t0 = time.monotonic()
     aborted = False
     transport_err = ""
     max_tok = int((override or {}).get("max_tokens") or config.max_tokens_for(stage_obj))
     model_used = (override or {}).get("model") or config.model_for(stage_obj)
+    if progress is not None:
+        progress["thinking_chars"] = 0
+
+    def _on_reasoning(piece: str) -> None:
+        if progress is not None:
+            progress["thinking_chars"] = int(progress.get("thinking_chars") or 0) + len(piece)
+
+    stream_iter = None
+    llm.set_stream_hooks(stop_event=stop_ev, on_reasoning=_on_reasoning)
     try:
         stream_iter = (
             llm.stream(messages, stage=stage_obj, tag=tag, override=override)
@@ -467,10 +484,19 @@ def _gen_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict
                 break
             chunks.append(delta)
             yield ("delta", {"text": delta})
+    except llm.StreamAborted:
+        aborted = True
     except llm.LLMError as e:
         transport_err = str(e)
     except Exception as e:  # noqa: BLE001
         transport_err = f"生成中断：{e}"
+    finally:
+        llm.set_stream_hooks()
+        if stream_iter is not None and hasattr(stream_iter, "close"):
+            try:
+                stream_iter.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     duration = int((time.monotonic() - t0) * 1000)
     fr = llm.finish_reason()
@@ -505,9 +531,12 @@ def _gen_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict
     }
 
 
-def _drive_attempt(messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None, sink: Optional[dict] = None):
+def _drive_attempt(
+    messages, stage_obj, tag: str, stop_ev, override: Optional[dict] = None,
+    sink: Optional[dict] = None, progress: Optional[dict] = None,
+):
     """把 `_gen_attempt` 的 delta 逐条 yield 给 SSE，最终结果写进 sink['result']。"""
-    gen = _gen_attempt(messages, stage_obj, tag, stop_ev, override)
+    gen = _gen_attempt(messages, stage_obj, tag, stop_ev, override, progress=progress)
     while True:
         try:
             ev = next(gen)
@@ -539,6 +568,7 @@ def _run_episode(
     stages: Optional[List[str]] = None,
     use_cloud: bool = False,
     upgrade_reason: str = "",
+    progress: Optional[dict] = None,
 ) -> Iterator[Tuple[str, dict]]:
     """跑单集流水线，逐事件 yield (event, payload)。事件名与前端约定：
 
@@ -742,8 +772,11 @@ def _run_episode(
                 "index": len(ran) + 1, "total": max(1, len(planned)),
                 "chars_before": len(existing),
                 # 这一步实际用的模型与上限：阶段级配置生效后，光看全局默认会误判
-                "model": config.model_for(stage),
-                "max_tokens": config.max_tokens_for(stage),
+                "model": cloud_upgrade.cloud_model() if use_cloud else config.model_for(stage),
+                "max_tokens": (
+                    cloud_upgrade.cloud_stage(stage).max_tokens
+                    if use_cloud else config.max_tokens_for(stage)
+                ),
                 # 技能正文 / 参考资料 / 上游产物各自的量，界面上直接摊开
                 "inject": inject,
             })
@@ -786,7 +819,7 @@ def _run_episode(
                 ov = None
 
             box: dict = {}
-            for _ev in _drive_attempt(messages, eff_stage, tag, stop_ev, ov, sink=box):
+            for _ev in _drive_attempt(messages, eff_stage, tag, stop_ev, ov, sink=box, progress=progress):
                 yield _ev
             res = box.get("result") or {}
             stream_text = res.get("text") or ""
@@ -823,7 +856,7 @@ def _run_episode(
                 cbox: dict = {}
                 for _ev in _drive_attempt(
                     messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
-                    cloud_upgrade.cloud_override(stage), sink=cbox,
+                    cloud_upgrade.cloud_override(stage), sink=cbox, progress=progress,
                 ):
                     yield _ev
                 cres = (cbox.get("result") or {})
@@ -843,7 +876,7 @@ def _run_episode(
                                               "reason": f"输出达到 {base_max} tokens 被截断，本地调大到 {boost_max} 重试一次…"})
                         box = {}
                         # 用 override 直接指定 max_tokens：否则运行时 llm_stage_max_tokens 会盖住 stage.max_tokens
-                        for _ev in _drive_attempt(messages, bst, tag, stop_ev, {"max_tokens": boost_max}, sink=box):
+                        for _ev in _drive_attempt(messages, bst, tag, stop_ev, {"max_tokens": boost_max}, sink=box, progress=progress):
                             yield _ev
                         res = box.get("result") or {}
                         stream_text = res.get("text") or ""
@@ -861,7 +894,7 @@ def _run_episode(
                     yield ("step_retry", {"stage": stage.id, "name": stage.name,
                                           "reason": "模型返回空内容，本地原模型再试一次…"})
                     box = {}
-                    for _ev in _drive_attempt(messages, stage, tag, stop_ev, None, sink=box):
+                    for _ev in _drive_attempt(messages, stage, tag, stop_ev, None, sink=box, progress=progress):
                         yield _ev
                     res = box.get("result") or {}
                     stream_text = res.get("text") or ""
@@ -892,7 +925,7 @@ def _run_episode(
                     cbox2: dict = {}
                     for _ev in _drive_attempt(
                         messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
-                        cloud_upgrade.cloud_override(stage), sink=cbox2,
+                        cloud_upgrade.cloud_override(stage), sink=cbox2, progress=progress,
                     ):
                         yield _ev
                     cres = cbox2.get("result") or {}
@@ -921,6 +954,23 @@ def _run_episode(
                     yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg, "upgrade": offer})
                     yield ("pipeline_done", done_err)
                     return
+
+            # 手动云端重跑同样受「截断不落盘」保护：length 时即便拿到了文本（如思考兜底）
+            # 也是未写完的残稿，绝不写入项目文档。
+            if used_cloud and (res.get("finish_reason") == "length" or not stream_text.strip()):
+                msg = res.get("error") or f"「{stage.name}」云端模型未返回完整正文，文档未写入"
+                _record(data, ep, {"stage": stage.id, "name": stage.name, "status": "error",
+                                   "chars": 0, "gate_ok": False, "error": msg,
+                                   "at": _now(), "duration_ms": int(res.get("duration_ms") or 0),
+                                   "usage": res.get("usage") or {},
+                                   "finish_reason": res.get("finish_reason") or "",
+                                   "model_used": res.get("model") or cloud_upgrade.cloud_model(),
+                                   "channel": res.get("channel") or "cloud",
+                                   "used_cloud": True, "skill_digest": digest})
+                save_state(proj, data)
+                yield ("step_error", {"stage": stage.id, "name": stage.name, "message": msg})
+                yield ("pipeline_done", _finish(proj, data, ep, "error", msg))
+                return
 
             duration = int(res.get("duration_ms") or 0)
             u_snapshot = res.get("usage") or {}
@@ -967,7 +1017,7 @@ def _run_episode(
                         cbox3: dict = {}
                         for _ev in _drive_attempt(
                             messages, cloud_upgrade.cloud_stage(stage), tag, stop_ev,
-                            cloud_upgrade.cloud_override(stage), sink=cbox3,
+                            cloud_upgrade.cloud_override(stage), sink=cbox3, progress=progress,
                         ):
                             yield _ev
                         cres = cbox3.get("result") or {}
@@ -1215,6 +1265,7 @@ def run(
     use_cloud: bool = False,
     upgrade_reason: str = "",
     batch_episodes: Optional[List[str]] = None,
+    progress: Optional[dict] = None,
 ) -> Iterator[Tuple[str, dict]]:
     """跑流水线。
 
@@ -1238,7 +1289,7 @@ def run(
         yield from _run_episode(
             proj, ep, mode=mode, instruction=instruction, stage_id=stage_id,
             include_optional=include_optional, overwrite=overwrite, stages=stages,
-            use_cloud=use_cloud, upgrade_reason=upgrade_reason,
+            use_cloud=use_cloud, upgrade_reason=upgrade_reason, progress=progress,
         )
         return
 
@@ -1278,6 +1329,7 @@ def run(
             for ev, payload in _run_episode(
                 proj, cur_ep, mode="auto", instruction=instruction,
                 stage_id=None, include_optional=include_optional, overwrite=overwrite,
+                progress=progress,
             ):
                 last_event, last_payload = ev, payload
                 yield (ev, payload)
