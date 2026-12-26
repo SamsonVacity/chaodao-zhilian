@@ -190,6 +190,9 @@ class MusicPromptsTest(unittest.TestCase):
             book_note = music_prompts.book_prompt_note()
             self.assertIn("MUSIC-01", book_note)
             self.assertIn("纯音乐、无人声", book_note)
+            # 歌词纪律分类型：主题曲允许人声，其余四类仍纯音乐（森哥 2026-12-26 拍板）
+            self.assertIn("允许人声", book_note)
+            self.assertIn("角色主题/情绪配乐/插曲/转场音乐", book_note)
             self.assertIn("简体中文", book_note)
             self.assertIn("音乐总纲", book_note)
             # build_prompt 需要技能对象，用轻量桩代替

@@ -55,7 +55,7 @@
 
 ### 功能与成本（2026-11-30 官方 USD 价，按次）
 
-- **主力**：`generate_instrumental`（本项目提示词全部是「纯音乐、无人声」）+ `n=1` + `mureka-7.6` = **$0.03/首**；整套 8 首 ≈ $0.24
+- **主力**：四类纯音乐曲目走 `generate_instrumental` + `n=1` + `mureka-7.6` = **$0.03/首**（整套 8 首 ≈ $0.24）；**人声主题曲**走 `generate_song`（$0.03–0.15，来稿歌词）或 `generate_song_from_prompt`（$0.30–0.50，平台原创词）
 - 高质量备选：`mureka-9.5` $0.15/首
 - 后续可选：`generate_soundtrack`（封面/预告片配乐）、`stem_song`（分轨）、`remix_song`（按落位微调）、`transcribe_song`（转谱）
 - 价格以 [platform.mureka.ai/pricing](https://platform.mureka.ai/pricing) 实施时为准
