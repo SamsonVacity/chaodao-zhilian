@@ -276,6 +276,29 @@ STAGES: List[Stage] = [
         refs_budget=12000,
         extra_skills=[],
     ),
+    # 配乐落位：把全剧曲库映射到本集分镜区间（集级《配乐落位.md》，CUE-* 条目）。
+    # 与 music 同为可选阶段：不进 pipeline.plan/_pick 的自动推进，只由用户点名运行；
+    # deps 含 music 但 deps_satisfied 跳过 optional 依赖——曲库缺失不锁死阶段，
+    # 由 context_for 给出「先生成曲库」提示、check 在曲库缺失时降级不冤枉落位单。
+    Stage(
+        id="music-cue",
+        name="配乐落位",
+        skill="short-drama-music-cue",
+        doc="配乐落位.md",
+        deps=["storyboard", "music"],
+        optional=True,
+        min_chars=200,
+        required_sections=["配乐落位"],
+        min_entries=1,
+        entry_prefix="CUE-",
+        entry_hint="每条落位以 `## CUE-EP001-001 · <名称>` 开头（编号带 EP、全角中点带名称），至少 1 条",
+        hint="把全剧曲库的 MUSIC-* 按系统预排落到本集 SHOT-* 区间：写清镜头区间、时长（区间和）、"
+             "曲目、进出淡变、强度与触发理由；不写新曲、不改分镜。",
+        max_tokens=16384,
+        refs=[],
+        refs_budget=8000,
+        extra_skills=[],
+    ),
 ]
 
 BY_ID = {s.id: s for s in STAGES}

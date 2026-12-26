@@ -1509,6 +1509,18 @@ class Project:
                 own.issues.extend(_music.check(self.read_doc(stage, episode), book=True))
             except Exception as _exc:  # noqa: BLE001
                 _warn_once("music_prompts书级检查", _exc)
+        if stage.id == "music-cue":
+            # 配乐落位（集级《配乐落位.md》）：曲目/镜头引用完整性 + 时长/重叠/覆盖自洽性。
+            # 曲库或分镜缺失时对应检查自动降级跳过，不把可选阶段卡死。
+            try:
+                from . import music_cue as _cue
+                own.issues.extend(_cue.check(
+                    self.read_doc(stage, episode),
+                    self.read_doc(BY_ID["music"], episode),
+                    self.read_doc(BY_ID["storyboard"], episode),
+                ))
+            except Exception as _exc:  # noqa: BLE001
+                _warn_once("music_cue检查", _exc)
         if stage.id in ("storyboard", "video-prompts") and self.target_video_model() == "minimax-h3":
             # H3 单次生成区间 4–15s：超过 15s 的 SHOT 给温和提示（warning，不拦门禁）
             try:
@@ -1898,6 +1910,8 @@ ID_RULES = {
     "analyze": "给出改编价值判定与分集候选。",
     "breakdown": "按集长、镜长、对白密度、开场与集尾拆解对标剧。",
     "music": "先写 `## 音乐总纲`，再按 `## MUSIC-01 · <名称>` 顺次写全剧曲库条目（编号不带集号，覆盖主题曲/角色主题/情绪配乐/插曲/转场音乐）",
+    "music-cue": "每条落位 `## CUE-{EP}-001 · <名称>` + 字段列表（镜头/时长/曲目/进出/强度/触发），"
+                 "镜头区间按分镜顺序连续，曲目指向《配乐方案.md》已有的 MUSIC-* 编号。",
     "director": "至少写 `## 导演定调`（风格选择、七项视听决策、母题意象）与 `## 节奏规划`（分场情节/情感节奏与转折），再给 `## 剧本微调建议` 与 `## 分镜策略`；不要逐一写分镜表正文。",
     "review": "文首写 `- 范围：`、`- 结论：APPROVE|APPROVE_WITH_NOTES|PROVISIONAL|REVISE`、`- 复核方式：独立审稿 或 自检`；每条问题单 `## <Blocker|Major|Minor|Note> · REV-<编号> · <标题>`，逐行写 `- 位置：` `- 证据：` `- 影响：` `- 修改要求：` `- 规则：`；只指出问题，不直接改写原稿。",
 }
@@ -2053,6 +2067,12 @@ def hard_stage_rules(stage_id: str, target_seconds: Optional[float]) -> List[str
                 f"单集时长硬约束：每个 `## MOTION-...` 的 `- 时长：` 必须与对应 SHOT 完全相等且在各档位内，"
                 f"全部条目合计对齐 {span}；每个 SHOT 都必须有对应的 MOTION 条目。",
             ]
+    if stage_id == "music-cue":
+        rules.append(
+            "落位硬约束：每条 CUE 的 `- 时长：` 必须等于其 `- 镜头：` 区间内各 SHOT 时长之和；"
+            "`曲目` 只能是《配乐方案.md》已有的 MUSIC-* 编号（静默条目写 `无`）；"
+            "镜头区间必须真实存在于本集《分镜.md》且不与其它 CUE 重叠。"
+        )
     if stage_id in ("storyboard", "video-prompts", "image-prompts"):
         rules.append(
             "完整性：写完整份文档再结束，不要写到一半停住；"
@@ -2335,6 +2355,12 @@ def build_prompt(
         from . import music_prompts as _music
         music_note = _music.book_prompt_note()
         music_ctx = _music.context_for(project, episode)
+    cue_note = ""
+    cue_ctx = ""
+    if stage.id == "music-cue":
+        from . import music_cue as _cue
+        cue_note = _cue.plan_note()
+        cue_ctx = _cue.context_for(project, episode)
 
     bench_ctx, bench_stats, bench_note = "", {}, ""
     if stage.id == "breakdown":
@@ -2393,6 +2419,7 @@ def build_prompt(
         extract,
         bench_ctx,
         music_ctx,
+        cue_ctx,
         map_ctx,
         "",
         "## 本次任务",
@@ -2407,6 +2434,7 @@ def build_prompt(
         bench_note,
         map_note,
         music_note,
+        cue_note,
         "",
         f"只输出 {stage.doc} 的完整 Markdown 正文，从一级标题开始。",
         "不要写前言、解释、结语，不要包代码围栏，不要输出文件写入命令。",
