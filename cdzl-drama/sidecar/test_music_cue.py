@@ -256,6 +256,82 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(any(i.id == "CU-002" for i in issues))
 
 
+class StatusTest(unittest.TestCase):
+    """music_cue.status：面板数据源（条目/时间轴/预排/问题单）。"""
+
+    def _project(self, cue_text: str = ""):
+        import pathlib
+        import tempfile
+        from cdzl_drama import project as P
+        from cdzl_drama.workspace_scope import bind_workspace
+        tmp = tempfile.mkdtemp(prefix="cue_status_")
+        self._ctx = bind_workspace(pathlib.Path(tmp), "YWxpY2U")
+        self._ctx.__enter__()
+        proj = P.Project.create("落位状态测试", {"episode_count": 1, "target_seconds": 33})
+        proj.scaffold("EP001", title="一")
+        by = {s.id: s for s in stages.STAGES}
+        proj.write_doc(by["storyboard"], "EP001", STORYBOARD)
+        p = proj.doc_path(by["music"], "EP001")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(BOOK, encoding="utf-8")
+        if cue_text:
+            proj.write_doc(by["music-cue"], "EP001", cue_text)
+        return proj
+
+    def tearDown(self):
+        ctx = getattr(self, "_ctx", None)
+        if ctx:
+            ctx.__exit__(None, None, None)
+
+    def test_status_without_doc_returns_plan_and_shots(self):
+        from cdzl_drama import music_cue
+        proj = self._project("")
+        st = music_cue.status(proj, "EP001")
+        self.assertFalse(st["exists"])
+        self.assertTrue(st["book_exists"])
+        self.assertEqual(len(st["shots"]), 5)
+        # 未生成：仍给规则引擎预排与总时长
+        self.assertEqual(len(st["plan"]), 5)
+        self.assertEqual(st["total_seconds"], 33.0)
+        self.assertEqual(st["covered_seconds"], 0.0)
+        self.assertTrue(all(s["cue"] == "" for s in st["shots"]))
+
+    def test_status_with_doc_joins_kinds_and_coverage(self):
+        from cdzl_drama import music_cue
+        doc = ("# 配乐落位 · EP001\n\n"
+               "## CUE-EP001-001 · 开场铺底\n- 镜头：SHOT-EP001-001\n- 时长：5s\n"
+               "- 曲目：MUSIC-01\n- 进出：淡入 1s\n- 强度：30%\n- 触发：集开场\n\n"
+               "## CUE-EP001-002 · 集尾钩子\n- 镜头：SHOT-EP001-005\n- 时长：5s\n"
+               "- 曲目：MUSIC-05\n- 进出：急停\n- 强度：70%\n- 触发：集尾钩子\n")
+        proj = self._project(doc)
+        st = music_cue.status(proj, "EP001")
+        self.assertTrue(st["exists"])
+        self.assertEqual(st["count"], 2)
+        # 曲目五类联表：MUSIC-01 是主题曲、MUSIC-05 是转场音乐
+        self.assertEqual(st["entries"][0]["music_kind"], "主题曲")
+        self.assertEqual(st["entries"][1]["music_kind"], "转场音乐")
+        # 时间轴：第 1、5 镜有归属，中间三镜未落位
+        by_id = {s["id"]: s for s in st["shots"]}
+        self.assertEqual(by_id["SHOT-EP001-001"]["cue"], "CUE-EP001-001")
+        self.assertEqual(by_id["SHOT-EP001-001"]["music_kind"], "主题曲")
+        self.assertEqual(by_id["SHOT-EP001-003"]["cue"], "")
+        self.assertEqual(by_id["SHOT-EP001-005"]["cue"], "CUE-EP001-002")
+        self.assertEqual(st["covered_seconds"], 10.0)
+        # 开场(SHOT-001)与集尾(SHOT-005)都已覆盖 → CU-005 不应误报；
+        # 中间三镜未落位是合法留白，CU-005 只查首尾（由 test_coverage_warning 单测缺首尾场景）
+        self.assertFalse(any(i["id"] == "CU-005" for i in st["issues"]))
+
+    def test_status_degrades_without_storyboard(self):
+        from cdzl_drama import music_cue
+        proj = self._project("")
+        # 把分镜清空：状态仍应可返回，不抛异常
+        by = {s.id: s for s in stages.STAGES}
+        proj.write_doc(by["storyboard"], "EP001", "")
+        st = music_cue.status(proj, "EP001")
+        self.assertEqual(st["shots"], [])
+        self.assertFalse(st["exists"])
+
+
 class StageContractTest(unittest.TestCase):
     def test_stage_registered(self):
         st = stages.BY_ID.get("music-cue")

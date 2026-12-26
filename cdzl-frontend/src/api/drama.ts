@@ -944,6 +944,71 @@ export const getDramaMusic = (id: string, ep?: string) =>
     })
     .then((r) => unwrap<DramaMusicStatus>(r.data))
 
+/** 落位单条目（CUE-*）：曲库 MUSIC-* → 本集 SHOT-* 区间映射 */
+export interface DramaCueEntry {
+  id: string
+  title: string
+  shots: string[]
+  shot_field: string
+  duration: number | null
+  music: string
+  music_field: string
+  music_kind?: string
+  music_title?: string
+  inout: string
+  intensity: string
+  trigger: string
+}
+
+/** 时间轴上的单个镜头（归属哪条 CUE、曲目五类着色） */
+export interface DramaCueShot {
+  id: string
+  title: string
+  seconds: number
+  cue: string
+  cue_title: string
+  music: string
+  music_kind: string
+  music_title: string
+}
+
+/** 规则引擎预排槽位（未生成时也能预览、生成时作对照） */
+export interface DramaCuePlanSlot {
+  title: string
+  rule: string
+  shots: string[]
+  seconds: number
+  suggest: string
+  reason: string
+}
+
+export interface DramaMusicCueStatus {
+  scope: string
+  stage: string
+  doc: string
+  ep: string
+  exists: boolean
+  book_exists: boolean
+  count: number
+  chars: number
+  entries: DramaCueEntry[]
+  issues: DramaGateIssue[]
+  plan: DramaCuePlanSlot[]
+  plan_notes: string[]
+  shots: DramaCueShot[]
+  total_seconds: number
+  covered_seconds: number
+  kinds: string[]
+}
+
+export const getDramaMusicCue = (id: string, ep?: string) =>
+  http
+    .get<DramaMusicCueStatus>(`/drama/projects/${encodeURIComponent(id)}/music-cue`, {
+      params: { ep },
+      timeout: 15000,
+    })
+    .then((r) => unwrap<DramaMusicCueStatus>(r.data))
+
 export interface DramaHealth {
   ok: boolean
   /**

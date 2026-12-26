@@ -456,3 +456,74 @@ def context_for(proj, episode: str) -> str:
         blocks.append("### 系统预排\n（本集《分镜.md》为空或未通过，先完成分镜再落位。）")
 
     return "\n\n".join(blocks)
+
+
+def status(proj, episode: str = "") -> dict:
+    """给前端「音乐 → 落位单」视图的数据：条目、时间轴、预排对照与问题单。
+
+    - 已有《配乐落位.md》有效内容：`exists=True`，返回解析后的 CUE 条目 +
+      按镜头铺好的时间轴（每镜归属哪条 CUE、曲目五类着色用 `music_kind`）。
+    - 尚未生成：`exists=False`，仍返回规则引擎预排与分镜镜头，供界面
+      「未生成也能量化预览」并一键生成。
+    """
+    from .project import is_skeleton_text
+    from .stages import BY_ID
+
+    ep = episode or (proj.episodes()[0] if proj.episodes() else "EP001")
+    text = proj.read_doc(BY_ID["music-cue"], ep)
+    book = proj.read_doc(BY_ID["music"], ep)
+    sb = proj.read_doc(BY_ID["storyboard"], ep)
+
+    has_doc = bool(text.strip()) and not is_skeleton_text(text) and "## CUE-" in text
+    entries = parse(text) if has_doc else []
+    book_tracks = {m["id"]: m for m in _music.parse(book or "")}
+    shots = parse_shots(sb or "")
+
+    # 镜头 → CUE 归属（重叠时先到先得，重叠本身由 CU-004 报出）
+    owner: Dict[str, dict] = {}
+    for e in entries:
+        for s in e["shots"]:
+            owner.setdefault(s, e)
+
+    shots_out = []
+    covered = 0.0
+    for s in shots:
+        e = owner.get(s["id"])
+        secs = s["seconds"] or 0.0
+        if e:
+            covered += secs
+        track = book_tracks.get(e["music"]) if e else None
+        shots_out.append({
+            "id": s["id"],
+            "title": s["title"],
+            "seconds": secs,
+            "cue": e["id"] if e else "",
+            "cue_title": e["title"] if e else "",
+            "music": (e or {}).get("music", ""),
+            "music_kind": (track or {}).get("kind_bucket", "") if e else "",
+            "music_title": (track or {}).get("title", "") if e else "",
+        })
+
+    plan = plan_slots(sb or "", book or "")
+    return {
+        "scope": "episode",
+        "stage": "music-cue",
+        "doc": f"剧集/{ep}/{DOC_NAME}",
+        "ep": ep,
+        "exists": has_doc,
+        "book_exists": bool(book_tracks),
+        "count": len(entries),
+        "chars": len(text or ""),
+        "entries": [
+            {**e, "music_kind": (book_tracks.get(e["music"]) or {}).get("kind_bucket", ""),
+             "music_title": (book_tracks.get(e["music"]) or {}).get("title", "")}
+            for e in entries
+        ],
+        "issues": [i.to_dict() for i in check(text or "", book or "", sb or "")],
+        "plan": plan.get("slots") or [],
+        "plan_notes": plan.get("notes") or [],
+        "shots": shots_out,
+        "total_seconds": sum(x["seconds"] for x in shots_out),
+        "covered_seconds": covered,
+        "kinds": _music.KINDS,
+    }

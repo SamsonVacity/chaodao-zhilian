@@ -2555,10 +2555,36 @@ const musicMarkdown = (e: DramaMusicEntry) =>
 const copyMusicBlock = (e: DramaMusicEntry) => copyText(musicMarkdown(e), `整条 ${e.id}`)
 
 // 全剧音乐（项目级《配乐方案.md》）：独立书级阶段 music，不随分集变化、不写《视频提示词.md》
-const gotoMusicBookDoc = () => {
-  onStageClick('music')
+const gotoMusicBookDoc = (stage: string = 'music') => {
+  onStageClick(stage === 'music-cue' ? 'music-cue' : 'music')
   setTab('pipeline')
   void loadDoc()
+}
+
+/** 生成本集配乐落位（CUE-*）：以规则引擎预排为底稿，覆盖旧版前确认（自动存快照） */
+const runCueBook = async (opts: { instruction: string; exists?: boolean }) => {
+  if (pipeBusy.value || pipeRunning.value) return
+  if (!llmConfigured.value) {
+    msg.warning('请先在模型设置里接入文本模型')
+    return
+  }
+  if (opts.exists) {
+    if (!window.confirm(
+      '重新生成将覆盖本集的《配乐落位.md》（旧版会自动保存历史快照，可在「文档与历史」里回退），'
+      + '不会改动全剧曲库与任何一集的分镜。确认继续？',
+    )) return
+  }
+  const prevStage = stageId.value
+  await runPipeline({
+    mode: 'step',
+    stages: ['music-cue'],
+    ...(opts.instruction ? { instruction: opts.instruction } : {}),
+  })
+  // 生成中 runPipeline 会把 stageId 切到 music-cue；若用户仍停留在「音乐」页，恢复原来的阶段选中态
+  if (tab.value === 'music' && stageId.value === 'music-cue' && prevStage && prevStage !== 'music-cue') {
+    stageId.value = prevStage
+  }
+  await loadProject()
 }
 
 const runMusicBook = async (opts: { instruction: string }) => {
@@ -5300,6 +5326,7 @@ watch(pipeRunning, (now, before) => {
             <DramaMusicPanel
               class="wb-music-tab"
               :pid="pid"
+              :ep="ep"
               :music="musicStatus"
               :busy="pipeBusy || pipeRunning"
               :llm-configured="llmConfigured"
@@ -5308,6 +5335,7 @@ watch(pipeRunning, (now, before) => {
               :pipe-thinking-chars="pipeThinkingChars"
               :pipe-notice="pipeNotice"
               @run-music="runMusicBook"
+              @run-cue="runCueBook"
               @stop-music="stopPipelineRun"
               @open-doc="gotoMusicBookDoc"
               @saved="loadProject"

@@ -23,7 +23,7 @@ from http.server import ThreadingHTTPServer
 
 from .workspace_http import WorkspaceHTTPHandler
 from .project import project_dir, projects_dir
-from . import cloud_upgrade, contract, cost_report, delivery, episode_map, export, gate_fix, images, impact, llm, music_prompts, pipeline, preflight, qa, review_loop, routing, scan, skills, source_book, source_extract, source_import, translate, trash_ops, usage_stats
+from . import cloud_upgrade, contract, cost_report, delivery, episode_map, export, gate_fix, images, impact, llm, music_cue, music_prompts, pipeline, preflight, qa, review_loop, routing, scan, skills, source_book, source_extract, source_import, translate, trash_ops, usage_stats
 from .config import config
 from .project import EPISODE_DIR, DramaToolError, Project, build_messages, load_skill_for, trash_dir
 from .stages import BY_ID, STAGES
@@ -615,6 +615,9 @@ class Handler(WorkspaceHTTPHandler):
                 # 配乐提示词（MUSIC-* 文本条目与提示级 lint）
                 if seg[3] == "music" and len(seg) == 4:
                     return self._json(music_prompts.status(proj, self._ep(q, proj)))
+                # 配乐落位（CUE-* 条目 + 时间轴 + 规则引擎预排，「音乐」页落位视图用）
+                if seg[3] == "music-cue" and len(seg) == 4:
+                    return self._json(music_cue.status(proj, self._ep(q, proj)))
                 # 流水线快照：上次跑到哪、现在计划是什么、模型来自哪
                 if seg[3] == "pipeline" and len(seg) == 4:
                     return self._json(pipeline.status(proj, self._ep(q, proj)))
@@ -1414,6 +1417,28 @@ class Handler(WorkspaceHTTPHandler):
             pack["music_source"] = "episode_legacy" if legacy_v else "none"
         pack["counts"]["videos"] = len(pack["videos"])
         pack["counts"]["music"] = len(pack["music"])
+        # 配乐落位（CUE-*）：本集曲库→镜头映射随包附带，剪辑照表对位；
+        # 未生成时给空数组 + none，消费方（交付台/导出）按需渲染，不影响既有 music 逻辑。
+        cue_st = music_cue.status(proj, episode)
+        if cue_st.get("exists") and cue_st.get("entries"):
+            pack["music_cues"] = [{
+                "id": e["id"], "name": e["title"], "title": e["title"], "kind": "music-cue",
+                "music_kind": e.get("music_kind") or "",
+                "usage": e["shot_field"], "range": e["shot_field"],
+                "role": e["trigger"], "mood": e["inout"], "forbid": e["intensity"],
+                "prompt": "", "music": e["music"], "music_title": e.get("music_title") or "",
+                "fields": {
+                    "镜头": e["shot_field"], "时长": f"{e['duration']:g}s" if e["duration"] is not None else "",
+                    "曲目": e["music_field"], "进出": e["inout"], "强度": e["intensity"], "触发": e["trigger"],
+                },
+                "shots": e["shots"], "scope": "episode",
+                "doc_rel": cue_st.get("doc", ""),
+            } for e in cue_st["entries"]]
+            pack["music_cue_source"] = "cue"
+        else:
+            pack["music_cues"] = []
+            pack["music_cue_source"] = "none"
+        pack["counts"]["music_cues"] = len(pack["music_cues"])
         # 把已确认/人工绑定的图片带进提示词包（仅文本与图片，不含视频）
         bmap = images.bindings_map(proj, episode)
         by_base = {}
