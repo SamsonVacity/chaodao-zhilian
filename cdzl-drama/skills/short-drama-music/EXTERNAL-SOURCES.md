@@ -10,7 +10,7 @@
 | [yzfly/awesome-music-prompts](https://github.com/yzfly/awesome-music-prompts) | **MIT** | 标签顺序与曲风术语体系参考后自行整理的中文对照词表，未照搬原文；版本认知（Suno v6 / v5.5 退役）据其 README 刷新。 |
 | [Vocaler-AI/music-skills](https://github.com/Vocaler-AI/music-skills) | **MIT** | 提示词纪律与 songwriting 段落结构参考，重写为中文写法。 |
 
-## P1 能力层（ARR-SPEC 化、Suno 规则刷新）——计划引入
+## P1 能力层（ARR-SPEC 化、Suno 规则刷新）—— 已完成，commit 3601a4da
 
 | 来源 | 许可 | 用法 | 合规要点 |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | [suno-ai-mastery skill](https://github.com/sandyj4858/claude-skills-library)（frankxai/claude-skills-library 目录内） | **MIT** | 曲风词汇量与 `[Intro][Build][Outro]` 等结构标签术语参考。 | 结构标签按本项目「中文提示词为主」契约降级为可选附注。 |
 | [Vocaler-AI/music-skills](https://github.com/Vocaler-AI/music-skills) | **MIT** | 同上（songwriting 段落纪律）。 | — |
 
-## P2 落位核心（music-cue 阶段）——计划引入
+## P2 落位核心（music-cue 阶段）—— 已完成，commit 466b22b6
 
 | 来源 | 许可 | 用法 | 合规要点 |
 |---|---|---|---|
@@ -27,12 +27,66 @@
 | [zhengxn1/auto-cut-skill](https://github.com/zhengxn1/auto-cut-skill) | **MIT** | `audio_cue_sheet.v1` 的 cue 字段设计与 plan→apply→confirm→verify 闭环思想。 | 其 HyperFrames/Remotion/字体等第三方依赖不随 MIT，本项目不引入。 |
 | [IJCAI 2025 · 叙事结构与张力驱动作曲](https://www.ijcai.org/proceedings/2025/1116.pdf) | 论文（思路引用） | leitmotif 作为叙事实体 + 张力曲线 → 落位单「强度」字段的设计依据。 | 只引用**思路与事实**，不复制论文文字。 |
 
-## P3 界面 / P4 可选增强 —— 计划引入
+## P3 界面（已完成，commit 839caad8）
 
-| 来源 | 许可 | 用法 | 合规要点 |
-|---|---|---|---|
-| [bitwize-music-studio/claude-ai-music-skills](https://github.com/bitwize-music-studio/claude-ai-music-skills)（MCP 文档） | **CC0-1.0** | Suno 官方 MCP 接入方案与「连不上回落剪贴板」的降级设计。 | MCP 为可选增强，默认关闭。 |
-| [suno-mcp](https://pypi.org/project/suno-mcp) | ⚠️ **待核**（P4 实施前必查） | 官方 MCP 不通时的账号级生成备选。 | **未核到许可前不引入其代码**。 |
+| 来源 | 许可 | 用法 |
+|---|---|---|
+| [bmz404/ReelCue](https://github.com/bmz404/ReelCue) | **MIT** v1.0.1 | cue sheet 范式 → 落位单视图与 DAW 式时间轴的分层结构（曲库 × 落位两层分离）。 |
+
+## P4 预留：工坊内一键试听（Mureka MCP）—— 已评估，暂缓实施
+
+**决定（2026-12-26）**：当前只有 Mureka 网页版积分，**API 平台账户无余额**（网页会员/Gold
+与 API 计费是两套独立体系），MCP 接入暂缓。本节是完整实施预案（口子），前置条件满足后
+照此开工即可，预计 1–1.5 天一个独立 commit。
+
+### 前置条件（缺一不可）
+
+1. [platform.mureka.ai/apiKeys](https://platform.mureka.ai/apiKeys) 的 **API Key**
+2. **API 账户有余额**（⚠️ 网页年卡/积分不覆盖 API 调用，README 明确 "Website membership and Gold apply only to the website"）
+3. 运行环境：Python 3.10+ 与 uv（`uvx --from mureka-mcp==0.1.0 mureka-mcp`）
+
+### 来源与许可
+
+| 来源 | 许可 | 用法 |
+|---|---|---|
+| [Mureka-ai/mureka-mcp](https://github.com/Mureka-ai/mureka-mcp) | **MIT**（已核 LICENSE，©2025 Mureka.ai） | 官方 MCP：stdio 服务器，工具调用、task_id 断线恢复与本地回执照官方实现，不自造协议。 |
+| [bitwize-music-studio/claude-ai-music-skills](https://github.com/bitwize-music-studio/claude-ai-music-skills)（MCP 文档） | **CC0-1.0** | 「连不上就回落、什么都不坏」的降级设计参考。 |
+
+### 功能与成本（2026-11-30 官方 USD 价，按次）
+
+- **主力**：`generate_instrumental`（本项目提示词全部是「纯音乐、无人声」）+ `n=1` + `mureka-7.6` = **$0.03/首**；整套 8 首 ≈ $0.24
+- 高质量备选：`mureka-9.5` $0.15/首
+- 后续可选：`generate_soundtrack`（封面/预告片配乐）、`stem_song`（分轨）、`remix_song`（按落位微调）、`transcribe_song`（转谱）
+- 价格以 [platform.mureka.ai/pricing](https://platform.mureka.ai/pricing) 实施时为准
+
+### 架构（已定）
+
+```
+面板 [生成试听] → POST /music-audio/generate {music_id | all}
+  → mureka_client.py：spawn `uvx mureka-mcp`（stdio）→ tools/call generate_instrumental（wait=false）
+  → 存 task_id → query_task 轮询 → result_urls → 下载缓存至 制作成果/配乐/MUSIC-XX.mp3
+  → GET /music-audio/file/<MUSIC-id> 供 <audio> 播放
+条目状态：not_generated / running(task_id) / ready(audio) / failed（存项目元数据）
+```
+
+### 防崩约束
+
+- `MUREKA_API_KEY` 未配置 → 面板不显示任何生成按钮，**功能整体休眠，行为与今天完全一致**
+- 花钱必确认：按钮明示单价、批量前 confirm、**永不进自动流水线**（同 music/music-cue 的 optional 纪律）
+- 测试用官方支持的 `MUREKA_API_URL` 指本地 mock + 假 key（**零花费**）
+- uvx/依赖缺失 → 优雅降级隐藏，不报错
+
+### 实施时的代码接缝
+
+- 后端：新增 `cdzl_drama/mureka_client.py` + `server.py` 两条路由（照 `music-cue` 路由模式）
+- 前端：`DramaMusicPanel.vue` 曲库卡加试听区（三视图结构已就位）
+- 配置：`/home/samson/cdzl-drama/drama-service.env` 加 `MUREKA_API_KEY`（不进 git）
+- 测试：新增 `test_mureka_audio.py`（mock API 离线跑）+ 现有回归
+
+### 暂缓的替代案
+
+Suno MCP（需 Suno 账号，官方 MCP 2026-10 起 beta）—— 若将来改用 Suno 再评估；
+[suno-mcp](https://pypi.org/project/suno-mcp) 许可仍待核，未核不引入其代码。
 
 ## P5 远期（登记不实施）
 
