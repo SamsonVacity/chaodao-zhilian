@@ -9,6 +9,7 @@
 |---|---|---|
 | [yzfly/awesome-music-prompts](https://github.com/yzfly/awesome-music-prompts) | **MIT** | 标签顺序与曲风术语体系参考后自行整理的中文对照词表，未照搬原文；版本认知（Suno v6 / v5.5 退役）据其 README 刷新。 |
 | [Vocaler-AI/music-skills](https://github.com/Vocaler-AI/music-skills) | **MIT** | 提示词纪律与 songwriting 段落结构参考，重写为中文写法。 |
+| [Mureka 官方提示词指南](https://www.mureka.ai/blog_zh-CN/how-to-write-ai-music-prompts.html) | 官方文档（思路引用） | 7 要素框架（曲风/情绪/节奏/人声/乐器/段落/**制作质感**）→ §1 可选「制作质感」槽的设计依据；只借框架概念，不复制文字。 |
 
 ## P1 能力层（ARR-SPEC 化、Suno 规则刷新）—— 已完成，commit 3601a4da
 
